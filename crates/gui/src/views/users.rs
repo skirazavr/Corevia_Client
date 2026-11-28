@@ -1,3 +1,10 @@
+//! User account administration view (admin-only).
+//!
+//! Displays a searchable, field-filtered list of CRM `User` accounts with
+//! protected-account guards (hiding deletion for protected users) and a shared
+//! animated modal (`UsersModalMode`) supporting user creation (with role
+//! selection), profile/category editing, and permanent account deletion.
+
 use crate::views::shell::Page;
 use crate::components::controls::{
     action_button, page_scroll, chevron_icon, confirm_modal, divider, dropdown_menu,
@@ -15,13 +22,18 @@ use iced::widget::{button, column, container, row, space};
 use iced::{Animation, Background, Border, Element, Length, Padding, Size};
 use std::time::{Duration, Instant};
 
+/// Active operation mode for the user management modal dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsersModalMode {
+    /// Create a new user account with username, password, and role.
     Create,
+    /// Edit an existing user's first name, last name, and categories.
     Edit,
+    /// Confirm permanent deletion of a non-protected user account.
     Delete,
 }
 
+/// State container for the Users administration page and its create/edit/delete modal.
 pub struct Users {
     pub raw: Vec<User>,
     pub filtered: Vec<UserRow>,
@@ -48,6 +60,7 @@ pub struct Users {
 }
 
 impl Users {
+    /// Creates an empty `Users` state with `"USER"` as the default role input.
     pub fn new() -> Self {
         Self {
             raw: Vec::new(),
@@ -77,6 +90,7 @@ impl Users {
         }
     }
 
+    /// Clears loaded users, search filters, status messages, and modal state.
     pub fn clear(&mut self) {
         self.raw.clear();
         self.filtered.clear();
@@ -93,22 +107,26 @@ impl Users {
             .duration(Duration::from_millis(240));
     }
 
+    /// Replaces the raw user list and recomputes `filtered` using the active search query.
     pub fn set_users(&mut self, list: Vec<User>) {
         self.raw = list;
         self.filtered = filter_users(&self.raw, &self.search_text, self.search_field);
     }
 
+    /// Updates `search_text` and refreshes the `filtered` user rows.
     pub fn set_search(&mut self, query: String) {
         self.search_text = query;
         self.filtered = filter_users(&self.raw, &self.search_text, self.search_field);
     }
 
+    /// Changes `search_field`, closes the field dropdown, and refreshes `filtered`.
     pub fn set_search_field(&mut self, field: UserSearchField) {
         self.search_field = field;
         self.field_dropdown_open = false;
         self.filtered = filter_users(&self.raw, &self.search_text, self.search_field);
     }
 
+    /// Clears creation form inputs and opens the modal in `UsersModalMode::Create`.
     pub fn open_create(&mut self, now: Instant) {
         self.field_dropdown_open = false;
         self.modal_mode = UsersModalMode::Create;
@@ -125,6 +143,7 @@ impl Users {
         self.modal_anim.go_mut(true, now);
     }
 
+    /// Looks up `id` in `filtered`, populates edit inputs, and opens `UsersModalMode::Edit`.
     pub fn open_edit(&mut self, id: &str, now: Instant) {
         let Some(user) = self.filtered.iter().find(|u| u.id == id).cloned() else {
             return;
@@ -143,6 +162,7 @@ impl Users {
         self.modal_anim.go_mut(true, now);
     }
 
+    /// Looks up `id` in `filtered` and opens the `UsersModalMode::Delete` confirmation dialog.
     pub fn open_delete(&mut self, id: &str, now: Instant) {
         let Some(user) = self.filtered.iter().find(|u| u.id == id).cloned() else {
             return;
@@ -157,12 +177,16 @@ impl Users {
         self.modal_anim.go_mut(true, now);
     }
 
+    /// Closes the user management modal and collapses the role dropdown.
     pub fn close_modal(&mut self, now: Instant) {
         self.modal_open = false;
         self.role_expanded = false;
         self.modal_anim.go_mut(false, now);
     }
 
+    /// Handles `Escape` by closing an open modal or the search-field dropdown.
+    ///
+    /// Returns `true` if a popup or modal was closed.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.modal_open {
             self.close_modal(now);
@@ -175,15 +199,19 @@ impl Users {
         false
     }
 
+    /// Returns `true` if the user modal is open or still fading out.
     pub fn modal_visible(&self, now: Instant) -> bool {
         self.modal_open || self.modal_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
+    /// Returns `true` while the modal animation is active.
     pub fn animating(&self, now: Instant) -> bool {
         self.modal_anim.is_animating(now)
     }
 }
 
+/// Renders an account row card with search-highlighted username, full name, and
+/// role, exposing Edit and (for non-protected accounts) Delete buttons.
 fn user_card<'a>(
     user: &'a UserRow,
     query_lower: &str,
@@ -324,6 +352,8 @@ fn user_card<'a>(
     }
 }
 
+/// Renders the Users administration page with search toolbar, scrollable account
+/// list, and inline error/success status footers.
 pub fn view<'a>(
     u: &'a Users,
     wx: f32,
@@ -580,6 +610,7 @@ pub fn view<'a>(
     at(wx, wy, ww, ph, body)
 }
 
+/// Renders the role dropdown selector used when creating a new user account.
 fn role_field(selected: &str, expanded: bool, alpha: f32) -> Element<'_, Message> {
     let trigger = button(
         row![
@@ -638,6 +669,8 @@ fn role_field(selected: &str, expanded: bool, alpha: f32) -> Element<'_, Message
     .into()
 }
 
+/// Renders the active user management modal according to `UsersModalMode`
+/// (`Create`, `Edit`, or `Delete`).
 pub fn modal_view<'a>(
     u: &'a Users,
     size: Size,

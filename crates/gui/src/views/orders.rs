@@ -1,3 +1,12 @@
+//! Deals (orders) view (`Page::Deals`), deal creator subview, line-item editor,
+//! and document/action confirmation modals.
+//!
+//! Organizes the deal lifecycle across two subviews (`OrdersSubView::List` and
+//! `OrdersSubView::Create`) and four modal layers (deal detail with proforma
+//! and final invoice actions, line-item editor, seller/buyer party preview, and
+//! action confirmation for creating a final invoice, closing, cancelling, or
+//! deleting a deal).
+
 use crate::views::shell::Page;
 use crate::components::controls::{
     action_button, page_scroll, chevron_icon, chip, confirm_modal, divider,
@@ -24,12 +33,16 @@ use std::time::{Duration, Instant};
 
 const PAGE_SIZE: usize = 12;
 
+/// Active subview displayed by `view`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrdersSubView {
+    /// Paginated deal card grid with search, status, and sort controls.
     List,
+    /// Full-page deal creation form with party pickers and line items.
     Create,
 }
 
+/// Identifies an editable numeric column within an `OrderItemDraft` row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderItemField {
     Quantity,
@@ -37,14 +50,20 @@ pub enum OrderItemField {
     VatRate,
 }
 
+/// Action awaiting user confirmation inside the order confirmation modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderConfirmKind {
+    /// Generate a final invoice (`faktura`) for the selected deal.
     CreateFaktura,
+    /// Mark the active deal as closed.
     Close,
+    /// Mark the active deal as cancelled while retaining it in history.
     Cancel,
+    /// Permanently delete the deal and its associated invoice.
     Delete,
 }
 
+/// Party entity kind inspected from the deal-creation preview modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderEntityPreview {
     Company,
@@ -53,59 +72,103 @@ pub enum OrderEntityPreview {
 
 use crate::components::animation::modal_anim;
 
+/// State for the deals directory, deal-creation subview, and associated modals.
 pub struct Orders {
+    /// Whether the main deal list or the deal creator subview is active.
     pub subview: OrdersSubView,
+    /// Loaded deal entries from the backend.
     pub items: Vec<OrderEntry>,
+    /// Product catalog available for line-item selection.
     pub products: Vec<ProductEntry>,
+    /// Whether the deals list is currently loading.
     pub loading: bool,
+    /// Error message from the most recent failed deals fetch.
     pub error_message: String,
 
+    /// Current search query text.
     pub search_text: String,
+    /// Target field for `Self::search_text`.
     pub search_field: OrderSearchField,
+    /// Deal status filter (`Active`, `Closed`, `Cancelled`, `All`).
     pub status_filter: OrderStatusFilter,
+    /// Active sort order for the deals grid.
     pub sort: OrderSort,
+    /// Whether the search-field dropdown is open.
     pub field_dropdown_open: bool,
+    /// Whether the status-filter dropdown is open.
     pub status_dropdown_open: bool,
+    /// Whether the sort-order dropdown is open.
     pub sort_dropdown_open: bool,
+    /// Zero-based page index in the paginated deals grid.
     pub page: usize,
 
+    /// Whether the deal detail modal is open.
     pub detail_open: bool,
     detail_anim: Animation<bool>,
+    /// Deal currently inspected in the detail modal.
     pub selected: Option<OrderEntry>,
+    /// Document download in progress: `Some(false)` = proforma, `Some(true)` = final invoice.
     pub doc_downloading: Option<bool>,
 
+    /// Whether the line-item edit modal is open.
     pub edit_open: bool,
     edit_anim: Animation<bool>,
+    /// ID of the deal being edited.
     pub edit_order_id: String,
+    /// Display number of the deal being edited.
     pub edit_order_number: String,
+    /// Draft line items inside the edit modal.
     pub edit_items: Vec<OrderItemDraft>,
+    /// Row index whose product picker dropdown is open in the edit modal.
     pub edit_open_product_row: Option<usize>,
+    /// Whether saving line-item edits is in flight.
     pub edit_busy: bool,
+    /// Validation or server error shown in the edit modal.
     pub edit_error: String,
 
+    /// Whether the action confirmation modal is open.
     pub confirm_open: bool,
     confirm_anim: Animation<bool>,
+    /// Specific action queued in the confirmation modal.
     pub confirm_kind: Option<OrderConfirmKind>,
+    /// Whether the confirmed action request is in flight.
     pub confirm_busy: bool,
 
+    /// Seller companies available in the deal creator.
     pub create_companies: Vec<CompanyEntry>,
+    /// Buyer clients available in the deal creator.
     pub create_clients: Vec<ClientEntry>,
+    /// Assignable managers available in the deal creator.
     pub create_managers: Vec<OrderManagerOption>,
+    /// Cached avatar handles keyed by manager ID.
     pub manager_avatars: HashMap<String, image::Handle>,
+    /// Whether reference lists (companies, clients, managers) are loading.
     pub create_refs_loading: bool,
+    /// Selected seller company ID in the deal creator.
     pub create_company_id: String,
+    /// Selected buyer client ID in the deal creator.
     pub create_client_id: String,
+    /// Selected manager ID (`None` means automatic assignment).
     pub create_manager_id: Option<String>,
+    /// Draft line items in the deal creator.
     pub create_items: Vec<OrderItemDraft>,
+    /// Whether the seller company dropdown is open in the deal creator.
     pub create_company_open: bool,
+    /// Whether the buyer client dropdown is open in the deal creator.
     pub create_client_open: bool,
+    /// Whether the manager dropdown is open in the deal creator.
     pub create_manager_open: bool,
+    /// Row index whose product picker dropdown is open in the deal creator.
     pub create_open_product_row: Option<usize>,
+    /// Whether deal creation is currently in flight.
     pub create_busy: bool,
+    /// Validation or server error shown in the deal creator.
     pub create_error: String,
 
+    /// Whether the seller/buyer entity preview modal is open.
     pub preview_open: bool,
     preview_anim: Animation<bool>,
+    /// Which entity (`Company` or `Client`) is shown in the preview modal.
     pub preview_kind: Option<OrderEntityPreview>,
 
     content_anim: Animation<bool>,
@@ -113,6 +176,7 @@ pub struct Orders {
     filter_cache: std::cell::RefCell<OrderFilterCache>,
 }
 
+/// Memoized indices into `Orders::items` for `(version, status, search, field, sort)`.
 struct OrderFilterCache {
     version: u64,
     status_filter: OrderStatusFilter,
@@ -138,6 +202,7 @@ impl Default for OrderFilterCache {
 }
 
 impl Orders {
+    /// Creates an empty `Orders` state initialized to `OrdersSubView::List`.
     pub fn new() -> Self {
         Self {
             subview: OrdersSubView::List,
@@ -202,16 +267,20 @@ impl Orders {
         }
     }
 
+    /// Resets all deals, subviews, and modals back to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Marks the deals list as loading and clears any prior error message.
     pub fn begin_load(&mut self, now: Instant) {
         self.loading = true;
         self.error_message.clear();
         self.content_anim.go_mut(true, now);
     }
 
+    /// Replaces `Self::items` with `list`, refreshes `Self::selected` if still
+    /// present (or closes the detail modal if removed), and invalidates the filter cache.
     pub fn apply_loaded(&mut self, list: Vec<OrderEntry>, now: Instant) {
         self.loading = false;
         self.error_message.clear();
@@ -232,17 +301,20 @@ impl Orders {
         self.content_anim.go_mut(true, now);
     }
 
+    /// Clears the loading indicator and stores a fetch error string.
     pub fn apply_error(&mut self, message: String) {
         self.loading = false;
         self.error_message = message;
     }
 
+    /// Closes all toolbar dropdown menus in the deals list subview.
     pub fn close_list_dropdowns(&mut self) {
         self.field_dropdown_open = false;
         self.status_dropdown_open = false;
         self.sort_dropdown_open = false;
     }
 
+    /// Closes all party, manager, and product dropdowns in the deal creator subview.
     pub fn close_create_dropdowns(&mut self) {
         self.create_company_open = false;
         self.create_client_open = false;
@@ -250,6 +322,7 @@ impl Orders {
         self.create_open_product_row = None;
     }
 
+    /// Resets deal-creation draft state and switches to `OrdersSubView::Create`.
     pub fn open_create_view(&mut self, now: Instant) {
         self.close_list_dropdowns();
         self.close_create_dropdowns();
@@ -267,6 +340,7 @@ impl Orders {
         self.content_anim.go_mut(true, now);
     }
 
+    /// Dismisses creation dropdowns/preview and returns to `OrdersSubView::List`.
     pub fn back_to_list(&mut self, now: Instant) {
         self.close_create_dropdowns();
         self.preview_open = false;
@@ -278,6 +352,7 @@ impl Orders {
         self.content_anim.go_mut(true, now);
     }
 
+    /// Selects `order` and opens the deal detail modal.
     pub fn open_detail(&mut self, order: OrderEntry, now: Instant) {
         self.close_list_dropdowns();
         self.selected = Some(order);
@@ -286,6 +361,7 @@ impl Orders {
         self.detail_anim.go_mut(true, now);
     }
 
+    /// Closes the detail modal together with any nested edit or confirmation modals.
     pub fn close_detail(&mut self, now: Instant) {
         self.detail_open = false;
         self.edit_open = false;
@@ -296,6 +372,7 @@ impl Orders {
         self.confirm_anim.go_mut(false, now);
     }
 
+    /// Opens the line-item edit modal for `Self::selected` if the deal is still active.
     pub fn open_edit(&mut self, now: Instant) {
         let Some(order) = self.selected.as_ref() else {
             return;
@@ -316,6 +393,7 @@ impl Orders {
         self.edit_anim.go_mut(true, now);
     }
 
+    /// Closes the line-item edit modal and clears any validation error.
     pub fn close_edit(&mut self, now: Instant) {
         self.edit_open = false;
         self.edit_open_product_row = None;
@@ -323,6 +401,7 @@ impl Orders {
         self.edit_anim.go_mut(false, now);
     }
 
+    /// Opens the confirmation modal for `kind` when a deal is selected.
     pub fn open_confirm(&mut self, kind: OrderConfirmKind, now: Instant) {
         if self.selected.is_none() {
             return;
@@ -333,11 +412,13 @@ impl Orders {
         self.confirm_anim.go_mut(true, now);
     }
 
+    /// Closes the action confirmation modal.
     pub fn close_confirm(&mut self, now: Instant) {
         self.confirm_open = false;
         self.confirm_anim.go_mut(false, now);
     }
 
+    /// Opens the read-only party preview modal for the selected seller company or buyer client.
     pub fn open_preview(&mut self, kind: OrderEntityPreview, now: Instant) {
         self.close_create_dropdowns();
         self.preview_kind = Some(kind);
@@ -345,11 +426,13 @@ impl Orders {
         self.preview_anim.go_mut(true, now);
     }
 
+    /// Closes the party preview modal.
     pub fn close_preview(&mut self, now: Instant) {
         self.preview_open = false;
         self.preview_anim.go_mut(false, now);
     }
 
+    /// Builds a `CreateOrderInput` payload from the current deal creator state.
     pub fn create_input(&self) -> CreateOrderInput {
         CreateOrderInput {
             company_id: self.create_company_id.clone(),
@@ -359,6 +442,8 @@ impl Orders {
         }
     }
 
+    /// Assigns `product_id` to draft row `idx` and pre-fills its unit price from the
+    /// matching `ProductEntry` (defaulting to `"0.00"` if missing or non-finite).
     pub fn select_product_for_row(
         items: &mut [OrderItemDraft],
         products: &[ProductEntry],
@@ -380,6 +465,7 @@ impl Orders {
         }
     }
 
+    /// Sanitizes numeric input (digits, `.`, `,`, max 18 chars) and updates `field` on row `idx`.
     pub fn set_row_field(
         items: &mut [OrderItemDraft],
         idx: usize,
@@ -401,6 +487,7 @@ impl Orders {
         }
     }
 
+    /// Handles `Escape` by closing modals, edit/create dropdowns, or returning to the list view.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.confirm_open {
             self.close_confirm(now);
@@ -441,6 +528,7 @@ impl Orders {
         false
     }
 
+    /// Returns `true` if any of the detail, edit, confirmation, or preview modals is visible.
     pub fn modal_visible(&self, now: Instant) -> bool {
         crate::components::animation::any_modal_visible(
             &[
@@ -453,6 +541,7 @@ impl Orders {
         )
     }
 
+    /// Returns `true` while content or modal animations are active.
     pub fn animating(&self, now: Instant) -> bool {
         crate::components::animation::any_animating(
             &[
@@ -467,6 +556,7 @@ impl Orders {
     }
 }
 
+/// Maps a deal's status (`CANCELLED`, `closed`, or active) to its badge color.
 fn status_color(order: &OrderEntry) -> Color {
     if order.is_cancelled() {
         rgb(0xe18b79)
@@ -477,6 +567,7 @@ fn status_color(order: &OrderEntry) -> Color {
     }
 }
 
+/// Returns `val.trim()` when non-empty, or `fallback` otherwise.
 fn or_text<'a>(val: &'a str, fallback: &'a str) -> &'a str {
     if val.trim().is_empty() {
         fallback
@@ -485,6 +576,7 @@ fn or_text<'a>(val: &'a str, fallback: &'a str) -> &'a str {
     }
 }
 
+/// Formats a product option label as `"Name (SKU: ...)"` when an SKU is present.
 fn product_option_label(product: &ProductEntry) -> String {
     if product.sku.trim().is_empty() {
         product.name.clone()
@@ -493,6 +585,7 @@ fn product_option_label(product: &ProductEntry) -> String {
     }
 }
 
+/// Delegates to `crud_modal::kv_line_with_fallback` for consistent key-value card rows.
 fn kv_line<'a>(
     caption: &'a str,
     value: &'a str,
@@ -511,6 +604,8 @@ fn kv_line<'a>(
     )
 }
 
+/// Renders a clickable deal summary card with status chip, parties, manager, date,
+/// line-item count, and formatted EUR total.
 fn order_card<'a>(
     order: &'a OrderEntry,
     query_lower: &str,
@@ -608,6 +703,8 @@ fn order_card<'a>(
     )
 }
 
+/// Renders the deals directory list subview with search, field/status/sort dropdowns,
+/// Excel export, memoized filtering via `filter_cache`, and paginated card grid.
 fn list_view<'a>(
     o: &'a Orders,
     wx: f32,
@@ -909,6 +1006,8 @@ fn list_view<'a>(
     at(wx, wy, ww, ph, body)
 }
 
+/// Renders the manager assignment dropdown in the deal creator with user avatars
+/// and an "Automatic assignment" (`None`) option.
 fn manager_picker<'a>(o: &'a Orders, alpha: f32) -> Element<'a, Message> {
     let selected_mgr = o
         .create_manager_id
@@ -1076,6 +1175,8 @@ fn manager_picker<'a>(o: &'a Orders, alpha: f32) -> Element<'a, Message> {
     )
 }
 
+/// Renders an editable line-item draft row (product picker, quantity, unit price,
+/// VAT percentage, computed row total, and remove button) in compact or wide layout.
 #[allow(clippy::too_many_arguments)]
 fn draft_item_row<'a>(
     idx: usize,
@@ -1256,6 +1357,8 @@ fn draft_item_row<'a>(
         .into()
 }
 
+/// Renders the net, VAT, and gross EUR totals summary panel shared by the creator,
+/// line-item editor, and deal detail views.
 fn totals_panel<'a>(net: f64, vat: f64, total: f64, alpha: f32) -> Element<'a, Message> {
     container(
         column![
@@ -1315,6 +1418,8 @@ fn totals_panel<'a>(net: f64, vat: f64, total: f64, alpha: f32) -> Element<'a, M
     .into()
 }
 
+/// Renders the full-page deal creator subview with seller/buyer party cards,
+/// manager picker, dynamic line-item editor, live totals, and submit card.
 fn create_subview<'a>(
     o: &'a Orders,
     wx: f32,
@@ -1727,6 +1832,7 @@ fn create_subview<'a>(
     at(wx, wy, ww, ph, body)
 }
 
+/// Renders either the deals directory list or the deal creator according to `Orders::subview`.
 pub fn view(
     o: &Orders,
     wx: f32,
@@ -1742,6 +1848,7 @@ pub fn view(
     }
 }
 
+/// Delegates to `crud_modal::detail_field_with_fallback` for deal and preview modals.
 fn detail_field<'a>(
     caption: &'a str,
     value: &str,
@@ -1751,6 +1858,7 @@ fn detail_field<'a>(
     crate::components::crud_modal::detail_field_with_fallback(caption, value, fallback, alpha)
 }
 
+/// Renders a read-only line-item card inside the deal detail modal.
 fn detail_item_card<'a>(item: &'a OrderItemEntry, alpha: f32) -> Element<'a, Message> {
     let mut header_parts: Vec<Element<'a, Message>> = vec![text(or_text(&item.product_name, "—"))
         .font(FONT_SEMIBOLD)
@@ -1809,6 +1917,8 @@ fn detail_item_card<'a>(item: &'a OrderItemEntry, alpha: f32) -> Element<'a, Mes
     .into()
 }
 
+/// Renders the deal detail modal showing parties, line items, totals, proforma and
+/// final invoice download/creation buttons, and role-gated lifecycle actions.
 fn detail_modal<'a>(
     o: &'a Orders,
     can_manage: bool,
@@ -2030,6 +2140,7 @@ fn detail_modal<'a>(
     )
 }
 
+/// Renders the modal for editing an active deal's line items and recalculating totals.
 fn edit_modal<'a>(
     o: &'a Orders,
     size: Size,
@@ -2121,6 +2232,8 @@ fn edit_modal<'a>(
     )
 }
 
+/// Renders the read-only seller company or buyer client preview modal opened from
+/// the deal creator.
 fn preview_modal<'a>(
     o: &'a Orders,
     size: Size,
@@ -2293,6 +2406,8 @@ fn preview_modal<'a>(
     )
 }
 
+/// Renders the confirmation modal for creating a final invoice, closing, cancelling,
+/// or deleting the selected deal.
 fn confirm_action_modal(
     o: &Orders,
     size: Size,
@@ -2368,6 +2483,7 @@ fn confirm_action_modal(
     )
 }
 
+/// Composes all visible deal modal layers (detail, edit, party preview, confirmation).
 pub fn modal_view<'a>(
     o: &'a Orders,
     can_manage: bool,

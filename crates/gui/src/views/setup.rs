@@ -1,3 +1,14 @@
+//! Initial CRM first-run setup notice and two-step onboarding wizard.
+//!
+//! When the backend reports that initial setup is incomplete, `Setup` drives
+//! two overlays rendered via `overlay_view`:
+//! 1. **Notice modal** (`notice_modal`) — informs the user which setup steps
+//!    remain (superuser creation and/or background task schedules) and lets them
+//!    re-check status or launch the wizard.
+//! 2. **Setup wizard** (`wizard_view`) — full-screen step-by-step form for
+//!    creating the initial administrator account (`SetupStep::Administrator`)
+//!    and configuring daily maintenance schedules (`SetupStep::Schedules`).
+
 use crate::components::controls::{
     action_button, app_scroll, chip, divider, form_field, modal_dialog, ButtonKind,
 };
@@ -11,27 +22,40 @@ use iced::widget::{column, container, row, space};
 use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
 use std::time::Instant;
 
+/// Identifies editable inputs on Step 1 (Administrator creation) of the setup wizard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupAdminField {
+    /// Initial superuser login handle (max 100 chars).
     Username,
+    /// Optional first name (max 100 chars).
     FirstName,
+    /// Optional last name (max 100 chars).
     LastName,
+    /// Superuser password (max 128 chars).
     Password,
+    /// Password confirmation (max 128 chars).
     ConfirmPassword,
 }
 
+/// Identifies editable inputs on Step 2 (Task schedules) of the setup wizard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupScheduleField {
+    /// Daily automated database backup time (`HH:MM`).
     BackupTime,
+    /// Daily upcoming-payment reminder time (`HH:MM`).
     PaymentReminderTime,
+    /// Daily overdue-payment escalation time (`HH:MM`).
     PaymentEscalationTime,
+    /// Integration outbox polling interval in seconds (`1..=3600`).
     OutboxIntervalSeconds,
 }
 
+/// Creates a standard fade-out/ease-out animation with `ms` duration.
 fn anim(ms: u64) -> Animation<bool> {
     crate::components::animation::anim_out(false, ms)
 }
 
+/// State container for the initial setup notice modal and two-step wizard.
 pub struct Setup {
     pub required: bool,
     pub step: SetupStep,
@@ -55,6 +79,7 @@ pub struct Setup {
 }
 
 impl Setup {
+    /// Creates a new `Setup` state with setup unrequired and overlays closed.
     pub fn new() -> Self {
         Self {
             required: false,
@@ -79,6 +104,8 @@ impl Setup {
         }
     }
 
+    /// Marks initial setup as required at `step`, opening the notice modal unless
+    /// the user is already inside the full-screen wizard.
     pub fn mark_required(&mut self, step: SetupStep, now: Instant) {
         self.checking = false;
         self.required = true;
@@ -89,6 +116,8 @@ impl Setup {
         }
     }
 
+    /// Marks setup complete, closes both overlays, and clears sensitive admin
+    /// credentials and error banners.
     pub fn mark_completed(&mut self, now: Instant) {
         self.checking = false;
         self.required = false;
@@ -102,6 +131,7 @@ impl Setup {
         self.session_expired = false;
     }
 
+    /// Transitions from the notice modal into the full-screen setup wizard.
     pub fn enter_wizard(&mut self, now: Instant) {
         self.notice_open = false;
         self.notice_anim.go_mut(false, now);
@@ -112,6 +142,7 @@ impl Setup {
         self.session_expired = false;
     }
 
+    /// Exits the setup wizard back to the notice modal if setup is still required.
     pub fn exit_wizard_to_notice(&mut self, now: Instant) {
         self.wizard_open = false;
         self.wizard_anim.go_mut(false, now);
@@ -121,6 +152,7 @@ impl Setup {
         }
     }
 
+    /// Dismisses both setup overlays so the user can return to the login screen.
     pub fn dismiss_to_login(&mut self, now: Instant) {
         self.notice_open = false;
         self.wizard_open = false;
@@ -128,6 +160,8 @@ impl Setup {
         self.wizard_anim.go_mut(false, now);
     }
 
+    /// Advances from Step 1 to Step 2 (`SetupStep::Schedules`), wiping the
+    /// entered administrator passwords from memory.
     pub fn advance_to_schedules(&mut self) {
         self.step = SetupStep::Schedules;
         self.admin_busy = false;
@@ -138,6 +172,8 @@ impl Setup {
         self.session_expired = false;
     }
 
+    /// Updates an administrator setup field, enforcing per-field character limits
+    /// and clearing `admin_error`.
     pub fn set_admin_field(&mut self, field: SetupAdminField, value: String) {
         let take = |n: usize| value.chars().take(n).collect::<String>();
         match field {
@@ -150,6 +186,8 @@ impl Setup {
         self.admin_error.clear();
     }
 
+    /// Updates a schedule setup field, clamping `HH:MM` strings to 5 characters
+    /// and filtering `OutboxIntervalSeconds` to up to 4 ASCII digits.
     pub fn set_schedule_field(&mut self, field: SetupScheduleField, value: String) {
         match field {
             SetupScheduleField::BackupTime => {
@@ -172,6 +210,8 @@ impl Setup {
         self.schedule_error.clear();
     }
 
+    /// Steps a schedule time field by `delta_minutes` (or `outbox_interval_seconds`
+    /// clamped to `1..=3600`) and clears `schedule_error`.
     pub fn step_schedule_time(&mut self, field: SetupScheduleField, delta_minutes: i32) {
         match field {
             SetupScheduleField::BackupTime => {
@@ -200,18 +240,22 @@ impl Setup {
         self.schedule_error.clear();
     }
 
+    /// Returns `true` if the setup notice modal is open or still fading out.
     pub fn notice_visible(&self, now: Instant) -> bool {
         self.notice_open || self.notice_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
+    /// Returns `true` if the full-screen setup wizard is open or still fading out.
     pub fn wizard_visible(&self, now: Instant) -> bool {
         self.wizard_open || self.wizard_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
+    /// Returns `true` if either setup overlay is currently visible.
     pub fn active(&self, now: Instant) -> bool {
         self.notice_visible(now) || self.wizard_visible(now)
     }
 
+    /// Returns `true` while either setup overlay animation is running.
     pub fn animating(&self, now: Instant) -> bool {
         self.notice_anim.is_animating(now) || self.wizard_anim.is_animating(now)
     }
@@ -261,6 +305,8 @@ fn step_row<'a>(
     .into()
 }
 
+/// Renders the modal dialog notifying the user that CRM initialization is
+/// required and listing completion status for both setup steps.
 pub fn notice_modal(s: &Setup, size: Size, now: Instant) -> Element<'_, Message> {
     let progress = s.notice_anim.interpolate(0.0, 1.0, now);
     if progress <= 0.001 {
@@ -405,6 +451,8 @@ fn time_stepper_field<'a>(
     .into()
 }
 
+/// Renders the full-screen setup wizard for Step 1 (superuser registration) and
+/// Step 2 (daily schedule and outbox configuration).
 pub fn wizard_view<'a>(s: &'a Setup, size: Size, now: Instant) -> Element<'a, Message> {
     let progress = s.wizard_anim.interpolate(0.0, 1.0, now);
     if progress <= 0.001 {
@@ -834,6 +882,8 @@ pub fn wizard_view<'a>(s: &'a Setup, size: Size, now: Instant) -> Element<'a, Me
     at(0.0, 0.0, w, h, backdrop)
 }
 
+/// Renders whichever setup overlay(s) (`wizard_view`, `notice_modal`) are
+/// currently visible or animating out.
 pub fn overlay_view<'a>(s: &'a Setup, size: Size, now: Instant) -> Element<'a, Message> {
     let mut layers: Vec<Element<'a, Message>> = Vec::new();
 

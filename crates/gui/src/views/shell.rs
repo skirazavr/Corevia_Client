@@ -1,3 +1,17 @@
+//! Authenticated application shell, sidebar navigation, dashboard, and modal host.
+//!
+//! Coordinates all 18 workspace and administration `Page` views inside `Shell`,
+//! manages cross-page transitions, per-page scroll position tracking and smooth
+//! scroll-to-top / scroll-to-bottom glides, real-time online user presence, toast
+//! notifications, and unified modal layering (`modals_view`).
+//!
+//! # Invariants
+//! - `PAGE_COUNT` must stay synchronized with the number of `Page` variants and
+//!   with `PAGE_SCROLL_Y` in `crates/gui/src/components/controls.rs`.
+//! - The floating back-to-top overlay is explicitly suppressed on `Page::Assistant`.
+//! - Role-based page visibility is enforced by `Page::is_visible` and checked
+//!   on both sidebar rendering and `Shell::navigate`.
+
 use crate::components::controls::{
     action_button, app_scroll, chip, divider, page_scroll, reset_all_page_scrolls,
     set_page_scroll_y, ButtonKind,
@@ -41,31 +55,52 @@ use iced::{
 };
 use std::time::{Duration, Instant};
 
+/// Total number of `Page` variants tracked in fixed-size scroll and animation arrays.
 const PAGE_COUNT: usize = 18;
 
+/// Top-level application route inside the authenticated `Shell`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
+    /// Executive summary dashboard with KPIs, urgent tasks, open deals, and alerts.
     Dashboard,
+    /// AI Assistant chat workspace.
     Assistant,
+    /// Team messaging and channels view.
     Chats,
+    /// Client directory and account details.
     Clients,
+    /// Company entities management.
     Companies,
+    /// Product and service catalog.
     Products,
+    /// Sales leads pipeline.
     Leads,
+    /// Commercial quotes and deal conversion.
     Quotes,
+    /// Deals/orders pipeline.
     Deals,
+    /// Receivables and invoice payment tracking (finance role).
     Payments,
+    /// Generated and uploaded documents repository.
     Documents,
+    /// Kanban / scheduled / overdue task board.
     Tasks,
+    /// Annual analytics and financial reports (finance role).
     Reports,
+    /// User account and permission management (admin role).
     Users,
+    /// Background job schedule settings (admin role).
     Scheduler,
+    /// System audit log viewer (admin role).
     Audit,
+    /// API keys and outgoing webhook subscriptions (admin role).
     Webhooks,
+    /// Current user profile, avatar, password, and active sessions.
     Profile,
 }
 
 impl Page {
+    /// Ordered list of workspace pages displayed in the primary sidebar section.
     pub const WORKSPACE: &'static [Page] = &[
         Page::Dashboard,
         Page::Assistant,
@@ -82,8 +117,10 @@ impl Page {
         Page::Reports,
     ];
 
+    /// Ordered list of administration pages shown only when `can_administer` is `true`.
     pub const ADMIN: &'static [Page] = &[Page::Users, Page::Scheduler, Page::Audit, Page::Webhooks];
 
+    /// Maps each `Page` to its unique `0..PAGE_COUNT` slot in shell state arrays.
     pub fn index(self) -> usize {
         match self {
             Page::Dashboard => 0,
@@ -107,6 +144,7 @@ impl Page {
         }
     }
 
+    /// Returns the wire presence identifier broadcast over WebSocket for this page.
     pub fn presence_key(self) -> &'static str {
         match self {
             Page::Dashboard => "dashboard",
@@ -130,6 +168,7 @@ impl Page {
         }
     }
 
+    /// Returns the localized sidebar/navigation title for this page.
     pub fn label(self) -> &'static str {
         match self {
             Page::Dashboard => crate::i18n::t("shell.dashboard"),
@@ -153,6 +192,7 @@ impl Page {
         }
     }
 
+    /// Returns the stable Iced `scrollable` widget identifier for this page.
     pub fn scroll_id(self) -> &'static str {
         match self {
             Page::Dashboard => "scroll-dashboard",
@@ -176,6 +216,7 @@ impl Page {
         }
     }
 
+    /// Returns `true` if the user's permissions allow accessing this page.
     pub fn is_visible(self, can_view_finance: bool, can_administer: bool) -> bool {
         match self {
             Page::Payments | Page::Reports => can_view_finance,
@@ -184,26 +225,33 @@ impl Page {
         }
     }
 
+    /// Returns `true` when the page renders the shell's built-in Dashboard view.
     fn shows_home(self) -> bool {
         matches!(self, Page::Dashboard)
     }
 }
 
+/// Semantic severity level for transient toast notices routed through `Shell::show_notice`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeKind {
+    /// Failure or error toast.
     Error,
+    /// Non-fatal warning toast.
     Warning,
+    /// Success confirmation toast.
     Success,
 }
 
 use crate::components::animation::anim_out;
 
+/// Creates an `EaseOutCubic` hover/selection animation with `ms` duration.
 fn anim_hover(initial: bool, ms: u64) -> Animation<bool> {
     Animation::new(initial)
         .easing(Easing::EaseOutCubic)
         .duration(Duration::from_millis(ms))
 }
 
+/// Active eased scroll-to-top animation state for a single `Page`.
 struct ScrollGlide {
     page: Page,
     start_y: f32,
@@ -211,6 +259,7 @@ struct ScrollGlide {
     duration: Duration,
 }
 
+/// Active eased scroll-to-bottom animation state (used by chat/assistant views).
 struct BottomGlide {
     page: Page,
     start_rel: f32,
@@ -218,11 +267,19 @@ struct BottomGlide {
     duration: Duration,
 }
 
+/// Scroll command produced by `Shell::tick_scroll_glide` for Iced's `scrollable` runtime.
 pub enum ScrollStep {
+    /// Scroll `Page` to an absolute vertical pixel offset (`0.0` at top).
     Absolute(Page, f32),
+    /// Scroll `Page` to a normalized vertical offset in `0.0..=1.0`.
     Relative(Page, f32),
 }
 
+/// Root state container for the authenticated CRM workspace shell.
+///
+/// Owns the active `Session`, all page sub-states, cross-page transition and
+/// sidebar hover/selection animations, scroll-glide state, WebSocket presence,
+/// and global command palette / notification centers.
 pub struct Shell {
     pub session: Session,
     pub profile: Profile,
@@ -261,6 +318,7 @@ pub struct Shell {
 }
 
 impl Shell {
+    /// Creates a new `Shell` with default sub-page states and `Page::Dashboard` selected.
     pub fn new() -> Self {
         let mut nav_selected = std::array::from_fn(|_| anim_hover(false, 210));
         nav_selected[Page::Dashboard.index()] = anim_hover(true, 210);
@@ -303,6 +361,8 @@ impl Shell {
         }
     }
 
+    /// Enters an authenticated `session`, clearing every page's cached data and
+    /// scroll offsets and resetting navigation to `Page::Dashboard`.
     pub fn enter(&mut self, session: Session) {
         self.profile
             .enter(session.username.clone(), session.has_avatar);
@@ -336,6 +396,9 @@ impl Shell {
         self.logout_busy = false;
     }
 
+    /// Records the latest scroll offset for `page` and shows or hides the
+    /// floating back-to-top button when scrolled past `200.0` px (except on
+    /// `Page::Assistant`).
     pub fn on_page_scroll(&mut self, page: Page, viewport: scrollable::Viewport, now: Instant) {
         let y = viewport.absolute_offset().y.max(0.0);
         let rel_y = viewport.relative_offset().y.clamp(0.0, 1.0);
@@ -349,6 +412,8 @@ impl Shell {
         }
     }
 
+    /// Initiates a smooth quartic scroll-to-top glide for `current_page` if it
+    /// is scrolled past `1.0` px.
     pub fn start_scroll_top(&mut self, now: Instant) {
         let page = self.current_page;
         let start_y = self.page_scroll_y[page.index()];
@@ -365,6 +430,8 @@ impl Shell {
         });
     }
 
+    /// Initiates a smooth scroll-to-bottom glide for `page` (skipping auto-scroll
+    /// when the user has scrolled up unless `force` is `true` or already gliding).
     pub fn start_scroll_bottom(&mut self, page: Page, force: bool, now: Instant) {
         let idx = page.index();
         let cur_rel = self.page_scroll_rel_y[idx];
@@ -389,6 +456,8 @@ impl Shell {
         });
     }
 
+    /// Advances any active `ScrollGlide` or `BottomGlide` at `now` and
+    /// returns the resulting `ScrollStep` command, clearing the glide when done.
     pub fn tick_scroll_glide(&mut self, now: Instant) -> Option<ScrollStep> {
         if let Some(glide) = self.scroll_glide.as_ref() {
             let elapsed = now.saturating_duration_since(glide.started_at);
@@ -426,6 +495,8 @@ impl Shell {
         Some(ScrollStep::Relative(page, rel_y))
     }
 
+    /// Transitions to `page` if permitted by the user's session capabilities,
+    /// cancelling active scroll glides and cross-fading from the previous page.
     pub fn navigate(&mut self, page: Page, now: Instant) {
         if !page.is_visible(self.session.can_view_finance, self.session.can_administer) {
             return;
@@ -456,10 +527,12 @@ impl Shell {
         }
     }
 
+    /// Updates the sidebar hover animation for `page`.
     pub fn set_nav_hover(&mut self, page: Page, hovered: bool, now: Instant) {
         self.nav_hovered[page.index()].go_mut(hovered, now);
     }
 
+    /// Pushes a localized toast notification onto the notification queue.
     pub fn show_notice(
         &mut self,
         text: impl Into<String>,
@@ -478,14 +551,17 @@ impl Shell {
         );
     }
 
+    /// Dismisses all active toast notifications.
     pub fn hide_notice(&mut self, now: Instant) {
         self.notifications.dismiss_all_toasts(now);
     }
 
+    /// Returns `true` when at least one toast notification is currently active.
     pub fn notice_visible(&self) -> bool {
         self.notifications.has_toasts()
     }
 
+    /// Returns `true` if any page's modal overlay or the command palette is visible.
     pub fn has_modal(&self, now: Instant) -> bool {
         self.profile.modal_visible(now)
             || self.users.modal_visible(now)
@@ -503,6 +579,8 @@ impl Shell {
             || self.palette.modal_visible(now)
     }
 
+    /// Returns `true` if any shell transition, scroll glide, or sub-page animation
+    /// is currently running.
     pub fn animating(&self, now: Instant) -> bool {
         self.page_transition.is_animating(now)
             || self.scroll_top_anim.is_animating(now)
@@ -656,6 +734,9 @@ fn section_header<'a>(title: &str, alpha: f32) -> Element<'a, Message> {
     .into()
 }
 
+/// Renders the floating left sidebar with brand header, `Ctrl+K` quick-search
+/// trigger, workspace/admin/favorite navigation items, and WebSocket online
+/// presence footer.
 #[allow(clippy::too_many_arguments)]
 fn sidebar<'a>(
     s: &'a Shell,
@@ -1275,6 +1356,8 @@ fn order_status_badge(status: &str) -> (&'static str, Color) {
     }
 }
 
+/// Renders the Dashboard landing view with KPI strip, urgent tasks, open deals,
+/// optional finance receivables card, and recent notifications.
 fn dashboard_layer<'a>(
     s: &'a Shell,
     wx: f32,
@@ -1878,6 +1961,8 @@ fn back_to_top_overlay<'a>(
     )
 }
 
+/// Dispatches rendering of `page` at the given viewport geometry and transition
+/// opacity, falling back to `dashboard_layer` when a restricted page is hidden.
 #[allow(clippy::too_many_arguments)]
 fn page_layer(
     s: &Shell,
@@ -1971,6 +2056,8 @@ fn page_layer(
     }
 }
 
+/// Renders the complete authenticated workspace shell (responsive sidebar,
+/// outgoing/incoming cross-fading page layers, and optional back-to-top pill).
 pub fn view<'a>(
     s: &'a Shell,
     size: Size,
@@ -2030,6 +2117,8 @@ pub fn view<'a>(
     stack(layers).width(Length::Fill).height(Length::Fill).into()
 }
 
+/// Renders all currently open or animating modals across all workspace sub-pages
+/// and the global command palette in a unified modal stack.
 pub fn modals_view<'a>(
     s: &'a Shell,
     size: Size,
@@ -2135,10 +2224,12 @@ pub fn modals_view<'a>(
     crate::components::crud_modal::modal_layers(layers)
 }
 
+/// Renders active toast notifications above the shell.
 pub fn notice_view(s: &Shell, size: Size, now: Instant) -> Element<'_, Message> {
     notifications::toasts_view(&s.notifications, size, now)
 }
 
+/// Renders the slide-down notifications drawer panel.
 pub fn notifications_panel_view(
     s: &Shell,
     size: Size,

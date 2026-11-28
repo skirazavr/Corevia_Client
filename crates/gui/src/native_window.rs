@@ -1,10 +1,26 @@
+//! Native OS window integration, system theme detection/watching, and smooth reveal helpers.
+//!
+//! Bridges Iced's `window::Window` handle (`raw_window_handle`) to platform APIs:
+//! - **System theme**: queries Windows `AppsUseLightTheme` registry value, macOS `defaults`, or
+//!   Linux desktop portal / `gsettings` / `kdeglobals`, plus a blocking watcher for live OS changes.
+//! - **Window styling & anti-flash cloak**: on Windows, applies `DWMWA_USE_IMMERSIVE_DARK_MODE`,
+//!   sets the Win32 class background brush, cloaks the window (`DWMWA_CLOAK`) during startup
+//!   until Iced finishes rendering initial frames, and enables rounded corners on the splash window.
+//! - **Per-window opacity**: drives splash fade-out via `SetLayeredWindowAttributes` (Windows),
+//!   `NSWindow setAlphaValue:` (macOS), or `_NET_WM_WINDOW_OPACITY` (Linux/X11).
+
 use iced::window;
 
+/// Win32 `COLORREF` (`0x00BBGGRR`) matching the dark theme background to avoid white flash.
 #[cfg(windows)]
 const DARK_BACKGROUND: u32 = 0x0015_1311;
+/// Win32 `COLORREF` (`0x00BBGGRR`) matching the light theme background.
 #[cfg(windows)]
 const LIGHT_BACKGROUND: u32 = 0x00F4_F0EE;
 
+/// Queries the operating system's current interface preference, returning `true` for light mode.
+///
+/// Falls back to `false` (dark mode) if the OS setting cannot be read.
 pub fn detect_system_light_theme() -> bool {
     #[cfg(windows)]
     {
@@ -65,6 +81,8 @@ pub fn detect_system_light_theme() -> bool {
     }
 }
 
+/// Probes Linux desktop environments for light/dark preference in priority order:
+/// XDG Desktop Portal (`dbus-send`), GNOME `color-scheme`, GNOME `gtk-theme`, and KDE `kdeglobals`.
 #[cfg(target_os = "linux")]
 fn detect_linux_light_theme() -> bool {
     if let Ok(out) = std::process::Command::new("dbus-send")
@@ -130,6 +148,9 @@ fn detect_linux_light_theme() -> bool {
     false
 }
 
+/// Blocks the calling thread and invokes `on_change(is_light)` whenever the OS theme changes.
+///
+/// Uses `RegNotifyChangeKeyValue` on Windows (zero polling) and a 2-second poll on macOS/Linux.
 pub fn watch_system_theme_blocking(on_change: impl Fn(bool)) {
     #[cfg(windows)]
     {
@@ -204,6 +225,7 @@ pub fn watch_system_theme_blocking(on_change: impl Fn(bool)) {
     }
 }
 
+/// Extracts the Win32 `HWND` from an Iced window handle, if available.
 #[cfg(windows)]
 fn hwnd(handle: &dyn window::Window) -> Option<windows_sys::Win32::Foundation::HWND> {
     use window::raw_window_handle::RawWindowHandle;
@@ -214,6 +236,7 @@ fn hwnd(handle: &dyn window::Window) -> Option<windows_sys::Win32::Foundation::H
     }
 }
 
+/// Toggles DWM cloaking (`DWMWA_CLOAK`) so a newly created window can render frames invisibly.
 #[cfg(windows)]
 fn set_cloak(hwnd: windows_sys::Win32::Foundation::HWND, cloak: bool) {
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
@@ -230,6 +253,7 @@ fn set_cloak(hwnd: windows_sys::Win32::Foundation::HWND, cloak: bool) {
     }
 }
 
+/// Updates Win32 non-client dark-mode titlebar attribute and window class background brush.
 #[cfg(windows)]
 fn apply_hwnd_theme(hwnd: windows_sys::Win32::Foundation::HWND, light: bool) {
     use windows_sys::Win32::Graphics::Dwm::{
@@ -258,6 +282,7 @@ fn apply_hwnd_theme(hwnd: windows_sys::Win32::Foundation::HWND, light: bool) {
     }
 }
 
+/// Applies the active light/dark native chrome attributes to `handle` (Windows only; no-op elsewhere).
 pub fn apply_window_theme(handle: &dyn window::Window, light: bool) {
     #[cfg(windows)]
     if let Some(hwnd) = hwnd(handle) {
@@ -270,6 +295,8 @@ pub fn apply_window_theme(handle: &dyn window::Window, light: bool) {
     }
 }
 
+/// Prepares a newly opened window by applying the active theme and cloaking it on Windows
+/// until the first rendered frames are ready.
 pub fn prepare(handle: &dyn window::Window) {
     #[cfg(windows)]
     if let Some(hwnd) = hwnd(handle) {
@@ -281,6 +308,7 @@ pub fn prepare(handle: &dyn window::Window) {
     let _ = handle;
 }
 
+/// Sets overall window opacity (`0.0..=1.0`) via OS-native layered/alpha APIs.
 pub fn set_window_opacity(handle: &dyn window::Window, opacity: f32) {
     let clamped = opacity.clamp(0.0, 1.0);
 
@@ -395,6 +423,7 @@ pub fn set_window_opacity(handle: &dyn window::Window, opacity: f32) {
     }
 }
 
+/// Prepares the frameless splash window, additionally requesting rounded DWM corners on Windows 11.
 pub fn prepare_splash(handle: &dyn window::Window) {
     prepare(handle);
 
@@ -418,6 +447,7 @@ pub fn prepare_splash(handle: &dyn window::Window) {
     }
 }
 
+/// Returns the raw platform `HWND` integer for Windows notification/focus checks, or `None` elsewhere.
 pub fn raw_hwnd(handle: &dyn window::Window) -> Option<isize> {
     #[cfg(windows)]
     {
@@ -431,6 +461,9 @@ pub fn raw_hwnd(handle: &dyn window::Window) -> Option<isize> {
     }
 }
 
+/// Returns `true` if the target window (`hwnd_raw`) is currently foreground and not minimized.
+///
+/// Defaults to `true` on non-Windows targets or when no `HWND` has been recorded yet.
 pub fn is_window_active(hwnd_raw: Option<isize>) -> bool {
     #[cfg(windows)]
     {
@@ -451,6 +484,8 @@ pub fn is_window_active(hwnd_raw: Option<isize>) -> bool {
     }
 }
 
+/// Uncloaks and shows a prepared Windows window via `SW_HIDE -> uncloak -> SW_SHOW`
+/// so DWM presents the already-rendered frame cleanly without flicker.
 #[cfg(windows)]
 pub fn reveal(handle: &dyn window::Window) {
     if let Some(hwnd) = hwnd(handle) {

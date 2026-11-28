@@ -1,3 +1,20 @@
+//! Unicode-aware substring match splitting for search-result highlighting.
+//!
+//! This module provides `split_highlight` so Corevia Client list and table
+//! views can visually highlight the matching portion of a string without
+//! slicing in the middle of multi-byte UTF-8 characters or altering the original
+//! casing of the displayed text.
+//!
+//! # Invariants
+//! - Returned slices `(prefix, matched, suffix)` are guaranteed to be valid UTF-8
+//!   sub-slices of `text` whose concatenation equals `text`.
+
+/// Splits `text` into `(prefix, matched, suffix)` around the first case-insensitive match of `query_lower`.
+///
+/// Each character in `text` is lowercased alongside its original starting byte
+/// offset so Unicode case-expansion (for example `İ` -> `i\u{307}`) still maps
+/// back to valid UTF-8 byte boundaries in `text`. Returns `(text, "", "")` if
+/// either string is empty or no match is found.
 pub fn split_highlight<'a>(text: &'a str, query_lower: &str) -> (&'a str, &'a str, &'a str) {
     if query_lower.is_empty() || text.is_empty() {
         return (text, "", "");

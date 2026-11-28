@@ -1,3 +1,11 @@
+//! Commercial quotes (proposals) management view.
+//!
+//! Displays filterable `QuoteEntry` rows with status chips (`DRAFT`, `SENT`,
+//! `ACCEPTED`, `REJECTED`, `EXPIRED`), inline workflow actions (marking drafts
+//! as sent, converting quotes to deals, or deleting quotes), and a modal form
+//! for creating new single-line quotes from existing companies, clients, and
+//! products.
+
 use crate::components::animation::{content_anim, modal_anim, restart_content_anim};
 use crate::components::controls::{
     action_button, chip, modal_dialog, page_scroll, ButtonKind,
@@ -17,6 +25,7 @@ use iced::widget::{button, column, container, row, space, text_input};
 use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
 use std::time::Instant;
 
+/// State container for the Quotes page and its quote-creation modal.
 pub struct Quotes {
     pub items: Vec<QuoteEntry>,
     pub loading: bool,
@@ -37,6 +46,8 @@ pub struct Quotes {
 }
 
 impl Quotes {
+    /// Creates a new `Quotes` state with default line-item values (`qty = "1"`,
+    /// `vat = "20"`, `discount = "0"`) and no active status filter.
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
@@ -58,14 +69,18 @@ impl Quotes {
         }
     }
 
+    /// Resets all quote list items, filters, and modal fields to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Restarts the page content fade-in animation over 260 ms.
     pub fn restart_anim(&mut self, now: Instant) {
         restart_content_anim(&mut self.content_anim, 260, now);
     }
 
+    /// Resets quote-creation inputs to defaults (`qty = "1"`, `vat = "20"`,
+    /// `discount = "0"`) and opens the create-quote modal.
     pub fn open_create(&mut self, now: Instant) {
         self.form_qty = "1".to_string();
         self.form_vat = "20".to_string();
@@ -76,11 +91,15 @@ impl Quotes {
         self.create_anim.go_mut(true, now);
     }
 
+    /// Closes the create-quote modal and animates it out.
     pub fn close_create(&mut self, now: Instant) {
         self.create_open = false;
         self.create_anim.go_mut(false, now);
     }
 
+    /// Handles `Escape` by closing the create-quote modal if it is open.
+    ///
+    /// Returns `true` when the modal was open and closed.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.create_open {
             self.close_create(now);
@@ -89,15 +108,18 @@ impl Quotes {
         false
     }
 
+    /// Returns `true` while the content or modal transition animation is running.
     pub fn is_animating(&self, now: Instant) -> bool {
         self.content_anim.is_animating(now) || self.create_anim.is_animating(now)
     }
 
+    /// Returns `true` if the create-quote modal is open or still fading out.
     pub fn has_modal(&self, now: Instant) -> bool {
         self.create_open || self.create_anim.interpolate(0.0, 1.0, now) > 0.01
     }
 }
 
+/// Maps a quote lifecycle status string to its semantic chip color.
 fn status_color(status: &str) -> Color {
     match status {
         "DRAFT" => rgb(0xa5a19d),
@@ -108,6 +130,7 @@ fn status_color(status: &str) -> Color {
     }
 }
 
+/// Renders a rounded status-filter pill button for the quotes toolbar.
 fn filter_pill<'a>(label_str: &'a str, active: bool, msg: Message, alpha: f32) -> Element<'a, Message> {
     button(
         text(label_str)
@@ -132,6 +155,7 @@ fn filter_pill<'a>(label_str: &'a str, active: bool, msg: Message, alpha: f32) -
     .into()
 }
 
+/// Renders the Quotes workspace page with status filter pills and quote rows.
 pub fn view<'a>(
     q: &'a Quotes,
     wx: f32,
@@ -337,6 +361,9 @@ pub fn view<'a>(
     at(wx, wy, ww, ph, layout)
 }
 
+/// Renders the modal dialog for creating a new quote by cycling through
+/// `companies`, `clients`, and `products` and entering quantity, VAT, discount,
+/// and notes.
 pub fn modal_view<'a>(
     q: &'a Quotes,
     companies: &'a [CompanyEntry],

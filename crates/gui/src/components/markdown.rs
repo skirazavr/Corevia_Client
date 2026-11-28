@@ -1,3 +1,11 @@
+//! Lightweight Markdown renderer for AI assistant responses and rich detail blocks.
+//!
+//! Supports headings (`#`..`###`), bold (`**...**`), italic (`*...*`), inline code
+//! (`` `...` ``), fenced code blocks (`` ``` ``), horizontal rules, blockquotes,
+//! ordered and unordered lists, GFM-style pipe tables with column alignment,
+//! collapsible `<details>`/`<summary>` sections, `[label](url)` links, and automatic
+//! clickable links for CRM identifiers (`CTU-...` invoices and `ORD-...` orders).
+
 use crate::components::controls::divider;
 use crate::components::styles::{bordered_surface_style, inset_card_style};
 use crate::theme::{faded, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
@@ -7,6 +15,8 @@ use iced::widget::{button, column, container, rich_text, row, span, text};
 use iced::{Background, Border, Color, Element, Font, Length, Padding};
 use std::collections::HashSet;
 
+/// Tokenizes a single line into styled Iced `Span` segments for bold, inline code,
+/// italic, Markdown `[label](url)` links, and auto-detected `CTU-` / `ORD-` entity links.
 fn parse_inline_spans<'a>(
     line: &str,
     size: f32,
@@ -146,6 +156,8 @@ fn parse_inline_spans<'a>(
     out
 }
 
+/// Recognizes CRM invoice (`CTU-...`) and order (`ORD-...`) tokens and converts them
+/// into internal `invoice:<id>` or `order:<id>` link targets.
 fn detect_entity_link(token: &str) -> Option<String> {
     let t = token.trim().trim_start_matches('#');
     if t.starts_with("CTU-") && t.len() >= 8 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
@@ -157,6 +169,8 @@ fn detect_entity_link(token: &str) -> Option<String> {
     None
 }
 
+/// Attempts to match a standalone (non-mid-word) entity reference starting at character
+/// index `start`, returning `(consumed_char_len, link_target)`.
 fn match_entity_token(chars: &[char], start: usize) -> Option<(usize, String)> {
     if start > 0 && chars[start - 1].is_alphanumeric() {
         return None;
@@ -177,10 +191,12 @@ fn match_entity_token(chars: &[char], start: usize) -> Option<(usize, String)> {
     Some((end - start, link))
 }
 
+/// Finds the next occurrence of a single `target` delimiter starting at `start`.
 fn find_single(chars: &[char], start: usize, target: char) -> Option<usize> {
     (start..chars.len()).find(|&idx| chars[idx] == target)
 }
 
+/// Finds the next double-character delimiter (`target`, `target`) starting at `start`.
 fn find_double(chars: &[char], start: usize, target: char) -> Option<usize> {
     let mut idx = start;
     while idx + 1 < chars.len() {
@@ -192,6 +208,7 @@ fn find_double(chars: &[char], start: usize, target: char) -> Option<usize> {
     None
 }
 
+/// Wraps `parse_inline_spans` in a word/glyph-wrapping `rich_text` element wired to `on_link`.
 fn rich_line<'a, M: Clone + 'a>(
     line: &str,
     size: f32,
@@ -206,6 +223,7 @@ fn rich_line<'a, M: Clone + 'a>(
         .into()
 }
 
+/// Parses an ordered list prefix (`1. `, `2. `, up to 3 digits) and returns `(number, remainder)`.
 fn parse_ordered_prefix(trimmed: &str) -> Option<(&str, &str)> {
     let dot = trimmed.find(". ")?;
     if dot == 0 || dot > 3 {
@@ -219,6 +237,7 @@ fn parse_ordered_prefix(trimmed: &str) -> Option<(&str, &str)> {
     }
 }
 
+/// Returns `true` if `line` is a Markdown table delimiter row containing `|`, `-`, `:`, and whitespace.
 fn is_table_separator(line: &str) -> bool {
     let t = line.trim();
     t.contains('|')
@@ -227,15 +246,18 @@ fn is_table_separator(line: &str) -> bool {
             .all(|c| c == '|' || c == '-' || c == ':' || c.is_whitespace())
 }
 
+/// Splits a pipe-delimited Markdown table row into trimmed cell strings.
 fn split_table_cells(line: &str) -> Vec<String> {
     let t = line.trim().trim_matches('|');
     t.split('|').map(|cell| cell.trim().to_string()).collect()
 }
 
+/// Strips `**` and `` ` `` markers so plain text measurements and headings render cleanly.
 fn strip_inline_markers(s: &str) -> String {
     s.replace("**", "").replace('`', "").trim().to_string()
 }
 
+/// Extracts per-column horizontal alignments (`Left`, `Center`, `Right`) from a GFM separator row.
 fn parse_column_alignments(separator_line: &str, col_count: usize) -> Vec<Horizontal> {
     let raw = split_table_cells(separator_line);
     (0..col_count)
@@ -252,6 +274,7 @@ fn parse_column_alignments(separator_line: &str, col_count: usize) -> Vec<Horizo
         .collect()
 }
 
+/// Computes proportional `FillPortion` weights (`5..=26`) per column from maximum content length.
 fn compute_column_weights(headers: &[String], body_rows: &[Vec<String>], col_count: usize) -> Vec<u16> {
     let mut weights = Vec::with_capacity(col_count);
     for col in 0..col_count {
@@ -274,6 +297,7 @@ fn compute_column_weights(headers: &[String], body_rows: &[Vec<String>], col_cou
     weights
 }
 
+/// Renders a bordered, zebra-striped GFM table with proportional columns and clickable inline links.
 fn render_table<'a, M: Clone + 'a>(
     headers: Vec<String>,
     separator_line: &str,
@@ -411,6 +435,11 @@ fn render_table<'a, M: Clone + 'a>(
         .into()
 }
 
+/// Parses and renders Markdown `content` into a vertical column of Iced elements.
+///
+/// Tracks collapsible `<details>` block state via `expanded_sections` keyed by
+/// `"{section_prefix}:{index}"`, invoking `on_toggle` when a section header is clicked
+/// and `on_link` when any inline link or entity token is activated.
 pub fn render_markdown<'a, M: Clone + 'a>(
     content: &str,
     base_color: Color,

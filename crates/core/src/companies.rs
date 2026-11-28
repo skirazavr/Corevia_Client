@@ -1,39 +1,73 @@
+//! Seller company domain models, validation/payload builders, and search/sort helpers.
+//!
+//! Represents internal seller legal entities (`CompanyEntry`) configured in Corevia CRM, along
+//! with their banking coordinates, localized search field selectors, form validation, and GraphQL
+//! `companySettings` response parsing.
+
 use serde_json::{json, Value};
 
+/// Seller legal entity and banking details configured in Corevia CRM.
 #[derive(Debug, Clone)]
 pub struct CompanyEntry {
+    /// Unique identifier of the company record.
     pub id: String,
+    /// Legal company name.
     pub name: String,
+    /// Government registration number.
     pub registration_number: String,
+    /// Tax / VAT identification number.
     pub vat_id: String,
+    /// Registered legal street address.
     pub registration_address: String,
+    /// Country of incorporation.
     pub country: String,
+    /// Contact phone number.
     pub phone: String,
+    /// Contact email address.
     pub email: String,
+    /// Authorized signatory name.
     pub signatory: String,
+    /// Servicing bank name.
     pub bank_name: String,
+    /// Bank account / IBAN number.
     pub bank_account: String,
+    /// Servicing bank address.
     pub bank_address: String,
+    /// Bank BIC / SWIFT code.
     pub bic: String,
 }
 
+/// Target field selector used to filter the companies directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompanySearchField {
+    /// Match against all searchable company and banking attributes.
     All,
+    /// Match against `name`.
     Name,
+    /// Match against `registration_address`.
     RegistrationAddress,
+    /// Match against `registration_number`.
     RegistrationNumber,
+    /// Match against `vat_id`.
     VatId,
+    /// Match against `country`.
     Country,
+    /// Match against `phone`.
     Phone,
+    /// Match against `email`.
     Email,
+    /// Match against `bank_name`.
     BankName,
+    /// Match against `bank_account`.
     BankAccount,
+    /// Match against `bank_address`.
     BankAddress,
+    /// Match against `bic`.
     Bic,
 }
 
 impl CompanySearchField {
+    /// All search field options in UI selector order.
     pub const ALL: [Self; 12] = [
         Self::All,
         Self::Name,
@@ -49,6 +83,7 @@ impl CompanySearchField {
         Self::Bic,
     ];
 
+    /// Returns the full localized label for dropdown menus.
     pub fn label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.search_by_all_fields"),
@@ -66,6 +101,7 @@ impl CompanySearchField {
         }
     }
 
+    /// Returns the compact localized label for narrow selector controls.
     pub fn short_label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.all_fields"),
@@ -84,15 +120,20 @@ impl CompanySearchField {
     }
 }
 
+/// Sort order options for the seller companies list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompanySort {
+    /// Alphabetical ascending by company name (`A -> Z`).
     NameAsc,
+    /// Alphabetical descending by company name (`Z -> A`).
     NameDesc,
 }
 
 impl CompanySort {
+    /// All supported sort options in UI order.
     pub const ALL: [Self; 2] = [Self::NameAsc, Self::NameDesc];
 
+    /// Returns the localized display label for this sort order.
     pub fn label(self) -> &'static str {
         match self {
             Self::NameAsc => crate::i18n::t("common.name_a_z"),
@@ -101,26 +142,44 @@ impl CompanySort {
     }
 }
 
+/// Mutable form state used when creating or editing a seller company.
 #[derive(Debug, Clone, Default)]
 pub struct CompanyFormInput {
+    /// Company legal name.
     pub name: String,
+    /// Registered legal address.
     pub registration_address: String,
+    /// Registration number.
     pub registration_number: String,
+    /// VAT / tax ID.
     pub vat_id: String,
+    /// Country of registration.
     pub country: String,
+    /// Contact phone number.
     pub phone: String,
+    /// Contact email address.
     pub email: String,
+    /// Authorized signatory name.
     pub signatory: String,
+    /// Servicing bank name.
     pub bank_name: String,
+    /// Bank account / IBAN.
     pub bank_account: String,
+    /// Servicing bank address.
     pub bank_address: String,
+    /// Bank BIC / SWIFT code.
     pub bic: String,
 }
 
+/// Returns `true` if `value` is non-empty and contains `query_lower` case-insensitively.
 fn contains_lower(value: &str, query_lower: &str) -> bool {
     !value.is_empty() && value.to_lowercase().contains(query_lower)
 }
 
+/// Returns `true` if `company` matches `query_lower` within the selected `field`.
+///
+/// An empty `query_lower` matches all companies. Callers are expected to pass `query_lower`
+/// already lowercased.
 pub fn company_matches(
     company: &CompanyEntry,
     query_lower: &str,
@@ -164,6 +223,9 @@ pub fn company_matches(
     }
 }
 
+/// Filters `companies` by `query_lower` and `field`, then sorts references according to `sort`.
+///
+/// Performs case-insensitive lexicographical comparison on `name`.
 pub fn filter_and_sort_companies<'a>(
     companies: &'a [CompanyEntry],
     query_lower: &str,
@@ -183,6 +245,10 @@ pub fn filter_and_sort_companies<'a>(
     list
 }
 
+/// Validates all required company fields and builds the trimmed JSON request payload.
+///
+/// Every field in `CompanyFormInput` is mandatory; returns a localized error message for the
+/// first missing field after trimming whitespace.
 pub fn build_company_payload(input: &CompanyFormInput) -> Result<Value, String> {
     let required = [
         (input.name.trim(), crate::i18n::t("companies.enter_company_name")),
@@ -221,6 +287,10 @@ pub fn build_company_payload(input: &CompanyFormInput) -> Result<Value, String> 
     }))
 }
 
+/// Translates known backend company error messages into localized UI strings.
+///
+/// Strips trailing periods and maps `"company with id ... not found"` messages to
+/// `"common.company_not_found"`, returning unrecognized messages trimmed.
 pub fn translate_company_error(message: &str) -> String {
     let text = message.trim().trim_end_matches('.');
     let lower = text.to_lowercase();
@@ -234,6 +304,7 @@ pub fn translate_company_error(message: &str) -> String {
 
 use crate::json_util::json_text;
 
+/// Parses a single company JSON object into a `CompanyEntry`.
 pub fn parse_company(item: &Value) -> CompanyEntry {
     CompanyEntry {
         id: json_text(item, "id"),
@@ -252,6 +323,9 @@ pub fn parse_company(item: &Value) -> CompanyEntry {
     }
 }
 
+/// Parses the GraphQL `companySettings` array into a `Vec<CompanyEntry>`.
+///
+/// Returns an empty vector if `data["companySettings"]` is missing or not an array.
 pub fn parse_companies(data: &Value) -> Vec<CompanyEntry> {
     data.get("companySettings")
         .and_then(Value::as_array)

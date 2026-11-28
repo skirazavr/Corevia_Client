@@ -1,3 +1,14 @@
+//! User profile, avatar management, password update, and active-session view.
+//!
+//! Renders three stacked interactive cards inside `Profile`:
+//! 1. **Avatar management** — circular image/placeholder canvas, native file
+//!    picker via `pick_avatar_file`, pending upload highlight, and delete
+//!    confirmation modal.
+//! 2. **Password rotation** — secure inputs with an animated 5-step
+//!    `StrengthBar` canvas driven by `corevia_core::security::password_strength`.
+//! 3. **Active sessions** — list of signed-in devices with per-session or
+//!    bulk revocation for non-current sessions.
+
 use crate::views::shell::Page;
 use crate::components::controls::{
     action_button, chip, confirm_modal, divider as hairline, field_caption, page_scroll, ButtonKind,
@@ -21,23 +32,35 @@ use iced::{
 use std::f32::consts::TAU;
 use std::time::Instant;
 
+/// Widget ID for the current-password input field.
 pub const CURRENT_PASSWORD_ID: &str = "profile-current-password";
+/// Widget ID for the new-password input field.
 pub const NEW_PASSWORD_ID: &str = "profile-new-password";
+/// Widget ID for the password-confirmation input field.
 pub const CONFIRM_PASSWORD_ID: &str = "profile-confirm-password";
 
+/// Identifies animated interactive buttons on the Profile page and its modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileButton {
+    /// Opens the native file dialog to select a new avatar image.
     PickAvatar,
+    /// Uploads the staged pending avatar image to the server.
     UploadAvatar,
+    /// Opens the avatar removal confirmation modal.
     DeleteAvatar,
+    /// Submits the password change form.
     ChangePassword,
+    /// Cancels the avatar removal modal.
     ModalCancel,
+    /// Confirms permanent removal of the current avatar.
     ModalConfirm,
 }
 
 impl ProfileButton {
+    /// Total number of button variants tracked in hover/press animation arrays.
     const COUNT: usize = 6;
 
+    /// Maps a button variant to its fixed index in `Profile::btn_hover` and `Profile::btn_press`.
     fn index(self) -> usize {
         match self {
             ProfileButton::PickAvatar => 0,
@@ -50,14 +73,19 @@ impl ProfileButton {
     }
 }
 
+/// Identifies the top-level profile section cards for hover animations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileCardId {
+    /// Profile photo card.
     Avatar,
+    /// Password change card.
     Password,
+    /// Active device sessions card.
     Sessions,
 }
 
 impl ProfileCardId {
+    /// Maps a card identifier to its slot in `Profile::card_hover`.
     fn index(self) -> usize {
         match self {
             ProfileCardId::Avatar => 0,
@@ -71,6 +99,11 @@ use crate::components::animation::anim_out;
 
 use crate::components::animation::anim_in_out;
 
+/// Opens an async native file dialog for JPEG/PNG images and prepares the
+/// selected bytes into a resized `PreparedAvatar`.
+///
+/// Returns `None` if the user cancels the dialog, or `Some(Err(..))` if
+/// image decoding or validation fails.
 pub async fn pick_avatar_file() -> Option<Result<PreparedAvatar, String>> {
     let file = rfd::AsyncFileDialog::new()
         .set_title("profile.choose_image")
@@ -82,6 +115,7 @@ pub async fn pick_avatar_file() -> Option<Result<PreparedAvatar, String>> {
     Some(prepare_picked_avatar(bytes))
 }
 
+/// Maps a 0–5 password strength score to its indicator color.
 fn strength_color_for(score: u8) -> Color {
     match score {
         0 | 1 => rgb(0xfb7185),
@@ -92,6 +126,8 @@ fn strength_color_for(score: u8) -> Color {
     }
 }
 
+/// State container for the Profile page, covering avatar staging, password
+/// rotation, active sessions, and card/button hover animations.
 pub struct Profile {
     pub username: String,
     pub avatar: Option<image::Handle>,
@@ -129,6 +165,7 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// Creates a fresh `Profile` state with empty credentials and reset animations.
     pub fn new() -> Self {
         Self {
             username: String::new(),
@@ -167,6 +204,8 @@ impl Profile {
         }
     }
 
+    /// Initializes profile state when entering an authenticated session for
+    /// `username`, clearing any stale passwords, sessions, and animations.
     pub fn enter(&mut self, username: String, has_avatar: bool) {
         self.username = username;
         self.avatar = None;
@@ -200,6 +239,7 @@ impl Profile {
         self.btn_press = std::array::from_fn(|_| anim_in_out(false, 120));
     }
 
+    /// Clears sensitive password fields and closes the avatar deletion modal.
     pub fn clear_sensitive(&mut self) {
         self.current_password.clear();
         self.new_password.clear();
@@ -208,10 +248,13 @@ impl Profile {
         self.confirm_anim = anim_out(false, 220);
     }
 
+    /// Returns `true` when a newly picked avatar is staged for upload.
     pub fn avatar_pending(&self) -> bool {
         self.pending_avatar.is_some()
     }
 
+    /// Updates the displayed avatar from decoded RGBA pixels fetched from the
+    /// server, or clears the avatar state if `rgba` is `None`.
     pub fn set_loaded_avatar(&mut self, rgba: Option<Vec<u8>>, now: Instant) {
         match rgba {
             Some(pixels) => {
@@ -228,6 +271,8 @@ impl Profile {
         }
     }
 
+    /// Stages a locally picked `PreparedAvatar` for preview and activates the
+    /// accent border animation until uploaded or cleared.
     pub fn set_picked_avatar(&mut self, picked: PreparedAvatar, now: Instant) {
         self.pending_avatar = Some(picked.pending);
         self.avatar = Some(image::Handle::from_rgba(
@@ -240,6 +285,8 @@ impl Profile {
         self.pending_border_anim.go_mut(true, now);
     }
 
+    /// Finalizes a successful avatar upload, clearing the pending payload and
+    /// displaying a localized confirmation message.
     pub fn set_avatar_uploaded(&mut self, now: Instant) {
         self.avatar_busy = false;
         self.pending_avatar = None;
@@ -249,6 +296,7 @@ impl Profile {
         self.pending_border_anim.go_mut(false, now);
     }
 
+    /// Removes the active and pending avatar handles and resets `has_avatar`.
     pub fn clear_avatar(&mut self, now: Instant) {
         self.pending_avatar = None;
         self.avatar = None;
@@ -257,12 +305,15 @@ impl Profile {
         self.pending_border_anim.go_mut(false, now);
     }
 
+    /// Records an avatar operation failure message and clears `avatar_busy`.
     pub fn set_avatar_error(&mut self, message: impl Into<String>) {
         self.avatar_busy = false;
         self.avatar_success = false;
         self.avatar_message = message.into();
     }
 
+    /// Updates `new_password`, clears previous feedback, and smoothly animates
+    /// the strength meter to the newly computed score.
     pub fn set_new_password(&mut self, value: String, now: Instant) {
         self.new_password = value;
         self.password_message.clear();
@@ -270,6 +321,8 @@ impl Profile {
         self.animate_strength(next, now);
     }
 
+    /// Clears all password inputs after a successful password change and
+    /// animates the strength bar back to zero.
     pub fn reset_passwords_success(&mut self, now: Instant) {
         self.password_busy = false;
         self.current_password.clear();
@@ -280,12 +333,15 @@ impl Profile {
         self.password_message = crate::i18n::t("profile.password_updated").to_string();
     }
 
+    /// Records a password-change error message and clears `password_busy`.
     pub fn set_password_error(&mut self, message: impl Into<String>) {
         self.password_busy = false;
         self.password_success = false;
         self.password_message = message.into();
     }
 
+    /// Transitions the strength-bar fraction and tint from their current
+    /// interpolated values to the target score `next`.
     fn animate_strength(&mut self, next: u8, now: Instant) {
         if next == self.password_strength {
             return;
@@ -302,6 +358,8 @@ impl Profile {
         self.strength_anim.go_mut(true, now);
     }
 
+    /// Opens or closes the avatar deletion confirmation modal, resetting modal
+    /// button hover/press states when closing.
     pub fn set_confirm_delete(&mut self, open: bool, now: Instant) {
         self.confirm_delete = open;
         self.confirm_anim.go_mut(open, now);
@@ -314,10 +372,12 @@ impl Profile {
         }
     }
 
+    /// Updates the hover animation for `card`.
     pub fn set_card_hover(&mut self, card: ProfileCardId, hovered: bool, now: Instant) {
         self.card_hover[card.index()].go_mut(hovered, now);
     }
 
+    /// Updates the hover animation for `btn`, clearing its press state on exit.
     pub fn set_button_hover(&mut self, btn: ProfileButton, hovered: bool, now: Instant) {
         self.btn_hover[btn.index()].go_mut(hovered, now);
 
@@ -326,14 +386,18 @@ impl Profile {
         }
     }
 
+    /// Updates the press animation for `btn`.
     pub fn set_button_press(&mut self, btn: ProfileButton, pressed: bool, now: Instant) {
         self.btn_press[btn.index()].go_mut(pressed, now);
     }
 
+    /// Returns `true` if the avatar deletion modal is open or fading out.
     pub fn modal_visible(&self, now: Instant) -> bool {
         self.confirm_delete || self.confirm_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
+    /// Returns `true` while any profile card, button, border, strength, or
+    /// confirmation modal animation is running.
     pub fn animating(&self, now: Instant) -> bool {
         self.confirm_anim.is_animating(now)
             || self.pending_border_anim.is_animating(now)
@@ -424,6 +488,8 @@ fn app_button<'a>(
     }
 }
 
+/// Canvas program drawing the circular avatar ring and, when no photo is
+/// loaded, a clipped head-and-shoulders silhouette placeholder.
 struct AvatarCanvas {
     show_placeholder: bool,
     border_color: Color,
@@ -502,6 +568,7 @@ impl canvas::Program<Message> for AvatarCanvas {
     }
 }
 
+/// Canvas program rendering the rounded pill password-strength progress bar.
 struct StrengthBar {
     fraction: f32,
     color: Color,
@@ -621,6 +688,8 @@ fn profile_field<'a>(
     column(items).width(Length::Fill).into()
 }
 
+/// Renders the Profile workspace page (avatar photo controls, password change
+/// form with strength meter, and active session list).
 pub fn view<'a>(
     p: &'a Profile,
     wx: f32,
@@ -1121,6 +1190,8 @@ pub fn view<'a>(
     at(wx, wy, ww, ph, page_content)
 }
 
+/// Renders the confirmation modal before permanently deleting the user's
+/// profile photo.
 pub fn modal_view(
     p: &Profile,
     size: Size,

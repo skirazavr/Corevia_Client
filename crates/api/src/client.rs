@@ -1,3 +1,13 @@
+//! Core HTTP/GraphQL client, session cookie management, CSRF handling, and
+//! connection health broadcasting for `corevia-api`.
+//!
+//! `ApiClient` wraps a `reqwest::Client` backed by an in-memory `reqwest::cookie::Jar`
+//! inside `Arc<RwLock<_>>` so that `drop_cookies` can atomically swap in a clean
+//! client/jar on logout or `401 Unauthorized` without breaking existing clones.
+//! All mutating REST requests and GraphQL calls automatically fetch a fresh CSRF
+//! header from `/api/auth/csrf` and route HTTP errors through `describe_http_error`
+//! and `SessionEvent` broadcasts.
+
 use anyhow::{anyhow, Result};
 use reqwest::cookie::{CookieStore, Jar};
 use reqwest::header::{HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE};
@@ -8,17 +18,23 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
+/// Connectivity and authentication lifecycle events emitted by `ApiClient`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionEvent {
+    /// Server returned `401 Unauthorized`; local cookies have already been cleared.
     Expired,
+    /// Request failed due to a connection error or timeout.
     Unreachable,
 }
 
+/// Async receiver for `SessionEvent` notifications emitted by an `ApiClient`.
 pub struct SessionSubscription {
     rx: broadcast::Receiver<SessionEvent>,
 }
 
 impl SessionSubscription {
+    /// Waits for the next `SessionEvent`, skipping lagged messages if the
+    /// subscriber fell behind and returning `None` once all senders drop.
     pub async fn recv(&mut self) -> Option<SessionEvent> {
         loop {
             match self.rx.recv().await {
@@ -30,6 +46,11 @@ impl SessionSubscription {
     }
 }
 
+/// Cloneable HTTP and GraphQL client for the Corevia backend.
+///
+/// Shares cookie storage, a `reqwest::Client`, and a `tokio::sync::broadcast`
+/// channel across clones so any module method (`auth`, `clients`, `chat`, etc.)
+/// operates on the same authenticated session.
 #[derive(Clone)]
 pub struct ApiClient {
     pub(crate) client: Arc<RwLock<Client>>,
@@ -38,6 +59,7 @@ pub struct ApiClient {
     events: broadcast::Sender<SessionEvent>,
 }
 
+/// JSON payload returned by `GET /api/auth/csrf`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CsrfResponse {
@@ -45,6 +67,11 @@ pub(crate) struct CsrfResponse {
     pub(crate) token: String,
 }
 
+/// Resolves the default backend base URL.
+///
+/// Checks the runtime `COREVIA_API_URL` environment variable first, then the
+/// compile-time `COREVIA_API_URL` variable, falling back to
+/// `"http://localhost:8080"`.
 pub fn default_base_url() -> String {
     std::env::var("COREVIA_API_URL")
         .ok()
@@ -52,6 +79,12 @@ pub fn default_base_url() -> String {
         .unwrap_or_else(|| "http://localhost:8080".to_string())
 }
 
+/// Maps an HTTP error status code and response body into a localized `anyhow::Error`.
+///
+/// Attempts to extract a non-empty `"detail"`, `"message"`, or `"error"` field
+/// from JSON `body`, translating known password error messages to i18n keys.
+/// Otherwise falls back to a localized message based on common HTTP status codes
+/// (`400`, `401`, `403`, `404`, `413`, `429`, or generic).
 pub(crate) fn describe_http_error(status: u16, body: &str) -> anyhow::Error {
     let server_message = serde_json::from_str::<Value>(body)
         .ok()
@@ -86,6 +119,8 @@ pub(crate) fn describe_http_error(status: u16, body: &str) -> anyhow::Error {
 }
 
 impl ApiClient {
+    /// Builds a fresh `reqwest::Client` paired with an empty cookie `Jar`,
+    /// configured with a 5-second connect timeout and a 30-second request timeout.
     pub(crate) fn build_client_with_jar() -> Result<(Client, Arc<Jar>)> {
         let jar = Arc::new(Jar::default());
         let client = Client::builder()
@@ -96,6 +131,7 @@ impl ApiClient {
         Ok((client, jar))
     }
 
+    /// Returns a cloned handle to the current inner `reqwest::Client`.
     pub(crate) fn client(&self) -> Result<Client> {
         self.client
             .read()
@@ -103,6 +139,8 @@ impl ApiClient {
             .map_err(|_| anyhow!("{}", corevia_core::i18n::t("client.failed_to_initialize_http_client")))
     }
 
+    /// Creates a new `ApiClient` targeting `base_url` (trailing slashes stripped)
+    /// with an empty cookie jar and a capacity-16 `SessionEvent` broadcast channel.
     pub fn new(base_url: impl Into<String>) -> Result<Self> {
         let (client, jar) = Self::build_client_with_jar()?;
         let (events, _) = broadcast::channel(16);
@@ -115,16 +153,23 @@ impl ApiClient {
         })
     }
 
+    /// Subscribes to `SessionEvent` broadcasts (`Expired`, `Unreachable`).
     pub fn subscribe_session(&self) -> SessionSubscription {
         SessionSubscription {
             rx: self.events.subscribe(),
         }
     }
 
+    /// Returns the normalized backend base URL without a trailing slash.
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
 
+    /// Queries `GET /api/version` to check reachability and read the server version string.
+    ///
+    /// Trims whitespace and surrounding quotes from the response body, returning
+    /// an error if the server is unavailable, returns a non-2xx status, or yields
+    /// an empty string.
     pub async fn server_version(&self) -> Result<String> {
         let client = self.client()?;
         let response = client
@@ -147,10 +192,14 @@ impl ApiClient {
         Ok(body)
     }
 
+    /// Broadcasts a `SessionEvent` to active subscribers, ignoring send errors
+    /// when no receivers are listening.
     fn notify(&self, event: SessionEvent) {
         let _ = self.events.send(event);
     }
 
+    /// Replaces the internal HTTP client and cookie jar with fresh instances,
+    /// discarding all stored session cookies.
     pub(crate) fn drop_cookies(&self) {
         if let Ok((new_client, new_jar)) = Self::build_client_with_jar() {
             if let Ok(mut current) = self.client.write() {
@@ -162,6 +211,8 @@ impl ApiClient {
         }
     }
 
+    /// Reads the `Cookie` header value stored for `{base_url}/ws` from the jar,
+    /// used to authenticate WebSocket upgrade handshakes.
     pub(crate) fn cookie_header_for_base(&self) -> Option<String> {
         let jar = self.cookies.read().ok()?.clone();
         let url = Url::parse(&format!("{}/ws", self.base_url)).ok()?;
@@ -169,6 +220,13 @@ impl ApiClient {
         header.to_str().ok().map(str::to_string)
     }
 
+    /// Executes a `RequestBuilder` and centralizes session/connectivity side effects.
+    ///
+    /// - On `401 Unauthorized`, clears cookies via `Self::drop_cookies` and
+    ///   broadcasts `SessionEvent::Expired`.
+    /// - On `5xx`, logs the server error URL and status code.
+    /// - On connect/timeout failures, broadcasts `SessionEvent::Unreachable` and
+    ///   returns a localized unavailability error.
     pub(crate) async fn dispatch(&self, request: RequestBuilder) -> Result<Response> {
         match request.send().await {
             Ok(response) => {
@@ -198,6 +256,8 @@ impl ApiClient {
         }
     }
 
+    /// Fetches a CSRF header name and token from `GET /api/auth/csrf`, validating
+    /// the status code, JSON content type, and non-empty fields.
     pub(crate) async fn get_csrf_token(&self) -> Result<CsrfResponse> {
         let client = self.client()?;
         let response = self
@@ -231,6 +291,7 @@ impl ApiClient {
         Ok(csrf)
     }
 
+    /// Fetches and converts the CSRF token pair into typed `reqwest::header` values.
     pub(crate) async fn csrf_header(&self) -> Result<(HeaderName, HeaderValue)> {
         let csrf = self.get_csrf_token().await?;
         let header_name = HeaderName::from_bytes(csrf.header_name.as_bytes())?;
@@ -238,6 +299,10 @@ impl ApiClient {
         Ok((header_name, header_value))
     }
 
+    /// Sends an authenticated JSON request with a fresh CSRF header to `path`.
+    ///
+    /// Non-2xx responses are mapped through `describe_http_error`; empty
+    /// response bodies return `Value::Null` rather than failing JSON parsing.
     pub(crate) async fn send_authenticated(
         &self,
         method: Method,
@@ -275,6 +340,10 @@ impl ApiClient {
         Ok(serde_json::from_str(&response_body)?)
     }
 
+    /// Executes a CSRF-protected GraphQL request against `POST /graphql`.
+    ///
+    /// Inspects HTTP status first, then checks the GraphQL `"errors"` array and
+    /// joins error messages with `"; "` if present, returning the `"data"` field.
     pub(crate) async fn graphql(&self, query: &str, variables: Value) -> Result<Value> {
         let (header_name, header_value) = self.csrf_header().await?;
         let client = self.client()?;
@@ -315,6 +384,8 @@ impl ApiClient {
             .ok_or_else(|| anyhow!("{}", corevia_core::i18n::t("core.graphql_returned_no_data")))
     }
 
+    /// Performs a `GET` request to `path` and deserializes the JSON body,
+    /// translating non-2xx responses via `describe_http_error`.
     pub(crate) async fn get_json(&self, path: &str) -> Result<Value> {
         let client = self.client()?;
 
@@ -336,6 +407,8 @@ impl ApiClient {
         Ok(response.json().await?)
     }
 
+    /// Sends a CSRF-protected `POST` request to `path` and returns the raw HTTP
+    /// status code alongside the parsed JSON body (or `Value::Null` if invalid/empty).
     pub(crate) async fn post_for_status(&self, path: &str) -> Result<(u16, Value)> {
         let (header_name, header_value) = self.csrf_header().await?;
         let client = self.client()?;

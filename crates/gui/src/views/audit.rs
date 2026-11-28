@@ -1,3 +1,10 @@
+//! Financial and entity audit log view (`Page::Audit`).
+//!
+//! Displays a filterable, searchable feed of backend audit events (`AuditEntry`)
+//! with entity-type pill filters, localized action/entity chips, old-to-new value
+//! diffs, and Excel export triggers. Caps rendered cards at 150 items per pass to
+//! keep Iced layout responsive on large logs.
+
 use crate::components::animation::content_anim;
 use crate::components::controls::{
     action_button, chip, divider, page_scroll, search_box, ButtonKind,
@@ -25,16 +32,24 @@ const ENTITY_FILTERS: &[(&str, &str)] = &[
     ("USER", "common.users"),
 ];
 
+/// State for the audit log view, holding loaded audit entries, active filters,
+/// and the page fade-in animation.
 pub struct Audit {
+    /// Chronological audit entries fetched from the backend.
     pub items: Vec<AuditEntry>,
+    /// Whether an audit refresh request is currently in flight.
     pub loading: bool,
+    /// Non-empty when the last audit fetch failed.
     pub error: String,
+    /// Active entity-type filter code (`""` means all entities).
     pub entity_filter: String,
+    /// Current case-insensitive search substring across actor, action, entity, and diffs.
     pub search_text: String,
     content_anim: Animation<bool>,
 }
 
 impl Audit {
+    /// Creates an empty `Audit` view state with no active filters.
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
@@ -46,26 +61,31 @@ impl Audit {
         }
     }
 
+    /// Resets the audit view back to its initial state (used on logout).
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Stores newly fetched audit entries, clears any previous error, and ends loading.
     pub fn apply_loaded(&mut self, items: Vec<AuditEntry>) {
         self.items = items;
         self.loading = false;
         self.error.clear();
     }
 
+    /// Records a fetch error and clears the loading indicator.
     pub fn apply_error(&mut self, error: String) {
         self.loading = false;
         self.error = error;
     }
 
+    /// Returns `true` while the view's entrance animation is still transitioning.
     pub fn animating(&self, now: Instant) -> bool {
         self.content_anim.is_animating(now)
     }
 }
 
+/// Formats an ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SS...`) into `DD.MM.YYYY · HH:MM:SS`.
 fn format_timestamp(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.len() >= 19 {
@@ -79,6 +99,7 @@ fn format_timestamp(raw: &str) -> String {
     trimmed.to_string()
 }
 
+/// Maps an audit entity type (`PAYMENT`, `INVOICE`, `ORDER`, `USER`) to its badge accent color.
 fn entity_accent(entity: &str) -> Color {
     match entity.trim().to_ascii_uppercase().as_str() {
         "PAYMENT" => rgb(0x8faf9a),
@@ -89,6 +110,7 @@ fn entity_accent(entity: &str) -> Color {
     }
 }
 
+/// Renders an entity-type filter pill that dispatches `Message::AuditFilterChanged`.
 fn filter_pill<'a>(
     value: &'a str,
     title: &'a str,
@@ -144,6 +166,8 @@ fn filter_pill<'a>(
     .into()
 }
 
+/// Renders a single audit entry card with entity chip, localized action, actor,
+/// formatted timestamp, and optional `old_value -> new_value` diff block.
 fn audit_card<'a>(entry: &'a AuditEntry, alpha: f32) -> Element<'a, Message> {
     let accent = entity_accent(&entry.entity_type);
     let entity_ru = localize_audit_entity(&entry.entity_type);
@@ -204,6 +228,8 @@ fn audit_card<'a>(entry: &'a AuditEntry, alpha: f32) -> Element<'a, Message> {
         .into()
 }
 
+/// Renders the audit log page with entity filter pills, live search box, Excel
+/// export, and a capped feed of up to 150 matching `AuditEntry` cards.
 pub fn view<'a>(
     a: &'a Audit,
     wx: f32,

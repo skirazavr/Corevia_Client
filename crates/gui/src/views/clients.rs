@@ -1,3 +1,11 @@
+//! Clients directory view (`Page::Clients`) and client/agreement modals.
+//!
+//! Renders a paginated, searchable, and sortable grid of client records
+//! (`ClientEntry`) with Excel export and CSV/XLSX import actions, plus modal
+//! dialogs for creating clients, inspecting/editing client profiles (including
+//! advance balance, agreements, and order history), drafting new agreements with
+//! an inline date-picker calendar, and confirming client deletion.
+
 use crate::views::shell::Page;
 use crate::components::controls::{
     action_button, anchored_popup, page_scroll, chip, confirm_modal, divider, dropdown_menu,
@@ -22,6 +30,7 @@ use std::time::Instant;
 
 const PAGE_SIZE: usize = 12;
 
+/// Identifies a field in the client create or edit modal form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClientFieldId {
     Name,
@@ -34,6 +43,7 @@ pub enum ClientFieldId {
     Signatory,
 }
 
+/// Identifies a field in the client agreement creation modal form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgreementFieldId {
     AgreementNumber,
@@ -52,59 +62,103 @@ pub enum AgreementFieldId {
 
 use crate::components::animation::modal_anim;
 
+/// State for the clients directory view, memoized filter cache, and all
+/// client-related modal dialogs (create, detail/edit, agreement builder, delete).
 pub struct Clients {
+    /// Complete list of clients fetched from the backend.
     pub items: Vec<ClientEntry>,
+    /// Whether the clients directory is currently loading.
     pub loading: bool,
+    /// Error message from the most recent failed load.
     pub error_message: String,
+    /// Current search query string.
     pub search_text: String,
+    /// Target field for `Self::search_text`.
     pub search_field: ClientSearchField,
+    /// Active sort order for the client grid.
     pub sort: ClientSort,
+    /// Whether the search-field dropdown is open.
     pub field_dropdown_open: bool,
+    /// Whether the sort-order dropdown is open.
     pub sort_dropdown_open: bool,
+    /// Zero-based page index into the paginated grid.
     pub page: usize,
 
+    /// Whether the create-client modal is open.
     pub create_open: bool,
     create_anim: Animation<bool>,
+    /// Whether a create-client request is in flight.
     pub create_busy: bool,
+    /// Validation or server error shown in the create-client modal.
     pub create_error: String,
+    /// Draft fields for creating a new client.
     pub create_form: ClientFormInput,
 
+    /// Whether the client detail/edit modal is open.
     pub detail_open: bool,
     detail_anim: Animation<bool>,
+    /// Client currently inspected in the detail modal.
     pub selected: Option<ClientEntry>,
+    /// Whether the detail modal is currently in inline edit mode.
     pub editing: bool,
+    /// Whether a client update request is in flight.
     pub edit_busy: bool,
+    /// Validation or server error shown when editing a client.
     pub edit_error: String,
+    /// Draft fields for editing `Self::selected`.
     pub edit_form: ClientFormInput,
 
+    /// Whether the client's advance balance is loading.
     pub advance_loading: bool,
+    /// Client's pre-paid advance balance in EUR, when loaded.
     pub advance_amount: Option<f64>,
+    /// Whether fetching the advance balance failed.
     pub advance_error: bool,
 
+    /// Whether the client's agreements list is loading.
     pub agreements_loading: bool,
+    /// Agreements associated with `Self::selected`.
     pub agreements: Vec<ClientAgreementEntry>,
+    /// Whether loading agreements failed.
     pub agreements_error: bool,
 
+    /// Whether the client's order history is loading.
     pub orders_loading: bool,
+    /// Orders associated with `Self::selected`.
     pub orders: Vec<ClientOrderEntry>,
+    /// Whether loading orders failed.
     pub orders_error: bool,
 
+    /// Whether the delete-confirmation modal is open.
     pub delete_open: bool,
     delete_anim: Animation<bool>,
+    /// Whether a client deletion request is in flight.
     pub delete_busy: bool,
 
+    /// Whether the create-agreement modal is open.
     pub agreement_open: bool,
     agreement_anim: Animation<bool>,
+    /// Whether submitting the agreement form is in flight.
     pub agreement_busy: bool,
+    /// Validation or server error shown in the agreement modal.
     pub agreement_error: String,
+    /// Draft agreement fields (seller company, customer, terms, signatories).
     pub agreement_form: AgreementFormInput,
+    /// Available seller companies for populating contractor details.
     pub agreement_companies: Vec<CompanyEntry>,
+    /// Whether seller companies are still loading for the agreement picker.
     pub agreement_companies_loading: bool,
+    /// Whether loading seller companies failed.
     pub agreement_companies_error: bool,
+    /// Whether the seller company dropdown inside the agreement modal is open.
     pub agreement_company_dropdown_open: bool,
+    /// Whether the agreement-date calendar popup is open.
     pub agreement_cal_open: bool,
+    /// Active year shown in the agreement-date calendar.
     pub cal_year: i32,
+    /// Active month (1-12) shown in the agreement-date calendar.
     pub cal_month: u32,
+    /// Selected day of month in the agreement-date calendar (0 if none).
     pub cal_day: u32,
 
     content_anim: Animation<bool>,
@@ -112,6 +166,7 @@ pub struct Clients {
     filter_cache: std::cell::RefCell<ClientFilterCache>,
 }
 
+/// Memoized indices into `Clients::items` for a `(version, search, field, sort)` key.
 struct ClientFilterCache {
     version: u64,
     search: String,
@@ -135,6 +190,7 @@ impl Default for ClientFilterCache {
 }
 
 impl Clients {
+    /// Creates an empty `Clients` state with calendar initialized to the current month.
     pub fn new() -> Self {
         let (year, month) = current_year_month();
         Self {
@@ -198,6 +254,7 @@ impl Clients {
         }
     }
 
+    /// Closes directory dropdowns, resets the draft form, and opens the create-client modal.
     pub fn open_create(&mut self, now: Instant) {
         self.field_dropdown_open = false;
         self.sort_dropdown_open = false;
@@ -208,6 +265,8 @@ impl Clients {
         self.create_anim.go_mut(true, now);
     }
 
+    /// Selects `client`, resets advance/agreements/orders loading states, and opens
+    /// the detail modal.
     pub fn open_detail(&mut self, client: ClientEntry, now: Instant) {
         self.field_dropdown_open = false;
         self.sort_dropdown_open = false;
@@ -232,6 +291,7 @@ impl Clients {
         self.detail_anim.go_mut(true, now);
     }
 
+    /// Closes the detail modal along with any nested delete or agreement sub-modals.
     pub fn close_detail(&mut self, now: Instant) {
         self.detail_open = false;
         self.delete_open = false;
@@ -245,6 +305,7 @@ impl Clients {
         self.agreement_anim.go_mut(false, now);
     }
 
+    /// Populates `Self::edit_form` from `Self::selected` and enables inline editing.
     pub fn start_edit(&mut self) {
         let Some(c) = self.selected.as_ref() else {
             return;
@@ -264,6 +325,7 @@ impl Clients {
         self.editing = true;
     }
 
+    /// Updates a single client field in `form`, truncating to backend character limits.
     pub fn set_client_field(form: &mut ClientFormInput, field: ClientFieldId, value: String) {
         let take = |n: usize| value.chars().take(n).collect::<String>();
         match field {
@@ -278,6 +340,8 @@ impl Clients {
         }
     }
 
+    /// Opens the agreement-creation modal pre-filled with the selected client's legal
+    /// details and today's ISO date.
     pub fn open_agreement(&mut self, now: Instant) {
         let Some(client) = self.selected.as_ref() else {
             return;
@@ -315,6 +379,7 @@ impl Clients {
         self.agreement_anim.go_mut(true, now);
     }
 
+    /// Closes the agreement-creation modal and any open picker popups inside it.
     pub fn close_agreement(&mut self, now: Instant) {
         self.agreement_open = false;
         self.agreement_company_dropdown_open = false;
@@ -323,6 +388,8 @@ impl Clients {
         self.agreement_anim.go_mut(false, now);
     }
 
+    /// Fills contractor fields in `Self::agreement_form` from the chosen seller
+    /// company ID, or clears them if `company_id` is not found.
     pub fn select_agreement_company(&mut self, company_id: &str) {
         self.agreement_company_dropdown_open = false;
         self.agreement_error.clear();
@@ -350,6 +417,8 @@ impl Clients {
         }
     }
 
+    /// Updates a single field in `Self::agreement_form`, truncating to backend limits
+    /// and clearing any previous submission error.
     pub fn set_agreement_field(&mut self, field: AgreementFieldId, value: String) {
         let take = |n: usize| value.chars().take(n).collect::<String>();
         match field {
@@ -385,6 +454,8 @@ impl Clients {
         self.agreement_error.clear();
     }
 
+    /// Toggles the inline date-picker calendar popup, syncing it to the current
+    /// `agreement_date` or the current month if unparseable.
     pub fn toggle_agreement_calendar(&mut self) {
         if self.agreement_cal_open {
             self.agreement_cal_open = false;
@@ -404,6 +475,8 @@ impl Clients {
         self.agreement_cal_open = true;
     }
 
+    /// Formats the picked calendar `day` as `YYYY-MM-DD`, closes the calendar popup,
+    /// and clears any agreement error.
     pub fn cal_pick_day(&mut self, day: u32) {
         self.cal_day = day;
         self.agreement_form.agreement_date =
@@ -412,6 +485,7 @@ impl Clients {
         self.agreement_error.clear();
     }
 
+    /// Closes open modals or dropdowns on `Escape` in inner-to-outer order.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.delete_open {
             self.close_delete(now);
@@ -442,6 +516,7 @@ impl Clients {
         false
     }
 
+    /// Returns `true` if any of the create, detail, delete, or agreement modals is visible.
     pub fn modal_visible(&self, now: Instant) -> bool {
         crate::components::animation::any_modal_visible(
             &[
@@ -454,6 +529,7 @@ impl Clients {
         )
     }
 
+    /// Returns `true` while content or modal animations are active.
     pub fn animating(&self, now: Instant) -> bool {
         crate::components::animation::any_animating(
             &[
@@ -477,6 +553,7 @@ crate::components::calendar::impl_calendar_nav!(Clients);
 
 use crate::components::crud_modal::kv_line;
 
+/// Renders a clickable client directory card with country chip and search-highlighted metadata.
 fn client_card<'a>(
     client: &'a ClientEntry,
     query_lower: &str,
@@ -576,6 +653,8 @@ fn client_card<'a>(
     )
 }
 
+/// Renders the clients directory page with Excel export, CSV/XLSX import,
+/// search/field/sort toolbar, memoized filtering, and paginated card grid.
 #[allow(clippy::too_many_arguments)]
 pub fn view<'a>(
     c: &'a Clients,
@@ -836,6 +915,7 @@ pub fn view<'a>(
 
 use crate::components::crud_modal::detail_field;
 
+/// Renders the shared client input fields used by both the create and edit modals.
 fn client_form_fields<'a>(
     form: &'a ClientFormInput,
     make_msg: fn(ClientFieldId, String) -> Message,
@@ -921,6 +1001,7 @@ fn client_form_fields<'a>(
     .into()
 }
 
+/// Maps a client order status (`COMPLETED`, `CANCELLED`, `INVOICED`, `CONFIRMED`) to a chip color.
 fn order_status_color(status: &str) -> Color {
     match status {
         "COMPLETED" => rgb(0x8faf9a),
@@ -931,6 +1012,7 @@ fn order_status_color(status: &str) -> Color {
     }
 }
 
+/// Renders an inset summary card for an agreement linked to the inspected client.
 fn agreement_item_card<'a>(
     agreement: &'a ClientAgreementEntry,
     alpha: f32,
@@ -985,6 +1067,7 @@ fn agreement_item_card<'a>(
         .into()
 }
 
+/// Renders an inset summary card for a deal belonging to the inspected client.
 fn order_item_card(order: &ClientOrderEntry, alpha: f32) -> Element<'_, Message> {
     let number = if order.order_number.trim().is_empty() {
         "—"
@@ -1026,6 +1109,7 @@ fn order_item_card(order: &ClientOrderEntry, alpha: f32) -> Element<'_, Message>
     .into()
 }
 
+/// Renders the inline month-grid calendar popup for picking an agreement date.
 fn agreement_calendar(c: &Clients, alpha: f32) -> Element<'_, Message> {
     crate::components::calendar::calendar_grid(
         c.cal_year,
@@ -1038,6 +1122,7 @@ fn agreement_calendar(c: &Clients, alpha: f32) -> Element<'_, Message> {
     )
 }
 
+/// Renders the create-client modal dialog.
 fn create_modal(
     c: &Clients,
     size: Size,
@@ -1098,6 +1183,8 @@ fn create_modal(
     )
 }
 
+/// Renders the client detail modal with profile fields, advance balance, 360 timeline
+/// and favorite buttons, related agreements/orders lists, and inline edit mode.
 fn detail_modal<'a>(
     c: &'a Clients,
     can_edit: bool,
@@ -1342,6 +1429,8 @@ fn detail_modal<'a>(
     )
 }
 
+/// Renders the create-agreement modal with seller company picker, date calendar popup,
+/// and contractor/customer counterparty fields.
 fn agreement_modal<'a>(
     c: &'a Clients,
     size: Size,
@@ -1606,6 +1695,7 @@ fn agreement_modal<'a>(
     )
 }
 
+/// Renders the permanent client-deletion confirmation modal.
 fn delete_modal(
     c: &Clients,
     size: Size,
@@ -1639,6 +1729,7 @@ fn delete_modal(
     )
 }
 
+/// Composes all visible client modal layers (create, detail/edit, agreement, delete).
 pub fn modal_view<'a>(
     c: &'a Clients,
     can_edit: bool,

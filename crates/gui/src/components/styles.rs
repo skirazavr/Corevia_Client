@@ -1,7 +1,14 @@
+//! Reusable Iced style closures and surface helpers for cards, inputs, and dropdowns.
+//!
+//! Centralizes consistent borders, focus/hover color transitions, and theme-aware
+//! surface backgrounds across Corevia Client forms and lists.
+
 use crate::theme::{faded, is_light, mix, rgb, rgba};
 use iced::widget::{button, container, mouse_area, text_input};
 use iced::{Background, Border, Color, Element, Length};
 
+/// Builds a `container::Style` closure with a `1.0 px` border, rounded corners (`radius`),
+/// and `bg` / `border` colors scaled by `alpha`.
 pub fn bordered_surface_style(
     bg: Color,
     border: Color,
@@ -19,14 +26,18 @@ pub fn bordered_surface_style(
     }
 }
 
+/// Returns the primary outer card surface style (`12.0 px` radius) used for page panels.
 pub fn surface_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style {
     bordered_surface_style(rgb(0x1b1d20), rgba(0xffffff20), 12.0, alpha)
 }
 
+/// Returns a slightly elevated inset card style (`10.0 px` radius) for nested blocks and code.
 pub fn inset_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style {
     bordered_surface_style(rgb(0x212428), rgba(0xffffff16), 10.0, alpha)
 }
 
+/// Wraps `content` in a bordered card whose background and border interpolate with `hover_t`
+/// and emits `on_enter` / `on_exit` pointer events via `mouse_area`.
 pub fn hover_surface_card<'a, M: Clone + 'a>(
     content: Element<'a, M>,
     padding: f32,
@@ -49,6 +60,8 @@ pub fn hover_surface_card<'a, M: Clone + 'a>(
         .into()
 }
 
+/// Computes a form-control `Border` using the primary accent when `active`,
+/// `hover_color` when `hovered`, or `idle_color` otherwise.
 pub fn field_border(
     active: bool,
     hovered: bool,
@@ -74,6 +87,7 @@ pub fn field_border(
     }
 }
 
+/// Standard `text_input` style for modal and page form fields, handling focus and hover states.
 pub fn form_input_style(
     alpha: f32,
 ) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style {
@@ -111,6 +125,7 @@ pub fn form_input_style(
     }
 }
 
+/// Compact borderless-when-idle `text_input` style for inline numeric steppers (e.g., scheduler times).
 pub fn inline_stepper_input_style(
     disabled: bool,
     alpha: f32,
@@ -147,6 +162,8 @@ pub fn inline_stepper_input_style(
     }
 }
 
+/// Shared `button` style builder for dropdown trigger buttons, supporting an optional
+/// accent highlight on hover (`accent_on_hover`) and customizable idle colors.
 pub fn dropdown_trigger_style(
     open: bool,
     accent_on_hover: bool,
@@ -180,6 +197,7 @@ pub fn dropdown_trigger_style(
     }
 }
 
+/// Dropdown trigger style for standard form selectors (accent border only while `open`).
 pub fn field_dropdown_style(
     open: bool,
     alpha: f32,
@@ -187,6 +205,7 @@ pub fn field_dropdown_style(
     dropdown_trigger_style(open, false, rgb(0x1a1d21), rgba(0xffffff1a), alpha)
 }
 
+/// Dropdown trigger style that also highlights the border with the primary accent on hover.
 pub fn accent_dropdown_style(
     open: bool,
     alpha: f32,

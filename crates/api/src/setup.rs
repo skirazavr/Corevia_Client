@@ -1,3 +1,15 @@
+//! Initial server setup wizard endpoints on `ApiClient`.
+//!
+//! Handles pre-login instance initialization before any normal user session exists:
+//! 1. Checking whether initial setup is still required (`check_setup_status`).
+//! 2. Creating the first administrator account (`setup_create_administrator`).
+//! 3. Configuring initial background-task schedules and establishing the initial authenticated
+//!    `Session` (`setup_complete_schedules`).
+//!
+//! Unlike standard authenticated mutations, the `POST` setup endpoints acquire a CSRF token
+//! explicitly via `csrf_header()` and map non-success responses into `SetupApiError` via
+//! `corevia_core::setup::parse_setup_error` so field/step error codes reach the wizard UI intact.
+
 use crate::client::ApiClient;
 use anyhow::{anyhow, Result};
 use corevia_core::session::Session;
@@ -9,6 +21,10 @@ use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use serde_json::Value;
 
 impl ApiClient {
+    /// Queries `GET /api/setup/status` to determine whether the server still requires initial setup.
+    ///
+    /// Maps transport errors, non-2xx HTTP status codes, and malformed JSON bodies to localized
+    /// `setup.*` error messages before parsing `SetupStatus`.
     pub async fn check_setup_status(&self) -> Result<SetupStatus> {
         let client = self.client()?;
         let response = client
@@ -34,6 +50,12 @@ impl ApiClient {
         parse_setup_status(&value).map_err(|msg| anyhow!("{msg}"))
     }
 
+    /// Creates the initial administrator account (`POST /api/setup/administrator`).
+    ///
+    /// Validates `input` with `build_setup_admin_payload` (returning `SetupApiError` with code
+    /// `"VALIDATION_FAILED"` on client-side validation failure), attaches a CSRF header, and on
+    /// success returns the created administrator username from the JSON body (falling back to the
+    /// trimmed `input.username`).
     pub async fn setup_create_administrator(
         &self,
         input: &SetupAdminInput,
@@ -80,6 +102,10 @@ impl ApiClient {
         Ok(username)
     }
 
+    /// Saves initial background-task schedules and completes setup (`POST /api/setup/schedules`).
+    ///
+    /// Validates `input` with `build_setup_schedule_payload` (`"VALIDATION_FAILED"` on failure),
+    /// attaches a CSRF header, and parses the returned user JSON into an active `Session`.
     pub async fn setup_complete_schedules(
         &self,
         input: &SetupScheduleInput,

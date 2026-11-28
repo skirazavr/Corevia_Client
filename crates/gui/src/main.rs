@@ -1,3 +1,19 @@
+//! Corevia Desktop GUI binary entry point and top-level Iced daemon state machine.
+//!
+//! Coordinates the full lifecycle of the desktop client:
+//! - **Startup & single-instance guard**: acquires `single_instance::acquire`, initializes
+//!   structured logging (`logging::init`), configures the expected SHA-256 digest for the
+//!   external `i18n` dynamic library in release builds, and defaults Windows rendering to
+//!   DX12 (`WGPU_BACKEND=dx12`) with mailbox presentation.
+//! - **Two-window splash handoff**: opens a frameless splash window first, cloaks/prepares
+//!   it on Windows to eliminate white-flash artifacts, preloads the maximized main window in
+//!   the background, and cross-fades out the splash once initialization completes.
+//! - **Authentication & first-run setup**: checks server setup status, manages login/lockout
+//!   and OS credential persistence, and smoothly animates into the authenticated `Shell`.
+//! - **Realtime & background subscriptions**: maintains WebSocket CRM/chat/notification
+//!   streams, session expiration watchers, live OS theme tracking, keyboard shortcuts
+//!   (`Tab`, `Escape`, `Ctrl+K`), and frame-paced animation ticks.
+
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod components;
@@ -61,14 +77,24 @@ use views::splash::{self, Splash};
 use views::tasks::TaskPickerId;
 use views::users::UsersModalMode;
 
+/// Embedded Merriweather 24pt Light TrueType font bytes.
 const FONT_LIGHT_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Light.ttf");
+/// Embedded Merriweather 24pt Regular TrueType font bytes.
 const FONT_REGULAR_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Regular.ttf");
+/// Embedded Merriweather 24pt Medium TrueType font bytes.
 const FONT_MEDIUM_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Medium.ttf");
+/// Embedded Merriweather 24pt SemiBold TrueType font bytes.
 const FONT_SEMIBOLD_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-SemiBold.ttf");
+/// Embedded Merriweather 24pt Bold TrueType font bytes.
 const FONT_BOLD_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Bold.ttf");
+/// Embedded Merriweather 36pt Light TrueType font bytes.
 const FONT_DISPLAY_LIGHT_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_36pt-Light.ttf");
+/// Embedded Merriweather 36pt Bold TrueType font bytes for splash/hero headings.
 const FONT_DISPLAY_BOLD_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_36pt-Bold.ttf");
 
+/// Unified message enum driving all Iced `App::update` transitions across windows,
+/// authentication, CRM CRUD modules, AI streaming, team chat, realtime WebSocket events,
+/// and settings/notification popovers.
 #[derive(Debug, Clone)]
 pub enum Message {
     SplashOpened(window::Id),
@@ -633,13 +659,17 @@ pub enum Message {
     ImportProductsPick,
     ImportProductsDone(Result<corevia_core::growth::ImportResult, String>),
 
+    /// Placeholder no-op message used by modal backdrop capture areas and fire-and-forget tasks.
     Noop,
 }
 
+/// Returns the formatted package version string (e.g. `"v0.2.0"`).
 pub fn version_text() -> String {
     format!("v{}", env!("CARGO_PKG_VERSION"))
 }
 
+/// Opens a streaming Iced `Task` that forwards SSE chunks from `ApiClient::ai_chat_stream`
+/// as `Message::AiStreamEvent`, converting transport errors into `AiStreamEvent::Error`.
 fn spawn_ai_stream(
     api: ApiClient,
     prompt: String,
@@ -663,6 +693,8 @@ fn spawn_ai_stream(
     ))
 }
 
+/// Root application state for the Iced daemon, owning both the splash and main windows,
+/// HTTP/WebSocket API client, login/setup flows, theme/auth transition animations, and `Shell`.
 struct App {
     api: ApiClient,
     splash_window: Option<window::Id>,
@@ -691,15 +723,18 @@ struct App {
     shell: Shell,
 }
 
+/// Builds an Iced `window::Icon` from the cached dark or light PNG logo.
 fn app_icon_for(light: bool) -> Option<window::Icon> {
     let (w, h, rgba) = title_bar::logo_rgba_for(light)?;
     window::icon::from_rgba(rgba, w, h).ok()
 }
 
+/// Returns the `window::Icon` matching the currently active theme.
 fn app_icon() -> Option<window::Icon> {
     app_icon_for(theme::is_light())
 }
 
+/// Constructs window creation settings for the frameless, initially hidden splash window.
 fn splash_window_settings() -> window::Settings {
     window::Settings {
         size: Size::new(splash::WIDTH, splash::HEIGHT),
@@ -716,6 +751,7 @@ fn splash_window_settings() -> window::Settings {
     }
 }
 
+/// Constructs window creation settings for the frameless, initially hidden maximized main window.
 fn main_window_settings() -> window::Settings {
     window::Settings {
         size: Size::new(1440.0, 900.0),
@@ -729,6 +765,7 @@ fn main_window_settings() -> window::Settings {
     }
 }
 
+/// Subscription recipe key wrapping `ApiClient` session-lifecycle broadcasts.
 #[derive(Clone)]
 struct SessionWatcher {
     api: ApiClient,
@@ -740,6 +777,7 @@ impl Hash for SessionWatcher {
     }
 }
 
+/// Streams `SessionEvent` updates from `ApiClient::subscribe_session` into `Message::SessionEvent`.
 fn watch_session(watcher: &SessionWatcher) -> impl Stream<Item = Message> + use<> {
     let mut sub = watcher.api.subscribe_session();
 
@@ -752,6 +790,10 @@ fn watch_session(watcher: &SessionWatcher) -> impl Stream<Item = Message> + use<
     })
 }
 
+/// Subscription recipe key for the authenticated WebSocket realtime stream.
+///
+/// Includes `epoch` and `subscribe_security` in its `Hash` so re-authenticating or
+/// changing admin oversight permissions cleanly restarts the WebSocket subscription.
 #[derive(Clone)]
 struct RealtimeWatcher {
     api: ApiClient,
@@ -768,6 +810,8 @@ impl Hash for RealtimeWatcher {
     }
 }
 
+/// Connects to `ApiClient::subscribe_realtime`, stores the presence-page sender handle,
+/// and forwards incoming WebSocket events as `Message::WsRealtime`.
 fn watch_realtime(watcher: &RealtimeWatcher) -> impl Stream<Item = Message> + use<> {
     let api = watcher.api.clone();
     let subscribe_security = watcher.subscribe_security;
@@ -787,6 +831,7 @@ fn watch_realtime(watcher: &RealtimeWatcher) -> impl Stream<Item = Message> + us
 }
 
 impl App {
+    /// Initializes saved theme/language settings, constructs `ApiClient`, and opens the splash window.
     fn new() -> (Self, Task<Message>) {
         let theme_mode = theme::load_saved_mode();
         i18n::set(i18n::load_saved());
@@ -833,10 +878,12 @@ impl App {
         (app, open_splash.map(Message::SplashOpened))
     }
 
+    /// Returns the window title displayed by the OS taskbar and switcher.
     fn title(&self, _window: window::Id) -> String {
         "Corevia".to_string()
     }
 
+    /// Uncloaks and focuses the splash window once initial GPU frames have been drawn.
     fn reveal_splash(&mut self, now: Instant) -> Task<Message> {
         if self.splash_revealed {
             return Task::none();
@@ -860,6 +907,7 @@ impl App {
         }
     }
 
+    /// Reveals the preloaded main window, begins splash fade-out, and checks first-run setup status.
     fn finish_splash(&mut self, now: Instant) -> Task<Message> {
         if self.main_revealed {
             return Task::none();
@@ -900,6 +948,7 @@ impl App {
         )
     }
 
+    /// Reloads data for whichever `Page` is currently active (e.g., on WebSocket reconnect or CRM event).
     fn refresh_active_page_task(&mut self, now: Instant) -> Task<Message> {
         if !self.authenticated {
             return Task::none();
@@ -933,6 +982,7 @@ impl App {
         }
     }
 
+    /// Queries the backend setup endpoint to determine whether the initial admin wizard is required.
     fn check_setup_status_task(&mut self) -> Task<Message> {
         if self.setup.checking {
             return Task::none();
@@ -946,6 +996,9 @@ impl App {
         )
     }
 
+    /// Transitions the application into an authenticated session, clearing login secrets,
+    /// incrementing `ws_session_epoch`, and batch-loading initial dashboard, chat, avatar,
+    /// notification, and update-check requests.
     fn enter_authenticated_session(&mut self, session: Session, now: Instant) -> Task<Message> {
         self.login.password.clear();
         self.login.set_error("", now);
@@ -1006,6 +1059,7 @@ impl App {
         )
     }
 
+    /// Parses a notification or AI deep-link path (e.g. `"/orders"`) and navigates if permitted.
     fn navigate_from_link(&mut self, link: &str, now: Instant) -> Task<Message> {
         let path = link.trim().split('?').next().unwrap_or("");
         let target = match path {
@@ -1056,6 +1110,8 @@ impl App {
         }
     }
 
+    /// Clears all in-memory authenticated domain data, reloads saved login credentials if
+    /// Remember Me is enabled, and animates back to the login view.
     fn end_session(&mut self, now: Instant) {
         if let Some(saved) = corevia_core::credentials::load() {
             self.login.username = saved.username;
@@ -1428,6 +1484,7 @@ impl App {
         }
     }
 
+    /// Starts the smooth theme blend animation toward `light` and updates OS window chrome/icons.
     fn apply_theme(&mut self, light: bool, now: Instant) -> Task<Message> {
         self.theme_anim.go_mut(light, now);
         theme::set_blend(self.theme_anim.interpolate(0.0, 1.0, now));
@@ -1447,6 +1504,7 @@ impl App {
         Task::batch(tasks)
     }
 
+    /// Displays a transient or persistent top-level banner notice inside the shell.
     fn show_notice(
         &mut self,
         text: impl Into<String>,
@@ -1458,6 +1516,8 @@ impl App {
         Task::none()
     }
 
+    /// Central Elm-architecture message dispatcher handling window lifecycle, input,
+    /// async API responses, realtime events, and navigation.
     fn update(&mut self, message: Message) -> Task<Message> {
         let now = match &message {
             Message::Tick(frame_now) => (*frame_now).max(self.now),
@@ -7197,6 +7257,8 @@ impl App {
         Task::none()
     }
 
+    /// Composes the widget tree for either the splash window or the layered main window
+    /// (backdrop, login/shell cross-fade, active modals, setup wizard, popovers, title bar, and notices).
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let now = self.now;
         theme::set_blend(self.theme_anim.interpolate(0.0, 1.0, now));
@@ -7349,6 +7411,8 @@ impl App {
             .into()
     }
 
+    /// Registers active event listeners, session/WebSocket streams, OS theme watcher,
+    /// lockout/splash timers, and on-demand frame ticks when animations are running.
     fn subscription(&self) -> Subscription<Message> {
         let mut subscriptions = vec![
             event::listen_with(on_event),
@@ -7418,6 +7482,7 @@ impl App {
     }
 }
 
+/// Spawns a background OS thread watching system light/dark changes and forwarding updates.
 fn watch_system_theme() -> impl Stream<Item = Message> {
     stream::channel(8, |mut output: mpsc::Sender<Message>| async move {
         let (tx, mut rx) = mpsc::channel::<bool>(8);
@@ -7434,6 +7499,8 @@ fn watch_system_theme() -> impl Stream<Item = Message> {
     })
 }
 
+/// Global Iced event filter translating window focus changes, mouse clicks (chat context menu),
+/// `Tab` / `Shift+Tab` focus traversal, `Ctrl+K` global search, and `Escape` into `Message`.
 fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> Option<Message> {
     match event {
         iced::Event::Window(window::Event::Focused) => Some(Message::MainFocused(true)),
@@ -7468,6 +7535,8 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
     }
 }
 
+/// Binary entry point: enforces single-instance lock, initializes logging and i18n integrity
+/// verification, configures Windows GPU defaults, registers embedded fonts, and runs the Iced daemon.
 fn main() -> iced::Result {
     let Some(_instance_guard) = single_instance::acquire() else {
         return Ok(());

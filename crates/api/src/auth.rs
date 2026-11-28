@@ -1,3 +1,10 @@
+//! Authentication and account credential endpoints on `ApiClient`.
+//!
+//! Handles CSRF-protected login (`POST /api/auth/login`), logout
+//! (`POST /api/auth/logout`), and password changes (`PUT /api/account/password`),
+//! translating HTTP status codes (including `429` lockouts via `LoginLocked`)
+//! into localized user-facing error messages.
+
 use crate::client::ApiClient;
 use anyhow::{anyhow, Result};
 use corevia_core::session::Session;
@@ -6,14 +13,21 @@ use reqwest::Method;
 use serde::Serialize;
 use serde_json::Value;
 
+/// Request body serialized for `POST /api/auth/login`.
 #[derive(Serialize)]
 struct LoginRequest<'a> {
     username: &'a str,
     password: &'a str,
 }
 
+/// Error returned when login is rate-limited or temporarily locked (`HTTP 429`).
+///
+/// Implements `std::fmt::Display` using the localized lockout message and
+/// optionally carries the server's `Retry-After` duration in seconds so the UI
+/// can display a countdown.
 #[derive(Debug, Clone)]
 pub struct LoginLocked {
+    /// Optional positive number of seconds from the HTTP `Retry-After` header.
     pub retry_after_secs: Option<u64>,
 }
 
@@ -29,6 +43,7 @@ impl std::fmt::Display for LoginLocked {
 
 impl std::error::Error for LoginLocked {}
 
+/// Camel-case request body serialized for `PUT /api/account/password`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ChangePasswordRequest<'a> {
@@ -37,6 +52,15 @@ struct ChangePasswordRequest<'a> {
 }
 
 impl ApiClient {
+    /// Authenticates a user via `POST /api/auth/login` and returns a `Session`.
+    ///
+    /// Validates locally that the trimmed `username` and `password` are non-empty,
+    /// obtains a CSRF token, and inspects response codes before parsing JSON:
+    /// - `401` returns an invalid-credentials error.
+    /// - `403` returns an expired-CSRF / access-denied error.
+    /// - `429` parses a positive integer `Retry-After` header (if present) and
+    ///   returns `LoginLocked` wrapped in `anyhow::Error`.
+    /// - Non-`application/json` 2xx responses are rejected as invalid login responses.
     pub async fn login(&self, username: &str, password: &str) -> Result<Session> {
         if username.trim().is_empty() || password.is_empty() {
             return Err(anyhow!("{}", corevia_core::i18n::t("app.enter_username_and_password")));
@@ -100,6 +124,10 @@ impl ApiClient {
         Ok(Session::from_user_json(&user_json))
     }
 
+    /// Terminates the active server session via `POST /api/auth/logout`.
+    ///
+    /// Attaches a fresh CSRF header; on a 2xx response, resets the client's
+    /// local cookie jar via `drop_cookies` so subsequent requests start clean.
     pub async fn logout(&self) -> Result<()> {
         let (header_name, header_value) = self.csrf_header().await?;
         let client = self.client()?;
@@ -124,6 +152,11 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Changes the authenticated user's password via `PUT /api/account/password`.
+    ///
+    /// Enforces client-side invariants before issuing the request: `new_password`
+    /// must contain between 8 and 128 Unicode scalar values (`chars().count()`)
+    /// and must differ from `current_password`.
     pub async fn change_password(
         &self,
         current_password: &str,

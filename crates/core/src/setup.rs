@@ -1,25 +1,51 @@
+//! First-run server initialization wizard models, validation, and error mapping.
+//!
+//! When connecting to an uninitialized Corevia backend, Corevia Client guides
+//! the operator through a two-step setup wizard: creating the primary
+//! administrator account (`SetupStep::Administrator`) and configuring initial
+//! background task schedules (`SetupStep::Schedules`). This module provides
+//! status parsing, strict client-side form validation, JSON payload builders,
+//! and backend error-code localization.
+//!
+//! # Invariants
+//! - Administrator usernames must be `3..=100` characters containing only ASCII
+//!   alphanumerics, `.`, `_`, or `-`.
+//! - Passwords must be `8..=128` characters and match `confirm_password`.
+//! - Escalation time must be strictly later than payment reminder time, and
+//!   outbox interval must be in `1..=3600` seconds.
+
 use crate::scheduler::{format_time_parts, parse_time_parts};
 use serde_json::{json, Value};
 
+/// Active stage of the backend's initial setup wizard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupStep {
+    /// Step 1: Create the initial protected administrator account.
     Administrator,
+    /// Step 2: Configure initial backup, reminder, escalation, and outbox schedules.
     Schedules,
 }
 
+/// Current initialization state reported by the backend setup endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupStatus {
+    /// Initial setup is already finished and normal login is active.
     Completed,
+    /// Initial setup is required, starting at the indicated `SetupStep`.
     Required(SetupStep),
 }
 
+/// Structured error returned by setup endpoints, pairing a machine code with localized text.
 #[derive(Debug, Clone)]
 pub struct SetupApiError {
+    /// Machine-readable backend error code (may be empty for generic failures).
     pub code: String,
+    /// Localized or sanitized user-facing error message.
     pub message: String,
 }
 
 impl SetupApiError {
+    /// Creates a new `SetupApiError` from any string-convertible `code` and `message`.
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             code: code.into(),
@@ -28,20 +54,31 @@ impl SetupApiError {
     }
 }
 
+/// Form inputs for creating the initial superuser administrator account.
 #[derive(Debug, Clone, Default)]
 pub struct SetupAdminInput {
+    /// Desired administrator username (`3..=100` allowed ASCII characters).
     pub username: String,
+    /// Optional given name (up to 100 characters).
     pub first_name: String,
+    /// Optional family name (up to 100 characters).
     pub last_name: String,
+    /// Password (`8..=128` characters).
     pub password: String,
+    /// Password confirmation matching `password`.
     pub confirm_password: String,
 }
 
+/// Form inputs for configuring initial background task schedules during setup.
 #[derive(Debug, Clone)]
 pub struct SetupScheduleInput {
+    /// Daily backup time in `HH:MM` format.
     pub backup_time: String,
+    /// Daily payment reminder time in `HH:MM` format.
     pub payment_reminder_time: String,
+    /// Daily overdue payment escalation time in `HH:MM` format.
     pub payment_escalation_time: String,
+    /// Outbox worker polling interval in seconds (`1..=3600`).
     pub outbox_interval_seconds: String,
 }
 
@@ -56,6 +93,7 @@ impl Default for SetupScheduleInput {
     }
 }
 
+/// Returns `true` if `username` is non-empty and uses only ASCII alphanumerics, `.`, `_`, or `-`.
 fn valid_username_chars(username: &str) -> bool {
     !username.is_empty()
         && username
@@ -63,6 +101,11 @@ fn valid_username_chars(username: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
+/// Validates `SetupAdminInput` and builds the JSON payload for creating the initial administrator.
+///
+/// Enforces username presence, length (`3..=100`), allowed character set,
+/// optional name length limits (`<= 100`), password length (`8..=128`), and
+/// confirmation match before serializing.
 pub fn build_setup_admin_payload(input: &SetupAdminInput) -> Result<Value, String> {
     let username = input.username.trim();
     let username_len = username.chars().count();
@@ -108,6 +151,11 @@ pub fn build_setup_admin_payload(input: &SetupAdminInput) -> Result<Value, Strin
     }))
 }
 
+/// Validates `SetupScheduleInput` and builds the JSON payload for saving initial schedules.
+///
+/// Validates `HH:MM` format for all three daily schedules, ensures escalation
+/// time is strictly later than reminder time, and validates `outbox_interval_seconds`
+/// within `1..=3600`.
 pub fn build_setup_schedule_payload(input: &SetupScheduleInput) -> Result<Value, String> {
     let Some((bh, bm)) = parse_time_parts(&input.backup_time) else {
         return Err(crate::i18n::t("setup.select_backup_time_in_hh_mm_format").to_string());
@@ -141,6 +189,7 @@ pub fn build_setup_schedule_payload(input: &SetupScheduleInput) -> Result<Value,
     }))
 }
 
+/// Maps a known backend setup error `code` to a localized static message, if recognized.
 pub fn translate_setup_error_code(code: &str) -> Option<&'static str> {
     match code.trim() {
         "SETUP_ALREADY_COMPLETED" => Some(crate::i18n::t("setup.setup_is_already_completed")),
@@ -175,6 +224,11 @@ pub fn translate_setup_error_code(code: &str) -> Option<&'static str> {
     }
 }
 
+/// Parses a raw HTTP error response body from a setup endpoint into a localized `SetupApiError`.
+///
+/// Checks `code` (falling back to `message`) against `translate_setup_error_code`,
+/// then falls back to any non-empty `message` field, and finally to a generic
+/// localized failure message if the body is unparseable or empty.
 pub fn parse_setup_error(body: &str) -> SetupApiError {
     if let Ok(json) = serde_json::from_str::<Value>(body) {
         let code = json
@@ -202,6 +256,11 @@ pub fn parse_setup_error(body: &str) -> SetupApiError {
     SetupApiError::new("", crate::i18n::t("setup.request_failed_please_try_again"))
 }
 
+/// Parses the backend's setup status JSON response into `SetupStatus`.
+///
+/// Requires a boolean `"required"` field. When `true`, maps `"step": "schedules"`
+/// to `SetupStep::Schedules` and defaults any other step value to
+/// `SetupStep::Administrator`.
 pub fn parse_setup_status(value: &Value) -> Result<SetupStatus, String> {
     let required = value
         .get("required")

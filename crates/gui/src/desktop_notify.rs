@@ -1,14 +1,31 @@
+//! Cross-platform desktop toast notifications and sound playback.
+//!
+//! - **Audio alerts**: embeds MP3 notification and chat chimes at compile time, caches
+//!   them lazily in `std::env::temp_dir()`, and plays them asynchronously on a dedicated
+//!   background worker thread (`corevia-audio`) that coalesces burst triggers.
+//!   - Windows uses WinMM MCI (`mciSendStringW`).
+//!   - macOS uses `afplay`.
+//!   - Linux probes common CLI players (`paplay`, `pw-play`, `aplay`, `ffplay`, `mpg123`, `cvlc`).
+//! - **Desktop notifications**:
+//!   - Windows displays a balloon toast via `Shell_NotifyIconW` bound to the main `HWND`
+//!     and removes the tray entry on shutdown via `cleanup_desktop_notification`.
+//!   - macOS spawns `osascript` (`display notification`).
+//!   - Linux spawns `notify-send`.
+
 #[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use std::sync::{mpsc, OnceLock};
 
+/// Embedded MP3 chime for general CRM notifications and AI oversight alerts.
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 const NOTIFICATION_MP3: &[u8] = include_bytes!("../assets/sounds/notification.mp3");
 
+/// Embedded MP3 chime for incoming team chat messages.
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 const CHAT_MESSAGE_MP3: &[u8] = include_bytes!("../assets/sounds/chat_message.mp3");
 
+/// Selects which embedded sound asset to play on the audio worker thread.
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[derive(Clone, Copy)]
 enum SoundKind {
@@ -16,6 +33,7 @@ enum SoundKind {
     ChatMessage,
 }
 
+/// Ensures the requested sound asset exists on disk in the OS temp directory with matching byte size.
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn ensure_sound_file(kind: SoundKind) -> std::path::PathBuf {
     let (filename, bytes) = match kind {
@@ -127,6 +145,7 @@ fn mci_exec(cmd: &str) -> u32 {
     unsafe { win_ffi::mciSendStringW(wide.as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) }
 }
 
+/// Lazily spawns the background `corevia-audio` thread using WinMM MCI to play cached MP3s.
 #[cfg(windows)]
 fn audio_sender() -> &'static mpsc::Sender<SoundKind> {
     static SENDER: OnceLock<mpsc::Sender<SoundKind>> = OnceLock::new();
@@ -185,6 +204,7 @@ fn audio_sender() -> &'static mpsc::Sender<SoundKind> {
     })
 }
 
+/// Lazily spawns the background `corevia-audio` thread delegating to `play_unix_audio`.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn audio_sender() -> &'static mpsc::Sender<SoundKind> {
     static SENDER: OnceLock<mpsc::Sender<SoundKind>> = OnceLock::new();
@@ -240,6 +260,7 @@ fn play_unix_audio(path: &std::path::Path) {
     }
 }
 
+/// Enqueues non-blocking playback of the general notification chime.
 pub fn play_notification_sound() {
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
@@ -247,6 +268,7 @@ pub fn play_notification_sound() {
     }
 }
 
+/// Enqueues non-blocking playback of the incoming chat message chime.
 pub fn play_chat_sound() {
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     {
@@ -276,6 +298,10 @@ fn escape_applescript(s: &str) -> String {
         .replace(['\r', '\n'], " ")
 }
 
+/// Displays an OS desktop notification with `title` and `message` when the main window is inactive.
+///
+/// On Windows, requires `hwnd_raw` to attach a `Shell_NotifyIconW` balloon; on macOS and Linux,
+/// delegates to `osascript` or `notify-send` respectively.
 pub fn show_desktop_notification(hwnd_raw: Option<isize>, title: &str, message: &str) {
     #[cfg(windows)]
     {
@@ -365,6 +391,9 @@ pub fn show_desktop_notification(hwnd_raw: Option<isize>, title: &str, message: 
     }
 }
 
+/// Removes the Windows notification-area tray icon added by `show_desktop_notification`, if any.
+///
+/// No-op on non-Windows platforms or when no tray icon was registered during the session.
 pub fn cleanup_desktop_notification(hwnd_raw: Option<isize>) {
     #[cfg(windows)]
     {

@@ -1,3 +1,10 @@
+//! Seller companies directory view (`Page::Companies`) and CRUD modals.
+//!
+//! Renders a paginated, searchable, and sortable grid of legal entities
+//! (`CompanyEntry`) with banking details, plus modal dialogs for creating,
+//! inspecting/editing, and deleting companies. List lifecycle, modal close
+//! helpers, and escape/dropdown state are generated via `crud_state` macros.
+
 use crate::views::shell::Page;
 use crate::components::controls::{
     action_button, page_scroll, confirm_modal, divider, dropdown_menu, dropdown_option,
@@ -17,6 +24,7 @@ use std::time::Instant;
 
 const PAGE_SIZE: usize = 12;
 
+/// Identifies a specific input field in the company create/edit modal forms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompanyFieldId {
     Name,
@@ -35,33 +43,56 @@ pub enum CompanyFieldId {
 
 use crate::components::animation::modal_anim;
 
+/// State for the companies directory view, including cached filtering/sorting,
+/// pagination, and create/detail/edit/delete modal state.
 pub struct Companies {
+    /// Complete list of companies fetched from the backend.
     pub items: Vec<CompanyEntry>,
+    /// Whether the companies directory is currently refreshing.
     pub loading: bool,
+    /// Error message from the last failed directory fetch.
     pub error_message: String,
+    /// Current search query text.
     pub search_text: String,
+    /// Field targeted by `Self::search_text`.
     pub search_field: CompanySearchField,
+    /// Active sort order for the filtered directory grid.
     pub sort: CompanySort,
+    /// Whether the search-field dropdown is open.
     pub field_dropdown_open: bool,
+    /// Whether the sort-order dropdown is open.
     pub sort_dropdown_open: bool,
+    /// Zero-based page index into the paginated grid.
     pub page: usize,
 
+    /// Whether the create-company modal is open.
     pub create_open: bool,
     create_anim: Animation<bool>,
+    /// Whether a create-company request is currently in flight.
     pub create_busy: bool,
+    /// Validation or server error shown in the create-company modal.
     pub create_error: String,
+    /// Draft fields for creating a new company.
     pub create_form: CompanyFormInput,
 
+    /// Whether the company detail/edit modal is open.
     pub detail_open: bool,
     detail_anim: Animation<bool>,
+    /// Currently inspected company in the detail modal.
     pub selected: Option<CompanyEntry>,
+    /// Whether the detail modal is currently in inline edit mode.
     pub editing: bool,
+    /// Whether saving edits is currently in flight.
     pub edit_busy: bool,
+    /// Validation or server error shown when editing a company.
     pub edit_error: String,
+    /// Draft fields for editing `Self::selected`.
     pub edit_form: CompanyFormInput,
 
+    /// Whether the delete confirmation modal is open.
     pub delete_open: bool,
     delete_anim: Animation<bool>,
+    /// Whether a delete request is currently in flight.
     pub delete_busy: bool,
 
     content_anim: Animation<bool>,
@@ -69,6 +100,7 @@ pub struct Companies {
     filter_cache: std::cell::RefCell<CompanyFilterCache>,
 }
 
+/// Memoized indices into `Companies::items` for a `(version, search, field, sort)` key.
 struct CompanyFilterCache {
     version: u64,
     search: String,
@@ -92,6 +124,7 @@ impl Default for CompanyFilterCache {
 }
 
 impl Companies {
+    /// Creates an empty `Companies` state with default sorting and closed modals.
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
@@ -128,6 +161,7 @@ impl Companies {
         }
     }
 
+    /// Closes list dropdowns, resets the draft form, and opens the create-company modal.
     pub fn open_create(&mut self, now: Instant) {
         self.field_dropdown_open = false;
         self.sort_dropdown_open = false;
@@ -138,6 +172,7 @@ impl Companies {
         self.create_anim.go_mut(true, now);
     }
 
+    /// Selects `company` and opens the detail modal in read-only mode.
     pub fn open_detail(&mut self, company: CompanyEntry, now: Instant) {
         self.field_dropdown_open = false;
         self.sort_dropdown_open = false;
@@ -149,6 +184,7 @@ impl Companies {
         self.detail_anim.go_mut(true, now);
     }
 
+    /// Populates `Self::edit_form` from `Self::selected` and enables inline edit mode.
     pub fn start_edit(&mut self) {
         let Some(c) = self.selected.as_ref() else {
             return;
@@ -172,6 +208,7 @@ impl Companies {
         self.editing = true;
     }
 
+    /// Updates a single field in `form`, truncating to the backend's column character limits.
     pub fn set_field(form: &mut CompanyFormInput, field: CompanyFieldId, value: String) {
         let take = |n: usize| value.chars().take(n).collect::<String>();
         match field {
@@ -198,6 +235,8 @@ crate::components::crud_state::impl_crud_standard_controls!(Companies);
 
 use crate::components::crud_modal::kv_line;
 
+/// Renders a clickable company directory card with highlighted search matches
+/// across legal and banking metadata.
 fn company_card<'a>(
     company: &'a CompanyEntry,
     query_lower: &str,
@@ -319,6 +358,8 @@ fn company_card<'a>(
     )
 }
 
+/// Renders the seller companies directory page with search/field/sort toolbar,
+/// memoized filtering via `filter_cache`, and a responsive 1-3 column paginated grid.
 #[allow(clippy::too_many_arguments)]
 pub fn view<'a>(
     c: &'a Companies,
@@ -542,10 +583,12 @@ pub fn view<'a>(
     at(wx, wy, ww, ph, body)
 }
 
+/// Delegates to `crud_modal::detail_field` for read-only company modal rows.
 fn detail_field<'a>(caption: &'a str, value: &str, alpha: f32) -> Element<'a, Message> {
     crate::components::crud_modal::detail_field(caption, value, false, alpha)
 }
 
+/// Renders the shared two-section legal and banking form used by both create and edit modals.
 fn company_form_fields<'a>(
     form: &'a CompanyFormInput,
     make_msg: fn(CompanyFieldId, String) -> Message,
@@ -666,6 +709,7 @@ fn company_form_fields<'a>(
     .into()
 }
 
+/// Renders the create-company modal dialog.
 fn create_modal(
     c: &Companies,
     size: Size,
@@ -726,6 +770,7 @@ fn create_modal(
     )
 }
 
+/// Renders the company detail modal supporting read-only inspection and inline editing.
 fn detail_modal<'a>(
     c: &'a Companies,
     can_edit: bool,
@@ -831,6 +876,7 @@ fn detail_modal<'a>(
     )
 }
 
+/// Renders the permanent company-deletion confirmation modal.
 fn delete_modal(
     c: &Companies,
     size: Size,
@@ -864,6 +910,7 @@ fn delete_modal(
     )
 }
 
+/// Composes all visible company modal layers (create, detail/edit, delete).
 pub fn modal_view<'a>(
     c: &'a Companies,
     can_edit: bool,

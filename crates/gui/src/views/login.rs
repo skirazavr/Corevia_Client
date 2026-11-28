@@ -1,3 +1,12 @@
+//! Login view, animated fox mascot canvas, and rate-limit lockout timer.
+//!
+//! Renders the sign-in screen with username/password inputs, a password
+//! visibility toggle, "Remember me" credential persistence via
+//! `corevia_core::credentials`, per-username rate-limit countdowns, and a
+//! responsive side-by-side `FoxMascot` hero whose eyes, blush, and mood
+//! react strictly to `Login::password_focused`, `Login::show_password`, and
+//! `Login::error`. Also exposes `splash_mascot` for reuse by `views::splash`.
+
 use crate::theme::{
     at, card_shadow, faded, is_light, label, modal_shadow, raw_rgb, raw_rgba, rgb, rgba, spaced,
     FONT, FONT_BOLD, FONT_DISPLAY, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
@@ -16,18 +25,30 @@ use iced::{
 use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
+/// Widget ID for the username input field (used for focus management).
 pub const USERNAME_ID: &str = "login-username";
+/// Widget ID for the password input field (queried for mascot eye-covering focus).
 pub const PASSWORD_ID: &str = "login-password";
 
+/// State for the login screen, credentials inputs, lockout tracking, and mascot animations.
 pub struct Login {
+    /// Current username text.
     pub username: String,
+    /// Current password text.
     pub password: String,
+    /// Whether credentials should be persisted via OS-native secure storage on login.
     pub remember_me: bool,
+    /// Whether the password input is currently revealed in plaintext.
     pub show_password: bool,
+    /// Whether the password input currently holds keyboard focus (`operation::is_focused`).
     pub password_focused: bool,
+    /// Localized authentication or lockout error message shown in the banner.
     pub error: String,
+    /// Whether a login HTTP request is currently in flight.
     pub busy: bool,
+    /// Whether the cursor is hovering over the password visibility eye toggle.
     pub eye_hover: bool,
+    /// Instant until which sign-in attempts for `Self::locked_username` are blocked.
     pub locked_until: Option<Instant>,
     locked_username: String,
     born_at: Instant,
@@ -40,18 +61,23 @@ pub struct Login {
     alert_anim: Animation<bool>,
 }
 
+/// Structured error returned by the authentication request handler.
 #[derive(Debug, Clone)]
 pub struct LoginFailure {
+    /// Human-readable localized error description.
     pub message: String,
+    /// Optional server-enforced rate-limit cooldown in seconds.
     pub retry_after_secs: Option<u64>,
 }
 
 use crate::components::animation::{anim_in_out, anim_out};
 
+/// Creates a fade/reveal `Animation<bool>` with a `ms`-millisecond duration.
 fn anim(ms: u64) -> Animation<bool> {
     anim_out(false, ms)
 }
 
+/// Formats remaining lockout seconds as `H:MM:SS` or `MM:SS`.
 fn format_wait(total_secs: u64) -> String {
     if total_secs >= 3600 {
         format!(
@@ -65,6 +91,7 @@ fn format_wait(total_secs: u64) -> String {
     }
 }
 
+/// Builds the localized rate-limit lockout error banner string for `secs` remaining.
 fn lock_text(secs: u64) -> String {
     format!(
         "{} {}", crate::i18n::t("login.too_many_failed_login_attempts_please_try_again"),
@@ -72,11 +99,13 @@ fn lock_text(secs: u64) -> String {
     )
 }
 
+/// Rounds a remaining `Duration` up to the nearest whole second.
 fn ceil_secs(left: Duration) -> u64 {
     left.as_secs() + u64::from(left.subsec_nanos() > 0)
 }
 
 impl Login {
+    /// Initializes `Login` by pre-filling any credentials saved in OS secure storage.
     pub fn new() -> Self {
         let saved = corevia_core::credentials::load();
         let (username, password, remember_me) = match saved {
@@ -105,12 +134,15 @@ impl Login {
         }
     }
 
+    /// Starts the login screen entrance animations and records the mascot clock origin.
     pub fn start(&mut self, now: Instant) {
         self.born_at = now;
         self.boot.go_mut(true, now);
         self.intro.go_mut(true, now);
     }
 
+    /// Synchronizes mascot eye-closure, shy blush, and alert states with current
+    /// password focus, password visibility, and error state.
     pub fn sync_mascot(&mut self, now: Instant) {
         let has_error = !self.error.is_empty();
         let pwd_active = self.password_focused;
@@ -124,27 +156,32 @@ impl Login {
         self.alert_anim.go_mut(has_error, now);
     }
 
+    /// Sets the login error banner text, triggers its reveal animation, and updates the mascot.
     pub fn set_error(&mut self, text: impl Into<String>, now: Instant) {
         self.error = text.into();
         self.error_anim.go_mut(!self.error.is_empty(), now);
         self.sync_mascot(now);
     }
 
+    /// Returns `true` if the trimmed, lowercased username matches the locked account.
     fn locked_user_is_current(&self) -> bool {
         self.username.trim().to_lowercase() == self.locked_username
     }
 
+    /// Activates a rate-limit lockout for `secs` seconds bound to the current username.
     pub fn lock(&mut self, secs: u64, now: Instant) {
         self.locked_until = Some(now + Duration::from_secs(secs));
         self.locked_username = self.username.trim().to_lowercase();
         self.set_error(lock_text(secs), now);
     }
 
+    /// Clears any active rate-limit lockout deadline and username.
     pub fn clear_lock(&mut self) {
         self.locked_until = None;
         self.locked_username.clear();
     }
 
+    /// Returns the remaining lockout seconds if the current username is still locked.
     pub fn lock_remaining(&self, now: Instant) -> Option<u64> {
         let until = self.locked_until?;
 
@@ -157,6 +194,7 @@ impl Login {
         (secs > 0).then_some(secs)
     }
 
+    /// Advances the lockout countdown on animation ticks and clears the banner once expired.
     pub fn tick_lock(&mut self, now: Instant) {
         let Some(until) = self.locked_until else {
             return;
@@ -180,6 +218,7 @@ impl Login {
         }
     }
 
+    /// Returns `true` while any login screen or mascot transition animation is running.
     pub fn animating(&self, now: Instant) -> bool {
         self.boot.is_animating(now)
             || self.intro.is_animating(now)
@@ -191,6 +230,7 @@ impl Login {
     }
 }
 
+/// Expressive state of the `FoxMascot` illustration derived from login input and error state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MascotMood {
     Idle,
@@ -200,6 +240,8 @@ enum MascotMood {
     Alert,
 }
 
+/// Iced canvas program that renders the animated fox mascot, background aura,
+/// and blinking/gaze/blush reactions.
 struct FoxMascot {
     mood: MascotMood,
     time_s: f32,
@@ -211,6 +253,7 @@ struct FoxMascot {
     fade: f32,
 }
 
+/// Draws a four-point sparkle star centered at `(cx, cy)` with outer radius `r`.
 fn draw_four_point_star(frame: &mut Frame, cx: f32, cy: f32, r: f32, color: Color) {
     let ir = r * 0.28;
     let star = Path::new(|b| {
@@ -735,6 +778,7 @@ impl canvas::Program<Message> for FoxMascot {
     }
 }
 
+/// Canvas program drawing the password visibility eye icon (with diagonal slash when hidden).
 struct Eye {
     hidden: bool,
     hover: bool,
@@ -786,6 +830,7 @@ impl canvas::Program<Message> for Eye {
     }
 }
 
+/// Renders a styled login text input with optional secure masking and `Submit` on Enter.
 fn plain_input<'a>(
     id: &'static str,
     value: &'a str,
@@ -843,6 +888,8 @@ fn plain_input<'a>(
         .into()
 }
 
+/// Renders the animated `FoxMascot` canvas at splash-screen scale (`196x178`),
+/// tracking boot `progress` in `[0.0, 1.0]` with opacity `fade`.
 pub fn splash_mascot(time_s: f32, progress: f32, fade: f32) -> Element<'static, Message> {
     Canvas::new(FoxMascot {
         mood: MascotMood::LookingAtUser,
@@ -859,6 +906,7 @@ pub fn splash_mascot(time_s: f32, progress: f32, fade: f32) -> Element<'static, 
     .into()
 }
 
+/// Builds the left-hand mascot column with live mood selection and localized status hint.
 fn mascot_hero(s: &Login, now: Instant, k: f32) -> Element<'_, Message> {
     let mood = if !s.error.is_empty() {
         MascotMood::Alert
@@ -923,6 +971,8 @@ fn mascot_hero(s: &Login, now: Instant, k: f32) -> Element<'_, Message> {
     .into()
 }
 
+/// Renders the sign-in form card with username/password inputs, eye toggle,
+/// remember-me checkbox, animated error banner, and lockout-aware submit button.
 fn login_card<'a>(
     s: &'a Login,
     card_w: f32,
@@ -1223,6 +1273,8 @@ fn login_card<'a>(
         .into()
 }
 
+/// Renders the responsive login view (`FoxMascot` + `login_card` when width >= 940,
+/// or card-only on narrow windows) with entrance animations and version footer.
 pub fn view<'a>(
     s: &'a Login,
     size: Size,

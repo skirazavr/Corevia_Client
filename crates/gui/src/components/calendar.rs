@@ -1,9 +1,17 @@
+//! Interactive calendar date-picker grid and calendar state navigation helpers.
+//!
+//! Used by Tasks, Payments, and Client Agreements modals to select dates while
+//! automatically clamping the selected day when stepping across months of different
+//! lengths or leap years.
+
 use crate::theme::{faded, label, rgb, rgba, FONT, FONT_LIGHT, FONT_SEMIBOLD};
 use corevia_core::tasks::{days_in_month, first_weekday_offset};
 use iced::alignment::Horizontal;
 use iced::widget::{button, column, container, row, space};
 use iced::{Background, Border, Color, Element, Length};
 
+/// Advances or rewinds `(year, month)` by one month according to the sign of `delta`,
+/// wrapping across year boundaries and clamping `day` to `days_in_month`.
 pub fn step_month(year: &mut i32, month: &mut u32, day: &mut u32, delta: i32) {
     if delta < 0 {
         if *month == 1 {
@@ -24,6 +32,7 @@ pub fn step_month(year: &mut i32, month: &mut u32, day: &mut u32, delta: i32) {
     }
 }
 
+/// Shifts `year` by `delta` years and clamps `day` (e.g. Feb 29 -> Feb 28 on non-leap years).
 pub fn step_year(year: &mut i32, month: u32, day: &mut u32, delta: i32) {
     *year += delta;
     let max_d = days_in_month(*year, month);
@@ -32,6 +41,8 @@ pub fn step_year(year: &mut i32, month: u32, day: &mut u32, delta: i32) {
     }
 }
 
+/// Generates `cal_step_month` and `cal_step_year` methods on view state structs that
+/// expose `cal_year: i32`, `cal_month: u32`, and `cal_day: u32` fields.
 macro_rules! impl_calendar_nav {
     ($ty:ty) => {
         impl $ty {
@@ -57,6 +68,8 @@ macro_rules! impl_calendar_nav {
 }
 pub(crate) use impl_calendar_nav;
 
+/// Renders the unframed calendar body: year/month navigation header, localized weekday
+/// strip, and a 6×7 grid of selectable day buttons highlighting `selected_day`.
 #[allow(clippy::too_many_arguments)]
 pub fn calendar_grid_body<'a, M: Clone + 'a>(
     year: i32,
@@ -191,6 +204,7 @@ pub fn calendar_grid_body<'a, M: Clone + 'a>(
     .into()
 }
 
+/// Renders `calendar_grid_body` inside a padded, bordered surface card container.
 #[allow(clippy::too_many_arguments)]
 pub fn calendar_grid<'a, M: Clone + 'a>(
     year: i32,

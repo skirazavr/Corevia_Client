@@ -1,8 +1,18 @@
+//! Workspace build, verification, and release automation runner (`cargo xtask`).
+//!
+//! Provides local CI orchestration (`check`), semantic version bumping (`bump`), clean release
+//! bundle assembly (`dist` / `cargo dist`), dependency auditing (`deps`), toolchain diagnostics
+//! (`doctor`), conventional-commit changelog generation (`changelog`), git hook installation
+//! (`install-hooks`), log cleanup (`clean-logs`), and HTML coverage reporting (`coverage`).
+//!
+//! All subcommands operate relative to the workspace root derived from `CARGO_MANIFEST_DIR`.
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+/// Dispatches CLI subcommands passed to `cargo xtask` and maps errors to process exit codes.
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str).unwrap_or("help");
@@ -35,6 +45,7 @@ fn main() -> ExitCode {
     }
 }
 
+/// Prints the `cargo xtask` CLI usage summary and available subcommands to stdout.
 fn print_help() {
     println!(
         "Corevia Client xtask — build, check, and release automation\n\n\
@@ -53,6 +64,7 @@ fn print_help() {
     );
 }
 
+/// Resolves the workspace root directory as the parent of the `xtask` crate manifest directory.
 fn workspace_root() -> Result<PathBuf, String> {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest_dir
@@ -61,10 +73,12 @@ fn workspace_root() -> Result<PathBuf, String> {
         .ok_or_else(|| "Failed to determine workspace root".to_string())
 }
 
+/// Returns the `cargo` executable path from `CARGO` or falls back to `"cargo"`.
 fn cargo_bin() -> String {
     env::var("CARGO").unwrap_or_else(|_| "cargo".to_string())
 }
 
+/// Executes an external command in `cwd` with inherited stdio, failing on spawn error or non-zero exit.
 fn run_step(title: &str, program: &str, args: &[&str], cwd: &Path) -> Result<(), String> {
     println!("\n==> {title}");
     println!("    $ {program} {}", args.join(" "));
@@ -83,6 +97,7 @@ fn run_step(title: &str, program: &str, args: &[&str], cwd: &Path) -> Result<(),
     Ok(())
 }
 
+/// Runs `program` in `cwd` and returns its trimmed stdout if the process exits successfully.
 fn capture_stdout(program: &str, args: &[&str], cwd: &Path) -> Option<String> {
     let out = Command::new(program).args(args).current_dir(cwd).output().ok()?;
     if out.status.success() {
@@ -92,10 +107,12 @@ fn capture_stdout(program: &str, args: &[&str], cwd: &Path) -> Option<String> {
     }
 }
 
+/// Checks whether a Cargo subcommand (e.g. `deny`, `llvm-cov`, `outdated`) is installed.
 fn has_cargo_subcommand(sub: &str, cwd: &Path) -> bool {
     capture_stdout(&cargo_bin(), &[sub, "--version"], cwd).is_some()
 }
 
+/// Runs the local CI suite: `rustfmt --check`, `clippy -D warnings`, workspace tests, and optional `cargo deny`.
 fn cmd_check() -> Result<(), String> {
     let root = workspace_root()?;
     let cargo = cargo_bin();
@@ -124,6 +141,7 @@ fn cmd_check() -> Result<(), String> {
     Ok(())
 }
 
+/// Validates that `v` is a strict three-part numeric SemVer string (`MAJOR.MINOR.PATCH`).
 fn is_valid_semver(v: &str) -> bool {
     let parts: Vec<&str> = v.split('.').collect();
     if parts.len() != 3 {
@@ -134,6 +152,8 @@ fn is_valid_semver(v: &str) -> bool {
         .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
 }
 
+/// Updates `[workspace.package].version` in `Cargo.toml`, refreshes `Cargo.lock`, prints release
+/// notes, and optionally creates an annotated `v<X.Y.Z>` git tag when `--tag` is passed.
 fn cmd_bump(args: &[String]) -> Result<(), String> {
     let root = workspace_root()?;
     let new_ver = args
@@ -196,6 +216,9 @@ fn cmd_bump(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Builds the release GUI binary with external `i18n` (`--no-default-features`) and packages
+/// `corevia` / `corevia.exe`, `i18n.{dll,so,dylib}`, default `settings.json`, and `SHA256SUMS.txt`
+/// into `dist/`.
 fn cmd_dist(args: &[String]) -> Result<(), String> {
     let root = workspace_root()?;
     let cargo = cargo_bin();
@@ -274,6 +297,8 @@ fn cmd_dist(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Audits workspace dependencies for duplicates (`cargo tree -d`), license/advisory compliance
+/// (`cargo deny`), and outdated root dependencies (`cargo outdated`) when available.
 fn cmd_deps() -> Result<(), String> {
     let root = workspace_root()?;
     let cargo = cargo_bin();
@@ -293,6 +318,8 @@ fn cmd_deps() -> Result<(), String> {
     Ok(())
 }
 
+/// Prints diagnostic information about installed Rust/Git tools, repository config files, and the
+/// active git branch.
 fn cmd_doctor() -> Result<(), String> {
     let root = workspace_root()?;
     let cargo = cargo_bin();
@@ -332,6 +359,8 @@ fn cmd_doctor() -> Result<(), String> {
     Ok(())
 }
 
+/// Generates a categorized Markdown changelog from `git log` between `since_ref` (or the latest
+/// reachable git tag / last 20 commits) and `HEAD`, filtering out `[skip ci]` and release commits.
 fn cmd_changelog(since_ref: Option<&str>) -> Result<(), String> {
     let root = workspace_root()?;
     let base_ref = match since_ref {
@@ -391,6 +420,7 @@ fn cmd_changelog(since_ref: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+/// Writes an executable `.git/hooks/pre-push` script that runs `cargo xtask check` before pushing.
 fn cmd_install_hooks() -> Result<(), String> {
     let root = workspace_root()?;
     let hooks_dir = root.join(".git").join("hooks");
@@ -421,6 +451,7 @@ fn cmd_install_hooks() -> Result<(), String> {
     Ok(())
 }
 
+/// Recursively deletes all files and subdirectories inside `dir`, returning `(removed_files, freed_bytes)`.
 fn remove_dir_contents(dir: &Path) -> (usize, u64) {
     let mut files = 0usize;
     let mut bytes = 0u64;
@@ -445,6 +476,7 @@ fn remove_dir_contents(dir: &Path) -> (usize, u64) {
     (files, bytes)
 }
 
+/// Clears `dist/` and local/OS-specific Corevia log directories, printing the reclaimed byte count.
 fn cmd_clean_logs() -> Result<(), String> {
     let root = workspace_root()?;
     let mut targets = vec![
@@ -497,6 +529,8 @@ fn cmd_clean_logs() -> Result<(), String> {
     Ok(())
 }
 
+/// Generates an HTML workspace coverage report using `cargo llvm-cov`, optionally opening it when
+/// `--open` is passed.
 fn cmd_coverage(args: &[String]) -> Result<(), String> {
     let root = workspace_root()?;
     let cargo = cargo_bin();
@@ -525,6 +559,7 @@ fn cmd_coverage(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Computes the lowercase 64-character hex SHA-256 digest of `data` without external dependencies.
 fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,

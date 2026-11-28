@@ -1,3 +1,11 @@
+//! Order (deal) lifecycle, invoice/faktura generation, and Excel download endpoints on `ApiClient`.
+//!
+//! Combines GraphQL queries for listing orders, manager assignees, and order-linked invoices
+//! with authenticated REST mutations for creating, updating, closing, cancelling, deleting, and
+//! exporting orders. All GraphQL and REST errors are mapped through
+//! `corevia_core::orders::translate_order_error` so domain-specific backend error codes become
+//! localized user-facing messages.
+
 use crate::client::{describe_http_error, ApiClient};
 use anyhow::{anyhow, Result};
 use corevia_core::orders::{
@@ -8,11 +16,18 @@ use corevia_core::orders::{
 use reqwest::Method;
 use serde_json::json;
 
+/// GraphQL query fetching all orders together with line items and assignee metadata.
 const ORDERS_QUERY: &str = "query { orders { id companyId companyName clientId clientName orderNumber status closed netAmount vatAmount totalAmount items { id productId productName productSku productDescription quantity unitPrice vatRate netAmount vatAmount totalAmount } createdAt updatedAt fakturaExists assignedToId assignedToName } }";
+/// GraphQL query fetching users eligible for assignment as order managers.
 const MANAGERS_QUERY: &str = "query { users { id username firstName lastName role hasAvatar } }";
+/// GraphQL query resolving the invoice ID and number associated with a given `orderId`.
 const INVOICE_BY_ORDER_QUERY: &str =
     "query($orderId: ID!) { invoiceByOrder(orderId: $orderId) { id invoiceNumber } }";
 
+/// Extracts the `filename=` parameter from an optional `Content-Disposition` header value.
+///
+/// Strips surrounding quotes and trailing semicolon parameters; returns `fallback` when the
+/// header is absent or yields an empty filename.
 fn extract_filename(header: Option<&str>, fallback: String) -> String {
     if let Some(raw) = header
         && let Some(pos) = raw.find("filename=") {
@@ -32,6 +47,7 @@ fn extract_filename(header: Option<&str>, fallback: String) -> String {
 }
 
 impl ApiClient {
+    /// Lists all orders accessible to the current user via GraphQL.
     pub async fn orders(&self) -> Result<Vec<OrderEntry>> {
         let data = self
             .graphql(ORDERS_QUERY, json!({}))
@@ -40,6 +56,7 @@ impl ApiClient {
         Ok(parse_orders(&data))
     }
 
+    /// Fetches all users available as order managers via GraphQL.
     pub async fn order_managers(&self) -> Result<Vec<OrderManagerOption>> {
         let data = self
             .graphql(MANAGERS_QUERY, json!({}))
@@ -48,6 +65,11 @@ impl ApiClient {
         Ok(parse_managers(&data))
     }
 
+    /// Creates a new order and immediately generates its corresponding invoice.
+    ///
+    /// Validates `input` with `build_create_order_payload`, posts to `POST /api/orders`, and then
+    /// invokes `POST /api/invoices/from-order/{id}` for the newly created order. Returns the parsed
+    /// `OrderEntry` from the creation response once invoice creation succeeds.
     pub async fn create_order_with_invoice(&self, input: &CreateOrderInput) -> Result<OrderEntry> {
         let payload = build_create_order_payload(input).map_err(|msg| anyhow!("{msg}"))?;
         let created = self
@@ -67,6 +89,10 @@ impl ApiClient {
         Ok(order)
     }
 
+    /// Replaces the line items on an existing order (`PUT /api/orders/{id}`).
+    ///
+    /// Validates `items` with `build_update_order_payload` before sending and returns the updated
+    /// `OrderEntry`.
     pub async fn update_order(&self, id: &str, items: &[OrderItemDraft]) -> Result<OrderEntry> {
         let payload = build_update_order_payload(items).map_err(|msg| anyhow!("{msg}"))?;
         let value = self
@@ -76,6 +102,7 @@ impl ApiClient {
         Ok(parse_order(&value))
     }
 
+    /// Marks the order identified by `id` as closed (`PATCH /api/orders/{id}/close`).
     pub async fn close_order(&self, id: &str) -> Result<OrderEntry> {
         let value = self
             .send_authenticated(Method::PATCH, &format!("/api/orders/{id}/close"), None)
@@ -84,6 +111,7 @@ impl ApiClient {
         Ok(parse_order(&value))
     }
 
+    /// Cancels the order identified by `id` (`POST /api/orders/{id}/cancel`).
     pub async fn cancel_order(&self, id: &str) -> Result<OrderEntry> {
         let value = self
             .send_authenticated(Method::POST, &format!("/api/orders/{id}/cancel"), None)
@@ -92,6 +120,7 @@ impl ApiClient {
         Ok(parse_order(&value))
     }
 
+    /// Permanently deletes the order identified by `id` (`DELETE /api/orders/{id}`).
     pub async fn delete_order(&self, id: &str) -> Result<()> {
         self.send_authenticated(Method::DELETE, &format!("/api/orders/{id}"), None)
             .await
@@ -99,6 +128,7 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Generates a VAT invoice (faktura) document for `order_id` (`POST /api/invoices/order/{order_id}/faktura`).
     pub async fn create_faktura(&self, order_id: &str) -> Result<()> {
         self.send_authenticated(
             Method::POST,
@@ -110,6 +140,12 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Resolves the invoice for `order_id` and downloads its Excel workbook (`faktura` or standard `excel`).
+    ///
+    /// First queries `INVOICE_BY_ORDER_QUERY`; if no invoice exists, returns a localized error
+    /// matching `faktura`. Otherwise downloads `/api/invoices/{invoice_id}/{faktura|excel}` and
+    /// returns `(filename, bytes)`, deriving the filename from `Content-Disposition` or falling
+    /// back to `{invoice_number|order_number|order-{id}}-{faktura|invoice}.xlsx`.
     pub async fn download_order_invoice(
         &self,
         order_id: &str,

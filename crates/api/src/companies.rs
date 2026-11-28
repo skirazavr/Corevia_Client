@@ -1,3 +1,9 @@
+//! Own-company legal and banking settings endpoints on `ApiClient`.
+//!
+//! Queries company profiles via GraphQL (`COMPANIES_QUERY`) and performs CRUD
+//! mutations via `/api/company-settings/*`, delegating payload validation and
+//! error localization to `corevia_core::companies`.
+
 use crate::client::ApiClient;
 use anyhow::{anyhow, Result};
 use corevia_core::companies::{
@@ -7,9 +13,11 @@ use corevia_core::companies::{
 use reqwest::Method;
 use serde_json::json;
 
+/// GraphQL query selecting all legal, tax, and banking fields of `companySettings`.
 const COMPANIES_QUERY: &str = "query { companySettings { id name registrationNumber vatId registrationAddress phone email bankName bankAccount bankAddress bic signatory country } }";
 
 impl ApiClient {
+    /// Lists configured company settings via GraphQL `COMPANIES_QUERY`.
     pub async fn companies(&self) -> Result<Vec<CompanyEntry>> {
         let data = self
             .graphql(COMPANIES_QUERY, json!({}))
@@ -18,6 +26,8 @@ impl ApiClient {
         Ok(parse_companies(&data))
     }
 
+    /// Validates `input` with `build_company_payload` and creates a company
+    /// settings record via `POST /api/company-settings`.
     pub async fn create_company(&self, input: &CompanyFormInput) -> Result<CompanyEntry> {
         let payload = build_company_payload(input).map_err(|msg| anyhow!("{msg}"))?;
         let value = self
@@ -27,6 +37,8 @@ impl ApiClient {
         Ok(parse_company(&value))
     }
 
+    /// Validates `input` with `build_company_payload` and updates company settings
+    /// `id` via `PUT /api/company-settings/{id}`.
     pub async fn update_company(
         &self,
         id: &str,
@@ -44,6 +56,7 @@ impl ApiClient {
         Ok(parse_company(&value))
     }
 
+    /// Deletes company settings record `id` via `DELETE /api/company-settings/{id}`.
     pub async fn delete_company(&self, id: &str) -> Result<()> {
         self.send_authenticated(
             Method::DELETE,

@@ -1,3 +1,13 @@
+//! Custom frameless window title bar, app logo cache, and OS window controls.
+//!
+//! Renders the `32 px` top chrome bar across Windows, Linux, and macOS:
+//! - Decodes and caches dark/light PNG app icons (`ICON_DARK_PNG` / `ICON_LIGHT_PNG`)
+//!   both as Iced `image::Handle`s and raw RGBA buffers for OS window icons.
+//! - On macOS, renders left-aligned traffic-light window buttons (`Close`, `Minimize`, `ToggleMaximize`).
+//! - On Windows/Linux, renders vector canvas glyphs for Minimize, Maximize/Restore, and Close.
+//! - When authenticated, displays the notification bell (with unread badge) and user avatar;
+//!   when unauthenticated, displays the settings gear trigger.
+
 use crate::components::controls::person_avatar;
 use crate::theme::{is_light, rgb, rgba, FONT_BOLD};
 use crate::views::notifications::bell_icon;
@@ -12,20 +22,26 @@ use iced::{mouse, Point, Rectangle, Renderer, Size, Theme};
 use iced::{alignment, Background, Border, Color, ContentFit, Element, Length, Padding};
 use std::sync::LazyLock;
 
+/// Embedded dark-mode title bar and window icon PNG bytes.
 const ICON_DARK_PNG: &[u8] = include_bytes!("../../assets/icons/app_dark.png");
+/// Embedded light-mode title bar and window icon PNG bytes.
 const ICON_LIGHT_PNG: &[u8] = include_bytes!("../../assets/icons/app_light.png");
 
+/// Decodes an embedded PNG byte slice into `(width, height, rgba_bytes)`.
 fn decode_png_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let decoded = ::image::load_from_memory(bytes).ok()?.to_rgba8();
     let (w, h) = decoded.dimensions();
     Some((w, h, decoded.into_raw()))
 }
 
+/// Lazily decoded dark-mode RGBA icon pixels used for OS window icon registration.
 static LOGO_DARK_RGBA: LazyLock<Option<(u32, u32, Vec<u8>)>> =
     LazyLock::new(|| decode_png_rgba(ICON_DARK_PNG));
+/// Lazily decoded light-mode RGBA icon pixels used for OS window icon registration.
 static LOGO_LIGHT_RGBA: LazyLock<Option<(u32, u32, Vec<u8>)>> =
     LazyLock::new(|| decode_png_rgba(ICON_LIGHT_PNG));
 
+/// Builds an `image::Handle` from decoded RGBA pixels, falling back to raw PNG bytes if decoding failed.
 fn logo_handle(rgba: &Option<(u32, u32, Vec<u8>)>, fallback: &'static [u8]) -> image::Handle {
     match rgba {
         Some((w, h, bytes)) => image::Handle::from_rgba(*w, *h, bytes.clone()),
@@ -33,12 +49,15 @@ fn logo_handle(rgba: &Option<(u32, u32, Vec<u8>)>, fallback: &'static [u8]) -> i
     }
 }
 
+/// Cached dark-theme logo handle for the title bar.
 static LOGO_DARK: LazyLock<image::Handle> =
     LazyLock::new(|| logo_handle(&LOGO_DARK_RGBA, ICON_DARK_PNG));
 
+/// Cached light-theme logo handle for the title bar.
 static LOGO_LIGHT: LazyLock<image::Handle> =
     LazyLock::new(|| logo_handle(&LOGO_LIGHT_RGBA, ICON_LIGHT_PNG));
 
+/// Returns the cached title bar logo handle matching the active light/dark theme.
 pub fn current_logo() -> &'static image::Handle {
     if is_light() {
         &LOGO_LIGHT
@@ -47,6 +66,7 @@ pub fn current_logo() -> &'static image::Handle {
     }
 }
 
+/// Returns a cloned `(width, height, rgba)` tuple for setting the OS window/taskbar icon.
 pub fn logo_rgba_for(light: bool) -> Option<(u32, u32, Vec<u8>)> {
     if light {
         LOGO_LIGHT_RGBA.clone()
@@ -55,6 +75,7 @@ pub fn logo_rgba_for(light: bool) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
+/// Discriminator for non-macOS window caption control glyphs.
 #[cfg(not(target_os = "macos"))]
 #[derive(Clone, Copy)]
 enum ControlKind {
@@ -64,6 +85,7 @@ enum ControlKind {
     Close,
 }
 
+/// Canvas program drawing crisp 1.1 px vector strokes for Windows/Linux caption buttons.
 #[cfg(not(target_os = "macos"))]
 struct WindowControlGlyph {
     kind: ControlKind,
@@ -136,8 +158,10 @@ impl canvas::Program<Message> for WindowControlGlyph {
     }
 }
 
+/// Fixed height (in logical pixels) of the custom frameless title bar.
 pub const HEIGHT: f32 = 32.0;
 
+/// Builds a Windows/Linux title-bar caption button; `danger` applies the Windows-style crimson hover fill.
 #[cfg(not(target_os = "macos"))]
 fn control(kind: ControlKind, danger: bool, message: Message) -> Element<'static, Message> {
     let icon = Canvas::new(WindowControlGlyph {
@@ -173,6 +197,7 @@ fn control(kind: ControlKind, danger: bool, message: Message) -> Element<'static
         .into()
 }
 
+/// Renders a macOS-style circular traffic-light window button with color `fill`.
 #[cfg(target_os = "macos")]
 fn macos_traffic_light(fill: u32, message: Message) -> Element<'static, Message> {
     button(space())
@@ -203,6 +228,7 @@ fn macos_traffic_light(fill: u32, message: Message) -> Element<'static, Message>
         .into()
 }
 
+/// Shared button style for title-bar icon triggers (notification bell, settings gear, avatar).
 fn bar_icon_button_style(
     open: bool,
 ) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
@@ -222,6 +248,7 @@ fn bar_icon_button_style(
     }
 }
 
+/// Renders the notification bell trigger with an overlaid unread-count pill when `unread > 0`.
 fn bell_button<'a>(unread: usize, open: bool) -> Element<'a, Message> {
     let icon_color = if open || unread > 0 {
         rgb(0xd97757)
@@ -287,6 +314,7 @@ fn bell_button<'a>(unread: usize, open: bool) -> Element<'a, Message> {
         .into()
 }
 
+/// Renders the settings gear trigger shown in the title bar before authentication.
 fn settings_button<'a>(open: bool) -> Element<'a, Message> {
     let icon_color = if open { rgb(0xd97757) } else { rgb(0xc8c4bf) };
 
@@ -305,6 +333,7 @@ fn settings_button<'a>(open: bool) -> Element<'a, Message> {
     .into()
 }
 
+/// Renders the authenticated user's avatar trigger (with an accent ring while the account panel is open).
 fn avatar_button<'a>(
     avatar: Option<&'a image::Handle>,
     initials: &str,
@@ -340,6 +369,8 @@ fn avatar_button<'a>(
     .into()
 }
 
+/// Builds the full-width frameless window title bar with drag/double-click-to-maximize region,
+/// branding icon, notification/account triggers, and platform window controls.
 pub fn view<'a>(
     maximized: bool,
     authenticated: bool,

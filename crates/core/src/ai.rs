@@ -1,13 +1,23 @@
+//! AI CRM assistant domain models, response parsers, and localized error/tool formatters.
+//!
+//! Covers configuration status, OpenAI-compatible provider settings, connection diagnostics,
+//! streaming chat events, personal conversation history, administrator security oversight
+//! sessions, and user-facing localization of AI tool names, risk flags, and backend errors.
+
 use crate::json_util::{json_num, json_text};
 use serde_json::Value;
 
+/// Participant role in an AI assistant conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AiChatRole {
+    /// Human CRM user prompt.
     User,
+    /// AI assistant response.
     Assistant,
 }
 
 impl AiChatRole {
+    /// Returns the lowercase wire representation expected by the backend API (`"user"` / `"assistant"`).
     pub fn as_api_str(self) -> &'static str {
         match self {
             Self::User => "user",
@@ -16,113 +26,188 @@ impl AiChatRole {
     }
 }
 
+/// Record of a single CRM tool call executed by the AI assistant during a turn.
 #[derive(Debug, Clone)]
 pub struct AiToolExecution {
+    /// Backend tool identifier (e.g. `"listDebtors"`, `"createOrder"`).
     pub tool: String,
+    /// Execution outcome status returned by the server (e.g. `"OK"`, `"DENIED"`).
     pub status: String,
+    /// Concise summary of the tool invocation outcome.
     pub summary: String,
 }
 
+/// A single message rendered in the AI assistant chat view or admin oversight transcript.
 #[derive(Debug, Clone)]
 pub struct AiMessage {
+    /// Whether the message originated from the user or the assistant.
     pub role: AiChatRole,
+    /// Markdown-formatted message body.
     pub content: String,
+    /// CRM tool invocations performed while generating this message.
     pub actions: Vec<AiToolExecution>,
+    /// `true` if the server blocked one or more requested operations due to RBAC rules.
     pub permission_denied: bool,
+    /// Security risk flags raised on this message (e.g. `"DATA_EXFIL_ATTEMPT"`).
     pub risk_flags: Vec<String>,
+    /// Client-side flag marking a locally synthesized transport/error message.
     pub is_error: bool,
 }
 
+/// Current AI assistant availability and RBAC capabilities for the signed-in user.
 #[derive(Debug, Clone, Default)]
 pub struct AiStatus {
+    /// Whether an administrator has configured the AI provider.
     pub configured: bool,
+    /// Active model identifier (e.g. `"gpt-4o"`).
     pub model: String,
+    /// Current user's role code.
     pub user_role: String,
+    /// Whether the current user is allowed to edit AI provider settings.
     pub can_configure: bool,
+    /// List of backend action codes permitted for the current user's role.
     pub allowed_action_codes: Vec<String>,
 }
 
+/// Administrator view of the AI provider configuration (with masked API key).
 #[derive(Debug, Clone, Default)]
 pub struct AiAdminSettings {
+    /// Whether the AI integration has a saved configuration.
     pub configured: bool,
+    /// Base URL of the OpenAI-compatible API endpoint.
     pub base_url: String,
+    /// Configured model name.
     pub model: String,
+    /// Whether an API key is stored on the server.
     pub has_api_key: bool,
+    /// Server-masked representation of the stored API key for display only.
     pub masked_api_key: String,
+    /// Sampling temperature configured for assistant completions.
     pub temperature: f64,
 }
 
+/// Result of testing connectivity to the configured AI provider endpoint.
 #[derive(Debug, Clone, Default)]
 pub struct AiConnectionCheck {
+    /// Machine-readable diagnostic code (e.g. `"AI_CONNECTED"`, `"AI_INVALID_URL"`).
     pub code: String,
+    /// Whether configuration fields were present.
     pub configured: bool,
+    /// Whether the probe received a valid completion response.
     pub connected: bool,
+    /// Probed model identifier.
     pub model: String,
+    /// Probed API base URL.
     pub base_url: String,
+    /// Round-trip probe latency in milliseconds.
     pub latency_ms: u64,
+    /// Raw diagnostic message returned by the backend or upstream provider.
     pub raw_message: String,
 }
 
+/// Incremental event emitted while streaming an AI assistant chat response.
 #[derive(Debug, Clone)]
 pub enum AiStreamEvent {
+    /// Partial text delta appended to the in-progress assistant message.
     Chunk(String),
+    /// Final completion payload including tool actions and resolved session metadata.
     Done(AiChatReply),
+    /// Stream failure reason.
     Error(String),
 }
 
+/// Final response payload from a synchronous or streamed AI chat request.
 #[derive(Debug, Clone)]
 pub struct AiChatReply {
+    /// Complete assistant reply text.
     pub reply: String,
+    /// Model identifier that produced the reply.
     pub model: String,
+    /// CRM tool calls executed during this turn.
     pub actions: Vec<AiToolExecution>,
+    /// `true` if an action was denied by backend authorization checks.
     pub permission_denied: bool,
+    /// Conversation UUID assigned or continued by the server, if present.
     pub session_id: Option<String>,
+    /// Display title of the conversation session.
     pub session_title: String,
 }
 
+/// Compact summary item for a user's saved AI chat session.
 #[derive(Debug, Clone)]
 pub struct AiChatSessionSummary {
+    /// Session UUID.
     pub id: String,
+    /// Auto-generated or user-visible session title.
     pub title: String,
+    /// ISO-8601 timestamp of the last update.
     pub updated_at: String,
 }
 
+/// Full AI chat session including its persisted message history.
 #[derive(Debug, Clone)]
 pub struct AiChatSessionDetail {
+    /// Session UUID.
     pub id: String,
+    /// Session title.
     pub title: String,
+    /// Ordered list of stored user and assistant messages.
     pub messages: Vec<AiMessage>,
 }
 
+/// Administrator security-oversight summary of an employee's AI chat session.
 #[derive(Debug, Clone)]
 pub struct AiAdminSessionSummary {
+    /// Session UUID.
     pub id: String,
+    /// Owner's username.
     pub username: String,
+    /// Owner's display name.
     pub user_display_name: String,
+    /// Owner's role code.
     pub user_role: String,
+    /// Session title.
     pub title: String,
+    /// Total number of messages recorded in the session.
     pub message_count: u64,
+    /// `true` if automated security heuristics flagged the conversation.
     pub flagged: bool,
+    /// Overall risk level (`"HIGH"`, `"MEDIUM"`, `"LOW"`, or normal).
     pub risk_level: String,
+    /// Distinct security risk flags triggered across the session.
     pub risk_flags: Vec<String>,
+    /// Summary of the most recent risk detection event.
     pub last_risk_summary: String,
+    /// ISO-8601 timestamp of the last update.
     pub updated_at: String,
 }
 
+/// Detailed administrator oversight transcript for an employee AI session.
 #[derive(Debug, Clone)]
 pub struct AiAdminSessionDetail {
+    /// Session UUID.
     pub id: String,
+    /// Owner's username.
     pub username: String,
+    /// Owner's display name.
     pub user_display_name: String,
+    /// Owner's role code.
     pub user_role: String,
+    /// Session title.
     pub title: String,
+    /// `true` if the session has been flagged for review.
     pub flagged: bool,
+    /// Overall risk severity code.
     pub risk_level: String,
+    /// Distinct security risk flags triggered in the session.
     pub risk_flags: Vec<String>,
+    /// Summary of the most recent flagged event.
     pub last_risk_summary: String,
+    /// Full message transcript with per-message tool actions and risk flags.
     pub messages: Vec<AiMessage>,
 }
 
+/// Parses an AI status JSON object into `AiStatus`, defaulting missing booleans to `false`.
 pub fn parse_ai_status(value: &Value) -> AiStatus {
     let allowed_action_codes = value
         .get("allowedActionCodes")
@@ -150,6 +235,7 @@ pub fn parse_ai_status(value: &Value) -> AiStatus {
     }
 }
 
+/// Parses administrator AI configuration settings from JSON into `AiAdminSettings`.
 pub fn parse_ai_admin_settings(value: &Value) -> AiAdminSettings {
     AiAdminSettings {
         configured: value
@@ -167,6 +253,7 @@ pub fn parse_ai_admin_settings(value: &Value) -> AiAdminSettings {
     }
 }
 
+/// Parses an AI connectivity test response into `AiConnectionCheck`, clamping negative latencies to `0`.
 pub fn parse_ai_connection_check(value: &Value) -> AiConnectionCheck {
     AiConnectionCheck {
         code: json_text(value, "code"),
@@ -185,6 +272,7 @@ pub fn parse_ai_connection_check(value: &Value) -> AiConnectionCheck {
     }
 }
 
+/// Extracts the `"actions"` array of `AiToolExecution` entries from a reply or stored message JSON.
 fn parse_actions(value: &Value) -> Vec<AiToolExecution> {
     value
         .get("actions")
@@ -201,6 +289,7 @@ fn parse_actions(value: &Value) -> Vec<AiToolExecution> {
         .unwrap_or_default()
 }
 
+/// Extracts an array of JSON strings at `key`, ignoring non-string elements.
 fn parse_string_array(value: &Value, key: &str) -> Vec<String> {
     value
         .get(key)
@@ -214,6 +303,7 @@ fn parse_string_array(value: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Parses an AI chat completion response into `AiChatReply`, normalizing blank `sessionId` values to `None`.
 pub fn parse_ai_chat_reply(value: &Value) -> AiChatReply {
     let session_id = value
         .get("sessionId")
@@ -235,6 +325,7 @@ pub fn parse_ai_chat_reply(value: &Value) -> AiChatReply {
     }
 }
 
+/// Parses a JSON array of personal chat session summaries, skipping items with an empty `id`.
 pub fn parse_ai_sessions(value: &Value) -> Vec<AiChatSessionSummary> {
     value
         .as_array()
@@ -256,6 +347,7 @@ pub fn parse_ai_sessions(value: &Value) -> Vec<AiChatSessionSummary> {
         .unwrap_or_default()
 }
 
+/// Parses the `"messages"` array of a persisted AI chat session into `Vec<AiMessage>`.
 fn parse_stored_messages(value: &Value) -> Vec<AiMessage> {
     value
         .get("messages")
@@ -285,6 +377,7 @@ fn parse_stored_messages(value: &Value) -> Vec<AiMessage> {
         .unwrap_or_default()
 }
 
+/// Parses a detailed personal AI chat session payload into `AiChatSessionDetail`.
 pub fn parse_ai_session_detail(value: &Value) -> AiChatSessionDetail {
     AiChatSessionDetail {
         id: json_text(value, "id"),
@@ -293,6 +386,7 @@ pub fn parse_ai_session_detail(value: &Value) -> AiChatSessionDetail {
     }
 }
 
+/// Parses a JSON array of administrator oversight session summaries, skipping entries with empty `id`.
 pub fn parse_ai_admin_sessions(value: &Value) -> Vec<AiAdminSessionSummary> {
     value
         .as_array()
@@ -325,6 +419,7 @@ pub fn parse_ai_admin_sessions(value: &Value) -> Vec<AiAdminSessionSummary> {
         .unwrap_or_default()
 }
 
+/// Parses a detailed administrator oversight session payload into `AiAdminSessionDetail`.
 pub fn parse_ai_admin_session_detail(value: &Value) -> AiAdminSessionDetail {
     AiAdminSessionDetail {
         id: json_text(value, "id"),
@@ -343,6 +438,7 @@ pub fn parse_ai_admin_session_detail(value: &Value) -> AiAdminSessionDetail {
     }
 }
 
+/// Maps a security risk flag code to its localized display label.
 pub fn localize_risk_flag(flag: &str) -> &'static str {
     match flag {
         "CREDENTIAL_PROBE" => crate::i18n::t("ai.credential_extraction_attempt"),
@@ -354,6 +450,7 @@ pub fn localize_risk_flag(flag: &str) -> &'static str {
     }
 }
 
+/// Maps a session risk severity code (`"HIGH"`, `"MEDIUM"`, `"LOW"`) to a localized label.
 pub fn localize_risk_level(level: &str) -> &'static str {
     match level {
         "HIGH" => crate::i18n::t("ai.high_risk"),
@@ -363,6 +460,8 @@ pub fn localize_risk_level(level: &str) -> &'static str {
     }
 }
 
+/// Strips inline Markdown formatting characters (`*`, `` ` ``, `#`, `_`, `~`), collapses
+/// whitespace, and truncates to at most `max_chars` Unicode scalar values with a trailing `…`.
 pub fn strip_markdown_preview(text: &str, max_chars: usize) -> String {
     let mut cleaned = String::with_capacity(text.len().min(max_chars + 16));
     let mut prev_space = true;
@@ -396,6 +495,7 @@ pub fn strip_markdown_preview(text: &str, max_chars: usize) -> String {
     }
 }
 
+/// Maps a backend role code (`ADMIN`, `MANAGER`, `USER`) to a localized display name.
 pub fn localize_role(role: &str) -> &'static str {
     match role.trim().to_ascii_uppercase().as_str() {
         "ADMIN" => crate::i18n::t("common.administrator"),
@@ -405,6 +505,7 @@ pub fn localize_role(role: &str) -> &'static str {
     }
 }
 
+/// Maps a backend AI CRM tool name to a localized action description.
 pub fn localize_tool_name(tool: &str) -> &'static str {
     match tool {
         "getCrmOverview" => crate::i18n::t("ai.crm_overview"),
@@ -458,6 +559,7 @@ pub fn localize_tool_name(tool: &str) -> &'static str {
     }
 }
 
+/// Maps a role capability code in `AiStatus::allowed_action_codes` to a localized description.
 pub fn localize_action_code(code: &str) -> &'static str {
     match code {
         "VIEW_CRM_DATA" => crate::i18n::t("ai.view_clients_companies_products_deals_tasks_and"),
@@ -472,6 +574,11 @@ pub fn localize_action_code(code: &str) -> &'static str {
     }
 }
 
+/// Translates raw AI backend or upstream provider error strings into localized user-facing messages.
+///
+/// Inspects case-insensitive substrings for configuration errors, RBAC denials, validation bounds,
+/// HTTP status codes (`401`, `403`, `404`, `429`), timeouts, and DNS/socket failures, falling back
+/// to a generic localized error if `raw` is empty or to the trimmed `raw` text otherwise.
 pub fn localize_ai_error(raw: &str) -> String {
     let lower = raw.to_ascii_lowercase();
     if lower.contains("ai_not_configured") || lower.contains("not configured by an administrator") {
@@ -525,6 +632,7 @@ pub fn localize_ai_error(raw: &str) -> String {
     raw.trim().to_string()
 }
 
+/// Formats an `AiConnectionCheck` outcome into a localized status banner string with latency details.
 pub fn localize_check_result(check: &AiConnectionCheck) -> String {
     match check.code.as_str() {
         "AI_CONNECTED" => crate::i18n::tf("ai.ai_api_connected_successfully_ms", &[&check.latency_ms.to_string()]),

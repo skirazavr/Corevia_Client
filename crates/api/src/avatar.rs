@@ -1,3 +1,9 @@
+//! User avatar upload, deletion, and RGBA decoding endpoints on `ApiClient`.
+//!
+//! Interacts with `/api/users/me/avatar` and `/api/users/{id}/avatar`, converting
+//! downloaded image bytes into circular RGBA pixel buffers using
+//! `corevia_core::avatar::decode_circular_avatar`.
+
 use crate::client::{describe_http_error, ApiClient};
 use anyhow::{anyhow, Result};
 use corevia_core::avatar::{decode_circular_avatar, PendingAvatar};
@@ -5,6 +11,11 @@ use reqwest::header::ACCEPT;
 use reqwest::Method;
 
 impl ApiClient {
+    /// Uploads a new avatar image for the current user via `PUT /api/users/me/avatar`.
+    ///
+    /// Packages `PendingAvatar` as a multipart `"file"` part with its filename
+    /// and MIME type, attaches a CSRF header, and maps non-2xx responses through
+    /// `describe_http_error`.
     pub async fn upload_avatar(&self, pending: PendingAvatar) -> Result<()> {
         let (header_name, header_value) = self.csrf_header().await?;
         let client = self.client()?;
@@ -35,12 +46,18 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Deletes the current user's custom avatar via `DELETE /api/users/me/avatar`.
     pub async fn delete_avatar(&self) -> Result<()> {
         self.send_authenticated(Method::DELETE, "/api/users/me/avatar", None)
             .await?;
         Ok(())
     }
 
+    /// Fetches the current user's avatar from `GET /api/users/me/avatar` and
+    /// decodes it into a circular RGBA byte buffer.
+    ///
+    /// Returns `Ok(None)` when the server responds with `404` or sets the
+    /// `X-Avatar-Type: default` header, or when image decoding yields `None`.
     pub async fn get_my_avatar_rgba(&self) -> Result<Option<Vec<u8>>> {
         let client = self.client()?;
 
@@ -73,6 +90,11 @@ impl ApiClient {
         Ok(decode_circular_avatar(&bytes))
     }
 
+    /// Fetches another user's avatar from `GET /api/users/{id}/avatar` and
+    /// decodes it into a circular RGBA byte buffer.
+    ///
+    /// Returns `Ok(None)` when the server responds with `404` or when
+    /// `decode_circular_avatar` cannot decode the image payload.
     pub async fn get_user_avatar_rgba(&self, id: &str) -> Result<Option<Vec<u8>>> {
         let client = self.client()?;
 

@@ -1,19 +1,40 @@
+//! OS-native encrypted credential storage for the login "Remember Me" feature.
+//!
+//! Persists `SavedCredentials` without ever storing plaintext passwords in `settings.json`:
+//! - **Windows**: encrypts JSON bytes using Windows DPAPI (`CryptProtectData` /
+//!   `CryptUnprotectData`) bound to the current user SID, host, and username entropy, stored in
+//!   `credentials.dat` prefixed with `FILE_MAGIC` (`b"CRV2"`).
+//! - **macOS**: stores credentials in the System Keychain via `/usr/bin/security`, falling back
+//!   to authenticated local encryption if the keychain call fails.
+//! - **Linux / other Unix**: uses Secret Service via `secret-tool`, falling back to a `0600`
+//!   file encrypted with a 16-byte nonce, SHA-256 CTR keystream, and HMAC-SHA256 tag derived
+//!   from `/etc/machine-id`, `USER`, and `HOME`.
+//!
+//! On `clear()`, fallback disk storage is overwritten with zeros before deletion.
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+/// Binary header magic bytes identifying version-2 encrypted `credentials.dat` payloads.
 const FILE_MAGIC: &[u8; 4] = b"CRV2";
+/// Service identifier used when storing credentials in macOS Keychain or Linux Secret Service.
 #[cfg(not(windows))]
 const KEYCHAIN_SERVICE: &str = "dev.skirazavr.corevia";
+/// Account name paired with `KEYCHAIN_SERVICE` in OS keyrings.
 #[cfg(not(windows))]
 const KEYCHAIN_ACCOUNT: &str = "credentials";
 
+/// Username and password pair persisted when "Remember Me" is enabled.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SavedCredentials {
+    /// Remembered login username.
     pub username: String,
+    /// Remembered login password (never logged or written unencrypted).
     pub password: String,
 }
 
+/// Resolves the fallback `credentials.dat` path inside the application data directory.
 fn credentials_path() -> Option<PathBuf> {
     let dir = crate::settings::app_data_dir()?;
     fs::create_dir_all(&dir).ok()?;
@@ -22,6 +43,7 @@ fn credentials_path() -> Option<PathBuf> {
 
 // ── Windows: Native DPAPI (bound to current Windows user SID + machine master key) ──
 
+/// Builds application-specific DPAPI entropy scoped to the current Windows host and user name.
 #[cfg(windows)]
 fn dpapi_entropy() -> Vec<u8> {
     let user = std::env::var("USERNAME").unwrap_or_default();
@@ -29,6 +51,8 @@ fn dpapi_entropy() -> Vec<u8> {
     format!("corevia-dpapi-v2:{host}:{user}").into_bytes()
 }
 
+/// Encrypts `plain` bytes via Windows `CryptProtectData` (`CRYPTPROTECT_UI_FORBIDDEN`) and frees
+/// the system-allocated output buffer before returning.
 #[cfg(windows)]
 fn protect_bytes(plain: &[u8]) -> Option<Vec<u8>> {
     use std::ffi::c_void;
@@ -97,6 +121,7 @@ fn protect_bytes(plain: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Decrypts DPAPI-protected `cipher` bytes via `CryptUnprotectData` using `dpapi_entropy`.
 #[cfg(windows)]
 fn unprotect_bytes(cipher: &[u8]) -> Option<Vec<u8>> {
     use std::ffi::c_void;
@@ -167,6 +192,7 @@ fn unprotect_bytes(cipher: &[u8]) -> Option<Vec<u8>> {
 
 // ── macOS: Native Keychain (/usr/bin/security) ──
 
+/// Stores serialized credentials in the macOS Keychain via `/usr/bin/security add-generic-password`.
 #[cfg(target_os = "macos")]
 fn os_keyring_save(json_str: &str) -> bool {
     use std::process::Command;
@@ -185,6 +211,7 @@ fn os_keyring_save(json_str: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
+/// Retrieves serialized credentials from the macOS Keychain, if present.
 #[cfg(target_os = "macos")]
 fn os_keyring_load() -> Option<String> {
     use std::process::Command;
@@ -206,6 +233,7 @@ fn os_keyring_load() -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
+/// Deletes stored credentials from the macOS Keychain.
 #[cfg(target_os = "macos")]
 fn os_keyring_clear() {
     use std::process::Command;
@@ -222,6 +250,7 @@ fn os_keyring_clear() {
 
 // ── Linux: Native Secret Service (secret-tool) + machine-id authenticated fallback ──
 
+/// Stores serialized credentials in the Linux Secret Service keyring via `secret-tool`.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn os_keyring_save(json_str: &str) -> bool {
     use std::io::Write;
@@ -248,6 +277,7 @@ fn os_keyring_save(json_str: &str) -> bool {
     child.wait().is_ok_and(|s| s.success())
 }
 
+/// Looks up serialized credentials from the Linux Secret Service keyring via `secret-tool`.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn os_keyring_load() -> Option<String> {
     use std::process::Command;
@@ -262,6 +292,7 @@ fn os_keyring_load() -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
+/// Removes stored credentials from the Linux Secret Service keyring via `secret-tool`.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn os_keyring_clear() {
     use std::process::Command;
@@ -270,6 +301,7 @@ fn os_keyring_clear() {
         .status();
 }
 
+/// Computes a raw 32-byte SHA-256 digest of `data` without external crate dependencies.
 #[cfg(not(windows))]
 fn sha256_raw(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
@@ -351,6 +383,7 @@ fn sha256_raw(data: &[u8]) -> [u8; 32] {
     out
 }
 
+/// Computes `HMAC-SHA256(key, data)` using a 64-byte block size.
 #[cfg(not(windows))]
 fn hmac_sha256(key: &[u8; 32], data: &[u8]) -> [u8; 32] {
     let mut ipad = [0x36u8; 64];
@@ -370,6 +403,7 @@ fn hmac_sha256(key: &[u8; 32], data: &[u8]) -> [u8; 32] {
     sha256_raw(&outer)
 }
 
+/// Derives a 256-bit key bound to `/etc/machine-id` (or `/var/lib/dbus/machine-id`), `USER`, and `HOME`.
 #[cfg(not(windows))]
 fn machine_bound_key() -> [u8; 32] {
     let machine_id = fs::read_to_string("/etc/machine-id")
@@ -381,6 +415,7 @@ fn machine_bound_key() -> [u8; 32] {
     sha256_raw(seed.as_bytes())
 }
 
+/// Encrypts or decrypts `data` with a SHA-256 counter-mode keystream derived from `key` and `nonce`.
 #[cfg(not(windows))]
 fn keystream_xor(key: &[u8; 32], nonce: &[u8; 16], data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len());
@@ -399,6 +434,7 @@ fn keystream_xor(key: &[u8; 32], nonce: &[u8; 16], data: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Encrypts and authenticates `plain` into `nonce (16B) || hmac_tag (32B) || ciphertext`.
 #[cfg(not(windows))]
 fn protect_bytes(plain: &[u8]) -> Option<Vec<u8>> {
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -427,6 +463,9 @@ fn protect_bytes(plain: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Verifies the HMAC-SHA256 tag in constant time and decrypts `blob` into plaintext bytes.
+///
+/// Returns `None` if `blob` is shorter than `48` bytes or authentication fails.
 #[cfg(not(windows))]
 fn unprotect_bytes(blob: &[u8]) -> Option<Vec<u8>> {
     if blob.len() < 48 {
@@ -499,6 +538,9 @@ pub fn save(username: &str, password: &str) {
 }
 
 /// Loads and decrypts previously saved credentials for the current OS user & machine.
+///
+/// Checks the OS keyring first on non-Windows targets, then falls back to `credentials.dat`.
+/// Returns `None` if no valid entry exists or the stored username is blank.
 pub fn load() -> Option<SavedCredentials> {
     #[cfg(not(windows))]
     if let Some(json_str) = os_keyring_load()
@@ -519,6 +561,7 @@ pub fn load() -> Option<SavedCredentials> {
     Some(creds)
 }
 
+/// Zero-overwrites (up to `64 KiB`) and deletes the fallback `credentials.dat` file if present.
 fn remove_fallback_file() {
     if let Some(path) = credentials_path()
         && path.exists()

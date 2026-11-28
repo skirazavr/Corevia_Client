@@ -1,3 +1,10 @@
+//! Sales leads pipeline view (`Page::Leads`) and lead creation modal.
+//!
+//! Displays pipeline KPI cards (total leads, pipeline value, won count, conversion
+//! rate), stage filter pills, free-text search, individual lead cards with stage
+//! advancement / client conversion / deletion actions, and a modal dialog for
+//! creating new leads.
+
 use crate::components::animation::{content_anim, modal_anim, restart_content_anim};
 use crate::components::controls::{
     action_button, chip, modal_dialog, page_scroll, ButtonKind,
@@ -14,30 +21,51 @@ use iced::widget::{button, column, container, row, space, text_input};
 use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
 use std::time::Instant;
 
+/// State for the sales leads pipeline page and its creation modal.
 pub struct Leads {
+    /// Loaded lead records shown in the pipeline list.
     pub items: Vec<LeadEntry>,
+    /// Aggregated pipeline KPI metrics (counts, value, conversion rate).
     pub pipeline: PipelineSummary,
+    /// Whether the leads list or pipeline summary is currently loading.
     pub loading: bool,
+    /// Whether a mutation (create, advance stage, convert, delete) is in flight.
     pub busy: bool,
+    /// Error message from the most recent failed load or mutation.
     pub error: String,
+    /// Optional stage filter (`None` shows all stages).
     pub stage_filter: Option<&'static str>,
+    /// Free-text search query matching title, company, contact, or email.
     pub search: String,
+    /// Whether the create-lead modal dialog is logically open.
     pub create_open: bool,
+    /// Open/close interpolation animation for the create-lead modal.
     pub create_anim: Animation<bool>,
+    /// Draft lead title input.
     pub form_title: String,
+    /// Draft contact person name input.
     pub form_contact: String,
+    /// Draft company name input.
     pub form_company: String,
+    /// Draft email address input.
     pub form_email: String,
+    /// Draft phone number input.
     pub form_phone: String,
+    /// Draft lead acquisition source input.
     pub form_source: String,
+    /// Draft expected deal value string input.
     pub form_value: String,
+    /// Draft currency code (defaults to `"EUR"`).
     pub form_currency: String,
+    /// Draft free-form notes input.
     pub form_notes: String,
+    /// Validation or submission error displayed inside the create modal.
     pub form_error: String,
     content_anim: Animation<bool>,
 }
 
 impl Leads {
+    /// Creates an empty `Leads` state defaulting currency to `"EUR"`.
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
@@ -63,14 +91,17 @@ impl Leads {
         }
     }
 
+    /// Resets all leads data, filters, and modal drafts to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Restarts the page body fade-in animation from `now`.
     pub fn restart_anim(&mut self, now: Instant) {
         restart_content_anim(&mut self.content_anim, 260, now);
     }
 
+    /// Clears all draft form fields and opens the create-lead modal.
     pub fn open_create(&mut self, now: Instant) {
         self.form_title.clear();
         self.form_contact.clear();
@@ -86,11 +117,13 @@ impl Leads {
         self.create_anim.go_mut(true, now);
     }
 
+    /// Begins closing the create-lead modal.
     pub fn close_create(&mut self, now: Instant) {
         self.create_open = false;
         self.create_anim.go_mut(false, now);
     }
 
+    /// Closes the create-lead modal on `Escape`, returning `true` if handled.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.create_open {
             self.close_create(now);
@@ -99,15 +132,18 @@ impl Leads {
         false
     }
 
+    /// Returns `true` if either the page content or create modal is animating.
     pub fn is_animating(&self, now: Instant) -> bool {
         self.content_anim.is_animating(now) || self.create_anim.is_animating(now)
     }
 
+    /// Returns `true` while the create-lead modal is open or still fading out.
     pub fn has_modal(&self, now: Instant) -> bool {
         self.create_open || self.create_anim.interpolate(0.0, 1.0, now) > 0.01
     }
 }
 
+/// Maps a sales pipeline stage (`NEW`..`LOST`) to its status badge color.
 fn stage_color(stage: &str) -> Color {
     match stage {
         "NEW" => rgb(0x7fa8d1),
@@ -120,6 +156,7 @@ fn stage_color(stage: &str) -> Color {
     }
 }
 
+/// Renders a single KPI summary card in the pipeline overview row.
 fn metric_card<'a>(title_key: &'static str, value: String, accent: Color, alpha: f32) -> Element<'a, Message> {
     container(
         column![
@@ -140,6 +177,8 @@ fn metric_card<'a>(title_key: &'static str, value: String, accent: Color, alpha:
     .into()
 }
 
+/// Renders the main sales leads pipeline page with KPI metrics, stage filter pills,
+/// search input, and filtered lead cards inside the viewport bounds `(wx, wy, ww, ph)`.
 pub fn view<'a>(
     l: &'a Leads,
     wx: f32,
@@ -300,6 +339,7 @@ pub fn view<'a>(
     at(wx, wy, ww, ph, layout)
 }
 
+/// Renders a stage filter pill button used above the leads list.
 fn filter_pill<'a>(label_str: &'a str, active: bool, msg: Message, alpha: f32) -> Element<'a, Message> {
     button(
         text(label_str)
@@ -324,6 +364,8 @@ fn filter_pill<'a>(label_str: &'a str, active: bool, msg: Message, alpha: f32) -
     .into()
 }
 
+/// Renders an individual lead card showing title, stage chip, contact metadata,
+/// expected deal value, and stage-advance / convert-to-client / delete actions.
 fn lead_card<'a>(item: &'a LeadEntry, busy: bool, alpha: f32) -> Element<'a, Message> {
     let mut meta_parts: Vec<String> = Vec::new();
     if let Some(c) = &item.company_name
@@ -428,6 +470,7 @@ fn lead_card<'a>(item: &'a LeadEntry, busy: bool, alpha: f32) -> Element<'a, Mes
     .into()
 }
 
+/// Renders the animated create-lead modal dialog when open or fading out.
 pub fn modal_view<'a>(l: &'a Leads, size: Size, now: Instant, shell_alpha: f32) -> Element<'a, Message> {
     let progress = l.create_anim.interpolate(0.0, 1.0, now);
     let alpha = progress * shell_alpha;

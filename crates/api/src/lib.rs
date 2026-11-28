@@ -1,3 +1,10 @@
+//! Backend HTTP, GraphQL, SSE, and WebSocket API client crate (`corevia-api`).
+//!
+//! All endpoint methods live as `impl ApiClient` blocks split by domain
+//! across private submodules, keeping `ApiClient` as the single stateful
+//! session and transport entry point re-exported at the crate root alongside
+//! session, realtime, authentication-lockout, and updater types.
+
 mod ai;
 mod audit;
 mod auth;

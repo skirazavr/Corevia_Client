@@ -1,7 +1,21 @@
+//! Payments, debtors, and invoice advance-balance domain helpers.
+//!
+//! This module supports the Payments/Debtors view in Corevia Client. It defines
+//! debtor and payment entry models, summary aggregation grouped by currency,
+//! search/status filtering, due-date and payment-form validation, GraphQL/REST
+//! JSON parsers, and backend error translation.
+//!
+//! # Invariants
+//! - Empty currency strings default to `"EUR"` when computing summaries or parsing
+//!   responses.
+//! - Payment amounts accept `,` or `.` decimal separators, must be finite and
+//!   strictly positive, and are rounded to two decimal places before submission.
+
 use chrono::{Datelike, Local, NaiveDate};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+/// Supported payment method tuples `(api_code, i18n_key)` for UI selectors.
 pub const PAYMENT_METHODS: [(&str, &str); 4] = [
     ("BANK_TRANSFER", "payments.bank_transfer"),
     ("CASH", "payments.cash"),
@@ -9,82 +23,133 @@ pub const PAYMENT_METHODS: [(&str, &str); 4] = [
     ("OTHER", "payments.other"),
 ];
 
+/// Status filter tabs for the invoice debtor list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DebtorStatusFilter {
+    /// Show all debtors regardless of payment status.
     All,
+    /// Show only invoices with `"OVERDUE"` status.
     Overdue,
+    /// Show only invoices with `"PARTIALLY_PAID"` status.
     Partial,
+    /// Show only invoices with `"UNPAID"` status.
     Unpaid,
 }
 
+/// An unpaid, partially paid, or overdue invoice displayed in the debtors table.
 #[derive(Debug, Clone)]
 pub struct DebtorEntry {
+    /// Invoice identifier.
     pub invoice_id: String,
+    /// Human-readable invoice number (or `"—"` if empty).
     pub invoice_number: String,
+    /// Associated order/deal identifier.
     pub order_id: String,
+    /// Client identifier.
     pub client_id: String,
+    /// Client display name (or `"—"` if empty).
     pub client_name: String,
+    /// Three-letter ISO currency code (defaults to `"EUR"`).
     pub currency: String,
+    /// Total invoiced amount.
     pub invoice_amount: f64,
+    /// Amount already paid against the invoice.
     pub paid_amount: f64,
+    /// Remaining balance due.
     pub outstanding_amount: f64,
+    /// Invoice issue date string (`YYYY-MM-DD`).
     pub invoice_date: String,
+    /// Payment due date string (`YYYY-MM-DD`), if set.
     pub due_date: String,
+    /// Payment status code (`"PAID"`, `"PARTIALLY_PAID"`, `"UNPAID"`, `"OVERDUE"`).
     pub status: String,
 }
 
+/// A recorded payment or advance application linked to an invoice.
 #[derive(Debug, Clone)]
 pub struct PaymentEntry {
+    /// Payment identifier.
     pub id: String,
+    /// Target invoice identifier.
     pub invoice_id: String,
+    /// Target invoice number.
     pub invoice_number: String,
+    /// Payment record type as returned by the backend.
     pub payment_type: String,
+    /// Total payment amount submitted.
     pub amount: f64,
+    /// Portion of the payment applied to the invoice balance.
     pub applied_amount: f64,
+    /// Surplus portion credited as client advance balance.
     pub advance_amount: f64,
+    /// Three-letter ISO currency code (defaults to `"EUR"`).
     pub currency: String,
+    /// Payment date (`YYYY-MM-DD`).
     pub paid_at: String,
+    /// Payment method code (`"BANK_TRANSFER"`, `"CASH"`, `"CARD"`, `"OTHER"`).
     pub payment_method: String,
+    /// External bank/PSP reference identifier, if provided.
     pub external_reference: String,
+    /// Optional internal note attached to the payment.
     pub note: String,
+    /// Lifecycle status (for example `"CONFIRMED"` or `"VOIDED"`).
     pub status: String,
+    /// Reason given when the payment was voided, if any.
     pub void_reason: String,
+    /// Username of the user who voided the payment, if any.
     pub voided_by_username: String,
 }
 
+/// Aggregated metrics displayed above the debtors list.
 #[derive(Debug, Clone)]
 pub struct PaymentSummary {
+    /// Total number of debtor entries in the slice.
     pub total_count: usize,
+    /// Number of debtor entries currently marked `"OVERDUE"`.
     pub overdue_count: usize,
+    /// Formatted outstanding totals grouped by currency (for example `"120.00 EUR + 50.00 USD"`).
     pub outstanding_text: String,
 }
 
+/// User-entered fields from the Create Payment dialog.
 #[derive(Debug, Clone)]
 pub struct CreatePaymentInput {
+    /// Raw payment amount text.
     pub amount_raw: String,
+    /// Payment date text expected in `YYYY-MM-DD` format.
     pub paid_at: String,
+    /// Selected payment method code.
     pub payment_method: String,
+    /// Optional external transaction reference.
     pub external_reference: String,
+    /// Optional free-form note.
     pub note: String,
 }
 
+/// Summary returned after recording or redeeming a payment.
 #[derive(Debug, Clone)]
 pub struct PaymentOutcome {
+    /// Total payment amount processed.
     pub amount: f64,
+    /// Unused surplus added to the client's advance balance.
     pub advance_amount: f64,
+    /// Currency code of the processed payment.
     pub currency: String,
 }
 
+/// Returns today's local calendar date formatted as `YYYY-MM-DD`.
 pub fn today_iso() -> String {
     let now = Local::now();
     format!("{:04}-{:02}-{:02}", now.year(), now.month(), now.day())
 }
 
+/// Parses a `YYYY-MM-DD` string into `(year, month, day)`, returning `None` if invalid.
 pub fn parse_iso_date(value: &str) -> Option<(i32, u32, u32)> {
     let d = NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d").ok()?;
     Some((d.year(), d.month(), d.day()))
 }
 
+/// Maps an invoice payment status code to a localized label.
 pub fn status_label(status: &str) -> &str {
     match status {
         "PAID" => crate::i18n::t("payments.paid_2"),
@@ -96,6 +161,7 @@ pub fn status_label(status: &str) -> &str {
     }
 }
 
+/// Maps a payment method code to its localized display label, or `"—"` when empty.
 pub fn method_label(method: &str) -> &str {
     match method {
         "BANK_TRANSFER" => crate::i18n::t("payments.bank_transfer"),
@@ -107,6 +173,7 @@ pub fn method_label(method: &str) -> &str {
     }
 }
 
+/// Formats `value` with two decimal places and `currency` (falling back to `"EUR"` when empty).
 pub fn format_price(value: f64, currency: &str) -> String {
     let cur = if currency.is_empty() { "EUR" } else { currency };
     if !value.is_finite() {
@@ -115,6 +182,7 @@ pub fn format_price(value: f64, currency: &str) -> String {
     format!("{value:.2} {cur}")
 }
 
+/// Trims a date string for table display, returning `"—"` when blank.
 pub fn format_date(value: &str) -> &str {
     if value.trim().is_empty() {
         "—"
@@ -123,16 +191,22 @@ pub fn format_date(value: &str) -> &str {
     }
 }
 
+/// Target field selector for filtering the debtors list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaymentSearchField {
+    /// Search across both invoice number and client name.
     All,
+    /// Search only by invoice number.
     Invoice,
+    /// Search only by client name.
     Client,
 }
 
 impl PaymentSearchField {
+    /// All search field variants in UI order.
     pub const ALL: [Self; 3] = [Self::All, Self::Invoice, Self::Client];
 
+    /// Returns the full localized label for dropdowns.
     pub fn label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.search_by_all_fields"),
@@ -141,6 +215,7 @@ impl PaymentSearchField {
         }
     }
 
+    /// Returns a compact localized label for filter chips.
     pub fn short_label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.all_fields"),
@@ -150,6 +225,10 @@ impl PaymentSearchField {
     }
 }
 
+/// Computes total debtor count, overdue count, and currency-grouped outstanding totals.
+///
+/// Currencies are ordered deterministically using a `BTreeMap` and joined with
+/// `" + "` when multiple currencies are present.
 pub fn compute_summary(debtors: &[DebtorEntry]) -> PaymentSummary {
     let mut totals: BTreeMap<&str, f64> = BTreeMap::new();
     let mut overdue_count = 0usize;
@@ -183,6 +262,7 @@ pub fn compute_summary(debtors: &[DebtorEntry]) -> PaymentSummary {
     }
 }
 
+/// Returns `true` if `debtor` matches `filter` and the lowercase `query_lower` in `field`.
 pub fn debtor_matches(
     debtor: &DebtorEntry,
     filter: DebtorStatusFilter,
@@ -211,6 +291,10 @@ pub fn debtor_matches(
     }
 }
 
+/// Validates an optional due-date string against `YYYY-MM-DD` format and `invoice_date`.
+///
+/// Blank or `None` inputs yield `Ok(None)` so the caller can clear the due date.
+/// Returns a localized error if the format is invalid or precedes `invoice_date`.
 pub fn validate_due_date(value: Option<&str>, invoice_date: &str) -> Result<Option<String>, String> {
     let Some(raw) = value.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
@@ -227,6 +311,11 @@ pub fn validate_due_date(value: Option<&str>, invoice_date: &str) -> Result<Opti
     Ok(Some(raw.to_string()))
 }
 
+/// Validates `CreatePaymentInput` and builds the JSON request body for recording a payment.
+///
+/// Accepts `.` or `,` decimal separators, rounds to 2 decimal places, verifies
+/// that the rounded amount is strictly positive, validates `paid_at` as
+/// `YYYY-MM-DD`, and requires a non-empty `payment_method`.
 pub fn build_create_payment_payload(input: &CreatePaymentInput) -> Result<Value, String> {
     let normalized_amount = input.amount_raw.trim().replace(',', ".");
     let amount: f64 = normalized_amount
@@ -262,6 +351,7 @@ pub fn build_create_payment_payload(input: &CreatePaymentInput) -> Result<Value,
     }))
 }
 
+/// Maps known backend payment and advance-redemption error messages to localized text.
 pub fn translate_payment_error(message: &str) -> String {
     let text = message.trim().trim_end_matches('.');
 
@@ -312,6 +402,7 @@ pub fn translate_payment_error(message: &str) -> String {
 
 use crate::json_util::{json_num, json_text};
 
+/// Parses the `debtors` array from a GraphQL/REST response into `DebtorEntry` items.
 pub fn parse_debtors(data: &Value) -> Vec<DebtorEntry> {
     data.get("debtors")
         .and_then(Value::as_array)
@@ -345,12 +436,14 @@ pub fn parse_debtors(data: &Value) -> Vec<DebtorEntry> {
         .unwrap_or_default()
 }
 
+/// Extracts the client's available advance balance from `data.clientAdvance.advanceAmount`.
 pub fn parse_client_advance(data: &Value) -> f64 {
     data.get("clientAdvance")
         .map(|v| json_num(v, "advanceAmount"))
         .unwrap_or(0.0)
 }
 
+/// Parses `data.paymentsForInvoice` into a list of `PaymentEntry` records.
 pub fn parse_payments(data: &Value) -> Vec<PaymentEntry> {
     data.get("paymentsForInvoice")
         .and_then(Value::as_array)
@@ -381,6 +474,7 @@ pub fn parse_payments(data: &Value) -> Vec<PaymentEntry> {
         .unwrap_or_default()
 }
 
+/// Parses a payment creation/redemption response object into a `PaymentOutcome`.
 pub fn parse_payment_outcome(value: &Value) -> PaymentOutcome {
     let cur = json_text(value, "currency");
     PaymentOutcome {

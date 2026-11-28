@@ -1,23 +1,45 @@
+//! User avatar validation, circular RGBA rendering, and upload optimization.
+//!
+//! Validates user-selected PNG/JPEG image files against size and magic-byte constraints,
+//! generates anti-aliased circular RGBA previews at `AVATAR_PIXEL_SIZE` for the Iced GUI, and
+//! transparently downscales/re-encodes oversized images so uploads stay within `MAX_UPLOAD_BYTES`.
+
 use std::io::Cursor;
 
+/// Maximum accepted raw input file size for avatar selection (`5 MiB`).
 pub const MAX_AVATAR_BYTES: usize = 5 * 1024 * 1024;
+/// Maximum payload size allowed for avatar multipart uploads (`900 KiB`).
 pub const MAX_UPLOAD_BYTES: usize = 900 * 1024;
+/// Maximum width or height (in pixels) used when resizing oversized avatar uploads.
 pub const MAX_UPLOAD_DIMENSION: u32 = 512;
+/// Width and height (in pixels) of the decoded circular RGBA avatar preview.
 pub const AVATAR_PIXEL_SIZE: u32 = 192;
 
+/// Encoded avatar payload ready to be uploaded via multipart form-data.
 #[derive(Debug, Clone)]
 pub struct PendingAvatar {
+    /// Raw encoded PNG or JPEG bytes within `MAX_UPLOAD_BYTES`.
     pub bytes: Vec<u8>,
+    /// MIME type of `bytes` (`"image/png"` or `"image/jpeg"`).
     pub mime: &'static str,
+    /// Suggested filename for the multipart upload (`"avatar.png"` or `"avatar.jpg"`).
     pub name: &'static str,
 }
 
+/// Complete avatar preparation output combining the upload payload and circular UI preview.
 #[derive(Debug, Clone)]
 pub struct PreparedAvatar {
+    /// Upload-ready image bytes and metadata.
     pub pending: PendingAvatar,
+    /// Pre-masked `AVATAR_PIXEL_SIZE x AVATAR_PIXEL_SIZE` RGBA8 pixel buffer for immediate display.
     pub rgba: Vec<u8>,
 }
 
+/// Validates raw avatar file bytes and infers their MIME type and upload filename.
+///
+/// Rejects empty files, files exceeding `MAX_AVATAR_BYTES`, and files whose leading magic bytes
+/// do not match PNG (`0x89 PNG`) or JPEG (`0xFF 0xD8 0xFF`). Returns localized error messages on
+/// failure.
 pub fn validate_avatar(bytes: &[u8]) -> Result<(&'static str, &'static str), String> {
     if bytes.is_empty() {
         return Err(crate::i18n::t("avatar.file_is_empty").to_string());
@@ -41,6 +63,8 @@ pub fn validate_avatar(bytes: &[u8]) -> Result<(&'static str, &'static str), Str
     ))
 }
 
+/// Crops and resizes `img` to `AVATAR_PIXEL_SIZE` square and applies a 1-pixel anti-aliased
+/// circular alpha mask, returning the raw RGBA8 byte buffer.
 fn circular_avatar_from_image(img: &image::DynamicImage) -> Vec<u8> {
     let mut rgba = img
         .resize_to_fill(
@@ -64,11 +88,19 @@ fn circular_avatar_from_image(img: &image::DynamicImage) -> Vec<u8> {
     rgba.into_raw()
 }
 
+/// Decodes raw image bytes fetched from the server into a circular RGBA8 preview buffer.
+///
+/// Returns `None` if `bytes` cannot be decoded by the `image` crate.
 pub fn decode_circular_avatar(bytes: &[u8]) -> Option<Vec<u8>> {
     let img = image::load_from_memory(bytes).ok()?;
     Some(circular_avatar_from_image(&img))
 }
 
+/// Ensures the avatar payload fits within `MAX_UPLOAD_BYTES`.
+///
+/// Files already within the limit are returned unchanged. Larger images are resized to fit
+/// `MAX_UPLOAD_DIMENSION`; PNGs are re-encoded as PNG first if small enough, otherwise converted
+/// to RGB8 and encoded as JPEG at progressively lower quality (`90`, `82`, `72`).
 fn prepare_avatar_for_upload(
     bytes: Vec<u8>,
     img: &image::DynamicImage,
@@ -118,6 +150,10 @@ fn prepare_avatar_for_upload(
     Err(crate::i18n::t("avatar.failed_to_optimize_image_for_upload").to_string())
 }
 
+/// Validates, decodes, masks, and optimizes a user-picked avatar image file.
+///
+/// Combines `validate_avatar`, image decoding, circular RGBA preview generation, and upload-size
+/// optimization into a single `PreparedAvatar` result.
 pub fn prepare_picked_avatar(bytes: Vec<u8>) -> Result<PreparedAvatar, String> {
     let (mime, name) = validate_avatar(&bytes)?;
     let img = image::load_from_memory(&bytes)

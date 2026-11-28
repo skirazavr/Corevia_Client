@@ -1,3 +1,16 @@
+//! Core interactive widgets, custom Iced widget/overlay implementations, and canvas glyphs.
+//!
+//! Includes:
+//! - Primary/default/danger buttons (`action_button`, `ButtonKind`) and `interactive_card`.
+//! - Custom `HoverSurface` widget avoiding button-capture overhead on read-only hover cards.
+//! - Page scroll wrappers (`page_scroll`, `app_scroll`) with `GaussianScrollEdge` scroll-depth
+//!   shadows backed by the lock-free `PAGE_SCROLL_Y` array (`18` entries matching `Page`).
+//! - Search input and substring highlighters (`search_box`, `highlighted_text`, `highlighted_chip`).
+//! - Custom `AnchoredDropdown` / `DropdownOverlay` widget supporting smart above/below placement,
+//!   animated reveal, and click-outside dismissal (`anchored_popup`, `dropdown_menu`).
+//! - Modal chrome (`modal_dialog`, `confirm_modal`, `popover_overlay`), form inputs, avatars,
+//!   and crisp vector canvas icons (search, chevron, checkmark, close).
+
 use crate::theme::{
     card_shadow, faded, filled, is_light, label, light_blend, mix, modal_shadow, raw_rgb, rgb,
     rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
@@ -27,14 +40,19 @@ use iced::{
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+/// Semantic visual style variant for `action_button` and `confirm_modal`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonKind {
+    /// Neutral secondary surface button.
     Default,
+    /// High-contrast primary call-to-action button using the theme accent color.
     Primary,
+    /// Destructive action button using crimson/rose tones.
     Danger,
 }
 
 impl ButtonKind {
+    /// Returns the canonical foreground text color for this variant, or muted gray when `disabled`.
     pub fn text_color(self, disabled: bool) -> Color {
         if disabled {
             rgb(0x6f7479)
@@ -48,6 +66,8 @@ impl ButtonKind {
     }
 }
 
+/// Renders a full-width rounded action button with localized `caption`, proportional font
+/// sizing, theme-aware hover/pressed states, and disabled handling.
 pub fn action_button<'a, M: Clone + 'a>(
     caption: impl Into<String>,
     kind: ButtonKind,
@@ -142,6 +162,8 @@ pub fn action_button<'a, M: Clone + 'a>(
     .into()
 }
 
+/// Wraps `content` in a clickable card button with optional `fixed_height` and an
+/// `overdue_accent` crimson border highlight.
 pub fn interactive_card<'a, M: Clone + 'a>(
     content: impl Into<Element<'a, M>>,
     padding: f32,
@@ -194,6 +216,8 @@ pub fn interactive_card<'a, M: Clone + 'a>(
     btn.into()
 }
 
+/// Custom single-child widget that tracks pointer hover state locally in the widget tree
+/// and animates background/border redraws without intercepting child clicks.
 struct HoverSurface<'a, M> {
     content: Element<'a, M>,
     idle_bg: Color,
@@ -209,6 +233,8 @@ struct HoverSurfaceState {
     hovered: bool,
 }
 
+/// Delegates standard single-child `Widget` methods (`layout`, `children`, `diff`,
+/// `operate`, `mouse_interaction`, `overlay`) to `self.$field`.
 macro_rules! delegate_single_child_widget {
     ($field:ident) => {
         fn layout(
@@ -382,6 +408,7 @@ impl<'a, M> Widget<M, Theme, Renderer> for HoverSurface<'a, M> {
     }
 }
 
+/// Wraps `content` in a `HoverSurface` transitioning between `idle_*` and `hover_*` colors.
 pub fn hover_surface<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
     idle_bg: Color,
@@ -402,6 +429,7 @@ pub fn hover_surface<'a, M: 'a>(
     })
 }
 
+/// Renders a standard inner item card using `hover_surface` with `12.0 px` corners.
 pub fn item_card_surface<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
     padding: Padding,
@@ -419,6 +447,7 @@ pub fn item_card_surface<'a, M: 'a>(
     )
 }
 
+/// Renders a top-level panel card using `hover_surface` with an optional custom `(idle, hover)` border.
 pub fn panel_card_surface<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
     padding: Padding,
@@ -438,6 +467,9 @@ pub fn panel_card_surface<'a, M: 'a>(
     )
 }
 
+/// Lock-free per-page vertical scroll offset cache (bit-packed `f32` per `Page::index()`).
+///
+/// Array length (`18`) must match `PAGE_COUNT` in `crate::views::shell`.
 static PAGE_SCROLL_Y: [AtomicU32; 18] = [
     AtomicU32::new(0),
     AtomicU32::new(0),
@@ -459,18 +491,21 @@ static PAGE_SCROLL_Y: [AtomicU32; 18] = [
     AtomicU32::new(0),
 ];
 
+/// Records the current vertical scroll offset `y` (clamped `>= 0.0`) for `page_idx`.
 pub fn set_page_scroll_y(page_idx: usize, y: f32) {
     if let Some(slot) = PAGE_SCROLL_Y.get(page_idx) {
         slot.store(y.max(0.0).to_bits(), Ordering::Relaxed);
     }
 }
 
+/// Resets all cached page scroll offsets to `0.0` (e.g., on sign-out).
 pub fn reset_all_page_scrolls() {
     for slot in &PAGE_SCROLL_Y {
         slot.store(0.0_f32.to_bits(), Ordering::Relaxed);
     }
 }
 
+/// Reads the cached vertical scroll offset for `page_idx`.
 fn get_page_scroll_y(page_idx: usize) -> f32 {
     PAGE_SCROLL_Y
         .get(page_idx)
@@ -478,11 +513,14 @@ fn get_page_scroll_y(page_idx: usize) -> f32 {
         .unwrap_or(0.0)
 }
 
+/// Hermite smoothstep interpolation over `0.0..=1.0`.
 fn smoothstep(t: f32) -> f32 {
     let x = t.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
 
+/// Wrapper widget that draws subtle top/bottom edge shadows and hairlines over a scrollable
+/// whenever content overflows and is scrolled away from the top or bottom edge.
 struct GaussianScrollEdge<'a, M> {
     content: Element<'a, M>,
     page_idx: usize,
@@ -660,6 +698,7 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
     }
 }
 
+/// Returns the shared vertical scrollbar style with accent drag thumb and `bar_width / 2` radii.
 fn app_scroll_style(
     bar_width: f32,
     alpha: f32,
@@ -696,6 +735,7 @@ fn app_scroll_style(
     }
 }
 
+/// Wraps `content` in a vertical `scrollable` styled with `app_scroll_style`.
 pub fn app_scroll<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
     bar_width: f32,
@@ -725,6 +765,8 @@ pub fn app_scroll<'a, M: 'a>(
     .into()
 }
 
+/// Wraps a top-level `Page`'s content in a tracked vertical `scrollable` (`page.scroll_id()`)
+/// decorated with `GaussianScrollEdge` overflow shadows.
 pub fn page_scroll<'a>(
     page: Page,
     content: impl Into<Element<'a, Message>>,
@@ -794,6 +836,7 @@ impl<M> canvas::Program<M> for SearchGlyph {
     }
 }
 
+/// Renders a search `text_input` with an overlaid magnifying-glass canvas icon and localized `placeholder`.
 pub fn search_box<'a, M: Clone + 'a>(
     placeholder: &'a str,
     value: &'a str,
@@ -916,6 +959,8 @@ fn build_highlighted<'a, M: 'a, S: AsRef<str> + text::IntoFragment<'a>>(
         .into()
 }
 
+/// Splits `value` on `query_lower` (when `active` is `true`) and highlights the matched substring
+/// inside a tinted pill.
 pub fn highlighted_text<'a, M: 'a>(
     value: &'a str,
     query_lower: &str,
@@ -937,6 +982,7 @@ pub fn highlighted_text<'a, M: 'a>(
         .into()
 }
 
+/// Owned-`String` variant of `highlighted_text` for dynamically formatted field values.
 pub fn highlighted_owned<'a, M: 'a>(
     value: String,
     query_lower: &str,
@@ -965,6 +1011,7 @@ pub fn highlighted_owned<'a, M: 'a>(
         .into()
 }
 
+/// Renders a tinted rounded badge chip with optional search-query match highlighting inside.
 pub fn highlighted_chip<'a, M: 'a>(
     caption: &'a str,
     query_lower: &str,
@@ -997,6 +1044,7 @@ pub fn highlighted_chip<'a, M: 'a>(
     .into()
 }
 
+/// Renders a full-width `48 px` dropdown trigger button with localized `caption` and animated chevron.
 pub fn dropdown_trigger<'a, M: Clone + 'a>(
     caption: &'a str,
     open: bool,
@@ -1036,6 +1084,7 @@ pub fn dropdown_trigger<'a, M: Clone + 'a>(
     .into()
 }
 
+/// Button style for rows inside `dropdown_menu`, distinguishing `selected` and hovered states.
 pub fn dropdown_option_style(
     selected: bool,
     alpha: f32,
@@ -1059,6 +1108,7 @@ pub fn dropdown_option_style(
     }
 }
 
+/// Renders the text label for a dropdown option, switching weight and brightness when `selected`.
 pub fn dropdown_option_label<'a>(
     caption: impl text::IntoFragment<'a>,
     selected: bool,
@@ -1072,6 +1122,7 @@ pub fn dropdown_option_label<'a>(
     .font(if selected { FONT_SEMIBOLD } else { FONT })
 }
 
+/// Appends a trailing accent checkmark icon to `parts` when `selected` is `true`.
 pub fn push_dropdown_check<'a, M: 'a>(
     parts: &mut Vec<Element<'a, M>>,
     selected: bool,
@@ -1087,6 +1138,7 @@ pub fn push_dropdown_check<'a, M: 'a>(
     }
 }
 
+/// Renders a selectable `36 px` dropdown menu row with localized `caption` and optional checkmark.
 pub fn dropdown_option<'a, M: Clone + 'a>(
     caption: impl text::IntoFragment<'a>,
     selected: bool,
@@ -1110,6 +1162,8 @@ pub fn dropdown_option<'a, M: Clone + 'a>(
         .into()
 }
 
+/// Custom widget pairing a trigger element (`children[0]`) with an animated floating
+/// overlay (`children[1]`) positioned cleanly inside the viewport.
 struct AnchoredDropdown<'a, M> {
     children: Vec<Element<'a, M>>,
     open: bool,
@@ -1318,6 +1372,8 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for AnchoredDropdown<'a, M> {
     }
 }
 
+/// Overlay implementation for `AnchoredDropdown` that measures available space below/above
+/// the trigger, clips/fades during open/close animation, and emits `on_close` on outside clicks.
 struct DropdownOverlay<'a, 'b, M> {
     menu: &'a mut Element<'b, M>,
     tree: &'a mut Tree,
@@ -1565,6 +1621,8 @@ impl<'a, 'b, M: Clone + 'b> overlay::Overlay<M, Theme, Renderer> for DropdownOve
     }
 }
 
+/// Attaches an animated floating `popup_content` overlay to `trigger`, automatically choosing
+/// below- or above-trigger placement and dismissing via `on_close` on outside clicks.
 pub fn anchored_popup<'a, M: Clone + 'a>(
     trigger: impl Into<Element<'a, M>>,
     open: bool,
@@ -1586,6 +1644,8 @@ pub fn anchored_popup<'a, M: Clone + 'a>(
     })
 }
 
+/// Convenience wrapper around `anchored_popup` that arranges `options` in a vertically
+/// scrollable menu constrained to `max_height`.
 pub fn dropdown_menu<'a, M: Clone + 'a>(
     trigger: impl Into<Element<'a, M>>,
     open: bool,
@@ -1624,6 +1684,8 @@ pub fn dropdown_menu<'a, M: Clone + 'a>(
     )
 }
 
+/// Renders a localized uppercase-feel tracked form field label, styling a trailing `'*'`
+/// in crimson to denote required fields.
 pub fn field_caption<'a, M: 'a>(caption: &str, alpha: f32) -> Element<'a, M> {
     let translated = crate::i18n::t_str(caption);
     let trimmed = translated.trim_end();
@@ -1666,6 +1728,7 @@ pub fn field_caption<'a, M: 'a>(caption: &str, alpha: f32) -> Element<'a, M> {
     }
 }
 
+/// Renders a labeled `54 px` text input field with localized `caption` and `placeholder`.
 pub fn form_field<'a, M: Clone + 'a>(
     caption: &str,
     placeholder: &'a str,
@@ -1699,6 +1762,7 @@ pub fn form_field<'a, M: Clone + 'a>(
     .into()
 }
 
+/// Renders a compact `22 px` pill badge with localized `caption` and tinted border/fill.
 pub fn chip<'a, M: 'a>(caption: impl Into<String>, tint: Color, alpha: f32) -> Element<'a, M> {
     let bg = faded(tint, 0.16 * alpha);
     let border = faded(tint, 0.45 * alpha);
@@ -1725,6 +1789,8 @@ pub fn chip<'a, M: 'a>(caption: impl Into<String>, tint: Color, alpha: f32) -> E
     .into()
 }
 
+/// Renders a circular user avatar of diameter `size`, displaying `photo` if loaded or
+/// centered `initials` (`"?"` when empty) inside a bordered circle.
 pub fn person_avatar<'a, M: 'a>(
     size: f32,
     photo: Option<&'a image::Handle>,
@@ -1765,6 +1831,7 @@ pub fn person_avatar<'a, M: 'a>(
         .into()
 }
 
+/// Renders a `1.0 px` full-width horizontal rule tinted by `color` and scaled by `alpha`.
 pub fn divider<'a, M: 'a>(color: Color, alpha: f32) -> Element<'a, M> {
     container(space())
         .width(Length::Fill)
@@ -1817,6 +1884,7 @@ impl<M> canvas::Program<M> for ChevronGlyph {
     }
 }
 
+/// Renders a `14×10` vector chevron pointing up (`up == true`) or down (`up == false`).
 pub fn chevron_icon<'a, M: 'a>(up: bool, color: Color) -> Element<'a, M> {
     Canvas::new(ChevronGlyph { up, color })
         .width(14.0)
@@ -1858,6 +1926,7 @@ impl<M> canvas::Program<M> for CheckGlyph {
     }
 }
 
+/// Renders a `13×11` vector checkmark icon in `color`.
 pub fn check_icon<'a, M: 'a>(color: Color) -> Element<'a, M> {
     Canvas::new(CheckGlyph { color })
         .width(13.0)
@@ -1899,6 +1968,7 @@ impl<M> canvas::Program<M> for CloseGlyph {
     }
 }
 
+/// Renders a `34×34` circular close (`×`) icon button for modal headers.
 pub fn close_circle_button<'a, M: Clone + 'a>(on_press: M, alpha: f32) -> Element<'a, M> {
     button(
         Canvas::new(CloseGlyph {
@@ -1937,6 +2007,7 @@ pub fn close_circle_button<'a, M: Clone + 'a>(on_press: M, alpha: f32) -> Elemen
     .into()
 }
 
+/// Wraps modal body `content` in a vertical `scrollable` bounded by `max_height`.
 pub fn modal_scroll<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
     max_height: f32,
@@ -1963,6 +2034,10 @@ pub fn modal_scroll<'a, M: 'a>(
     .into()
 }
 
+/// Renders a centered modal dialog over a plain dark scrim, animating scale/slide with `progress`.
+///
+/// Clicking the scrim triggers `on_close`; clicking inside the dialog card triggers `noop` to
+/// prevent click-through dismissal.
 #[allow(clippy::too_many_arguments)]
 pub fn modal_dialog<'a, M: Clone + 'a>(
     size: Size,
@@ -2091,6 +2166,8 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
         .into()
 }
 
+/// Builds a compact confirmation dialog (Cancel + Confirm) on top of `modal_dialog`,
+/// disabling both buttons while `busy` is `true`.
 #[allow(clippy::too_many_arguments)]
 pub fn confirm_modal<'a, M: Clone + 'a>(
     size: Size,
@@ -2169,6 +2246,8 @@ pub fn confirm_modal<'a, M: Clone + 'a>(
     )
 }
 
+/// Approximates a circular arc around `center` from `start_angle` to `end_angle` (radians)
+/// using `steps` line segments for canvas gauges and spinners.
 pub fn arc_polyline(
     center: Point,
     radius: f32,
@@ -2194,6 +2273,7 @@ pub fn arc_polyline(
     })
 }
 
+/// Button style for clickable list/timeline rows with subtle accent border feedback on hover.
 pub fn row_item_button_style(
     interactive: bool,
     alpha: f32,
@@ -2227,6 +2307,8 @@ pub fn row_item_button_style(
     }
 }
 
+/// Positions a floating popover card at `(panel_x, panel_y)` with width `panel_w` above a
+/// full-screen transparent backdrop that emits `on_close` when clicked outside the card.
 #[allow(clippy::too_many_arguments)]
 pub fn popover_overlay<'a, M: Clone + 'a>(
     content: Element<'a, M>,

@@ -1,3 +1,10 @@
+//! CRM growth, quoting, webhook/API-key administration, and bulk import
+//! endpoints on `ApiClient`.
+//!
+//! Covers four backend feature areas under `/api/leads*`, `/api/quotes*`,
+//! `/api/admin/webhooks/*`, and `/api/import/*`, using `corevia_core::growth`
+//! DTOs directly with `reqwest` JSON and multipart serialization.
+
 use crate::client::ApiClient;
 use anyhow::{anyhow, Result};
 use corevia_core::growth::{
@@ -11,6 +18,7 @@ use serde_json::json;
 impl ApiClient {
     // ── Leads & Pipeline ───────────────────────────────────────────────
 
+    /// Lists all CRM leads via `GET /api/leads`.
     pub async fn list_leads(&self) -> Result<Vec<LeadEntry>> {
         let client = self.client()?;
         let resp = self
@@ -26,6 +34,8 @@ impl ApiClient {
         Ok(resp.json::<Vec<LeadEntry>>().await?)
     }
 
+    /// Fetches aggregated lead pipeline stage counts and values via
+    /// `GET /api/leads/pipeline`.
     pub async fn get_pipeline(&self) -> Result<PipelineSummary> {
         let client = self.client()?;
         let resp = self
@@ -41,6 +51,8 @@ impl ApiClient {
         Ok(resp.json::<PipelineSummary>().await?)
     }
 
+    /// Creates a new lead via `POST /api/leads`, returning the HTTP status and
+    /// trimmed response body on failure.
     pub async fn create_lead(&self, input: &CreateLeadInput) -> Result<LeadEntry> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -61,6 +73,7 @@ impl ApiClient {
         Ok(resp.json::<LeadEntry>().await?)
     }
 
+    /// Moves lead `id` to `stage` via `PATCH /api/leads/{id}/stage`.
     pub async fn update_lead_stage(&self, id: i64, stage: &str) -> Result<LeadEntry> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -79,6 +92,7 @@ impl ApiClient {
         Ok(resp.json::<LeadEntry>().await?)
     }
 
+    /// Converts lead `id` into a client record via `POST /api/leads/{id}/convert`.
     pub async fn convert_lead_to_client(&self, id: i64) -> Result<LeadEntry> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -96,6 +110,7 @@ impl ApiClient {
         Ok(resp.json::<LeadEntry>().await?)
     }
 
+    /// Deletes lead `id` via `DELETE /api/leads/{id}`.
     pub async fn delete_lead(&self, id: i64) -> Result<()> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -114,6 +129,7 @@ impl ApiClient {
 
     // ── Commercial Quotes ──────────────────────────────────────────────
 
+    /// Lists commercial quotes via `GET /api/quotes`.
     pub async fn list_quotes(&self) -> Result<Vec<QuoteEntry>> {
         let client = self.client()?;
         let resp = self
@@ -129,6 +145,8 @@ impl ApiClient {
         Ok(resp.json::<Vec<QuoteEntry>>().await?)
     }
 
+    /// Creates a commercial quote via `POST /api/quotes`, including the
+    /// response body text in non-2xx errors.
     pub async fn create_quote(&self, input: &CreateQuoteInput) -> Result<QuoteEntry> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -149,6 +167,7 @@ impl ApiClient {
         Ok(resp.json::<QuoteEntry>().await?)
     }
 
+    /// Updates the status of quote `id` via `PATCH /api/quotes/{id}/status`.
     pub async fn update_quote_status(&self, id: i64, status: &str) -> Result<QuoteEntry> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -167,6 +186,8 @@ impl ApiClient {
         Ok(resp.json::<QuoteEntry>().await?)
     }
 
+    /// Converts quote `id` into an order via
+    /// `POST /api/quotes/{id}/convert-to-order`.
     pub async fn convert_quote_to_order(&self, id: i64) -> Result<()> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -186,6 +207,7 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Deletes quote `id` via `DELETE /api/quotes/{id}`.
     pub async fn delete_quote(&self, id: i64) -> Result<()> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -204,6 +226,8 @@ impl ApiClient {
 
     // ── Webhooks & API Keys ────────────────────────────────────────────
 
+    /// Lists admin webhook API keys (masked summaries) via
+    /// `GET /api/admin/webhooks/api-keys`.
     pub async fn list_api_keys(&self) -> Result<Vec<ApiKeySummary>> {
         let client = self.client()?;
         let resp = self
@@ -219,6 +243,9 @@ impl ApiClient {
         Ok(resp.json::<Vec<ApiKeySummary>>().await?)
     }
 
+    /// Creates a new webhook API key named `name` via
+    /// `POST /api/admin/webhooks/api-keys`, returning `ApiKeyCreated` with the
+    /// one-time plaintext key.
     pub async fn create_api_key(&self, name: &str) -> Result<ApiKeyCreated> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -237,6 +264,7 @@ impl ApiClient {
         Ok(resp.json::<ApiKeyCreated>().await?)
     }
 
+    /// Revokes webhook API key `id` via `DELETE /api/admin/webhooks/api-keys/{id}`.
     pub async fn revoke_api_key(&self, id: i64) -> Result<()> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -253,6 +281,8 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Lists configured outbound webhook subscriptions via
+    /// `GET /api/admin/webhooks/subscriptions`.
     pub async fn list_webhook_subscriptions(&self) -> Result<Vec<WebhookSubscriptionSummary>> {
         let client = self.client()?;
         let resp = self
@@ -268,6 +298,9 @@ impl ApiClient {
         Ok(resp.json::<Vec<WebhookSubscriptionSummary>>().await?)
     }
 
+    /// Registers a new outbound webhook subscription via
+    /// `POST /api/admin/webhooks/subscriptions`, returning
+    /// `WebhookSubscriptionCreated` with its one-time signing secret.
     pub async fn create_webhook_subscription(
         &self,
         name: &str,
@@ -297,6 +330,8 @@ impl ApiClient {
         Ok(resp.json::<WebhookSubscriptionCreated>().await?)
     }
 
+    /// Deletes webhook subscription `id` via
+    /// `DELETE /api/admin/webhooks/subscriptions/{id}`.
     pub async fn delete_webhook_subscription(&self, id: i64) -> Result<()> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -318,6 +353,8 @@ impl ApiClient {
 
     // ── CSV / Excel Bulk Import ────────────────────────────────────────
 
+    /// Shared multipart upload helper posting a `"file"` part to `endpoint`
+    /// with a CSRF header and decoding `ImportResult`.
     async fn import_file(&self, endpoint: &str, file_name: String, bytes: Vec<u8>) -> Result<ImportResult> {
         let (h_name, h_val) = self.csrf_header().await?;
         let client = self.client()?;
@@ -340,10 +377,12 @@ impl ApiClient {
         Ok(resp.json::<ImportResult>().await?)
     }
 
+    /// Bulk-imports clients from a CSV or Excel file via `POST /api/import/clients`.
     pub async fn import_clients_file(&self, file_name: String, bytes: Vec<u8>) -> Result<ImportResult> {
         self.import_file("/api/import/clients", file_name, bytes).await
     }
 
+    /// Bulk-imports products from a CSV or Excel file via `POST /api/import/products`.
     pub async fn import_products_file(&self, file_name: String, bytes: Vec<u8>) -> Result<ImportResult> {
         self.import_file("/api/import/products", file_name, bytes).await
     }

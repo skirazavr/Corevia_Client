@@ -1,3 +1,18 @@
+//! Annual analytics and financial reports view.
+//!
+//! Displays a year selector and report-generation trigger alongside derived KPI
+//! grids, interactive SVG-style canvas line charts (`LinePlotCanvas`) for
+//! activity and financial trends, a deal-status donut chart (`DonutCanvas`)
+//! with toggleable series/segments, and a responsive monthly breakdown table or
+//! mobile card list.
+//!
+//! # Caching & Animations
+//! - `Reports` keeps derived view-model data in `derived`, invalidated and
+//!   rebuilt alongside the three `canvas::Cache` instances whenever report data
+//!   or visibility flags change.
+//! - Hovering chart data points displays a floating tooltip anchored to the
+//!   hovered `(chart_id, series_idx, point_idx)`.
+
 use crate::views::shell::Page;
 use crate::components::controls::{
     action_button, page_scroll, arc_polyline, chevron_icon, confirm_modal,
@@ -22,6 +37,7 @@ use iced::{
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::time::{Duration, Instant};
 
+/// Maps a `SeriesColor` enum token to its concrete RGB display color.
 fn series_color(color: SeriesColor) -> Color {
     match color {
         SeriesColor::Red => rgb(0xd83b45),
@@ -31,14 +47,21 @@ fn series_color(color: SeriesColor) -> Color {
     }
 }
 
+/// Visual severity classification for the status banner on the Reports page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReportStatusKind {
+    /// No active status banner.
     None,
+    /// Informational in-progress indicator.
     Loading,
+    /// Positive completion banner.
     Success,
+    /// Failure or error banner.
     Error,
 }
 
+/// State container for the Annual Reports page, derived chart data, series
+/// visibility toggles, canvas caches, and regeneration confirmation modal.
 pub struct Reports {
     pub year: i32,
     pub years: Vec<i32>,
@@ -70,6 +93,8 @@ pub struct Reports {
 }
 
 impl Reports {
+    /// Creates a `Reports` state initialized to the current calendar year with
+    /// all chart series and donut segments enabled.
     pub fn new() -> Self {
         let cur = current_year();
 
@@ -110,16 +135,20 @@ impl Reports {
         }
     }
 
+    /// Resets all report data, caches, and UI state back to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Begins loading a report by clearing any hovered point and fading content out.
     pub fn begin_load(&mut self, now: Instant) {
         self.loading = true;
         self.hover_point = None;
         self.content_anim.go_mut(false, now);
     }
 
+    /// Stores freshly loaded `AnnualReportData`, recomputes derived metrics and
+    /// canvas caches, and triggers the content fade-in and chart reveal sweeps.
     pub fn apply_loaded(&mut self, data: AnnualReportData, now: Instant) {
         self.loading = false;
         self.data = data;
@@ -133,6 +162,8 @@ impl Reports {
         self.chart_reveal.go_mut(true, now);
     }
 
+    /// Clears report data on fetch error, sets an error banner, and reveals the
+    /// empty/error view state.
     pub fn apply_error(&mut self, message: String, now: Instant) {
         self.loading = false;
         self.data = AnnualReportData::default();
@@ -142,22 +173,27 @@ impl Reports {
         self.content_anim.go_mut(true, now);
     }
 
+    /// Updates the status banner message and severity kind.
     pub fn set_status(&mut self, text: impl Into<String>, kind: ReportStatusKind) {
         self.status_text = text.into();
         self.status_kind = kind;
     }
 
+    /// Opens the report-regeneration confirmation modal with `message`.
     pub fn open_confirm(&mut self, message: String, now: Instant) {
         self.confirm_message = message;
         self.confirm_open = true;
         self.confirm_anim.go_mut(true, now);
     }
 
+    /// Closes the report-regeneration confirmation modal.
     pub fn close_confirm(&mut self, now: Instant) {
         self.confirm_open = false;
         self.confirm_anim.go_mut(false, now);
     }
 
+    /// Toggles visibility of series `series_idx` on chart `chart_id` (`0` for
+    /// activity, `1` for finance), clears hover state, and rebuilds derived data.
     pub fn toggle_line(&mut self, chart_id: usize, series_idx: usize) {
         let flags = if chart_id == 0 {
             &mut self.activity_flags
@@ -171,6 +207,7 @@ impl Reports {
         self.rebuild_derived();
     }
 
+    /// Toggles inclusion of donut segment `index` and rebuilds derived chart data.
     pub fn toggle_status(&mut self, index: usize) {
         if let Some(flag) = self.status_flags.get_mut(index) {
             *flag = !*flag;
@@ -178,16 +215,20 @@ impl Reports {
         self.rebuild_derived();
     }
 
+    /// Returns `true` if the regeneration confirmation modal is open or fading out.
     pub fn modal_visible(&self, now: Instant) -> bool {
         self.confirm_open || self.confirm_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
+    /// Returns `true` while content fade, chart sweep, or modal animations run.
     pub fn animating(&self, now: Instant) -> bool {
         self.content_anim.is_animating(now)
             || self.chart_reveal.is_animating(now)
             || self.confirm_anim.is_animating(now)
     }
 
+    /// Recomputes `ReportViewData` from `data` and active visibility flags,
+    /// invalidating both line-chart caches and the donut cache.
     fn rebuild_derived(&mut self) {
         self.derived = self
             .data
@@ -323,6 +364,10 @@ fn card_grid<'a>(
     column(rows).spacing(12.0).width(Length::Fill).into()
 }
 
+/// Canvas program rendering horizontal gridlines, clipped left-to-right reveal
+/// curves, an area fill under the primary series, and point markers.
+///
+/// Uses `cache` only once both `reveal` and `alpha` reach `1.0`.
 struct LinePlotCanvas<'a> {
     cache: &'a canvas::Cache,
     series: &'a [ChartSeries],
@@ -458,6 +503,8 @@ impl<'a> canvas::Program<Message> for LinePlotCanvas<'a> {
     }
 }
 
+/// Renders an interactive line chart with Y-axis tick labels, month X-axis
+/// labels, invisible point hover hit-targets, and a dynamic hover tooltip.
 #[allow(clippy::too_many_arguments)]
 fn line_chart<'a>(
     r: &'a Reports,
@@ -638,6 +685,8 @@ fn line_chart<'a>(
     .into()
 }
 
+/// Wraps `line_chart` inside a titled surface panel with clickable series
+/// legend toggles.
 #[allow(clippy::too_many_arguments)]
 fn line_panel<'a>(
     r: &'a Reports,
@@ -714,6 +763,8 @@ fn line_panel<'a>(
     panel(title, subtitle, fixed_height, alpha, Some(body))
 }
 
+/// Canvas program drawing the deal-status distribution ring using
+/// `arc_polyline` segments over a subtle circular track.
 struct DonutCanvas<'a> {
     cache: &'a canvas::Cache,
     segments: &'a [DonutSegment],
@@ -774,6 +825,7 @@ impl<'a> canvas::Program<Message> for DonutCanvas<'a> {
     }
 }
 
+/// Renders the deal-status donut chart panel and its toggleable legend rows.
 fn status_panel<'a>(
     r: &'a Reports,
     fixed_height: Option<f32>,
@@ -1073,6 +1125,8 @@ fn year_picker(r: &Reports, alpha: f32) -> Element<'_, Message> {
     .into()
 }
 
+/// Renders the Annual Reports workspace page with year picker, generation
+/// button, KPI grids, activity/financial charts, and monthly breakdown.
 pub fn view<'a>(
     r: &'a Reports,
     wx: f32,
@@ -1399,6 +1453,7 @@ pub fn view<'a>(
     at(wx, wy, ww, ph, base)
 }
 
+/// Renders the confirmation modal before regenerating an existing annual report.
 pub fn modal_view(
     r: &Reports,
     size: Size,

@@ -1,3 +1,9 @@
+//! Customer (client), agreement, advance balance, and client-order endpoints on `ApiClient`.
+//!
+//! Combines GraphQL queries (`CLIENTS_QUERY`, `CLIENT_ORDERS_QUERY`) with
+//! authenticated REST endpoints under `/api/clients/*` and `/api/payments/clients/*`,
+//! validating payloads and translating server errors through `corevia_core::clients`.
+
 use crate::client::ApiClient;
 use anyhow::{anyhow, Result};
 use corevia_core::clients::{
@@ -9,10 +15,14 @@ use corevia_core::clients::{
 use reqwest::Method;
 use serde_json::json;
 
+/// GraphQL query selecting all client directory fields.
 const CLIENTS_QUERY: &str = "query { clients { id name vatId registrationNumber country address email phone signatory createdAt updatedAt } }";
+/// GraphQL query fetching order summaries belonging to a single client ID.
 const CLIENT_ORDERS_QUERY: &str = "query ClientOrders($id: ID!) { client(id: $id) { id orders { id orderNumber status totalAmount createdAt } } }";
 
 impl ApiClient {
+    /// Lists all clients via GraphQL `CLIENTS_QUERY`, mapping errors through
+    /// `translate_client_error`.
     pub async fn clients(&self) -> Result<Vec<ClientEntry>> {
         let data = self
             .graphql(CLIENTS_QUERY, json!({}))
@@ -21,6 +31,8 @@ impl ApiClient {
         Ok(parse_clients(&data))
     }
 
+    /// Validates `input` with `build_client_payload` and creates a client via
+    /// `POST /api/clients`.
     pub async fn create_client(&self, input: &ClientFormInput) -> Result<ClientEntry> {
         let payload = build_client_payload(input).map_err(|msg| anyhow!("{msg}"))?;
         let value = self
@@ -30,6 +42,8 @@ impl ApiClient {
         Ok(parse_client(&value))
     }
 
+    /// Validates `input` with `build_client_payload` and updates client `id` via
+    /// `PUT /api/clients/{id}`.
     pub async fn update_client(&self, id: &str, input: &ClientFormInput) -> Result<ClientEntry> {
         let payload = build_client_payload(input).map_err(|msg| anyhow!("{msg}"))?;
         let value = self
@@ -39,6 +53,7 @@ impl ApiClient {
         Ok(parse_client(&value))
     }
 
+    /// Deletes client `id` via `DELETE /api/clients/{id}`.
     pub async fn delete_client(&self, id: &str) -> Result<()> {
         self.send_authenticated(Method::DELETE, &format!("/api/clients/{id}"), None)
             .await
@@ -46,6 +61,8 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Queries a client's unallocated advance balance in EUR via
+    /// `GET /api/payments/clients/{client_id}/advance?currency=EUR`.
     pub async fn client_advance_eur(&self, client_id: &str) -> Result<f64> {
         let value = self
             .send_authenticated(
@@ -58,6 +75,8 @@ impl ApiClient {
         Ok(parse_client_advance_rest(&value))
     }
 
+    /// Lists agreements attached to `client_id` via
+    /// `GET /api/clients/{client_id}/agreements`.
     pub async fn client_agreements(&self, client_id: &str) -> Result<Vec<ClientAgreementEntry>> {
         let value = self
             .send_authenticated(
@@ -70,6 +89,7 @@ impl ApiClient {
         Ok(parse_client_agreements(&value))
     }
 
+    /// Fetches orders associated with `client_id` via GraphQL `CLIENT_ORDERS_QUERY`.
     pub async fn client_orders(&self, client_id: &str) -> Result<Vec<ClientOrderEntry>> {
         let data = self
             .graphql(CLIENT_ORDERS_QUERY, json!({ "id": client_id }))
@@ -78,6 +98,8 @@ impl ApiClient {
         Ok(parse_client_orders(&data))
     }
 
+    /// Validates `input` with `build_agreement_payload` and creates a new
+    /// agreement for `client_id` via `POST /api/clients/{client_id}/agreements`.
     pub async fn create_client_agreement(
         &self,
         client_id: &str,

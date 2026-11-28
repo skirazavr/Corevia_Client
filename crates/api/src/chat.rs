@@ -1,3 +1,9 @@
+//! Internal team chat and attachment endpoints on `ApiClient`.
+//!
+//! Covers direct and group conversation management, message history, read
+//! receipts, message deletion, and multipart file attachment upload/download
+//! under `/api/chats/*`, using `corevia_core::chat` parsers for responses.
+
 use crate::client::ApiClient;
 use anyhow::Result;
 use corevia_core::chat::{
@@ -8,6 +14,7 @@ use reqwest::Method;
 use serde_json::json;
 
 impl ApiClient {
+    /// Lists all conversations visible to the current user via `GET /api/chats`.
     pub async fn chat_list(&self) -> Result<Vec<ChatSummary>> {
         let value = self
             .send_authenticated(Method::GET, "/api/chats", None)
@@ -15,6 +22,8 @@ impl ApiClient {
         Ok(parse_chat_summaries(&value))
     }
 
+    /// Lists available chat peers for starting direct or group conversations via
+    /// `GET /api/chats/peers`.
     pub async fn chat_peers(&self) -> Result<Vec<ChatPeer>> {
         let value = self
             .send_authenticated(Method::GET, "/api/chats/peers", None)
@@ -22,12 +31,16 @@ impl ApiClient {
         Ok(parse_chat_peers(&value))
     }
 
+    /// Opens or creates a direct 1-on-1 conversation with `peer_user_id` via
+    /// `POST /api/chats/direct/{peer_user_id}`.
     pub async fn chat_open_direct(&self, peer_user_id: i64) -> Result<ChatSummary> {
         let path = format!("/api/chats/direct/{peer_user_id}");
         let value = self.send_authenticated(Method::POST, &path, None).await?;
         Ok(parse_chat_summary(&value))
     }
 
+    /// Creates a group conversation with `title` and `member_ids` via
+    /// `POST /api/chats/group`.
     pub async fn chat_create_group(
         &self,
         title: &str,
@@ -43,12 +56,18 @@ impl ApiClient {
         Ok(parse_chat_summary(&value))
     }
 
+    /// Retrieves messages in conversation `chat_id` via
+    /// `GET /api/chats/{chat_id}/messages`.
     pub async fn chat_messages(&self, chat_id: &str) -> Result<Vec<ChatMessage>> {
         let path = format!("/api/chats/{chat_id}/messages");
         let value = self.send_authenticated(Method::GET, &path, None).await?;
         Ok(parse_chat_messages(&value))
     }
 
+    /// Sends a text message to `chat_id` via `POST /api/chats/{chat_id}/messages`.
+    ///
+    /// Optionally links `replyToId` or `forwardedFromName` metadata and parses
+    /// the persisted `ChatMessage` returned by the server.
     pub async fn chat_send_message(
         &self,
         chat_id: &str,
@@ -68,12 +87,18 @@ impl ApiClient {
         Ok(parse_chat_message(&value))
     }
 
+    /// Marks all messages in `chat_id` as read for the current user via
+    /// `POST /api/chats/{chat_id}/read`.
     pub async fn chat_mark_read(&self, chat_id: &str) -> Result<()> {
         let path = format!("/api/chats/{chat_id}/read");
         let _ = self.send_authenticated(Method::POST, &path, None).await?;
         Ok(())
     }
 
+    /// Deletes a chat message via `DELETE /api/chats/{chat_id}/messages/{message_id}`.
+    ///
+    /// Passes `forEveryone=true` or `forEveryone=false` as a query parameter to
+    /// control whether the deletion applies to all participants or only the caller.
     pub async fn chat_delete_message(
         &self,
         chat_id: &str,
@@ -88,6 +113,12 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Uploads a file attachment to `chat_id` via
+    /// `POST /api/chats/{chat_id}/attachments`.
+    ///
+    /// Builds a multipart form containing the `"file"` part (and `"caption"` if
+    /// `caption.trim()` is non-empty), attaches a CSRF header, and parses the
+    /// created `ChatMessage`. Non-2xx responses return a localized HTTP error.
     pub async fn chat_upload_attachment(
         &self,
         chat_id: &str,
@@ -117,6 +148,10 @@ impl ApiClient {
         Ok(parse_chat_message(&val))
     }
 
+    /// Downloads the raw attachment bytes for `message_id` in `chat_id` via
+    /// `GET /api/chats/{chat_id}/messages/{message_id}/attachment`.
+    ///
+    /// Returns a localized error if the server responds with a non-2xx status.
     pub async fn chat_download_attachment(
         &self,
         chat_id: &str,

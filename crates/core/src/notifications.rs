@@ -1,20 +1,48 @@
+//! Real-time notification, presence, CRM event, and security alert models.
+//!
+//! This module defines the domain types and JSON parsers used by Corevia Client
+//! to process active notification lists and WebSocket push events from the
+//! Corevia backend. It resolves parameterized notification templates into
+//! localized titles and messages via `crate::i18n`, formats timestamps into
+//! compact local display strings, and maps WebSocket page identifiers to
+//! localized UI labels.
+//!
+//! # Invariants
+//! - Parameterized notifications take precedence over raw server strings when
+//!   `params` is non-empty and `kind` matches a known template.
+//! - Missing or malformed JSON fields fall back safely to empty strings,
+//!   `false`, or localized defaults rather than panicking.
+
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
 use serde_json::Value;
 use std::collections::HashMap;
 
+/// A user-facing notification entry displayed in the notification center and toasts.
 #[derive(Debug, Clone)]
 pub struct NotificationEntry {
+    /// Unique server-assigned notification identifier.
     pub id: String,
+    /// Notification category key (for example `"TASK_ASSIGNED"` or `"PAYMENT_OVERDUE"`).
     pub kind: String,
+    /// Localized or trimmed notification heading.
     pub title: String,
+    /// Localized or trimmed notification body text.
     pub message: String,
+    /// In-app navigation route or entity reference associated with the notification.
     pub link: String,
+    /// Whether the user has already marked this notification as read.
     pub read: bool,
+    /// Whether the user has dismissed this notification from the active feed.
     pub dismissed: bool,
+    /// Raw creation timestamp string as received from the backend.
     pub created_at: String,
+    /// Compact local time (`HH:MM` for today) or date (`DD.MM` for older entries).
     pub date_display: String,
 }
 
+/// Maps a backend task status code to its localized display label.
+///
+/// Falls back to the raw `status` string if the status code is unrecognized.
 fn task_status_label(status: &str) -> &str {
     match status {
         "TODO" => crate::i18n::t("tasks.to_do"),
@@ -25,10 +53,19 @@ fn task_status_label(status: &str) -> &str {
     }
 }
 
+/// Extracts a parameter value from `params` by `key`, returning `""` if absent.
 fn p<'a>(params: &'a HashMap<String, String>, key: &str) -> &'a str {
     params.get(key).map(String::as_str).unwrap_or("")
 }
 
+/// Resolves a notification's `(title, message)` pair using localized templates.
+///
+/// When `params` is non-empty and `kind` matches a supported template
+/// (`TASK_ASSIGNED`, `TASK_STATUS_CHANGED`, `TASK_COMMENT`, `ORDER_ASSIGNED`,
+/// `REPEAT_SALE`, `PAYMENT_DUE_SOON`, `PAYMENT_DUE_TODAY`, `PAYMENT_OVERDUE`,
+/// or `PAYMENT_OVERDUE_ESCALATION`), both title and message are formatted through
+/// `crate::i18n`. Otherwise, this falls back to `raw_title` (or a generic
+/// localized title when blank) and `raw_message` with trailing periods stripped.
 pub fn resolve_notification_text(
     kind: &str,
     raw_title: &str,
@@ -163,6 +200,11 @@ pub fn resolve_notification_text(
     (title, message)
 }
 
+/// Formats a notification timestamp into local `HH:MM` (today) or `DD.MM` (other days).
+///
+/// Accepts RFC 3339 timestamps as well as naive ISO-8601 date-time strings
+/// with or without fractional seconds. Returns an empty string if `raw` is
+/// blank or cannot be parsed.
 pub fn format_notification_date(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -191,10 +233,12 @@ pub fn format_notification_date(raw: &str) -> String {
     }
 }
 
+/// Returns the localized pluralized subtitle describing `count` unread notifications.
 pub fn unread_subtitle(count: usize) -> String {
     crate::i18n::plural_unread(count)
 }
 
+/// Formats the unread notification badge count, capping values above 99 as `"99+"`.
 pub fn badge_text(count: usize) -> String {
     if count > 99 {
         "99+".to_string()
@@ -205,6 +249,7 @@ pub fn badge_text(count: usize) -> String {
 
 use crate::json_util::json_text;
 
+/// Extracts template parameters from either an array of `{key, value}` objects or a JSON map.
 fn parse_params(value: &Value) -> HashMap<String, String> {
     let mut map = HashMap::new();
     match value.get("params") {
@@ -232,6 +277,7 @@ fn parse_params(value: &Value) -> HashMap<String, String> {
     map
 }
 
+/// Parses a single JSON notification object into a localized `NotificationEntry`.
 pub fn parse_notification(value: &Value) -> NotificationEntry {
     let kind = json_text(value, "type");
     let raw_title = json_text(value, "title");
@@ -257,6 +303,7 @@ pub fn parse_notification(value: &Value) -> NotificationEntry {
     }
 }
 
+/// Parses the `activeNotifications` array from a GraphQL/REST response payload.
 pub fn parse_active_notifications(data: &Value) -> Vec<NotificationEntry> {
     data.get("activeNotifications")
         .and_then(Value::as_array)
@@ -264,54 +311,88 @@ pub fn parse_active_notifications(data: &Value) -> Vec<NotificationEntry> {
         .unwrap_or_default()
 }
 
+/// Real-time CRM entity mutation event broadcast over WebSocket.
 #[derive(Debug, Clone)]
 pub struct CrmRealtimeEvent {
+    /// Affected entity kind (for example `"ORDER"`, `"CLIENT"`, or `"TASK"`).
     pub entity: String,
+    /// Mutation action performed (for example `"CREATED"`, `"UPDATED"`, or `"DELETED"`).
     pub action: String,
+    /// Human-readable entity reference such as an order number or identifier.
     pub entity_ref: String,
+    /// Username of the actor who triggered the change.
     pub actor_username: String,
+    /// Server-provided summary description of the event.
     pub summary: String,
 }
 
+/// Online user presence snapshot received from the WebSocket presence channel.
 #[derive(Debug, Clone)]
 pub struct OnlineUserPresence {
+    /// Login username of the online user.
     pub username: String,
+    /// Display name shown in the active users list.
     pub display_name: String,
+    /// Backend role identifier (`"ADMIN"`, `"MANAGER"`, or `"USER"`).
     pub role: String,
+    /// Raw page route key currently viewed by the user.
     pub current_page: String,
+    /// Number of active concurrent sessions held by this user.
     pub session_count: u32,
 }
 
+/// Security alert event emitted when the backend detects suspicious user activity.
 #[derive(Debug, Clone)]
 pub struct SecurityAlertEvent {
+    /// Identifier of the session associated with the alert.
     pub session_id: String,
+    /// Username of the user involved in the alert.
     pub username: String,
+    /// Display name of the user involved in the alert.
     pub display_name: String,
+    /// Role of the user involved in the alert.
     pub user_role: String,
+    /// Severity classification (for example `"HIGH"` or `"MEDIUM"`).
     pub risk_level: String,
+    /// Machine-readable risk indicators attached to the alert.
     pub risk_flags: Vec<String>,
+    /// Human-readable alert summary.
     pub summary: String,
 }
 
+/// Cross-session synchronization event for notification read/dismiss state changes.
 #[derive(Debug, Clone)]
 pub struct NotificationSyncEvent {
+    /// Synchronization action name (for example `"READ"`, `"READ_ALL"`, or `"DISMISS"`).
     pub action: String,
+    /// Optional target notification ID when the action applies to a single item.
     pub notification_id: Option<String>,
 }
 
+/// Unified stream of events produced by the WebSocket real-time client.
 #[derive(Debug, Clone)]
 pub enum WsRealtimeEvent {
+    /// WebSocket connection established or re-established.
     Connected,
+    /// WebSocket connection closed or lost.
     Disconnected,
+    /// Newly pushed notification entry.
     Notification(NotificationEntry),
+    /// Notification state change synchronized from another session.
     NotificationSync(NotificationSyncEvent),
+    /// Real-time CRM entity update event.
     CrmEvent(CrmRealtimeEvent),
+    /// Updated snapshot of currently online users.
     Presence(Vec<OnlineUserPresence>),
+    /// Security anomaly alert for administrators.
     SecurityAlert(SecurityAlertEvent),
+    /// Incoming team chat message.
     ChatMessage(crate::chat::ChatMessage),
+    /// Team chat metadata or status event.
     ChatEvent(crate::chat::ChatEvent),
 }
 
+/// Parses a JSON payload into a `CrmRealtimeEvent`.
 pub fn parse_crm_realtime_event(value: &Value) -> CrmRealtimeEvent {
     CrmRealtimeEvent {
         entity: json_text(value, "entity"),
@@ -322,6 +403,7 @@ pub fn parse_crm_realtime_event(value: &Value) -> CrmRealtimeEvent {
     }
 }
 
+/// Parses a JSON array of online user presence records, defaulting `session_count` to `1`.
 pub fn parse_presence_list(value: &Value) -> Vec<OnlineUserPresence> {
     value
         .as_array()
@@ -342,6 +424,7 @@ pub fn parse_presence_list(value: &Value) -> Vec<OnlineUserPresence> {
         .unwrap_or_default()
 }
 
+/// Parses a JSON payload into a `SecurityAlertEvent`.
 pub fn parse_security_alert(value: &Value) -> SecurityAlertEvent {
     let risk_flags = value
         .get("riskFlags")
@@ -365,6 +448,7 @@ pub fn parse_security_alert(value: &Value) -> SecurityAlertEvent {
     }
 }
 
+/// Parses a JSON notification synchronization event, accepting string or numeric IDs.
 pub fn parse_notification_sync(value: &Value) -> NotificationSyncEvent {
     let notification_id = match value.get("notificationId") {
         Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
@@ -377,6 +461,9 @@ pub fn parse_notification_sync(value: &Value) -> NotificationSyncEvent {
     }
 }
 
+/// Maps a presence `page` key (for example `"orders"` or `"chats"`) to a localized label.
+///
+/// Falls back to `"Corevia"` for unknown page keys.
 pub fn localize_presence_page(page: &str) -> &'static str {
     match page {
         "dashboard" => crate::i18n::t("notifications.dashboard"),

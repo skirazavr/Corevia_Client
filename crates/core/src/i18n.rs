@@ -1,16 +1,34 @@
+//! Runtime localization engine (`EN` / `RU` / `BE`) with SHA-256 verified dynamic loading.
+//!
+//! Supports two complementary distribution modes:
+//! - **Development (`debug_assertions` + `embedded-i18n`)**: falls back to the statically linked
+//!   `i18n_embedded` crate so `cargo run` / `cargo test` works as a single binary.
+//! - **Release (`not(debug_assertions)`)**: requires an external `i18n.{dll,so,dylib}` adjacent to
+//!   the executable. Before calling `LoadLibraryW` / `dlopen`, `verify_library_digest` validates the
+//!   file's SHA-256 digest in constant time (`ct_eq`) against `EXPECTED_SHA256` (registered at
+//!   startup from `COREVIA_I18N_SHA256`) to prevent DLL hijacking.
+//!
+//! Also provides atomic active-language state (`CURRENT_LANG`), settings persistence, template
+//! interpolation (`tf`), calendar labels, and East Slavic / English pluralization rules.
+
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{LazyLock, OnceLock};
 
+/// Supported UI localization languages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
+    /// Russian (`"ru"`).
     Ru,
+    /// Belarusian (`"be"`).
     Be,
+    /// English (`"en"`, application default).
     En,
 }
 
 impl Language {
+    /// Returns the canonical two-letter ISO language code (`"ru"`, `"be"`, or `"en"`).
     pub fn as_str(self) -> &'static str {
         match self {
             Language::Ru => "ru",
@@ -19,6 +37,7 @@ impl Language {
         }
     }
 
+    /// Parses a language code or name (case-insensitive) into a `Language`, returning `None` if unknown.
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
@@ -29,6 +48,7 @@ impl Language {
         }
     }
 
+    /// Returns the language's endonym for display in the language switcher.
     pub fn native_name(self) -> &'static str {
         match self {
             Language::Ru => "Русский",
@@ -37,6 +57,7 @@ impl Language {
         }
     }
 
+    /// Converts this language variant into the numeric ABI code expected by `corevia_i18n_lookup`.
     fn to_u8(self) -> u8 {
         match self {
             Language::Ru => 0,
@@ -45,6 +66,7 @@ impl Language {
         }
     }
 
+    /// Converts a numeric ABI language code back into `Language`, defaulting to `Language::En`.
     fn from_u8(v: u8) -> Self {
         match v {
             0 => Language::Ru,
@@ -57,25 +79,30 @@ impl Language {
 /// Default application language is English (`2`).
 static CURRENT_LANG: AtomicU8 = AtomicU8::new(2);
 
+/// Returns the currently active UI `Language`.
 pub fn current() -> Language {
     Language::from_u8(CURRENT_LANG.load(Ordering::Relaxed))
 }
 
+/// Updates the active UI `Language` in memory for subsequent lookups.
 pub fn set(lang: Language) {
     CURRENT_LANG.store(lang.to_u8(), Ordering::Relaxed);
 }
 
+/// Reads the persisted language preference from `settings.json`, defaulting to `Language::En`.
 pub fn load_saved() -> Language {
     let settings = crate::settings::AppSettings::load_or_create();
     Language::from_str(&settings.language).unwrap_or(Language::En)
 }
 
+/// Persists `lang` to `settings.json`.
 pub fn save(lang: Language) {
     let mut settings = crate::settings::AppSettings::load_or_create();
     settings.language = lang.as_str().to_string();
     settings.save();
 }
 
+/// C-ABI signature exported by the external `i18n` shared library (`corevia_i18n_lookup`).
 type LookupFn = unsafe extern "C" fn(
     lang_id: u8,
     key_ptr: *const u8,
@@ -84,6 +111,7 @@ type LookupFn = unsafe extern "C" fn(
     out_len: *mut usize,
 ) -> bool;
 
+/// Loads the external Windows `i18n.dll` via `LoadLibraryW` and resolves `corevia_i18n_lookup`.
 #[cfg(windows)]
 fn load_symbol(path: &Path) -> Option<LookupFn> {
     use std::os::windows::ffi::OsStrExt;
@@ -109,6 +137,7 @@ fn load_symbol(path: &Path) -> Option<LookupFn> {
     Some(unsafe { std::mem::transmute::<*const std::ffi::c_void, LookupFn>(sym) })
 }
 
+/// Loads the external Unix shared library (`dlopen` with `RTLD_NOW`) and resolves `corevia_i18n_lookup`.
 #[cfg(unix)]
 fn load_symbol(path: &Path) -> Option<LookupFn> {
     use std::ffi::{c_char, CString};
@@ -136,11 +165,14 @@ fn load_symbol(path: &Path) -> Option<LookupFn> {
     Some(unsafe { std::mem::transmute::<*const std::ffi::c_void, LookupFn>(sym) })
 }
 
+/// Fallback stub on unsupported targets where dynamic loading is unavailable.
 #[cfg(not(any(windows, unix)))]
 fn load_symbol(_path: &Path) -> Option<LookupFn> {
     None
 }
 
+/// Collects candidate filesystem paths for the external `i18n` shared library relative to the
+/// running executable (same directory, plus `../Frameworks` on macOS and `../lib/corevia` on Unix).
 fn candidate_library_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     let Ok(exe) = std::env::current_exe() else {
@@ -174,10 +206,13 @@ fn candidate_library_paths() -> Vec<PathBuf> {
     paths
 }
 
+/// Build-time expected SHA-256 hex digest of the external `i18n` shared library.
 static EXPECTED_SHA256: OnceLock<String> = OnceLock::new();
 
 /// Registers the expected SHA-256 hex digest of the external `i18n` dynamic library.
-/// Must be called before the first `i18n` lookup in release builds.
+///
+/// Must be called before the first `i18n` lookup in release builds; ignores invalid or non-64-hex
+/// values.
 pub fn set_expected_sha256(digest: Option<&str>) {
     if let Some(hex) = digest
         && hex.len() == 64
@@ -187,6 +222,7 @@ pub fn set_expected_sha256(digest: Option<&str>) {
     }
 }
 
+/// Computes the lowercase 64-character hex SHA-256 digest of `data`.
 fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -268,6 +304,7 @@ fn sha256_hex(data: &[u8]) -> String {
     out
 }
 
+/// Constant-time byte-slice equality check used for comparing SHA-256 hex digests.
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -279,6 +316,9 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+/// Verifies the SHA-256 digest of the candidate external library at `path` against `EXPECTED_SHA256`.
+///
+/// In release builds, missing `EXPECTED_SHA256` or any read/hash mismatch rejects the library.
 fn verify_library_digest(path: &Path) -> bool {
     let Some(expected) = EXPECTED_SHA256.get() else {
         #[cfg(all(debug_assertions, feature = "embedded-i18n"))]
@@ -310,6 +350,7 @@ fn verify_library_digest(path: &Path) -> bool {
     }
 }
 
+/// Lazily probes `candidate_library_paths`, verifies SHA-256, and loads `corevia_i18n_lookup`.
 static EXTERNAL_LOOKUP: LazyLock<Option<LookupFn>> = LazyLock::new(|| {
     for path in candidate_library_paths() {
         if path.is_file() {
@@ -328,9 +369,12 @@ static EXTERNAL_LOOKUP: LazyLock<Option<LookupFn>> = LazyLock::new(|| {
     None
 });
 
-/// Verifies that runtime libraries are available.
-/// - In `dev` builds (`debug_assertions` + `embedded-i18n`), i18n is embedded in the single executable.
-/// - In `release` builds, external `libs/i18n.{dll,so,dylib}` is strictly required.
+/// Verifies that runtime localization libraries are available.
+///
+/// - In `dev` builds (`debug_assertions` + `embedded-i18n`), localization is embedded in the
+///   single executable.
+/// - In `release` builds, an external SHA-256-verified `i18n.{dll,so,dylib}` is strictly required
+///   and probed via `"common.ready"`.
 pub fn verify_libraries() -> bool {
     if EXTERNAL_LOOKUP.is_some() {
         return lookup_in("common.ready", Language::En).is_some();
@@ -345,7 +389,10 @@ pub fn verify_libraries() -> bool {
     }
 }
 
-/// Resolves a localization key (e.g. `common.cancel`) for a specific [`Language`].
+/// Resolves a localization key (e.g. `common.cancel`) for a specific `Language`.
+///
+/// Prefers the verified external shared library when loaded, otherwise delegating to
+/// `i18n_embedded::lookup_raw` in `dev` builds.
 pub fn lookup_in(key: &str, lang: Language) -> Option<&'static str> {
     if let Some(func) = *EXTERNAL_LOOKUP {
         let mut out_ptr: *const u8 = std::ptr::null();
@@ -388,7 +435,7 @@ pub fn t(key: &'static str) -> &'static str {
     lookup(key).unwrap_or(key)
 }
 
-/// Resolves `key` for borrowed `&str` values.
+/// Resolves `key` for borrowed `&str` values, returning `Cow::Borrowed` without allocation.
 pub fn t_str(key: &str) -> Cow<'_, str> {
     match lookup(key) {
         Some(val) => Cow::Borrowed(val),
@@ -396,7 +443,7 @@ pub fn t_str(key: &str) -> Cow<'_, str> {
     }
 }
 
-/// Resolves `key` for owned `String` values.
+/// Resolves `text` as a localization key for owned `String` values, returning `text` unchanged if not found.
 pub fn t_owned(text: String) -> String {
     if let Some(val) = lookup(&text) {
         return val.to_string();
@@ -414,6 +461,7 @@ pub fn tf(key: &'static str, args: &[&str]) -> String {
     out
 }
 
+/// Returns the localized month name for a zero-based month `index` (`0..=11`), clamped at `11`.
 pub fn calendar_month(index: usize) -> &'static str {
     const KEYS: [&str; 12] = [
         "calendar.month.0", "calendar.month.1", "calendar.month.2", "calendar.month.3",
@@ -423,6 +471,7 @@ pub fn calendar_month(index: usize) -> &'static str {
     t(KEYS[index.min(11)])
 }
 
+/// Returns the seven localized short weekday headers starting from index `0` (Monday..Sunday).
 pub fn calendar_weekdays() -> [&'static str; 7] {
     [
         t("calendar.weekday.0"),
@@ -435,6 +484,7 @@ pub fn calendar_weekdays() -> [&'static str; 7] {
     ]
 }
 
+/// Computes the Slavic/English plural category (`0` = one, `1` = few, `2` = many) for `count`.
 fn plural_form(count: usize) -> usize {
     match current() {
         Language::En => if count == 1 { 0 } else { 2 },
@@ -454,6 +504,7 @@ fn plural_form(count: usize) -> usize {
     }
 }
 
+/// Formats a localized pluralized item count label (e.g. `"1 item"` / `"3 items"`).
 pub fn plural_items(count: usize) -> String {
     let key = match plural_form(count) {
         0 => "orders.items.one",
@@ -463,6 +514,7 @@ pub fn plural_items(count: usize) -> String {
     tf(key, &[&count.to_string()])
 }
 
+/// Formats a localized unread-notifications counter, or `"no new notifications"` when `count == 0`.
 pub fn plural_unread(count: usize) -> String {
     if count == 0 {
         return t("notifications.no_new_notifications").to_string();

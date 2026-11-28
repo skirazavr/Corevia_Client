@@ -1,29 +1,58 @@
+//! Product catalog models, search/sort helpers, form validation, and JSON parsing.
+//!
+//! This module backs the Products catalog view in Corevia Client. It defines
+//! `ProductEntry`, search field and sort selectors, form validation and JSON
+//! payload construction (`build_product_payload`), category extraction, and
+//! backend error localization.
+//!
+//! # Invariants
+//! - Currency codes default to `"EUR"` when omitted and are validated to be
+//!   exactly 3 ASCII letters when building payloads.
+//! - Prices accept `.` or `,` decimal separators, must be finite and
+//!   non-negative, and are rounded to two decimal places before submission.
+
 use crate::payments::format_price;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+/// A product catalog item synchronized with the backend.
 #[derive(Debug, Clone)]
 pub struct ProductEntry {
+    /// Unique product identifier.
     pub id: String,
+    /// Stock keeping unit code (may be empty).
     pub sku: String,
+    /// Product display name.
     pub name: String,
+    /// Optional detailed description.
     pub description: String,
+    /// Optional product category label.
     pub category: String,
+    /// Unit of measure (defaults to localized `"pcs"` when omitted by the backend).
     pub unit: String,
+    /// Default gross unit price.
     pub default_price: f64,
+    /// Three-letter ISO currency code (defaults to `"EUR"`).
     pub currency: String,
 }
 
+/// Target field selector for filtering the product catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProductSearchField {
+    /// Search across SKU, name, description, category, unit, currency, and formatted price.
     All,
+    /// Search only by product name.
     Name,
+    /// Search only by product description.
     Description,
+    /// Search only by product category.
     Category,
+    /// Search only by SKU.
     Sku,
 }
 
 impl ProductSearchField {
+    /// All product search field variants in UI order.
     pub const ALL: [Self; 5] = [
         Self::All,
         Self::Name,
@@ -32,6 +61,7 @@ impl ProductSearchField {
         Self::Sku,
     ];
 
+    /// Returns the full localized label for dropdown selectors.
     pub fn label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.search_by_all_fields"),
@@ -42,6 +72,7 @@ impl ProductSearchField {
         }
     }
 
+    /// Returns a compact localized label for filter chips.
     pub fn short_label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.all_fields"),
@@ -53,15 +84,21 @@ impl ProductSearchField {
     }
 }
 
+/// Sort order options for the Products catalog list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProductSort {
+    /// Case-insensitive ascending alphabetical order by `name`.
     NameAsc,
+    /// Case-insensitive descending alphabetical order by `name`.
     NameDesc,
+    /// Highest `default_price` first.
     PriceDesc,
+    /// Lowest `default_price` first.
     PriceAsc,
 }
 
 impl ProductSort {
+    /// All product sort modes in UI menu order.
     pub const ALL: [Self; 4] = [
         Self::NameAsc,
         Self::NameDesc,
@@ -69,6 +106,7 @@ impl ProductSort {
         Self::PriceAsc,
     ];
 
+    /// Returns the localized label for this sort mode.
     pub fn label(self) -> &'static str {
         match self {
             Self::NameAsc => crate::i18n::t("common.name_a_z"),
@@ -79,20 +117,29 @@ impl ProductSort {
     }
 }
 
+/// Raw user input fields from the create/edit product modal.
 #[derive(Debug, Clone)]
 pub struct ProductFormInput {
+    /// Product name input.
     pub name: String,
+    /// Optional SKU input.
     pub sku: String,
+    /// Raw price input text.
     pub default_price_raw: String,
+    /// Three-letter currency input text (defaults to `"EUR"` when blank).
     pub currency: String,
+    /// Optional category input.
     pub category: String,
+    /// Optional description input.
     pub description: String,
 }
 
+/// Formats a product price with its currency via `crate::payments::format_price`.
 pub fn format_product_price(price: f64, currency: &str) -> String {
     format_price(price, currency)
 }
 
+/// Collects sorted, deduplicated non-empty product categories from `products`.
 pub fn unique_categories(products: &[ProductEntry]) -> Vec<String> {
     let mut set = BTreeSet::new();
     for p in products {
@@ -104,10 +151,12 @@ pub fn unique_categories(products: &[ProductEntry]) -> Vec<String> {
     set.into_iter().collect()
 }
 
+/// Performs a case-insensitive substring check, returning `false` if `value` is empty.
 fn contains_lower(value: &str, query_lower: &str) -> bool {
     !value.is_empty() && value.to_lowercase().contains(query_lower)
 }
 
+/// Returns `true` if `product` matches the lowercase `query_lower` within `field`.
 pub fn product_matches(
     product: &ProductEntry,
     query_lower: &str,
@@ -134,6 +183,7 @@ pub fn product_matches(
     }
 }
 
+/// Filters `products` by `query_lower` in `field` and sorts the matches according to `sort`.
 pub fn filter_and_sort_products<'a>(
     products: &'a [ProductEntry],
     query_lower: &str,
@@ -161,6 +211,12 @@ pub fn filter_and_sort_products<'a>(
     list
 }
 
+/// Validates `ProductFormInput` and builds the JSON request payload for creating or updating a product.
+///
+/// Requires a non-empty `name`, a finite non-negative price (rounded to 2
+/// decimals), and either a blank currency (defaulted to `"EUR"`) or a
+/// 3-letter ASCII alphabetic currency code (uppercased). Empty optional text
+/// fields (`sku`, `description`, `category`) are serialized as `null`.
 pub fn build_product_payload(input: &ProductFormInput) -> Result<Value, String> {
     let name = input.name.trim();
     if name.is_empty() {
@@ -199,6 +255,9 @@ pub fn build_product_payload(input: &ProductFormInput) -> Result<Value, String> 
     }))
 }
 
+/// Maps known backend product errors (duplicate SKU or not-found messages) to localized strings.
+///
+/// Uses `for_edit` to choose between save vs. create wording for duplicate SKU conflicts.
 pub fn translate_product_error(message: &str, for_edit: bool) -> String {
     let text = message.trim().trim_end_matches('.');
     let lower = text.to_lowercase();
@@ -224,6 +283,7 @@ pub fn translate_product_error(message: &str, for_edit: bool) -> String {
 
 use crate::json_util::{json_num, json_text};
 
+/// Parses a single JSON product object into a `ProductEntry`.
 pub fn parse_product(item: &Value) -> ProductEntry {
     let cur = json_text(item, "currency");
     let unit = json_text(item, "unit");
@@ -248,6 +308,7 @@ pub fn parse_product(item: &Value) -> ProductEntry {
     }
 }
 
+/// Parses the `products` array from a GraphQL/REST response object.
 pub fn parse_products(data: &Value) -> Vec<ProductEntry> {
     data.get("products")
         .and_then(Value::as_array)

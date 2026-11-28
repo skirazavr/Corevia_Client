@@ -1,3 +1,10 @@
+//! Documents archive view (`Page::Documents`) and native file-save dialog helper.
+//!
+//! Displays client agreements (`category == "AGREEMENT"`) and deal documents
+//! (`category == "ORDER"`, i.e. proforma and final invoices) in separate cards
+//! with category filters, field-targeted search highlighting, cached filter indices
+//! via `DocumentsFilterCache`, and per-document download tracking.
+
 use crate::views::shell::Page;
 use crate::components::controls::{
     action_button, page_scroll, chip, divider, dropdown_menu, dropdown_option, dropdown_trigger,
@@ -17,20 +24,32 @@ use iced::{Animation, Background, Color, Element, Length, Padding};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+/// State for the documents archive view, holding raw entries, active filters,
+/// active download keys, and a `RefCell` filter cache.
 pub struct Documents {
+    /// Complete list of agreements and order documents loaded from the server.
     pub raw: Vec<DocumentEntry>,
+    /// Active category filter (`All`, `Agreement`, or `Order`).
     pub filter: DocumentFilter,
+    /// Current search query string.
     pub search_text: String,
+    /// Target metadata field matched by `search_text`.
     pub search_field: DocumentSearchField,
+    /// Whether the search-field dropdown menu is expanded.
     pub field_dropdown_open: bool,
+    /// Whether the document list is currently loading.
     pub loading: bool,
+    /// Error message from the last failed load, if any.
     pub error_message: String,
+    /// Keys of documents currently being downloaded so their buttons stay disabled.
     pub downloading: HashSet<String>,
     content_anim: Animation<bool>,
     data_version: u64,
     filter_cache: std::cell::RefCell<DocumentsFilterCache>,
 }
 
+/// Cached partition of `Documents::raw` indices split into agreements and order
+/// documents for the current `(data_version, filter, search, field)` tuple.
 struct DocumentsFilterCache {
     version: u64,
     filter: DocumentFilter,
@@ -58,6 +77,7 @@ impl Default for DocumentsFilterCache {
 }
 
 impl Documents {
+    /// Creates an empty `Documents` view state with `DocumentFilter::All`.
     pub fn new() -> Self {
         Self {
             raw: Vec::new(),
@@ -76,16 +96,20 @@ impl Documents {
         }
     }
 
+    /// Resets all loaded documents, downloads, and filters to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Marks the view as loading and clears any prior error message.
     pub fn begin_load(&mut self, now: Instant) {
         self.loading = true;
         self.error_message.clear();
         self.content_anim.go_mut(true, now);
     }
 
+    /// Replaces `Self::raw` with `list`, bumps `data_version` to invalidate the
+    /// filter cache, and starts the body reveal animation.
     pub fn apply_loaded(&mut self, list: Vec<DocumentEntry>, now: Instant) {
         self.loading = false;
         self.error_message.clear();
@@ -97,11 +121,13 @@ impl Documents {
         self.content_anim.go_mut(true, now);
     }
 
+    /// Clears the loading flag and stores the load error string.
     pub fn apply_error(&mut self, message: String) {
         self.loading = false;
         self.error_message = message;
     }
 
+    /// Closes the search-field dropdown on `Escape`, returning `true` if it was open.
     pub fn handle_escape(&mut self) -> bool {
         if self.field_dropdown_open {
             self.field_dropdown_open = false;
@@ -110,11 +136,16 @@ impl Documents {
         false
     }
 
+    /// Returns `true` while the content reveal animation is active.
     pub fn animating(&self, now: Instant) -> bool {
         self.content_anim.is_animating(now)
     }
 }
 
+/// Prompts the user with a native OS save dialog and writes `bytes` to disk.
+///
+/// Returns `Ok(None)` if the user cancels the dialog, `Ok(Some(file_name))` on
+/// success, or an error string if writing fails.
 pub async fn save_downloaded_file(
     suggested_name: String,
     bytes: Vec<u8>,
@@ -136,6 +167,7 @@ pub async fn save_downloaded_file(
     Ok(Some(name))
 }
 
+/// Maps a document type identifier (`AGREEMENT`, `PROFORMA_INVOICE`, `FAKTURA`) to its chip color.
 fn doc_type_color(doc_type: &str) -> Color {
     match doc_type {
         "AGREEMENT" => rgb(0xd97757),
@@ -145,6 +177,7 @@ fn doc_type_color(doc_type: &str) -> Color {
     }
 }
 
+/// Renders a single numeric counter and caption inside the header summary card.
 fn summary_item(count: usize, caption: &str, alpha: f32) -> Element<'_, Message> {
     column![
         text(count.to_string())
@@ -160,6 +193,7 @@ fn summary_item(count: usize, caption: &str, alpha: f32) -> Element<'_, Message>
     .into()
 }
 
+/// Renders the summary pill showing total, agreement, and deal-document counts.
 fn summary_box<'a>(
     total: usize,
     agreements: usize,
@@ -194,6 +228,7 @@ fn summary_box<'a>(
     )
 }
 
+/// Renders a category filter pill (`All`, `Agreements`, `Deal Documents`).
 fn filter_button(
     caption: &str,
     filter: DocumentFilter,
@@ -210,6 +245,7 @@ fn filter_button(
     )
 }
 
+/// Renders a labeled metadata cell with optional search substring highlighting.
 fn meta_cell<'a>(
     caption: &'a str,
     value: &'a str,
@@ -236,6 +272,8 @@ fn meta_cell<'a>(
     .into()
 }
 
+/// Renders a document row/card adapting between compact vertical and wide horizontal
+/// layouts, with search match highlighting and a download button.
 fn document_card<'a>(
     doc: &'a DocumentEntry,
     query_lower: &str,
@@ -396,6 +434,7 @@ fn document_card<'a>(
     item_card_surface(content, Padding::from(if compact { 16.0 } else { 18.0 }), alpha)
 }
 
+/// Renders a grouped section card (Agreements or Deal Documents) with a count badge.
 #[allow(clippy::too_many_arguments)]
 fn section_block<'a>(
     title: &'a str,
@@ -451,6 +490,8 @@ fn section_block<'a>(
         .into()
 }
 
+/// Renders the documents archive page with summary counters, category filters,
+/// search-field dropdown, cached index partitioning, and responsive document cards.
 pub fn view<'a>(
     d: &'a Documents,
     wx: f32,

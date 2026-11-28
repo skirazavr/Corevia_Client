@@ -1,13 +1,35 @@
+//! Build script for the `corevia-gui` desktop binary.
+//!
+//! Responsibilities at compile time:
+//! - On non-debug profiles (`release` / `dist`), compiles `crates/i18n/src/lib.rs`
+//!   directly via `rustc` as an external `cdylib` (`i18n.dll`, `i18n.dylib`, or
+//!   `i18n.so`) next to the target binary, strips MSVC sidecar files, computes its
+//!   SHA-256 digest, and exposes `COREVIA_I18N_SHA256` so the runtime loader can
+//!   reject tampered or missing localization libraries. Note: invoking `cargo`
+//!   recursively from `build.rs` would deadlock on the workspace lock, so `rustc`
+//!   is always invoked directly.
+//! - Generates platform metadata artifacts in `OUT_DIR`: Windows application
+//!   manifest & embedded version/icon resources (plus `/DEBUG:NONE` on release),
+//!   macOS `Info.plist` linked into `__TEXT,__info_plist`, and Linux `.desktop` /
+//!   AppStream `.metainfo.xml` descriptors.
+//! - Exports `COREVIA_BUILD_TARGET` and `COREVIA_BUILD_OS` compile-time env vars.
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Human-readable application display name used across OS manifests and metadata.
 const APP_NAME: &str = "Corevia";
+/// Reverse-DNS application identifier used for macOS bundle ID and Linux AppStream ID.
 const APP_ID: &str = "dev.skirazavr.corevia";
+/// Short application description embedded in Windows resources and Linux `.desktop` files.
 const APP_DESCRIPTION: &str = "Corevia";
+/// Author / publisher name embedded in OS version and copyright metadata.
 const APP_AUTHOR: &str = "Skirazavr";
 
+/// Normalizes a SemVer string (stripping any `-prerelease` suffix) into a
+/// four-component Windows `MAJOR.MINOR.PATCH.BUILD` version string.
 fn four_part_version(semver: &str) -> String {
     let base = semver.split('-').next().unwrap_or("0.1.0");
     let mut parts: Vec<&str> = base.split('.').take(4).collect();
@@ -17,6 +39,8 @@ fn four_part_version(semver: &str) -> String {
     parts.join(".")
 }
 
+/// Builds the Windows side-by-side application manifest XML enabling
+/// `PerMonitorV2` DPI awareness, long paths, UTF-8 active code page, and Common Controls v6.
 fn build_windows_manifest(version_4: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -53,6 +77,7 @@ fn build_windows_manifest(version_4: &str) -> String {
     )
 }
 
+/// Builds the macOS `Info.plist` XML embedded into the Mach-O binary's `__TEXT,__info_plist` section.
 fn build_macos_info_plist(version: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -91,6 +116,7 @@ fn build_macos_info_plist(version: &str) -> String {
     )
 }
 
+/// Generates the XDG `corevia.desktop` entry for Linux packaging.
 fn build_linux_desktop_entry() -> String {
     format!(
         r#"[Desktop Entry]
@@ -107,6 +133,7 @@ StartupNotify=true
     )
 }
 
+/// Generates the AppStream `.metainfo.xml` descriptor with the current package version.
 fn build_linux_metainfo(version: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -126,6 +153,7 @@ fn build_linux_metainfo(version: &str) -> String {
     )
 }
 
+/// Writes a generated metadata file into `out_dir`, emitting a `cargo:warning` on I/O failure.
 fn write_artifact(out_dir: &Path, file_name: &str, contents: &str) -> Option<PathBuf> {
     let path = out_dir.join(file_name);
     match fs::write(&path, contents) {
@@ -137,6 +165,8 @@ fn write_artifact(out_dir: &Path, file_name: &str, contents: &str) -> Option<Pat
     }
 }
 
+/// Resolves the Cargo output profile directory where the final `corevia` executable lands,
+/// accounting for `CARGO_TARGET_DIR` and explicit `--target <triple>` subdirectories.
 fn resolve_artifact_profile_dir(
     out_dir: &Path,
     manifest_dir: &Path,
@@ -158,6 +188,8 @@ fn resolve_artifact_profile_dir(
     }
 }
 
+/// Computes a lowercase hexadecimal SHA-256 digest of `data` using pure Rust
+/// so `build.rs` needs no external crypto dependencies.
 fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -239,6 +271,11 @@ fn sha256_hex(data: &[u8]) -> String {
     out
 }
 
+/// Compiles `crates/i18n/src/lib.rs` into an external `cdylib` for non-debug builds,
+/// cleans up MSVC linker sidecar files, and emits `COREVIA_I18N_SHA256` for runtime verification.
+///
+/// On `debug` profiles, sets `COREVIA_I18N_SHA256` to an empty string because the `embedded-i18n`
+/// feature compiles localization directly into the binary.
 fn build_external_i18n_for_release(
     out_dir: &Path,
     target_os: &str,
@@ -313,6 +350,8 @@ fn build_external_i18n_for_release(
     println!("cargo:rustc-env=COREVIA_I18N_SHA256={digest}");
 }
 
+/// Cargo build-script entry point: builds the external `i18n` library on release profiles,
+/// exports build metadata environment variables, and emits OS-specific resources/manifests.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/icons/app.ico");

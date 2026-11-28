@@ -1,3 +1,19 @@
+//! Password strength scoring and localized feedback helpers.
+//!
+//! This module provides client-side password quality heuristics used in the
+//! profile password-change form, user creation modal, and initial setup wizard
+//! of Corevia Client.
+//!
+//! # Invariants
+//! - `password_strength` returns `0` only for an empty password and `1..=5`
+//!   for any non-empty password.
+
+/// Evaluates `password` on a `0..=5` strength scale based on length and character diversity.
+///
+/// Returns `0` for an empty string. For non-empty passwords, awards up to 5
+/// points—one each for length `>= 12`, length `>= 16`, mixed lowercase and
+/// uppercase letters, ASCII digits, and non-alphanumeric symbols—with a minimum
+/// score of `1`.
 pub fn password_strength(password: &str) -> u8 {
     if password.is_empty() {
         return 0;
@@ -25,6 +41,7 @@ pub fn password_strength(password: &str) -> u8 {
     score.max(1)
 }
 
+/// Maps a `password_strength` score (`0..=5`) to its localized descriptive label.
 pub fn password_strength_text(score: u8) -> &'static str {
     match score {
         0 => crate::i18n::t("profile.enter_new_password"),

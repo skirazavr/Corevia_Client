@@ -1,9 +1,16 @@
+//! Shared layout primitives for CRUD entity cards, detail modals, and modal overlay stacks.
+//!
+//! Provides consistent key/value rows with search highlighting, read-only detail field
+//! boxes, standardized view/edit/delete footers, and full-screen modal stacking.
+
 use crate::components::controls::{action_button, highlighted_text, ButtonKind};
 use crate::theme::{faded, rgb, rgba, FONT_LIGHT};
 use iced::alignment::Vertical;
 use iced::widget::{column, container, row, space, stack, text};
 use iced::{Background, Border, Element, Length};
 
+/// Renders a compact inline `caption: value` row with search-term highlighting,
+/// substituting the localized `fallback` string when `value` is blank.
 pub fn kv_line_with_fallback<'a, M: 'a>(
     caption: &'a str,
     value: &'a str,
@@ -45,6 +52,7 @@ pub fn kv_line_with_fallback<'a, M: 'a>(
     .into()
 }
 
+/// Shorthand for `kv_line_with_fallback` using `"common.not_specified"` as the empty fallback.
 pub fn kv_line<'a, M: 'a>(
     caption: &'a str,
     value: &'a str,
@@ -55,6 +63,8 @@ pub fn kv_line<'a, M: 'a>(
     kv_line_with_fallback(caption, value, "common.not_specified", query_lower, highlight_active, alpha)
 }
 
+/// Renders a bordered read-only field card displaying a localized `caption` above `value`,
+/// falling back to `fallback` (in muted text) when `value` is empty or whitespace.
 pub fn detail_field_with_fallback<'a, M: 'a>(
     caption: &'a str,
     value: &str,
@@ -101,6 +111,7 @@ pub fn detail_field_with_fallback<'a, M: 'a>(
     .into()
 }
 
+/// Shorthand for `detail_field_with_fallback` using `"common.not_specified"` when `value` is blank.
 pub fn detail_field<'a, M: 'a>(
     caption: &'a str,
     value: &str,
@@ -110,15 +121,22 @@ pub fn detail_field<'a, M: 'a>(
     detail_field_with_fallback(caption, value, "common.not_specified", alpha)
 }
 
+/// Message bundle for `detail_modal_footer`, covering both view and edit states.
 pub struct DetailFooterActions<M> {
+    /// Dispatched when cancelling in-place editing without saving.
     pub on_cancel_edit: M,
+    /// Dispatched when submitting in-place edits.
     pub on_save_edit: M,
+    /// Dispatched when opening the delete confirmation modal from view mode.
     pub on_delete: M,
+    /// Dispatched when switching from view mode into edit mode.
     pub on_start_edit: M,
+    /// Dispatched when closing the detail modal.
     pub on_close: M,
 }
 
 impl<M> DetailFooterActions<M> {
+    /// Constructs a `DetailFooterActions` value from the five modal action messages.
     pub fn new(cancel: M, save: M, delete: M, edit: M, close: M) -> Self {
         Self {
             on_cancel_edit: cancel,
@@ -130,6 +148,10 @@ impl<M> DetailFooterActions<M> {
     }
 }
 
+/// Builds the footer action bar for CRUD detail modals.
+///
+/// In `editing` mode, displays right-aligned Cancel and Save/Saving buttons (disabled while
+/// `edit_busy` is `true`). Otherwise displays optional Delete, `extra_left`, Edit, and Close buttons.
 #[allow(clippy::too_many_arguments)]
 pub fn detail_modal_footer<'a, M: Clone + 'a>(
     editing: bool,
@@ -226,6 +248,8 @@ pub fn detail_modal_footer<'a, M: Clone + 'a>(
         .into()
 }
 
+/// Stacks active modal overlay `layers` across the full window, or returns an empty spacer
+/// when `layers` is empty.
 pub fn modal_layers<'a, M: 'a>(layers: Vec<Element<'a, M>>) -> Element<'a, M> {
     if layers.is_empty() {
         space().into()

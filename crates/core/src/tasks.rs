@@ -1,6 +1,22 @@
+//! Task board, calendar math, detail view models, and comment parsing.
+//!
+//! This module supports the Tasks view and task-detail modal in Corevia Client.
+//! It provides localization key tables (`MONTH_NAMES`, `PRIORITIES`), calendar
+//! layout helpers (`days_in_month`, `first_weekday_offset`), due-date parsing
+//! and validation, task creation payload construction, search filtering, and
+//! JSON parsers for boards, task details, comments, assignees, and deal options.
+//!
+//! # Invariants
+//! - Completed tasks (`"COMPLETED"` or `"DONE"`) and entries lacking an `id` are
+//!   filtered out of `parse_board` lists.
+//! - User-supplied due dates in `build_create_payload` are interpreted in local
+//!   time (defaulting date-only inputs to `23:59:00`), rejected if in the past,
+//!   and serialized as UTC RFC 3339 timestamps with milliseconds.
+
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
 use serde_json::{json, Value};
 
+/// Localization keys for full month names (January through December).
 pub const MONTH_NAMES: [&str; 12] = [
     "tasks.january",
     "tasks.february",
@@ -16,6 +32,7 @@ pub const MONTH_NAMES: [&str; 12] = [
     "tasks.december",
 ];
 
+/// Supported task priority tuples `(api_code, i18n_key)` in ascending urgency order.
 pub const PRIORITIES: [(&str, &str); 4] = [
     ("LOW", "tasks.low"),
     ("NORMAL", "tasks.normal"),
@@ -23,86 +40,142 @@ pub const PRIORITIES: [(&str, &str); 4] = [
     ("URGENT", "tasks.urgent"),
 ];
 
+/// Summary task card displayed on the task board columns and lists.
 #[derive(Debug, Clone, Default)]
 pub struct TaskEntry {
+    /// Unique task identifier.
     pub id: String,
+    /// Task title.
     pub title: String,
+    /// Task description text.
     pub description: String,
+    /// Backend status code (`"TODO"`, `"IN_PROGRESS"`, `"CANCELLED"`, `"COMPLETED"`, `"DONE"`).
     pub status: String,
+    /// Priority code (`"LOW"`, `"NORMAL"`, `"HIGH"`, `"URGENT"`).
     pub priority: String,
+    /// Raw due-date timestamp string from the backend.
     pub due_date: String,
+    /// Linked deal/order number, if any.
     pub order_number: String,
+    /// Linked client name, if any.
     pub client_name: String,
+    /// Display name of the assigned user, if any.
     pub assignee: String,
+    /// Display name of the user who created the task.
     pub creator: String,
 }
 
+/// Three-column task board partitioned into active, upcoming, and overdue queues.
 #[derive(Debug, Clone, Default)]
 pub struct TaskBoard {
+    /// Currently active tasks.
     pub active: Vec<TaskEntry>,
+    /// Scheduled upcoming tasks.
     pub upcoming: Vec<TaskEntry>,
+    /// Past-due unfinished tasks.
     pub overdue: Vec<TaskEntry>,
 }
 
+/// Selectable user option for task assignee pickers.
 #[derive(Debug, Clone)]
 pub struct PersonOption {
+    /// User identifier.
     pub id: String,
+    /// Display name (or username if name is blank).
     pub title: String,
+    /// `@username` handle shown as secondary text.
     pub subtitle: String,
+    /// Up to two uppercase initials for avatar fallbacks.
     pub initials: String,
+    /// Whether the user has an uploaded avatar on the server.
     pub has_avatar: bool,
 }
 
+/// Selectable deal option for linking a task to an order.
 #[derive(Debug, Clone)]
 pub struct OrderOption {
+    /// Order identifier.
     pub id: String,
+    /// Formatted label (`"{orderNumber} — {clientName}"`).
     pub title: String,
 }
 
+/// A single comment displayed on a task's activity thread.
 #[derive(Debug, Clone, Default)]
 pub struct CommentEntry {
+    /// Display name of the comment author (defaults to localized `"User"`).
     pub author: String,
+    /// Comment body text.
     pub text: String,
+    /// Formatted local creation timestamp (`DD.MM.YYYY HH:MM`) or `"—"`.
     pub date_text: String,
 }
 
+/// Full task inspection model with precomputed formatting and action permissions.
 #[derive(Debug, Clone, Default)]
 pub struct TaskDetail {
+    /// Task identifier.
     pub id: String,
+    /// Task title (or `"—"` if empty).
     pub title: String,
+    /// Full task description.
     pub description: String,
+    /// Localized status label.
     pub status_text: String,
+    /// Raw backend status code.
     pub status_key: String,
+    /// Raw priority code (defaults to `"NORMAL"`).
     pub priority_key: String,
+    /// Linked deal number (or `"—"` if empty).
     pub order_number: String,
+    /// Linked buyer client name (or `"—"` if empty).
     pub client_name: String,
+    /// Linked seller company name (or `"—"` if empty).
     pub company_name: String,
+    /// Formatted deal amount with currency (or `"—"` if unavailable).
     pub amount_text: String,
+    /// Assignee display name (or localized `"Unassigned"`).
     pub assignee: String,
+    /// Assignee user identifier, if assigned.
     pub assignee_id: String,
+    /// Task creator display name (or `"—"` if empty).
     pub creator: String,
+    /// Formatted local due date (`DD.MM.YYYY HH:MM`) or localized `"No due date"`.
     pub due_text: String,
+    /// `true` when the task is unfinished and its due timestamp is in the past.
     pub overdue: bool,
+    /// Whether the current user can mark this task completed.
     pub can_complete: bool,
+    /// Whether the current user can delete this task (admin only).
     pub can_delete: bool,
+    /// Whether the current user can reassign this task.
     pub can_reassign: bool,
 }
 
+/// Form input fields for creating a new task.
 #[derive(Debug, Clone)]
 pub struct CreateTaskInput {
+    /// Task title (required, non-blank).
     pub title: String,
+    /// Optional task description.
     pub description: String,
+    /// Linked deal/order identifier string (required, numeric).
     pub order_id: String,
+    /// Optional assignee user identifier string.
     pub assignee_id: String,
+    /// Selected priority code (`"LOW"`, `"NORMAL"`, `"HIGH"`, or `"URGENT"`).
     pub priority: String,
+    /// Optional user-entered due date/time string.
     pub due_date: String,
 }
 
+/// Returns the current local `(year, month)` where `month` is 1-based (`1..=12`).
 pub fn current_year_month() -> (i32, u32) {
     let now = Local::now();
     (now.year(), now.month())
 }
 
+/// Returns the number of calendar days in `(year, month)` accounting for Gregorian leap years.
 pub fn days_in_month(year: i32, month: u32) -> u32 {
     match month {
         2 => {
@@ -117,6 +190,9 @@ pub fn days_in_month(year: i32, month: u32) -> u32 {
     }
 }
 
+/// Returns the Monday-first weekday index (`0 = Monday .. 6 = Sunday`) for the 1st of `(year, month)`.
+///
+/// Uses Sakamoto's algorithm and shifts Sunday-0 output into Monday-0 grid offsets.
 pub fn first_weekday_offset(year: i32, month: u32) -> i32 {
     const SHIFT: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
     let y = if month < 3 { year - 1 } else { year };
@@ -126,10 +202,12 @@ pub fn first_weekday_offset(year: i32, month: u32) -> i32 {
 
 pub use crate::json_util::json_text;
 
+/// Extracts an optional finite `f64` from JSON field `key`.
 fn json_number(value: &Value, key: &str) -> Option<f64> {
     crate::json_util::json_opt_num(value, key)
 }
 
+/// Formats a monetary amount with space-grouped integer digits, comma decimals, and `currency`.
 fn format_amount(value: f64, currency: &str) -> String {
     let cents = (value.abs() * 100.0).round() as u64;
     let whole = (cents / 100).to_string();
@@ -146,6 +224,7 @@ fn format_amount(value: f64, currency: &str) -> String {
     format!("{sign}{grouped},{:02} {currency}", cents % 100)
 }
 
+/// Maps a backend task status code to its localized display label.
 pub fn status_text(status: &str) -> &'static str {
     match status {
         "TODO" => crate::i18n::t("shell.pending"),
@@ -156,6 +235,7 @@ pub fn status_text(status: &str) -> &'static str {
     }
 }
 
+/// Maps a task priority code (`"LOW"`, `"HIGH"`, `"URGENT"`, or fallback `"NORMAL"`) to a localized label.
 pub fn priority_text(priority: &str) -> &'static str {
     match priority {
         "LOW" => crate::i18n::t("tasks.low"),
@@ -165,6 +245,7 @@ pub fn priority_text(priority: &str) -> &'static str {
     }
 }
 
+/// Parses an RFC 3339 or ISO-like naive timestamp string into local time.
 fn parse_time(value: &str) -> Option<DateTime<Local>> {
     if let Ok(date) = DateTime::parse_from_rfc3339(value) {
         return Some(date.with_timezone(&Local));
@@ -176,6 +257,7 @@ fn parse_time(value: &str) -> Option<DateTime<Local>> {
         .and_then(|naive| Local.from_local_datetime(&naive).single())
 }
 
+/// Parses user-entered due dates (`DD.MM.YYYY[ HH:MM]` or `YYYY-MM-DD[ HH:MM]`), defaulting date-only input to `23:59`.
 fn parse_user_due(value: &str) -> Option<DateTime<Local>> {
     let value = value.trim();
 
@@ -197,6 +279,7 @@ fn parse_user_due(value: &str) -> Option<DateTime<Local>> {
     .and_then(|naive| Local.from_local_datetime(&naive).single())
 }
 
+/// Formats a backend due timestamp as local `DD.MM.YYYY HH:MM`, or localized `"No due date"`.
 pub fn format_due(value: &str) -> String {
     if value.is_empty() {
         return crate::i18n::t("tasks.no_due_date").to_string();
@@ -207,6 +290,11 @@ pub fn format_due(value: &str) -> String {
         .unwrap_or_else(|| crate::i18n::t("tasks.no_due_date").to_string())
 }
 
+/// Validates `CreateTaskInput` and builds the JSON payload for creating a task.
+///
+/// Requires a non-empty `title` and numeric `order_id`. If `due_date` is
+/// non-blank, it must parse into a valid local date/time not earlier than
+/// `Local::now()` and is converted to UTC RFC 3339 with millisecond precision.
 pub fn build_create_payload(input: &CreateTaskInput) -> Result<Value, String> {
     let title = input.title.trim();
     if title.is_empty() {
@@ -245,17 +333,25 @@ pub fn build_create_payload(input: &CreateTaskInput) -> Result<Value, String> {
     }))
 }
 
+/// Target field selector for filtering tasks on the task board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskSearchField {
+    /// Search across title, description, deal number, client, assignee, creator, status, and priority.
     All,
+    /// Search only by task title.
     Title,
+    /// Search only by linked deal number.
     Order,
+    /// Search only by linked client name.
     Client,
+    /// Search only by assignee name.
     Assignee,
+    /// Search only by task description.
     Description,
 }
 
 impl TaskSearchField {
+    /// All task search field variants in UI order.
     pub const ALL: [Self; 6] = [
         Self::All,
         Self::Title,
@@ -265,6 +361,7 @@ impl TaskSearchField {
         Self::Description,
     ];
 
+    /// Returns the full localized label for dropdowns.
     pub fn label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.search_by_all_fields"),
@@ -276,6 +373,7 @@ impl TaskSearchField {
         }
     }
 
+    /// Returns a compact localized label for filter chips.
     pub fn short_label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.all_fields"),
@@ -288,6 +386,7 @@ impl TaskSearchField {
     }
 }
 
+/// Returns `true` if `task` matches the lowercase search `query` in `field`.
 pub fn task_matches(task: &TaskEntry, query: &str, field: TaskSearchField) -> bool {
     if query.is_empty() {
         return true;
@@ -314,6 +413,7 @@ pub fn task_matches(task: &TaskEntry, query: &str, field: TaskSearchField) -> bo
     }
 }
 
+/// Parses a single JSON task object, filtering out empty IDs and `"COMPLETED"`/`"DONE"` items.
 fn parse_task(value: &Value) -> Option<TaskEntry> {
     let task = TaskEntry {
         id: json_text(value, "id"),
@@ -335,6 +435,7 @@ fn parse_task(value: &Value) -> Option<TaskEntry> {
     Some(task)
 }
 
+/// Parses a named JSON array of tasks inside `data` into a `Vec<TaskEntry>`.
 fn parse_list(data: &Value, key: &str) -> Vec<TaskEntry> {
     data.get(key)
         .and_then(Value::as_array)
@@ -342,6 +443,7 @@ fn parse_list(data: &Value, key: &str) -> Vec<TaskEntry> {
         .unwrap_or_default()
 }
 
+/// Parses `data.myTasks` (`active`, `upcoming`, `overdue`) into a `TaskBoard`.
 pub fn parse_board(data: &Value) -> TaskBoard {
     let dashboard = data.get("myTasks").cloned().unwrap_or(Value::Null);
     TaskBoard {
@@ -351,6 +453,11 @@ pub fn parse_board(data: &Value) -> TaskBoard {
     }
 }
 
+/// Builds a `TaskDetail` view model from raw JSON, computing overdue state and action permissions.
+///
+/// Grants `can_complete` and `can_reassign` to administrators or the current
+/// assignee (`my_id == assignedToId`) when the task is not finished/done, and
+/// restricts `can_delete` to administrators.
 pub fn build_detail(task: &Value, my_id: &str, is_admin: bool) -> TaskDetail {
     let status = json_text(task, "status");
     let finished = matches!(status.as_str(), "CANCELLED" | "COMPLETED" | "DONE");
@@ -403,6 +510,7 @@ pub fn build_detail(task: &Value, my_id: &str, is_admin: bool) -> TaskDetail {
     }
 }
 
+/// Parses a slice of JSON comment objects into `CommentEntry` items with localized timestamps.
 pub fn parse_comments(list: &[Value]) -> Vec<CommentEntry> {
     list.iter()
         .map(|comment| {
@@ -431,6 +539,7 @@ pub fn parse_comments(list: &[Value]) -> Vec<CommentEntry> {
         .collect()
 }
 
+/// Computes up to two uppercase initials from first/last names or falls back to the username prefix.
 fn make_initials(first: &str, last: &str, username: &str) -> String {
     let letter = |s: &str| {
         s.trim()
@@ -446,6 +555,7 @@ fn make_initials(first: &str, last: &str, username: &str) -> String {
     }
 }
 
+/// Parses `data.users` into selectable `PersonOption` entries for assignee dropdowns.
 pub fn parse_people(data: &Value) -> Vec<PersonOption> {
     data.get("users")
         .and_then(Value::as_array)
@@ -483,6 +593,7 @@ pub fn parse_people(data: &Value) -> Vec<PersonOption> {
         .unwrap_or_default()
 }
 
+/// Parses `data.orders` into selectable `OrderOption` entries for task creation.
 pub fn parse_orders(data: &Value) -> Vec<OrderOption> {
     data.get("orders")
         .and_then(Value::as_array)

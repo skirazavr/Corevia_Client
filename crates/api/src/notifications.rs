@@ -1,3 +1,21 @@
+//! Notification management, online presence polling, and STOMP-over-WebSocket realtime client.
+//!
+//! This module extends `ApiClient` with two communication paths used by Corevia Client:
+//! - **Request/response endpoints** for fetching active notifications via GraphQL (`active_notifications`),
+//!   mutating notification read/dismiss state via REST (`/api/notifications/...`), and querying current
+//!   online users (`/api/ws/presence`).
+//! - **A lightweight RFC 6455 WebSocket + STOMP 1.2/1.1/1.0 client** (`subscribe_realtime`) that authenticates
+//!   using the active session cookie, connects over plain TCP or `tokio-rustls` TLS (`webpki-roots`),
+//!   maintains a 10-second heartbeat, dispatches outbound presence/typing STOMP `SEND` frames, and translates
+//!   inbound STOMP `MESSAGE` frames into `WsRealtimeEvent` values on an unbounded Tokio channel.
+//!
+//! # Connection Lifecycle & Invariants
+//! - `subscribe_realtime` spawns a background Tokio task that automatically reconnects with bounded linear
+//!   backoff (2 s up to 5 s) whenever the stream closes or errors, emitting `WsRealtimeEvent::Disconnected`
+//!   between attempts until the receiving `RealtimeSubscription` is dropped (which aborts the task).
+//! - Outbound WebSocket frames are always client-masked per RFC 6455; inbound frames larger than 4 MiB are
+//!   rejected to bound memory usage.
+
 use crate::client::ApiClient;
 use anyhow::{anyhow, Result};
 use corevia_core::notifications::{
@@ -17,10 +35,14 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
+/// GraphQL query retrieving all active (undismissed) notifications for the signed-in user.
 const ACTIVE_NOTIFICATIONS_QUERY: &str = "query { activeNotifications { id type title message link read params { key value } createdAt } }";
 
+/// Transport abstraction over an unencrypted TCP socket or a `rustls`-encrypted TLS stream.
 enum WsStream {
+    /// Plaintext TCP connection used for `http://` base URLs.
     Plain(TcpStream),
+    /// TLS-wrapped TCP connection used for `https://` base URLs (boxed to keep enum size small).
     Tls(Box<tokio_rustls::client::TlsStream<TcpStream>>),
 }
 
@@ -64,6 +86,10 @@ impl AsyncWrite for WsStream {
     }
 }
 
+/// Encodes `input` bytes using standard RFC 4648 base64 with `=` padding.
+///
+/// Used exclusively to format the 16-byte `Sec-WebSocket-Key` handshake nonce without pulling
+/// in an external base64 dependency.
 fn base64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
@@ -88,6 +114,9 @@ fn base64_encode(input: &[u8]) -> String {
     out
 }
 
+/// Advances the xorshift64 PRNG state in `seed` and returns 4 pseudo-random masking bytes.
+///
+/// Used for RFC 6455 client-to-server frame masking keys and the initial WebSocket handshake nonce.
 fn next_mask(seed: &mut u64) -> [u8; 4] {
     *seed ^= *seed << 13;
     *seed ^= *seed >> 7;
@@ -95,6 +124,7 @@ fn next_mask(seed: &mut u64) -> [u8; 4] {
     (*seed as u32).to_ne_bytes()
 }
 
+/// Derives a non-zero initial xorshift64 seed from the current system clock nanoseconds.
 fn init_seed() -> u64 {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -103,6 +133,10 @@ fn init_seed() -> u64 {
     nanos ^ 0x517c_c1b7_2722_0a95
 }
 
+/// Encodes, masks, writes, and flushes a single FIN-terminated RFC 6455 WebSocket frame.
+///
+/// Supports 7-bit, 16-bit (`126`), and 64-bit (`127`) payload lengths. All client frames set the
+/// `MASK` bit (`0x80`) and XOR the payload with the 4-byte key generated from `seed`.
 async fn write_ws_frame(
     stream: &mut WsStream,
     opcode: u8,
@@ -131,6 +165,9 @@ async fn write_ws_frame(
     Ok(())
 }
 
+/// Reads from `stream` into `buf` until at least `count` bytes are buffered, then drains `count` bytes.
+///
+/// Returns a localized connection-closed error if the peer reaches EOF before `count` bytes arrive.
 async fn read_exact_buffered(
     stream: &mut WsStream,
     buf: &mut Vec<u8>,
@@ -148,6 +185,10 @@ async fn read_exact_buffered(
     Ok(out)
 }
 
+/// Reads and decodes a single RFC 6455 WebSocket frame from `stream` using `buf` for read-ahead.
+///
+/// Returns `(fin, opcode, payload)` with any server-sent mask stripped. Rejects payloads larger
+/// than 4 MiB with a localized error to protect against malformed or oversized frames.
 async fn read_ws_frame(stream: &mut WsStream, buf: &mut Vec<u8>) -> Result<(bool, u8, Vec<u8>)> {
     let header = read_exact_buffered(stream, buf, 2).await?;
     let fin = (header[0] & 0x80) != 0;
@@ -191,6 +232,18 @@ async fn read_ws_frame(stream: &mut WsStream, buf: &mut Vec<u8>) -> Result<(bool
     Ok((fin, opcode, payload))
 }
 
+/// Parses a single NUL-delimited STOMP `MESSAGE` frame into a `WsRealtimeEvent`.
+///
+/// Ignores heartbeat/empty frames, non-`MESSAGE` commands, invalid JSON bodies, unrecognized
+/// destinations, and notifications whose `dismissed` flag is already `true`. Routes payloads
+/// according to the STOMP `destination` header:
+/// - `.../notifications-sync` -> `WsRealtimeEvent::NotificationSync`
+/// - `.../notifications` -> `WsRealtimeEvent::Notification`
+/// - `.../chat-events` -> `WsRealtimeEvent::ChatEvent`
+/// - `.../chat` -> `WsRealtimeEvent::ChatMessage`
+/// - `/topic/crm/events*` -> `WsRealtimeEvent::CrmEvent`
+/// - `/topic/presence*` -> `WsRealtimeEvent::Presence`
+/// - `/topic/admin/security*` -> `WsRealtimeEvent::SecurityAlert`
 fn parse_stomp_message(frame_text: &str) -> Option<WsRealtimeEvent> {
     let clean = frame_text.trim_matches('\0');
     if clean.trim().is_empty() {
@@ -251,17 +304,24 @@ fn parse_stomp_message(frame_text: &str) -> Option<WsRealtimeEvent> {
     }
 }
 
+/// Outbound STOMP commands forwarded from the UI thread to the active WebSocket session.
 enum OutboundWsCmd {
+    /// Updates the user's currently viewed page on `/app/presence/page`.
     Page(String),
+    /// Emits a chat typing indicator to `/app/chat/typing` for the given chat ID.
     Typing(String),
 }
 
 impl ApiClient {
+    /// Fetches all active (undismissed) notifications for the current user via GraphQL.
+    ///
+    /// Executes `ACTIVE_NOTIFICATIONS_QUERY` and parses the response into `NotificationEntry` items.
     pub async fn active_notifications(&self) -> Result<Vec<NotificationEntry>> {
         let data = self.graphql(ACTIVE_NOTIFICATIONS_QUERY, json!({})).await?;
         Ok(parse_active_notifications(&data))
     }
 
+    /// Marks a single notification identified by `id` as read (`PATCH /api/notifications/{id}/read`).
     pub async fn mark_notification_read(&self, id: &str) -> Result<()> {
         self.send_authenticated(
             Method::PATCH,
@@ -272,12 +332,14 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Marks all notifications for the current user as read (`POST /api/notifications/read-all`).
     pub async fn mark_all_notifications_read(&self) -> Result<()> {
         self.send_authenticated(Method::POST, "/api/notifications/read-all", None)
             .await?;
         Ok(())
     }
 
+    /// Dismisses a single notification identified by `id` (`PATCH /api/notifications/{id}/dismiss`).
     pub async fn dismiss_notification(&self, id: &str) -> Result<()> {
         self.send_authenticated(
             Method::PATCH,
@@ -288,12 +350,14 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Dismisses all active notifications for the current user (`POST /api/notifications/dismiss-all`).
     pub async fn dismiss_all_notifications(&self) -> Result<()> {
         self.send_authenticated(Method::POST, "/api/notifications/dismiss-all", None)
             .await?;
         Ok(())
     }
 
+    /// Queries the REST presence snapshot (`GET /api/ws/presence`) of currently online users.
     pub async fn online_presence(&self) -> Result<Vec<OnlineUserPresence>> {
         let value = self
             .send_authenticated(Method::GET, "/api/ws/presence", None)
@@ -301,6 +365,15 @@ impl ApiClient {
         Ok(parse_presence_list(&value))
     }
 
+    /// Starts a managed background STOMP-over-WebSocket subscription for realtime events.
+    ///
+    /// Returns a `(RealtimePageSender, RealtimeSubscription)` pair:
+    /// - `RealtimePageSender` sends current-page presence updates and chat typing indicators.
+    /// - `RealtimeSubscription` yields `WsRealtimeEvent` notifications, chat messages, CRM updates,
+    ///   online presence snapshots, and (when `subscribe_security` is `true`) admin security alerts.
+    ///
+    /// Automatically reconnects on disconnect or transport errors with a 2..=5 second backoff until
+    /// `RealtimeSubscription` is dropped or its receiver closes.
     pub fn subscribe_realtime(
         &self,
         subscribe_security: bool,
@@ -344,6 +417,20 @@ impl ApiClient {
         )
     }
 
+    /// Runs a single WebSocket + STOMP session from TCP/TLS handshake until close or error.
+    ///
+    /// Flow:
+    /// 1. Extracts the session `Cookie` header from `self.cookie_header_for_base()`.
+    /// 2. Connects to `{base_url}/ws` (with an 8-second TCP connect timeout), wrapping in `rustls`
+    ///    TLS with `webpki_roots::TLS_SERVER_ROOTS` when the scheme is `https`.
+    /// 3. Performs the HTTP/1.1 `Upgrade: websocket` handshake (8-second read timeout, 16 KiB header
+    ///    limit, requiring a `101` response status).
+    /// 4. Sends STOMP `CONNECT` (`heart-beat:10000,10000`), and upon `CONNECTED` subscribes to user
+    ///    notification, notification-sync, chat, chat-event, CRM, presence, and optionally
+    ///    `/topic/admin/security` destinations, reports `last_page`, and emits `WsRealtimeEvent::Connected`.
+    /// 5. Loops over 10-second heartbeat newlines, `cmd_rx` outbound STOMP frames, and inbound
+    ///    WebSocket frames (reassembling fragmented text/continuation frames, replying to `Ping` with
+    ///    `Pong`, echoing `Close`, and failing on STOMP `ERROR`).
     async fn stream_realtime_once<F>(
         &self,
         subscribe_security: bool,
@@ -541,33 +628,47 @@ impl ApiClient {
     }
 }
 
+/// Cloneable handle for sending presence and typing notifications over an active `RealtimeSubscription`.
+///
+/// Messages are queued asynchronously and silently ignored if the underlying subscription task has
+/// already terminated.
 #[derive(Clone)]
 pub struct RealtimePageSender {
     tx: tokio::sync::mpsc::UnboundedSender<OutboundWsCmd>,
 }
 
 impl RealtimePageSender {
+    /// Reports the user's active UI `page` slug to `/app/presence/page`.
+    ///
+    /// Also updates the cached page in the subscription task so it is re-sent automatically after
+    /// any reconnect.
     pub fn send_page(&self, page: &str) {
         let _ = self.tx.send(OutboundWsCmd::Page(page.to_string()));
     }
 
+    /// Notifies the server that the current user is typing in `chat_id` via `/app/chat/typing`.
     pub fn send_typing(&self, chat_id: &str) {
         let _ = self.tx.send(OutboundWsCmd::Typing(chat_id.to_string()));
     }
 }
 
+/// Async stream handle receiving `WsRealtimeEvent` items from the background STOMP WebSocket task.
+///
+/// Dropping this handle aborts the background Tokio task immediately via its `Drop` implementation.
 pub struct RealtimeSubscription {
     rx: tokio::sync::mpsc::UnboundedReceiver<WsRealtimeEvent>,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl RealtimeSubscription {
+    /// Awaits the next `WsRealtimeEvent`, returning `None` only if the background task exits.
     pub async fn recv(&mut self) -> Option<WsRealtimeEvent> {
         self.rx.recv().await
     }
 }
 
 impl Drop for RealtimeSubscription {
+    /// Aborts the background WebSocket reconnect loop when the subscription is dropped.
     fn drop(&mut self) {
         self.task.abort();
     }

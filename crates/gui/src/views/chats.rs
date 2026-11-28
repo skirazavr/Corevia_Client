@@ -1,3 +1,11 @@
+//! Team direct and group messaging view (`Page::Chats`) with context actions,
+//! attachments, typing indicators, and delete/forward/group-creation modals.
+//!
+//! Renders a split-pane layout with a searchable conversation/employee sidebar
+//! on the left and the active message stream + composer on the right. Real-time
+//! WebSocket events (`READ`, `DELETED`, `HIDDEN`, `TYPING`) and incoming messages
+//! are folded into `Chats` without reloading the full history.
+
 use crate::components::animation::{
     any_animating, any_modal_visible, content_anim, modal_anim, restart_content_anim,
 };
@@ -22,59 +30,98 @@ use iced::widget::{button, column, container, mouse_area, row, space, text_input
 use iced::{Animation, Background, Border, Element, Length, Padding, Size};
 use std::time::Instant;
 
+/// Quoted message metadata attached to the composer when replying to a message.
 #[derive(Debug, Clone)]
 pub struct ReplyTarget {
+    /// Server ID of the message being replied to.
     pub message_id: String,
+    /// Display name of the original sender.
     pub sender_name: String,
+    /// Short preview snippet of the original message body.
     pub preview: String,
 }
 
+/// Pending message deletion target shown in the delete-confirmation modal.
 #[derive(Debug, Clone)]
 pub struct DeleteTarget {
+    /// Chat ID containing the message.
     pub chat_id: String,
+    /// Message ID slated for deletion.
     pub message_id: String,
+    /// Truncated preview of the message content.
     pub preview: String,
+    /// Whether the current user authored the message (controls the "delete for everyone" option).
     pub own: bool,
+    /// Whether to delete the message for all participants (`true`) or hide it locally (`false`).
     pub for_everyone: bool,
 }
 
+/// Message payload staged for forwarding to another chat or teammate.
 #[derive(Debug, Clone)]
 pub struct ForwardTarget {
+    /// Original sender display name preserved on the forwarded copy.
     pub sender_name: String,
+    /// Message text to forward.
     pub content: String,
 }
 
+/// State for the team messaging view, active conversation, real-time typing
+/// indicator, and delete/forward/group-creation modals.
 pub struct Chats {
+    /// Conversation summaries ordered with most recently active chats first.
     pub list: Vec<ChatSummary>,
+    /// Directory of teammates available for direct messaging or group creation.
     pub peers: Vec<ChatPeer>,
+    /// Currently open conversation ID (`None` shows the empty-state prompt).
     pub active_chat_id: Option<String>,
+    /// Messages belonging to `Self::active_chat_id`.
     pub messages: Vec<ChatMessage>,
+    /// Whether the conversation list is loading.
     pub loading_list: bool,
+    /// Whether messages for the selected conversation are loading.
     pub loading_messages: bool,
+    /// Whether a message send or attachment upload is in flight.
     pub sending: bool,
+    /// Current text inside the message composer.
     pub input: String,
+    /// Sidebar search query filtering chats or teammates.
     pub search: String,
+    /// When `true`, the left sidebar lists teammates to start a new direct chat.
     pub show_peers: bool,
+    /// Error message from the most recent failed chat operation.
     pub error: String,
+    /// Message ID whose inline right-click context action bar is currently open.
     pub context_menu_msg_id: Option<String>,
+    /// Active reply target displayed above the composer.
     pub reply_to: Option<ReplyTarget>,
+    /// Pending deletion confirmation target, if the delete modal is open.
     pub delete_target: Option<DeleteTarget>,
     delete_anim: Animation<bool>,
+    /// Pending message forward target, if the forward modal is open.
     pub forward_target: Option<ForwardTarget>,
+    /// Recipient filter query inside the forward modal.
     pub forward_search: String,
     forward_anim: Animation<bool>,
+    /// Whether the new group chat modal is open.
     pub group_modal_open: bool,
+    /// Draft title for the new group chat.
     pub group_title: String,
+    /// Selected peer user IDs to include in the new group chat.
     pub group_member_ids: Vec<i64>,
+    /// Whether the create-group request is in flight.
     pub group_creating: bool,
     group_anim: Animation<bool>,
+    /// Chat ID currently exhibiting a remote typing indicator.
     pub typing_chat_id: Option<String>,
+    /// Deadline after which the remote typing indicator expires (4 seconds from last event).
     pub typing_until: Option<Instant>,
+    /// Timestamp of the last outbound typing event sent by the local user (for throttling).
     pub last_typing_sent: Option<Instant>,
     content_anim: Animation<bool>,
 }
 
 impl Chats {
+    /// Creates an empty `Chats` state with all modals closed.
     pub fn new() -> Self {
         Self {
             list: Vec::new(),
@@ -107,23 +154,29 @@ impl Chats {
         }
     }
 
+    /// Resets all conversations, messages, and modals back to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Sums unread message counts across all conversations for the sidebar badge.
     pub fn total_unread(&self) -> usize {
         self.list.iter().map(|c| c.unread_count as usize).sum()
     }
 
+    /// Returns the `ChatSummary` matching `Self::active_chat_id`, if loaded.
     pub fn active_summary(&self) -> Option<&ChatSummary> {
         let id = self.active_chat_id.as_deref()?;
         self.list.iter().find(|c| c.id == id)
     }
 
+    /// Looks up a message in `Self::messages` by its server `msg_id`.
     pub fn find_message(&self, msg_id: &str) -> Option<&ChatMessage> {
         self.messages.iter().find(|m| m.id == msg_id)
     }
 
+    /// Opens the delete confirmation modal for `msg`, defaulting `for_everyone`
+    /// to `true` when deleting the local user's own message.
     pub fn open_delete_confirm(&mut self, msg: &ChatMessage, now: Instant) {
         self.context_menu_msg_id = None;
         self.forward_target = None;
@@ -139,11 +192,13 @@ impl Chats {
         self.delete_anim.go_mut(true, now);
     }
 
+    /// Closes the delete confirmation modal.
     pub fn close_delete_confirm(&mut self, now: Instant) {
         self.delete_target = None;
         self.delete_anim.go_mut(false, now);
     }
 
+    /// Opens the forward-message modal for `msg` and clears any previous recipient filter.
     pub fn open_forward(&mut self, msg: &ChatMessage, now: Instant) {
         self.context_menu_msg_id = None;
         self.delete_target = None;
@@ -156,11 +211,13 @@ impl Chats {
         self.forward_anim.go_mut(true, now);
     }
 
+    /// Closes the forward-message modal.
     pub fn close_forward(&mut self, now: Instant) {
         self.forward_target = None;
         self.forward_anim.go_mut(false, now);
     }
 
+    /// Resets draft fields and opens the new group chat modal.
     pub fn open_group_modal(&mut self, now: Instant) {
         self.context_menu_msg_id = None;
         self.group_title.clear();
@@ -170,11 +227,13 @@ impl Chats {
         self.group_anim.go_mut(true, now);
     }
 
+    /// Closes the new group chat modal.
     pub fn close_group_modal(&mut self, now: Instant) {
         self.group_modal_open = false;
         self.group_anim.go_mut(false, now);
     }
 
+    /// Adds or removes `peer_id` from `Self::group_member_ids`.
     pub fn toggle_group_member(&mut self, peer_id: i64) {
         if let Some(pos) = self.group_member_ids.iter().position(|id| *id == peer_id) {
             self.group_member_ids.remove(pos);
@@ -183,6 +242,7 @@ impl Chats {
         }
     }
 
+    /// Returns `true` if any of the delete, forward, or group modals is visible or animating.
     pub fn modal_visible(&self, now: Instant) -> bool {
         any_modal_visible(
             &[
@@ -194,6 +254,8 @@ impl Chats {
         )
     }
 
+    /// Handles `Escape` in priority order: group modal, delete modal, forward modal,
+    /// inline message context menu, then active reply banner.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.group_modal_open {
             self.close_group_modal(now);
@@ -218,16 +280,20 @@ impl Chats {
         false
     }
 
+    /// Replaces the conversation summary list and clears loading/error flags.
     pub fn apply_list(&mut self, list: Vec<ChatSummary>) {
         self.list = list;
         self.loading_list = false;
         self.error.clear();
     }
 
+    /// Updates the available teammate directory used for direct chats and group creation.
     pub fn apply_peers(&mut self, peers: Vec<ChatPeer>) {
         self.peers = peers;
     }
 
+    /// Activates `summary` as the current chat, upserts it into `Self::list`, and
+    /// marks messages as loading.
     pub fn apply_opened_chat(&mut self, summary: ChatSummary, now: Instant) {
         self.show_peers = false;
         self.context_menu_msg_id = None;
@@ -243,6 +309,7 @@ impl Chats {
         restart_content_anim(&mut self.content_anim, 220, now);
     }
 
+    /// Stores fetched `messages` if `chat_id` is still active and clears its unread badge.
     pub fn apply_messages(&mut self, chat_id: &str, messages: Vec<ChatMessage>) {
         if self.active_chat_id.as_deref() == Some(chat_id) {
             self.messages = messages;
@@ -253,6 +320,11 @@ impl Chats {
         }
     }
 
+    /// Folds an incoming real-time message into the active feed (if matching) and moves
+    /// its conversation summary to the top of `Self::list`.
+    ///
+    /// Returns `true` if the target chat already existed in `Self::list`, or `false`
+    /// if the caller should refresh the chat list to discover the new conversation.
     pub fn apply_incoming_message(
         &mut self,
         msg: ChatMessage,
@@ -282,6 +354,8 @@ impl Chats {
         }
     }
 
+    /// Applies a real-time WebSocket `ChatEvent` (`READ`, `DELETED`, `HIDDEN`, or `TYPING`)
+    /// to the active conversation and summary list.
     pub fn apply_chat_event(&mut self, ev: &ChatEvent) {
         match ev.kind.as_str() {
             "READ" => {
@@ -322,6 +396,7 @@ impl Chats {
         }
     }
 
+    /// Returns `true` while the view content or any modal animation is in progress.
     pub fn animating(&self, now: Instant) -> bool {
         any_animating(
             &[
@@ -335,6 +410,8 @@ impl Chats {
     }
 }
 
+/// Renders a conversation summary button in the left sidebar with group badge,
+/// last-message preview, timestamp, and unread counter pill.
 fn chat_row_item<'a>(chat: &'a ChatSummary, active: bool, alpha: f32) -> Element<'a, Message> {
     let time_str = format_notification_date(&chat.last_message_at);
     let mut top: Vec<Element<'a, Message>> = vec![text(chat.display_title())
@@ -430,6 +507,7 @@ fn chat_row_item<'a>(chat: &'a ChatSummary, active: bool, alpha: f32) -> Element
     .into()
 }
 
+/// Renders an action pill button inside the inline message context menu bar.
 fn context_action_btn<'a>(
     label_text: &'a str,
     danger: bool,
@@ -478,6 +556,9 @@ fn context_action_btn<'a>(
     .into()
 }
 
+/// Renders a direct or group chat bubble with optional sender header, forwarded-from
+/// label, quoted reply block, downloadable attachment button, read ticks, and
+/// right-click context actions (`reply`, `forward`, `copy`, `delete`).
 fn chat_message_bubble<'a>(
     msg: &'a ChatMessage,
     is_group: bool,
@@ -741,6 +822,8 @@ fn chat_message_bubble<'a>(
     .into()
 }
 
+/// Renders the active chat modal layer (delete confirmation, forward recipient
+/// picker, or new encrypted group chat creator) when open or animating out.
 pub fn modal_view<'a>(
     c: &'a Chats,
     size: Size,
@@ -1157,6 +1240,8 @@ pub fn modal_view<'a>(
     space().into()
 }
 
+/// Renders the split-pane team messaging page with searchable conversation/peer
+/// list, presence/typing header, scrollable message feed, and file/reply composer.
 #[allow(clippy::too_many_arguments)]
 pub fn view<'a>(
     c: &'a Chats,

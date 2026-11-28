@@ -1,3 +1,18 @@
+//! Structured application logger, rotating file sink, and panic crash-report hook.
+//!
+//! Provides leveled logging (`Level::Off` .. `Level::Trace`) with:
+//! - ANSI-colored stderr output in debug (`dev`) builds (enabling Windows VT processing when
+//!   available),
+//! - A thread-safe `16 KiB` buffered file writer (`corevia.log`) with automatic `5 MiB` log
+//!   rotation keeping up to `MAX_ROTATED_FILES` backups (`corevia.log.1` .. `.5`),
+//! - Runtime log-level override via the `COREVIA_LOG` environment variable (`Debug` default in dev,
+//!   `Info` default in release), and
+//! - A panic hook that writes detailed `crash-YYYYMMDD-HHMMSS.log` backtrace files while pruning
+//!   older reports beyond `MAX_CRASH_REPORTS`.
+//!
+//! Callers should use the `log_trace!`, `log_debug!`, `log_info!`, `log_warn!`, and `log_error!`
+//! macros and never pass passwords, cookies, CSRF tokens, or API secrets into log messages.
+
 use std::backtrace::Backtrace;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
@@ -6,22 +21,33 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Maximum size in bytes (`5 MiB`) of `corevia.log` before rotation occurs.
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+/// Maximum number of rotated log backup files (`corevia.log.1` .. `.5`) retained on disk.
 const MAX_ROTATED_FILES: usize = 5;
+/// Maximum number of `crash-*.log` files retained in the logs directory.
 const MAX_CRASH_REPORTS: usize = 10;
 
+/// Logging verbosity threshold ordered from least (`Off`) to most (`Trace`) verbose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum Level {
+    /// Disables all log output.
     Off = 0,
+    /// Critical failures requiring attention.
     Error = 1,
+    /// Recoverable issues or unexpected states.
     Warn = 2,
+    /// High-level lifecycle events.
     Info = 3,
+    /// Developer diagnostic details (default in debug builds).
     Debug = 4,
+    /// High-volume trace diagnostics.
     Trace = 5,
 }
 
 impl Level {
+    /// Parses a log level string (`off`, `error`, `warn`, `info`, `debug`, `trace`) case-insensitively.
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
@@ -35,6 +61,7 @@ impl Level {
         }
     }
 
+    /// Returns the fixed-width 5-character uppercase tag used in formatted log lines.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Off => "OFF  ",
@@ -46,6 +73,7 @@ impl Level {
         }
     }
 
+    /// Returns the ANSI SGR color escape sequence for stderr output in debug builds.
     #[cfg(debug_assertions)]
     const fn ansi_color(self) -> &'static str {
         match self {
@@ -58,6 +86,7 @@ impl Level {
         }
     }
 
+    /// Converts a raw atomic byte back into a `Level`, clamping unknown values to `Level::Trace`.
     const fn from_u8(v: u8) -> Self {
         match v {
             0 => Self::Off,
@@ -70,11 +99,14 @@ impl Level {
     }
 }
 
+/// Active global log verbosity threshold (defaults to `Debug` in dev, `Info` in release).
 #[cfg(debug_assertions)]
 static MAX_LEVEL: AtomicU8 = AtomicU8::new(Level::Debug as u8);
+/// Active global log verbosity threshold (defaults to `Debug` in dev, `Info` in release).
 #[cfg(not(debug_assertions))]
 static MAX_LEVEL: AtomicU8 = AtomicU8::new(Level::Info as u8);
 
+/// Buffered append-only log file writer with size-based rotation tracking.
 struct FileSink {
     path: PathBuf,
     writer: BufWriter<File>,
@@ -82,6 +114,7 @@ struct FileSink {
 }
 
 impl FileSink {
+    /// Opens or creates `path` in append mode and initializes `written_bytes` from existing file size.
     fn open(path: PathBuf) -> Option<Self> {
         let written_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         let file = OpenOptions::new()
@@ -96,6 +129,7 @@ impl FileSink {
         })
     }
 
+    /// Flushes, shifts backup files, and reopens a fresh truncated log file once `MAX_LOG_BYTES` is reached.
     fn rotate_if_needed(&mut self) {
         if self.written_bytes < MAX_LOG_BYTES {
             return;
@@ -115,6 +149,7 @@ impl FileSink {
         }
     }
 
+    /// Writes a single formatted log line, rotating beforehand if needed and optionally flushing immediately.
     fn write_entry(&mut self, line: &str, force_flush: bool) {
         self.rotate_if_needed();
         if writeln!(self.writer, "{line}").is_ok() {
@@ -125,17 +160,21 @@ impl FileSink {
         }
     }
 
+    /// Flushes any buffered log bytes to the underlying file descriptor.
     fn flush(&mut self) {
         let _ = self.writer.flush();
     }
 }
 
+/// Global mutex-guarded file sink initialized by `init`.
 static SINK: OnceLock<Mutex<Option<FileSink>>> = OnceLock::new();
 
+/// Returns the lazily initialized global log file sink mutex.
 fn sink() -> &'static Mutex<Option<FileSink>> {
     SINK.get_or_init(|| Mutex::new(None))
 }
 
+/// Rotates `base_path` through `.1`..`.max_backups`, deleting the oldest backup if present.
 fn rotate_log_files(base_path: &Path, max_backups: usize) {
     if max_backups == 0 {
         let _ = fs::remove_file(base_path);
@@ -160,6 +199,7 @@ fn rotate_log_files(base_path: &Path, max_backups: usize) {
     }
 }
 
+/// Removes the oldest `crash-*.log` files in `dir` whenever more than `MAX_CRASH_REPORTS` exist.
 fn prune_old_crash_reports(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -184,25 +224,30 @@ fn prune_old_crash_reports(dir: &Path) {
     }
 }
 
+/// Resolves and ensures the existence of the `logs/` directory under the application data dir.
 pub fn logs_dir() -> Option<PathBuf> {
     let dir = crate::settings::app_data_dir()?.join("logs");
     fs::create_dir_all(&dir).ok()?;
     Some(dir)
 }
 
+/// Returns the currently active maximum log `Level`.
 pub fn level() -> Level {
     Level::from_u8(MAX_LEVEL.load(Ordering::Relaxed))
 }
 
+/// Updates the global maximum log `Level` atomically.
 pub fn set_level(new_level: Level) {
     MAX_LEVEL.store(new_level as u8, Ordering::Relaxed);
 }
 
+/// Returns `true` if `lvl` is not `Level::Off` and is at or below the current active threshold.
 #[inline]
 pub fn is_enabled(lvl: Level) -> bool {
     lvl != Level::Off && (lvl as u8) <= MAX_LEVEL.load(Ordering::Relaxed)
 }
 
+/// Formats the current local wall-clock time as `YYYY-MM-DD HH:MM:SS.mmm`.
 fn timestamp_local() -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -215,6 +260,7 @@ fn timestamp_local() -> String {
     }
 }
 
+/// Enables `ENABLE_VIRTUAL_TERMINAL_PROCESSING` on Windows stderr so ANSI color codes render cleanly.
 #[cfg(all(windows, debug_assertions))]
 fn enable_windows_ansi() {
     const STD_ERROR_HANDLE: u32 = 0xFFFF_FFF4;
@@ -239,6 +285,9 @@ fn enable_windows_ansi() {
     }
 }
 
+/// Formats and writes a log record to stderr (in debug builds) and the rotating file sink.
+///
+/// Forces an immediate file flush for warnings/errors and in all debug builds.
 fn emit(lvl: Level, target: &str, message: &str) {
     if !is_enabled(lvl) {
         return;
@@ -266,6 +315,7 @@ fn emit(lvl: Level, target: &str, message: &str) {
     }
 }
 
+/// Unconditionally emits and flushes a tagged record (used by the panic hook even if `Off`).
 fn emit_raw(tag: &str, target: &str, message: &str) {
     let ts = timestamp_local();
     let thread = std::thread::current();
@@ -282,6 +332,8 @@ fn emit_raw(tag: &str, target: &str, message: &str) {
     }
 }
 
+/// Initializes logging, applies `COREVIA_LOG`, opens `corevia.log`, prunes stale crash reports,
+/// and installs the global panic crash-report hook.
 pub fn init(app_version: &str) {
     #[cfg(all(windows, debug_assertions))]
     enable_windows_ansi();
@@ -366,6 +418,7 @@ pub fn init(app_version: &str) {
     );
 }
 
+/// Flushes buffered log entries in `corevia.log` to disk.
 pub fn flush() {
     if let Ok(mut guard) = sink().lock()
         && let Some(file_sink) = guard.as_mut()
@@ -374,26 +427,32 @@ pub fn flush() {
     }
 }
 
+/// Logs a pre-formatted `Level::Trace` message for `target`.
 pub fn trace(target: &str, message: &str) {
     emit(Level::Trace, target, message);
 }
 
+/// Logs a pre-formatted `Level::Debug` message for `target`.
 pub fn debug(target: &str, message: &str) {
     emit(Level::Debug, target, message);
 }
 
+/// Logs a pre-formatted `Level::Info` message for `target`.
 pub fn info(target: &str, message: &str) {
     emit(Level::Info, target, message);
 }
 
+/// Logs a pre-formatted `Level::Warn` message for `target`.
 pub fn warn(target: &str, message: &str) {
     emit(Level::Warn, target, message);
 }
 
+/// Logs a pre-formatted `Level::Error` message for `target`.
 pub fn error(target: &str, message: &str) {
     emit(Level::Error, target, message);
 }
 
+/// Lazily formats and emits a `TRACE` log entry when `Level::Trace` is enabled.
 #[macro_export]
 macro_rules! log_trace {
     ($target:expr, $($arg:tt)+) => {
@@ -403,6 +462,7 @@ macro_rules! log_trace {
     };
 }
 
+/// Lazily formats and emits a `DEBUG` log entry when `Level::Debug` is enabled.
 #[macro_export]
 macro_rules! log_debug {
     ($target:expr, $($arg:tt)+) => {
@@ -412,6 +472,7 @@ macro_rules! log_debug {
     };
 }
 
+/// Lazily formats and emits an `INFO` log entry when `Level::Info` is enabled.
 #[macro_export]
 macro_rules! log_info {
     ($target:expr, $($arg:tt)+) => {
@@ -421,6 +482,7 @@ macro_rules! log_info {
     };
 }
 
+/// Lazily formats and emits a `WARN` log entry when `Level::Warn` is enabled.
 #[macro_export]
 macro_rules! log_warn {
     ($target:expr, $($arg:tt)+) => {
@@ -430,6 +492,7 @@ macro_rules! log_warn {
     };
 }
 
+/// Lazily formats and emits an `ERROR` log entry when `Level::Error` is enabled.
 #[macro_export]
 macro_rules! log_error {
     ($target:expr, $($arg:tt)+) => {

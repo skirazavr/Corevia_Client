@@ -1,11 +1,30 @@
+//! Background task schedule configuration, time-of-day math, and validation.
+//!
+//! This module supports the admin Scheduler settings view in Corevia Client. It
+//! defines `SystemTaskSettings` (serialized as camelCase JSON matching the
+//! backend API), strict `HH:MM` time parsing/formatting/stepping helpers, and
+//! aggregated form validation via `validate_settings`.
+//!
+//! # Invariants
+//! - All scheduled times use 24-hour `HH:MM` format (`00..=23` hours, `00..=59`
+//!   minutes).
+//! - Payment overdue escalation time must be strictly later than the payment
+//!   reminder time.
+//! - Outbox polling interval is bounded to `1..=3600` seconds.
+
 use serde::{Deserialize, Serialize};
 
+/// Admin-configurable daily execution times and outbox polling interval.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemTaskSettings {
+    /// Daily database backup time in `HH:MM` 24-hour format.
     pub backup_time: String,
+    /// Daily upcoming/due payment reminder time in `HH:MM` 24-hour format.
     pub payment_reminder_time: String,
+    /// Daily overdue payment escalation time in `HH:MM` 24-hour format.
     pub payment_escalation_time: String,
+    /// Polling interval in seconds (`1..=3600`) for the transactional outbox worker.
     pub outbox_interval_seconds: i32,
 }
 
@@ -21,6 +40,7 @@ impl Default for SystemTaskSettings {
 }
 
 impl SystemTaskSettings {
+    /// Returns a copy with all time fields normalized to `HH:MM` and the interval clamped to `1..=3600`.
     pub fn normalized(&self) -> Self {
         Self {
             backup_time: normalize_time(&self.backup_time),
@@ -31,6 +51,10 @@ impl SystemTaskSettings {
     }
 }
 
+/// Parses an `HH:MM` (or `HH:MM:SS`) string into `(hour, minute)` if valid.
+///
+/// Requires a two-digit hour in `0..=23` and at least two digits for minutes in
+/// `0..=59`. Any trailing seconds component is ignored.
 pub fn parse_time_parts(value: &str) -> Option<(u32, u32)> {
     let trimmed = value.trim();
     let mut parts = trimmed.split(':');
@@ -51,22 +75,32 @@ pub fn parse_time_parts(value: &str) -> Option<(u32, u32)> {
     }
 }
 
+/// Formats `(hour, minute)` modulo 24h/60m as a zero-padded `HH:MM` string.
 pub fn format_time_parts(hour: u32, minute: u32) -> String {
     format!("{:02}:{:02}", hour % 24, minute % 60)
 }
 
+/// Normalizes a time string to `HH:MM`, returning an empty string if parsing fails.
 pub fn normalize_time(value: &str) -> String {
     parse_time_parts(value)
         .map(|(h, m)| format_time_parts(h, m))
         .unwrap_or_default()
 }
 
+/// Shifts a `HH:MM` string by `delta_minutes` with wrap-around across midnight (`1440` minutes).
+///
+/// Unparseable inputs start from `00:00` before applying `delta_minutes`.
 pub fn step_time_str(value: &str, delta_minutes: i32) -> String {
     let (h, m) = parse_time_parts(value).unwrap_or((0, 0));
     let total = (h as i32 * 60 + m as i32 + delta_minutes).rem_euclid(24 * 60);
     format_time_parts((total / 60) as u32, (total % 60) as u32)
 }
 
+/// Validates all scheduler form inputs and returns a normalized `SystemTaskSettings`.
+///
+/// Collects all validation failures (invalid `HH:MM` values, escalation time not
+/// strictly after reminder time, and outbox interval outside `1..=3600`) and
+/// joins them with `"; "` into a single localized error message.
 pub fn validate_settings(
     backup_time: &str,
     reminder_time: &str,

@@ -1,9 +1,16 @@
+//! Full-window radial backdrop with Bayer 4×4 ordered dithering and theme cross-fading.
+//!
+//! Precomputes 256×256 RGBA radial gradient textures once per theme (`DARK_STOPS` and
+//! `LIGHT_STOPS`) using `LazyLock`, applies subtle ordered dithering to prevent 8-bit
+//! banding, and overlays a vertical linear veil blended by `crate::theme::light_blend`.
+
 use crate::theme::{light_blend, mix, raw_rgb, raw_rgba};
 use iced::widget::{container, image, space, stack};
 use iced::{gradient, Background, Color, ContentFit, Element, Gradient, Length, Radians};
 use std::f32::consts::FRAC_PI_2;
 use std::sync::LazyLock;
 
+/// Dark theme radial gradient color stops `(offset, 0xRRGGBB)`.
 const DARK_STOPS: [(f32, u32); 4] = [
     (0.00, 0x102a2e),
     (0.30, 0x0f1d24),
@@ -11,6 +18,7 @@ const DARK_STOPS: [(f32, u32); 4] = [
     (1.00, 0x0a0f15),
 ];
 
+/// Light theme radial gradient color stops `(offset, 0xRRGGBB)`.
 const LIGHT_STOPS: [(f32, u32); 4] = [
     (0.00, 0xedf8f6),
     (0.32, 0xf2f7f8),
@@ -18,8 +26,10 @@ const LIGHT_STOPS: [(f32, u32); 4] = [
     (1.00, 0xe2eaf0),
 ];
 
+/// Square pixel dimension of the cached radial gradient texture.
 const TEX_SIZE: u32 = 256;
 
+/// Normalized 4×4 Bayer threshold matrix used to dither 8-bit color channels.
 const BAYER4: [f32; 16] = [
     0.0 / 16.0,
     8.0 / 16.0,
@@ -39,6 +49,7 @@ const BAYER4: [f32; 16] = [
     5.0 / 16.0,
 ];
 
+/// Samples a piecewise-linear color ramp `stops` at normalized radial distance `t` (`0.0..=1.0`).
 fn color_at(stops: &[(f32, u32)], t: f32) -> Color {
     let t = t.clamp(0.0, 1.0);
     for pair in stops.windows(2) {
@@ -54,6 +65,7 @@ fn color_at(stops: &[(f32, u32)], t: f32) -> Color {
     raw_rgb(stops[stops.len() - 1].1)
 }
 
+/// Rasterizes a `TEX_SIZE × TEX_SIZE` RGBA radial gradient image with Bayer 4×4 dithering.
 fn build_radial_tex(stops: &[(f32, u32)]) -> image::Handle {
     let mut pixels = vec![0u8; (TEX_SIZE * TEX_SIZE * 4) as usize];
     let half = TEX_SIZE as f32 * 0.5;
@@ -78,9 +90,13 @@ fn build_radial_tex(stops: &[(f32, u32)]) -> image::Handle {
     image::Handle::from_rgba(TEX_SIZE, TEX_SIZE, pixels)
 }
 
+/// Cached dark-mode radial backdrop texture.
 static RADIAL_TEX_DARK: LazyLock<image::Handle> = LazyLock::new(|| build_radial_tex(&DARK_STOPS));
+/// Cached light-mode radial backdrop texture.
 static RADIAL_TEX_LIGHT: LazyLock<image::Handle> = LazyLock::new(|| build_radial_tex(&LIGHT_STOPS));
 
+/// Renders the root window backdrop, cross-fading dark and light radial textures
+/// according to `light_blend` beneath a subtle vertical depth veil.
 pub fn view<'a, Message: 'a>() -> Element<'a, Message> {
     let blend = light_blend();
 

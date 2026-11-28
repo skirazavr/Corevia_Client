@@ -1,16 +1,35 @@
+//! User management view models, search filtering, role labels, and category parsing.
+//!
+//! This module supports the admin Users management view in Corevia Client. It
+//! transforms `User` directory records into display-ready `UserRow` items,
+//! localizes role titles, filters users by username, full name, or role
+//! (matching both raw role codes and localized role labels), and parses
+//! comma-separated user category tags.
+//!
+//! # Invariants
+//! - `filter_users` performs case-insensitive substring matching against
+//!   trimmed search queries and preserves the input slice ordering.
+
 use crate::session::User;
 
+/// Target field selector for filtering the user management table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UserSearchField {
+    /// Search across username, full name, raw role code, and localized role title.
     All,
+    /// Search only by login username.
     Username,
+    /// Search only by combined `"firstName lastName"`.
     Name,
+    /// Search by raw role code or localized role title.
     Role,
 }
 
 impl UserSearchField {
+    /// All user search field variants in UI display order.
     pub const ALL: [Self; 4] = [Self::All, Self::Username, Self::Name, Self::Role];
 
+    /// Returns the full localized label for dropdown selectors.
     pub fn label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.search_by_all_fields"),
@@ -20,6 +39,7 @@ impl UserSearchField {
         }
     }
 
+    /// Returns a compact localized label for filter chips.
     pub fn short_label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.all_fields"),
@@ -30,17 +50,26 @@ impl UserSearchField {
     }
 }
 
+/// Flattened display row representing a `User` in the admin Users table.
 #[derive(Debug, Clone)]
 pub struct UserRow {
+    /// Unique user identifier.
     pub id: String,
+    /// Login username.
     pub username: String,
+    /// Given name (empty string if unset).
     pub first_name: String,
+    /// Family name (empty string if unset).
     pub last_name: String,
+    /// Raw authorization role code (`"ADMIN"`, `"MANAGER"`, or `"USER"`).
     pub role: String,
+    /// Whether this account is the protected system administrator.
     pub protected_user: bool,
+    /// Comma-separated list of assigned categories.
     pub categories: String,
 }
 
+/// Maps a backend role code (`"ADMIN"`, `"MANAGER"`, or fallback `"USER"`) to a localized title.
 pub fn role_title(role: &str) -> &'static str {
     match role {
         "ADMIN" => crate::i18n::t("common.administrator"),
@@ -49,6 +78,7 @@ pub fn role_title(role: &str) -> &'static str {
     }
 }
 
+/// Filters `raw` users by `search_text` within `field` and maps matches into `UserRow` values.
 pub fn filter_users(raw: &[User], search_text: &str, field: UserSearchField) -> Vec<UserRow> {
     let query = search_text.trim().to_lowercase();
 
@@ -92,6 +122,7 @@ pub fn filter_users(raw: &[User], search_text: &str, field: UserSearchField) -> 
         .collect()
 }
 
+/// Splits a comma-separated `input` string into trimmed, non-empty category labels.
 pub fn parse_categories(input: &str) -> Vec<String> {
     input
         .split(',')
@@ -101,6 +132,7 @@ pub fn parse_categories(input: &str) -> Vec<String> {
         .collect()
 }
 
+/// Finds the current user in `users` by `my_id` (or `my_username` if `my_id` is empty) and returns their display name.
 pub fn find_user_display_name(
     users: &[User],
     my_id: &str,

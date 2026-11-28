@@ -1,3 +1,11 @@
+//! Declarative macros implementing standard CRUD list, modal, and Escape-key state methods.
+//!
+//! Used by view state structs (such as `Products`, `Companies`, `Clients`, `Orders`)
+//! that share identical field conventions for pagination, loading banners, create/detail/delete
+//! animations, and dropdown dismissal.
+
+/// Generates list lifecycle helpers (`bump_version`, `clear`, `begin_load`, `apply_loaded`,
+/// `apply_error`) for a view state struct `$ty` holding `items: Vec<$entry>`.
 macro_rules! impl_crud_list_lifecycle {
     ($ty:ty, $entry:ty) => {
         impl $ty {
@@ -37,6 +45,8 @@ macro_rules! impl_crud_list_lifecycle {
 }
 pub(crate) use impl_crud_list_lifecycle;
 
+/// Generates create/edit/delete modal helpers (`close_create`, `cancel_edit`,
+/// `open_delete`, `close_delete`) on `$ty`.
 macro_rules! impl_crud_edit_modals {
     ($ty:ty) => {
         impl $ty {
@@ -73,6 +83,11 @@ macro_rules! impl_crud_edit_modals {
 }
 pub(crate) use impl_crud_edit_modals;
 
+/// Generates standard detail/Escape/animation helpers (`close_detail`, `handle_escape`,
+/// `modal_visible`, `animating`) on `$ty`.
+///
+/// `handle_escape` closes open overlays in strict z-order priority:
+/// delete modal -> create modal -> detail modal -> filter/sort dropdowns.
 macro_rules! impl_crud_standard_controls {
     ($ty:ty) => {
         impl $ty {

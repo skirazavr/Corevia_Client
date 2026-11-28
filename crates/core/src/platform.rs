@@ -1,53 +1,97 @@
+//! Cross-cutting CRM platform models and parsers.
+//!
+//! This module contains shared domain models for platform-wide features that
+//! span multiple CRM entities: global command-palette search results, client
+//! internal notes, client activity timelines, active HTTP sessions, pinned
+//! sidebar entities, and human-readable file size formatting.
+//!
+//! # Invariants
+//! - All JSON parsers tolerate missing or wrongly typed fields by returning
+//!   empty collections or zero/empty defaults.
+
 use crate::json_util::json_text;
 use serde_json::Value;
 
+/// A single hit returned by the global command-palette search (`Ctrl+K`).
 #[derive(Debug, Clone)]
 pub struct GlobalSearchResult {
+    /// Entity category key (`"CLIENT"`, `"ORDER"`, `"TASK"`, `"PRODUCT"`, or `"COMPANY"`).
     pub category: String,
+    /// Entity identifier as a string.
     pub id: String,
+    /// Primary display title for the search row.
     pub title: String,
+    /// Secondary context line (such as company or client name).
     pub subtitle: String,
+    /// Target navigation route within the application.
     pub link: String,
 }
 
+/// An internal note attached to a client record.
 #[derive(Debug, Clone)]
 pub struct ClientNote {
+    /// Unique note identifier.
     pub id: i64,
+    /// Identifier of the client the note belongs to.
     pub client_id: i64,
+    /// Username of the note's author.
     pub author_username: String,
+    /// Plaintext note body.
     pub content: String,
+    /// Creation timestamp string from the backend.
     pub created_at: String,
 }
 
+/// An entry in a client's unified chronological activity timeline.
 #[derive(Debug, Clone)]
 pub struct ClientTimelineEntry {
+    /// Event category (`"NOTE"`, `"ORDER"`, `"INVOICE"`, or `"TASK"`).
     pub kind: String,
+    /// Short event heading.
     pub title: String,
+    /// Additional event description or context.
     pub details: String,
+    /// Username or name of the actor who triggered the event.
     pub actor: String,
+    /// Event timestamp string from the backend.
     pub timestamp: String,
 }
 
+/// An active authenticated session listed in the user profile security panel.
 #[derive(Debug, Clone)]
 pub struct UserSessionEntry {
+    /// Server-side session identifier.
     pub id: String,
+    /// Client IP address associated with the session.
     pub ip_address: String,
+    /// Reported HTTP `User-Agent` string.
     pub user_agent: String,
+    /// `true` if this entry corresponds to the currently running desktop session.
     pub current: bool,
+    /// Session creation timestamp string.
     pub created_at: String,
+    /// Timestamp string of the session's most recent activity.
     pub last_active_at: String,
 }
 
+/// A user-pinned entity shortcut displayed for quick navigation.
 #[derive(Debug, Clone)]
 pub struct UserPinEntry {
+    /// Pin record identifier.
     pub id: String,
+    /// Pinned entity type key.
     pub entity_type: String,
+    /// Identifier of the pinned entity.
     pub entity_id: String,
+    /// Display title of the pinned item.
     pub title: String,
+    /// Secondary label shown beneath the title.
     pub subtitle: String,
+    /// Timestamp when the pin was created.
     pub created_at: String,
 }
 
+/// Parses a JSON array of global search hits into `GlobalSearchResult` items.
 pub fn parse_global_search(value: &Value) -> Vec<GlobalSearchResult> {
     value
         .as_array()
@@ -65,6 +109,7 @@ pub fn parse_global_search(value: &Value) -> Vec<GlobalSearchResult> {
         .unwrap_or_default()
 }
 
+/// Parses a JSON array of client notes into `ClientNote` items.
 pub fn parse_client_notes(value: &Value) -> Vec<ClientNote> {
     value
         .as_array()
@@ -82,6 +127,7 @@ pub fn parse_client_notes(value: &Value) -> Vec<ClientNote> {
         .unwrap_or_default()
 }
 
+/// Parses a JSON array of client timeline events into `ClientTimelineEntry` items.
 pub fn parse_client_timeline(value: &Value) -> Vec<ClientTimelineEntry> {
     value
         .as_array()
@@ -99,6 +145,7 @@ pub fn parse_client_timeline(value: &Value) -> Vec<ClientTimelineEntry> {
         .unwrap_or_default()
 }
 
+/// Parses a JSON array of active user sessions into `UserSessionEntry` items.
 pub fn parse_user_sessions(value: &Value) -> Vec<UserSessionEntry> {
     value
         .as_array()
@@ -120,6 +167,7 @@ pub fn parse_user_sessions(value: &Value) -> Vec<UserSessionEntry> {
         .unwrap_or_default()
 }
 
+/// Parses a JSON array of pinned entities into `UserPinEntry` items.
 pub fn parse_user_pins(value: &Value) -> Vec<UserPinEntry> {
     value
         .as_array()
@@ -138,6 +186,7 @@ pub fn parse_user_pins(value: &Value) -> Vec<UserPinEntry> {
         .unwrap_or_default()
 }
 
+/// Maps a global search category code to its localized display label (defaulting to `"CRM"`).
 pub fn localize_search_category(cat: &str) -> &'static str {
     match cat {
         "CLIENT" => crate::i18n::t("common.client_2"),
@@ -149,6 +198,7 @@ pub fn localize_search_category(cat: &str) -> &'static str {
     }
 }
 
+/// Maps a client timeline event kind to its localized label.
 pub fn localize_timeline_kind(kind: &str) -> &'static str {
     match kind {
         "NOTE" => crate::i18n::t("platform.note"),
@@ -159,6 +209,7 @@ pub fn localize_timeline_kind(kind: &str) -> &'static str {
     }
 }
 
+/// Formats a byte count into localized `B`, `KB`, or `MB` units (binary 1024-byte steps).
 pub fn format_file_size(bytes: u64) -> String {
     if bytes < 1024 {
         crate::i18n::tf("platform.b", &[&bytes.to_string()])

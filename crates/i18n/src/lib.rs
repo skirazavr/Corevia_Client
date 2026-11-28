@@ -1,4 +1,20 @@
+//! Externalizable localization table for Corevia Client (`EN` / `RU` / `BE`).
+//!
+//! This crate is the sole source of truth for all user-facing UI strings across the desktop
+//! application. It has zero external dependencies and builds both as:
+//! - an `rlib` embedded into `corevia-core` in development builds (`feature = "embedded-i18n"`), and
+//! - a standalone `cdylib` (`i18n.dll`, `i18n.so`, or `i18n.dylib`) compiled directly with `rustc`
+//!   during release builds and verified via SHA-256 before dynamic loading.
+//!
+//! Every key uses dot-notation (`domain.slug`) and maps to an `(en, ru, be)` tuple. Dynamic
+//! templates use positional placeholders (`{0}`, `{1}`, ...) substituted at runtime by
+//! `corevia_core::i18n::tf`.
+
 /// Looks up a localization key for a language code (`0 = ru`, `1 = be`, `2 = en`).
+///
+/// Matches `key` against the compiled static translation table, selects the requested language
+/// variant (defaulting to English for any code other than `0` or `1`), and returns `None` if
+/// the key is not defined.
 #[allow(clippy::too_many_lines)]
 pub fn lookup_raw(lang_id: u8, key: &str) -> Option<&'static str> {
     let (en, ru, be) = match key {

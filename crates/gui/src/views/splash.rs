@@ -1,3 +1,16 @@
+//! Animated startup splash screen and library integrity gate.
+//!
+//! Displays the Corevia mascot, brand block, version pill, localized loading
+//! stage labels, and a custom `CleanProgressBar` canvas while coordinating
+//! timed preload (`PRELOAD_MAIN_AT`) and transition (`TOTAL_DURATION`,
+//! `FADE_OUT_DURATION`) into the main window.
+//!
+//! # Security Invariant
+//! `Splash::new` and `Splash::start` run `crate::i18n::verify_libraries()`.
+//! If verification fails in release builds, progress halts at `0.35`, the
+//! stage label displays `"Missing required libraries"` (without exposing
+//! internal library filenames), and an `Exit` button terminates startup.
+
 use crate::components::backdrop;
 use crate::components::title_bar::current_logo;
 use crate::theme::{faded, is_light, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
@@ -15,13 +28,19 @@ use iced::{
 use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
+/// Fixed logical width of the borderless splash window in pixels.
 pub const WIDTH: f32 = 560.0;
+/// Fixed logical height of the borderless splash window in pixels.
 pub const HEIGHT: f32 = 264.0;
 
+/// Elapsed duration after which the main application window starts preloading.
 pub const PRELOAD_MAIN_AT: Duration = Duration::from_millis(1200);
+/// Total splash display duration before triggering fade-out into the main window.
 pub const TOTAL_DURATION: Duration = Duration::from_millis(1850);
+/// Duration of the splash fade-out transition.
 pub const FADE_OUT_DURATION: Duration = Duration::from_millis(340);
 
+/// State container for the startup splash sequence and library verification gate.
 pub struct Splash {
     started_at: Option<Instant>,
     fade_out_started: Option<Instant>,
@@ -29,6 +48,7 @@ pub struct Splash {
 }
 
 impl Splash {
+    /// Creates a new `Splash` state and runs an initial `verify_libraries()` check.
     pub fn new() -> Self {
         Self {
             started_at: None,
@@ -37,6 +57,8 @@ impl Splash {
         }
     }
 
+    /// Starts the splash timer on the first call, verifies required libraries,
+    /// and logs whether startup may proceed.
     pub fn start(&mut self, now: Instant) {
         if self.started_at.is_none() {
             self.started_at = Some(now);
@@ -49,16 +71,20 @@ impl Splash {
         }
     }
 
+    /// Begins the splash fade-out transition at `now` if not already fading out.
     pub fn begin_fade_out(&mut self, now: Instant) {
         if self.fade_out_started.is_none() {
             self.fade_out_started = Some(now);
         }
     }
 
+    /// Returns `true` once fade-out has been initiated.
     pub fn is_fading_out(&self) -> bool {
         self.fade_out_started.is_some()
     }
 
+    /// Computes the current splash opacity in `0.0..=1.0` during fade-out,
+    /// returning `1.0` before fade-out begins.
     pub fn fade_out_opacity(&self, now: Instant) -> f32 {
         let Some(started) = self.fade_out_started else {
             return 1.0;
@@ -69,21 +95,25 @@ impl Splash {
         1.0 - ease_out_cubic(t)
     }
 
+    /// Returns `true` once `FADE_OUT_DURATION` has elapsed since `begin_fade_out`.
     pub fn is_fade_out_done(&self, now: Instant) -> bool {
         self.fade_out_started
             .is_some_and(|s| now.saturating_duration_since(s) >= FADE_OUT_DURATION)
     }
 
+    /// Returns elapsed time since `Splash::start`, or `Duration::ZERO` if not started.
     pub fn elapsed(&self, now: Instant) -> Duration {
         self.started_at
             .map(|start| now.saturating_duration_since(start))
             .unwrap_or(Duration::ZERO)
     }
 
+    /// Returns `true` when libraries verified cleanly and `PRELOAD_MAIN_AT` has elapsed.
     pub fn should_preload_main(&self, now: Instant) -> bool {
         self.libraries_ok && self.started_at.is_some() && self.elapsed(now) >= PRELOAD_MAIN_AT
     }
 
+    /// Returns `true` when libraries verified cleanly and `TOTAL_DURATION` has elapsed.
     pub fn is_complete(&self, now: Instant) -> bool {
         self.libraries_ok && self.started_at.is_some() && self.elapsed(now) >= TOTAL_DURATION
     }
@@ -107,6 +137,8 @@ fn phase(elapsed_s: f32, start: f32, duration: f32) -> f32 {
     ((elapsed_s - start) / duration).clamp(0.0, 1.0)
 }
 
+/// Computes the eased splash progress curve over `0.0..=1.78` seconds with a
+/// subtle sine modulation for organic acceleration.
 fn progress_curve(elapsed_s: f32) -> f32 {
     let u = (elapsed_s / 1.78).clamp(0.0, 1.0);
     let base = ease_in_out_cubic(u);
@@ -114,6 +146,8 @@ fn progress_curve(elapsed_s: f32) -> f32 {
     (base + subtle).clamp(0.0, 1.0)
 }
 
+/// Selects the localized startup stage label for `progress`, or returns the
+/// fixed English `"Missing required libraries"` message when integrity fails.
 fn stage_label(progress: f32, libraries_ok: bool) -> &'static str {
     if !libraries_ok && progress >= 0.30 {
         return "Missing required libraries";
@@ -131,6 +165,7 @@ fn stage_label(progress: f32, libraries_ok: bool) -> &'static str {
     }
 }
 
+/// Canvas program drawing the rounded horizontal splash progress bar.
 struct CleanProgressBar {
     progress: f32,
     alpha: f32,
@@ -197,6 +232,8 @@ impl canvas::Program<Message> for CleanProgressBar {
     }
 }
 
+/// Renders the draggable splash window with animated mascot, brand column,
+/// progress bar, and an `Exit` button if runtime library verification failed.
 pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
     let elapsed_s = splash.elapsed(now).as_secs_f32();
     let raw_progress = progress_curve(elapsed_s);

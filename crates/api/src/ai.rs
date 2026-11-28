@@ -1,3 +1,9 @@
+//! AI assistant, configuration, and session history API endpoints on `ApiClient`.
+//!
+//! This module implements authenticated REST and Server-Sent Events (SSE) calls
+//! under `/api/ai/*`, delegating JSON deserialization to `corevia_core::ai`
+//! parsers and normalizing query parameters for admin session filtering.
+
 use crate::client::ApiClient;
 use anyhow::Result;
 use corevia_core::ai::{
@@ -10,6 +16,11 @@ use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use reqwest::Method;
 use serde_json::{json, Value};
 
+/// Percent-encodes a query parameter value using RFC 3986 unreserved bytes
+/// (`[A-Za-z0-9\-_.~]`).
+///
+/// Any other byte is emitted as uppercase `%XX` hex so filter terms (such as
+/// usernames or search text) remain safe inside URL query strings.
 fn encode_query_value(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -23,6 +34,8 @@ fn encode_query_value(s: &str) -> String {
 }
 
 impl ApiClient {
+    /// Fetches the current AI service availability and configuration status from
+    /// `GET /api/ai/status` and parses it into `AiStatus`.
     pub async fn ai_status(&self) -> Result<AiStatus> {
         let value = self
             .send_authenticated(Method::GET, "/api/ai/status", None)
@@ -30,6 +43,8 @@ impl ApiClient {
         Ok(parse_ai_status(&value))
     }
 
+    /// Retrieves the administrator AI provider configuration from
+    /// `GET /api/ai/settings` and parses it into `AiAdminSettings`.
     pub async fn ai_get_settings(&self) -> Result<AiAdminSettings> {
         let value = self
             .send_authenticated(Method::GET, "/api/ai/settings", None)
@@ -37,6 +52,10 @@ impl ApiClient {
         Ok(parse_ai_admin_settings(&value))
     }
 
+    /// Updates the administrator AI provider settings via `PUT /api/ai/settings`.
+    ///
+    /// Sends `baseUrl`, `apiKey`, `model`, and `clearApiKey` in the JSON body
+    /// and returns the resulting `AiAdminSettings` parsed from the response.
     pub async fn ai_save_settings(
         &self,
         base_url: &str,
@@ -56,6 +75,10 @@ impl ApiClient {
         Ok(parse_ai_admin_settings(&value))
     }
 
+    /// Tests connectivity to an AI provider configuration via `POST /api/ai/check`.
+    ///
+    /// Submits the candidate `baseUrl`, `apiKey`, and `model` values and returns
+    /// the diagnostic outcome as `AiConnectionCheck`.
     pub async fn ai_check_connection(
         &self,
         base_url: &str,
@@ -73,6 +96,10 @@ impl ApiClient {
         Ok(parse_ai_connection_check(&value))
     }
 
+    /// Sends a synchronous (non-streaming) AI chat message via `POST /api/ai/chat`.
+    ///
+    /// Maps `(role, content)` tuples from `history` into JSON objects, attaches
+    /// the optional `sessionId`, and parses the response into `AiChatReply`.
     pub async fn ai_chat(
         &self,
         message: &str,
@@ -101,6 +128,18 @@ impl ApiClient {
         Ok(parse_ai_chat_reply(&value))
     }
 
+    /// Streams an AI chat reply over Server-Sent Events via `POST /api/ai/chat/stream`.
+    ///
+    /// Fetches a CSRF header, opens an `Accept: text/event-stream` request with a
+    /// 120-second timeout, and incrementally parses `event:` / `data:` lines from
+    /// incoming chunks:
+    /// - Non-2xx HTTP responses extract `message` from JSON (falling back to
+    ///   `HTTP <status>`), emit `AiStreamEvent::Error`, and return `Ok(())`.
+    /// - `"chunk"` events emit `AiStreamEvent::Chunk` with the `"text"` delta.
+    /// - `"done"` events mark completion and emit `AiStreamEvent::Done`.
+    /// - `"error"` events mark completion and emit `AiStreamEvent::Error`.
+    /// - If the stream ends without `"done"` or `"error"`, emits an
+    ///   `AiStreamEvent::Error` indicating premature connection closure.
     pub async fn ai_chat_stream(
         &self,
         message: &str,
@@ -208,6 +247,7 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Lists the current user's AI chat sessions via `GET /api/ai/sessions`.
     pub async fn ai_list_sessions(&self) -> Result<Vec<AiChatSessionSummary>> {
         let value = self
             .send_authenticated(Method::GET, "/api/ai/sessions", None)
@@ -215,18 +255,28 @@ impl ApiClient {
         Ok(parse_ai_sessions(&value))
     }
 
+    /// Fetches the full message history for a single AI session via
+    /// `GET /api/ai/sessions/{session_id}`.
     pub async fn ai_get_session(&self, session_id: &str) -> Result<AiChatSessionDetail> {
         let path = format!("/api/ai/sessions/{session_id}");
         let value = self.send_authenticated(Method::GET, &path, None).await?;
         Ok(parse_ai_session_detail(&value))
     }
 
+    /// Deletes an AI chat session owned by the current user via
+    /// `DELETE /api/ai/sessions/{session_id}`.
     pub async fn ai_delete_session(&self, session_id: &str) -> Result<()> {
         let path = format!("/api/ai/sessions/{session_id}");
         let _ = self.send_authenticated(Method::DELETE, &path, None).await?;
         Ok(())
     }
 
+    /// Lists AI chat sessions across users for administrators via
+    /// `GET /api/ai/admin/sessions`.
+    ///
+    /// Non-empty trimmed `username` and `search` filters are percent-encoded
+    /// with `encode_query_value`, and `flaggedOnly=true` is appended when
+    /// `flagged_only` is `true`.
     pub async fn ai_admin_list_sessions(
         &self,
         username: &str,
@@ -252,6 +302,8 @@ impl ApiClient {
         Ok(parse_ai_admin_sessions(&value))
     }
 
+    /// Fetches administrator-level detail for an AI chat session via
+    /// `GET /api/ai/admin/sessions/{session_id}`.
     pub async fn ai_admin_get_session(&self, session_id: &str) -> Result<AiAdminSessionDetail> {
         let path = format!("/api/ai/admin/sessions/{session_id}");
         let value = self.send_authenticated(Method::GET, &path, None).await?;

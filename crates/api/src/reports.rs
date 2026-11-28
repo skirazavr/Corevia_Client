@@ -1,13 +1,27 @@
+//! Annual and monthly financial report queries and generation triggers on `ApiClient`.
+//!
+//! Fetches aggregated yearly metrics and per-month breakdowns via GraphQL (`load_annual_report`)
+//! and triggers initial generation or regeneration via REST (`generate_annual_report`), mapping HTTP
+//! status codes (such as `409 Conflict` when an annual report already exists) into
+//! `GenerateOutcome` states for the UI.
+
 use crate::client::ApiClient;
 use anyhow::Result;
 use corevia_core::reports::{server_message, AnnualReportData, GenerateOutcome};
 use serde_json::{json, Value};
 use std::time::Duration;
 
+/// GraphQL query fetching the top-level annual report summary for a given `year`.
 const ANNUAL_QUERY: &str = "query($year: Int!) { annualReport(year: $year) { id year totalClients newClients totalOrders completedOrders cancelledOrders openOrders totalOrderAmount completedOrderAmount averageOrderAmount mostExpensiveOrderNumber mostExpensiveOrderAmount cheapestOrderNumber cheapestOrderAmount createdAt updatedAt } }";
+/// GraphQL query fetching the 12-month breakdown rows for an existing annual report `year`.
 const MONTHLY_QUERY: &str = "query($year: Int!) { annualMonthlyReports(year: $year) { id annualReportId year month totalClients newClients totalOrders newOrders completedOrders cancelledOrders openOrders totalOrderAmount completedOrderAmount averageOrderAmount mostExpensiveOrderNumber mostExpensiveOrderAmount cheapestOrderNumber cheapestOrderAmount createdAt updatedAt } }";
 
 impl ApiClient {
+    /// Loads the annual report and its monthly breakdowns for `year` via GraphQL.
+    ///
+    /// Queries `ANNUAL_QUERY` first; if `annualReport` is missing or `null`, returns
+    /// `AnnualReportData::default()` without issuing the monthly query. Otherwise queries
+    /// `MONTHLY_QUERY` and combines both into `AnnualReportData`.
     pub async fn load_annual_report(&self, year: i32) -> Result<AnnualReportData> {
         let data = self.graphql(ANNUAL_QUERY, json!({ "year": year })).await?;
 
@@ -31,6 +45,17 @@ impl ApiClient {
         Ok(AnnualReportData::new(Some(annual), monthly))
     }
 
+    /// Triggers generation or regeneration of the annual report for `year`.
+    ///
+    /// Posts to `/api/reports/annual/{year}` (or `/api/reports/annual/{year}/regenerate` when
+    /// `regenerate` is `true`) and translates the HTTP status into a `GenerateOutcome`:
+    /// - `200..=299`: waits 500 ms for persistence to settle, then reloads via `load_annual_report`.
+    /// - `401` / `403`: returns localized session/permission errors in `GenerateOutcome::Failed`.
+    /// - `409` (when `!regenerate`): returns `GenerateOutcome::Exists` so the UI can prompt for
+    ///   regeneration.
+    /// - `404` (when `regenerate`): returns a localized not-found `GenerateOutcome::Failed`.
+    /// - Any other status or transport error: returns `GenerateOutcome::Failed` with the server
+    ///   message or a localized fallback.
     pub async fn generate_annual_report(&self, year: i32, regenerate: bool) -> GenerateOutcome {
         let path = if regenerate {
             format!("/api/reports/annual/{year}/regenerate")

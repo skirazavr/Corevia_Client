@@ -1,3 +1,18 @@
+//! Task board and task management view.
+//!
+//! Supports switching between a 3-column Kanban layout (`To Do`, `In Progress`,
+//! `Overdue`) and a time-bucketed layout (`Active`, `Later`, `Overdue`), with
+//! instant search/field filtering, quick status transitions (`Start`, `Pending`,
+//! `Done`), and three stacked modals for inspecting/commenting on a task,
+//! creating a new task with date-time calendar picking, and reassigning owners.
+//!
+//! # Caching & Pickers
+//! - `TasksFilterCache` memoizes filtered task indices across `active`,
+//!   `upcoming`, and `overdue` buckets keyed by `data_version`, search text, and
+//!   `TaskSearchField`.
+//! - Only one anchored dropdown/calendar picker (`TaskPickerId`) can be open
+//!   at a time (`open_picker`).
+
 use crate::views::shell::Page;
 use crate::components::controls::{
     action_button, anchored_popup, page_scroll, chevron_icon, chip, divider,
@@ -19,16 +34,26 @@ use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size}
 use std::collections::HashMap;
 use std::time::Instant;
 
+/// Identifies which anchored dropdown or calendar popup is currently open across
+/// the task detail, create, and reassign modals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskPickerId {
+    /// Priority selector inside the task detail modal.
     ViewPriority,
+    /// Deal/order selector inside the task creation modal.
     CreateOrder,
+    /// Assignee selector inside the task creation modal.
     CreateAssignee,
+    /// Priority selector inside the task creation modal.
     CreatePriority,
+    /// Date/time calendar popup inside the task creation modal.
     CreateDue,
+    /// New assignee selector inside the reassign modal.
     ReassignUser,
 }
 
+/// State container for the Tasks board, search filters, cached avatars, and
+/// view/create/reassign modals.
 pub struct Tasks {
     pub board: TaskBoard,
     pub loading: bool,
@@ -82,6 +107,7 @@ pub struct Tasks {
     filter_cache: std::cell::RefCell<TasksFilterCache>,
 }
 
+/// Memoized filtered indices for the `active`, `upcoming`, and `overdue` task buckets.
 struct TasksFilterCache {
     version: u64,
     search: String,
@@ -109,6 +135,8 @@ impl Default for TasksFilterCache {
 use crate::components::animation::modal_anim;
 
 impl Tasks {
+    /// Creates a `Tasks` state initialized in Kanban mode with `"NORMAL"`
+    /// default priority and the current year/month for the due-date picker.
     pub fn new() -> Self {
         let (year, month) = current_year_month();
 
@@ -166,15 +194,19 @@ impl Tasks {
         }
     }
 
+    /// Replaces the task board data and bumps `data_version` to invalidate `TasksFilterCache`.
     pub fn apply_board(&mut self, board: TaskBoard) {
         self.board = board;
         self.data_version = self.data_version.wrapping_add(1);
     }
 
+    /// Resets all task board data, caches, and modal states back to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Opens the task detail modal for `detail`, clearing any stale comments and
+    /// triggering async comment loading.
     pub fn open_view(&mut self, detail: TaskDetail, now: Instant) {
         self.detail = detail;
         self.view_error.clear();
@@ -187,6 +219,7 @@ impl Tasks {
         self.view_anim.go_mut(true, now);
     }
 
+    /// Closes the task detail modal along with any nested reassign modal or picker.
     pub fn close_view(&mut self, now: Instant) {
         self.view_open = false;
         self.reassign_open = false;
@@ -195,6 +228,8 @@ impl Tasks {
         self.reassign_anim.go_mut(false, now);
     }
 
+    /// Resets creation form fields and calendar state (defaulting time to `12:00`
+    /// and priority to `"NORMAL"`) and opens the task creation modal.
     pub fn open_create(&mut self, now: Instant) {
         let (year, month) = current_year_month();
         self.create_title.clear();
@@ -217,12 +252,14 @@ impl Tasks {
         self.create_anim.go_mut(true, now);
     }
 
+    /// Closes the task creation modal and clears `open_picker`.
     pub fn close_create(&mut self, now: Instant) {
         self.create_open = false;
         self.open_picker = None;
         self.create_anim.go_mut(false, now);
     }
 
+    /// Opens the reassign-task modal with an empty assignee selection.
     pub fn open_reassign(&mut self, now: Instant) {
         self.reassign_user_id.clear();
         self.reassign_user_title.clear();
@@ -233,6 +270,7 @@ impl Tasks {
         self.reassign_anim.go_mut(true, now);
     }
 
+    /// Closes the reassign-task modal and clears its user picker if active.
     pub fn close_reassign(&mut self, now: Instant) {
         self.reassign_open = false;
         if self.open_picker == Some(TaskPickerId::ReassignUser) {
@@ -241,6 +279,7 @@ impl Tasks {
         self.reassign_anim.go_mut(false, now);
     }
 
+    /// Toggles `picker`, ensuring at most one anchored picker is open at a time.
     pub fn toggle_picker(&mut self, picker: TaskPickerId) {
         self.open_picker = if self.open_picker == Some(picker) {
             None
@@ -249,6 +288,7 @@ impl Tasks {
         };
     }
 
+    /// Caches an RGBA avatar image handle for person `id`.
     pub fn set_avatar(&mut self, id: String, rgba: Vec<u8>) {
         self.avatars.insert(
             id,
@@ -256,6 +296,7 @@ impl Tasks {
         );
     }
 
+    /// Returns `true` if any of the view, create, or reassign modals is open or fading out.
     pub fn modal_visible(&self, now: Instant) -> bool {
         crate::components::animation::any_modal_visible(
             &[
@@ -267,6 +308,9 @@ impl Tasks {
         )
     }
 
+    /// Handles `Escape` by closing the topmost modal or toolbar dropdown.
+    ///
+    /// Returns `true` if a layer was closed.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.reassign_open {
             self.close_reassign(now);
@@ -287,6 +331,7 @@ impl Tasks {
         false
     }
 
+    /// Returns `true` while any task modal animation is running.
     pub fn animating(&self, now: Instant) -> bool {
         crate::components::animation::any_animating(
             &[&self.view_anim, &self.create_anim, &self.reassign_anim],
@@ -294,6 +339,8 @@ impl Tasks {
         )
     }
 
+    /// Confirms the selected calendar date and time (`YYYY-MM-DDTHH:MM`) into
+    /// `create_due` and closes the calendar picker when a day (`cal_day > 0`) is chosen.
     pub fn cal_confirm(&mut self) {
         if self.cal_day > 0 {
             self.create_due = format!(
@@ -304,6 +351,8 @@ impl Tasks {
         }
     }
 
+    /// Formats the selected due date/time (`DD.MM.YYYY HH:MM`), or a localized
+    /// `"not specified"` placeholder when `cal_day == 0`.
     pub fn due_display(&self) -> String {
         if self.cal_day == 0 {
             crate::i18n::t("common.not_specified").to_string()
@@ -315,6 +364,7 @@ impl Tasks {
         }
     }
 
+    /// Collects the task creation form inputs into a `CreateTaskInput` payload.
     pub fn create_input(&self) -> CreateTaskInput {
         CreateTaskInput {
             title: self.create_title.clone(),
@@ -347,6 +397,8 @@ fn priority_color(priority: &str) -> Color {
     }
 }
 
+/// Renders a task card with search highlighting, status/priority/overdue chips,
+/// assignee, due date, and one-click quick status transition buttons.
 fn task_card<'a>(
     task: &'a TaskEntry,
     query_lower: &str,
@@ -602,6 +654,8 @@ fn task_column<'a>(
         .into()
 }
 
+/// Renders the Tasks workspace page with search/mode toolbar and either 3-column
+/// desktop layout or stacked mobile columns in Kanban or schedule-bucket mode.
 pub fn view<'a>(
     t: &'a Tasks,
     wx: f32,
@@ -1108,6 +1162,8 @@ fn meta_row<'a>(k: &'a str, v: &'a str, value_color: Color, alpha: f32) -> Eleme
     .into()
 }
 
+/// Renders the due-date calendar grid plus hour/15-minute steppers inside an
+/// anchored popup.
 fn calendar_popup<'a>(t: &'a Tasks, alpha: f32) -> Element<'a, Message> {
     let calendar_body = crate::components::calendar::calendar_grid_body(
         t.cal_year,
@@ -1219,6 +1275,8 @@ fn calendar_popup<'a>(t: &'a Tasks, alpha: f32) -> Element<'a, Message> {
     .into()
 }
 
+/// Renders the task detail modal with metadata, priority picker, description,
+/// comment thread, comment composer, and reassign/delete/complete actions.
 fn view_modal<'a>(t: &'a Tasks, size: Size, now: Instant, shell_alpha: f32) -> Element<'a, Message> {
     let progress = t.view_anim.interpolate(0.0, 1.0, now);
     let alpha = progress * shell_alpha;
@@ -1463,6 +1521,8 @@ fn view_modal<'a>(t: &'a Tasks, size: Size, now: Instant, shell_alpha: f32) -> E
     )
 }
 
+/// Renders the modal form for creating a new task with deal, assignee,
+/// priority, and due-date/time pickers.
 fn create_modal<'a>(t: &'a Tasks, size: Size, now: Instant, shell_alpha: f32) -> Element<'a, Message> {
     let progress = t.create_anim.interpolate(0.0, 1.0, now);
     let alpha = progress * shell_alpha;
@@ -1702,6 +1762,8 @@ fn create_modal<'a>(t: &'a Tasks, size: Size, now: Instant, shell_alpha: f32) ->
     )
 }
 
+/// Renders the modal for reassigning the currently inspected task to another
+/// employee (excluding the current assignee).
 fn reassign_modal(
     t: &Tasks,
     size: Size,
@@ -1787,6 +1849,8 @@ fn reassign_modal(
     )
 }
 
+/// Renders all active and transitioning task modals (detail, create, and
+/// reassign) in z-order.
 pub fn modal_view<'a>(
     t: &'a Tasks,
     size: Size,

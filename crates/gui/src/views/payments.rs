@@ -1,3 +1,19 @@
+//! Receivables and invoice payment management view.
+//!
+//! Renders the unpaid/partially paid invoice summary strip, searchable and
+//! filterable debtor cards, and stacked modal dialogs for inspecting an
+//! invoice's payment history, adjusting its due date, recording new payments,
+//! applying client advance credits, and voiding individual payment entries.
+//!
+//! # Architecture & Caching
+//! - `Payments` stores the loaded `DebtorEntry` list, active filters, modal
+//!   form inputs, and `Animation<bool>` states for the page and four modals.
+//! - `PaymentsFilterCache` memoizes the computed `PaymentSummary` and the
+//!   filtered debtor indices keyed by `data_version`, search text, search
+//!   field, and status filter so re-renders avoid redundant scans.
+//! - Date picking delegates calendar navigation to
+//!   `crate::components::calendar::impl_calendar_nav!`.
+
 use crate::views::shell::Page;
 use crate::components::controls::{
     action_button, anchored_popup, page_scroll, chevron_icon, chip, confirm_modal,
@@ -19,14 +35,22 @@ use iced::widget::{button, column, container, row, space};
 use iced::{Animation, Color, Element, Length, Padding, Size};
 use std::time::{Duration, Instant};
 
+/// Identifies which date input currently owns the shared calendar popup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaymentDateTarget {
+    /// The invoice due-date field inside the invoice detail modal.
     DueDate,
+    /// The payment date field inside the record-payment modal.
     PaidAt,
 }
 
 use crate::components::animation::modal_anim;
 
+/// State container for the Payments & Receivables page and its nested modals.
+///
+/// Tracks the loaded debtor invoices, toolbar search/filter state, memoized
+/// filter/summary cache, and independent open/busy/error states for the
+/// invoice detail, payment creation, advance redemption, and voiding modals.
 pub struct Payments {
     pub debtors: Vec<DebtorEntry>,
     pub loading: bool,
@@ -79,6 +103,7 @@ pub struct Payments {
     filter_cache: std::cell::RefCell<PaymentsFilterCache>,
 }
 
+/// Memoized summary totals and filtered debtor indices for `Payments::view`.
 struct PaymentsFilterCache {
     summary_version: u64,
     summary: Option<PaymentSummary>,
@@ -106,6 +131,8 @@ impl Default for PaymentsFilterCache {
 }
 
 impl Payments {
+    /// Creates a new `Payments` state initialized to the current year/month
+    /// for calendar pickers and `"BANK_TRANSFER"` as the default payment method.
     pub fn new() -> Self {
         let (year, month) = current_year_month();
 
@@ -164,16 +191,21 @@ impl Payments {
         }
     }
 
+    /// Resets all payments state, cached results, and open modals to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Marks the debtor list as loading, clears any prior error, and starts the
+    /// content fade-in animation.
     pub fn begin_load(&mut self, now: Instant) {
         self.loading = true;
         self.error_message.clear();
         self.content_anim.go_mut(true, now);
     }
 
+    /// Replaces the debtor list, bumps `data_version` to invalidate
+    /// `PaymentsFilterCache`, and restarts the content reveal animation.
     pub fn apply_loaded(&mut self, debtors: Vec<DebtorEntry>, now: Instant) {
         self.loading = false;
         self.error_message.clear();
@@ -185,11 +217,14 @@ impl Payments {
         self.content_anim.go_mut(true, now);
     }
 
+    /// Clears the loading flag and records a page-level error banner message.
     pub fn apply_error(&mut self, message: String) {
         self.loading = false;
         self.error_message = message;
     }
 
+    /// Opens the invoice detail modal for `debtor`, seeding the due-date input
+    /// and resetting history/advance state while history loads asynchronously.
     pub fn open_invoice(&mut self, debtor: DebtorEntry, now: Instant) {
         self.due_date_input = debtor.due_date.clone();
         self.selected_invoice = Some(debtor);
@@ -203,6 +238,7 @@ impl Payments {
         self.detail_anim.go_mut(true, now);
     }
 
+    /// Closes the invoice detail modal along with any child modals and popups.
     pub fn close_invoice(&mut self, now: Instant) {
         self.detail_open = false;
         self.create_open = false;
@@ -216,6 +252,8 @@ impl Payments {
         self.void_anim.go_mut(false, now);
     }
 
+    /// Opens the record-payment modal if an invoice is selected, prefilling the
+    /// amount with the clamped outstanding balance and today's ISO date.
     pub fn open_create(&mut self, now: Instant) {
         let Some(inv) = self.selected_invoice.as_ref() else {
             return;
@@ -233,6 +271,7 @@ impl Payments {
         self.create_anim.go_mut(true, now);
     }
 
+    /// Closes the record-payment modal and clears its `PaidAt` calendar and error.
     pub fn close_create(&mut self, now: Instant) {
         self.create_open = false;
         self.create_method_open = false;
@@ -243,6 +282,8 @@ impl Payments {
         self.create_anim.go_mut(false, now);
     }
 
+    /// Opens the advance-redemption confirmation modal when an invoice is
+    /// selected and the client has a positive advance balance.
     pub fn open_redeem(&mut self, now: Instant) {
         if self.selected_invoice.is_none() || self.selected_advance <= 0.0 {
             return;
@@ -252,11 +293,14 @@ impl Payments {
         self.redeem_anim.go_mut(true, now);
     }
 
+    /// Closes the advance-redemption confirmation modal.
     pub fn close_redeem(&mut self, now: Instant) {
         self.redeem_open = false;
         self.redeem_anim.go_mut(false, now);
     }
 
+    /// Opens the payment-void modal for `payment_id`, building a subtitle from
+    /// the matching entry in `history` if present.
     pub fn open_void(&mut self, payment_id: &str, now: Instant) {
         let subtitle = self
             .history
@@ -279,11 +323,14 @@ impl Payments {
         self.void_anim.go_mut(true, now);
     }
 
+    /// Closes the payment-void modal.
     pub fn close_void(&mut self, now: Instant) {
         self.void_open = false;
         self.void_anim.go_mut(false, now);
     }
 
+    /// Toggles the calendar popup for `target`, seeding `cal_year`/`cal_month`/
+    /// `cal_day` from the field's ISO date or falling back to the current month.
     pub fn toggle_calendar(&mut self, target: PaymentDateTarget) {
         if self.active_calendar == Some(target) {
             self.active_calendar = None;
@@ -306,6 +353,8 @@ impl Payments {
         self.active_calendar = Some(target);
     }
 
+    /// Applies the selected calendar `day` as a `YYYY-MM-DD` string to the
+    /// active target field and closes the calendar popup.
     pub fn cal_pick_day(&mut self, day: u32) {
         self.cal_day = day;
         let iso = format!("{:04}-{:02}-{:02}", self.cal_year, self.cal_month, day);
@@ -317,6 +366,8 @@ impl Payments {
         self.active_calendar = None;
     }
 
+    /// Collects the current payment creation form fields into a
+    /// `CreatePaymentInput` payload for submission.
     pub fn create_input(&self) -> CreatePaymentInput {
         CreatePaymentInput {
             amount_raw: self.create_amount.clone(),
@@ -327,6 +378,9 @@ impl Payments {
         }
     }
 
+    /// Handles `Escape` by closing the topmost open modal or search dropdown.
+    ///
+    /// Returns `true` if a layer was closed and the key event was consumed.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.void_open {
             self.close_void(now);
@@ -351,6 +405,7 @@ impl Payments {
         false
     }
 
+    /// Returns `true` if any of the four payment modals is open or still fading out.
     pub fn modal_visible(&self, now: Instant) -> bool {
         crate::components::animation::any_modal_visible(
             &[
@@ -363,6 +418,7 @@ impl Payments {
         )
     }
 
+    /// Returns `true` while any page content or modal animation is active.
     pub fn animating(&self, now: Instant) -> bool {
         crate::components::animation::any_animating(
             &[
@@ -379,6 +435,7 @@ impl Payments {
 
 crate::components::calendar::impl_calendar_nav!(Payments);
 
+/// Maps an invoice payment status code to its semantic accent color.
 fn status_color(status: &str) -> Color {
     match status {
         "OVERDUE" => rgb(0xe18b79),
@@ -461,6 +518,8 @@ fn metric_pair(
     .into()
 }
 
+/// Renders a responsive debtor card with search-term highlighting for invoice
+/// number and client name, plus paid/remaining balances and due date.
 fn debtor_card<'a>(
     debtor: &'a DebtorEntry,
     query_lower: &str,
@@ -580,6 +639,10 @@ fn debtor_card<'a>(
     )
 }
 
+/// Renders the main Payments & Receivables workspace page inside the shell bounds.
+///
+/// Updates `PaymentsFilterCache` on demand, adapts summary cards and toolbar
+/// layout to available width, and displays a 1–3 column debtor card grid.
 pub fn view<'a>(
     p: &'a Payments,
     wx: f32,
@@ -899,6 +962,8 @@ fn date_calendar(p: &Payments, alpha: f32) -> Element<'_, Message> {
     )
 }
 
+/// Renders a single payment or advance-redemption entry in the invoice history
+/// list, dimming voided records and exposing a Void button when `can_manage`.
 fn payment_history_row<'a>(
     payment: &'a PaymentEntry,
     can_manage: bool,
@@ -1061,6 +1126,8 @@ fn payment_history_row<'a>(
     )
 }
 
+/// Renders the invoice detail modal with balance metrics, due-date editor,
+/// payment history list, and record-payment / apply-advance footer actions.
 fn invoice_modal<'a>(
     p: &'a Payments,
     can_manage: bool,
@@ -1355,6 +1422,7 @@ fn invoice_modal<'a>(
     )
 }
 
+/// Renders the modal form for recording a new payment against the selected invoice.
 fn create_modal<'a>(
     p: &'a Payments,
     size: Size,
@@ -1555,6 +1623,7 @@ fn create_modal<'a>(
     )
 }
 
+/// Renders the confirmation modal for applying client advance credit to an invoice.
 fn redeem_modal(
     p: &Payments,
     size: Size,
@@ -1590,6 +1659,7 @@ fn redeem_modal(
     )
 }
 
+/// Renders the modal dialog for entering an optional reason and voiding a payment.
 fn void_modal(
     p: &Payments,
     size: Size,
@@ -1657,6 +1727,8 @@ fn void_modal(
     )
 }
 
+/// Renders all active and transitioning payment modals stacked in z-order:
+/// invoice detail, payment creation, advance redemption, and payment voiding.
 pub fn modal_view<'a>(
     p: &'a Payments,
     can_manage: bool,

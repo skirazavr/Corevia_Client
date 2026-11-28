@@ -1,9 +1,16 @@
+//! Shared list-view chrome: status banners, pagination, filter pills, card grids, and toolbars.
+//!
+//! Used across CRM directory and catalog pages (`Clients`, `Companies`, `Products`, `Orders`,
+//! `Documents`, `Users`) to keep responsive grids, pagination controls, and search/sort toolbars
+//! uniform.
+
 use crate::components::controls::{action_button, ButtonKind};
 use crate::theme::{faded, label, rgb, rgba, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{button, column, container, row, space, text};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
+/// Renders a fixed-height inline error message line in muted crimson.
 pub fn error_line<'a, M: 'a>(message: &'a str, alpha: f32) -> Element<'a, M> {
     container(label(message, 10.0, faded(rgb(0xe18b79), alpha)).font(FONT_MEDIUM))
         .width(Length::Fill)
@@ -11,6 +18,7 @@ pub fn error_line<'a, M: 'a>(message: &'a str, alpha: f32) -> Element<'a, M> {
         .into()
 }
 
+/// Renders a surface card displaying a localized loading `caption` while list data is fetched.
 pub fn loading_state_card<'a, M: 'a>(caption: &'a str, alpha: f32) -> Element<'a, M> {
     container(
         label(crate::i18n::t_str(caption), 11.0, faded(rgb(0xa5a19d), alpha))
@@ -23,6 +31,7 @@ pub fn loading_state_card<'a, M: 'a>(caption: &'a str, alpha: f32) -> Element<'a
     .into()
 }
 
+/// Renders a centered empty-state card with a localized `title` and `subtitle` when no items match.
 pub fn empty_state_card<'a, M: 'a>(
     title: &'a str,
     subtitle: &'a str,
@@ -58,6 +67,8 @@ pub fn empty_state_card<'a, M: 'a>(
     .into()
 }
 
+/// Renders a pagination footer showing the visible `"Showing X–Y of Z"` range,
+/// Back/Next buttons, and a sliding window of up to 5 page-number buttons.
 pub fn pagination_bar<'a, M: Clone + 'a>(
     current_page: usize,
     total_pages: usize,
@@ -162,6 +173,8 @@ pub fn pagination_bar<'a, M: Clone + 'a>(
         .into()
 }
 
+/// Renders a toggleable pill button for status or category filtering, highlighting
+/// `active` pills with the accent surface and border.
 pub fn filter_pill<'a, M: Clone + 'a>(
     caption: &'a str,
     active: bool,
@@ -218,6 +231,8 @@ pub fn filter_pill<'a, M: Clone + 'a>(
     .into()
 }
 
+/// Lays out `items` into an equal-width `cols`-column grid using `render_card`,
+/// padding incomplete trailing rows with equal-portion spacers so column widths stay aligned.
 pub fn card_grid<'a, T, M: 'a>(
     items: &[&'a T],
     cols: usize,
@@ -241,6 +256,8 @@ pub fn card_grid<'a, T, M: 'a>(
     column(grid_rows).spacing(12.0).width(Length::Fill).into()
 }
 
+/// Wraps `card_grid` in a surface card and appends a divider + `pagination_bar`
+/// whenever `total_pages > 1`.
 #[allow(clippy::too_many_arguments)]
 pub fn paginated_card_grid<'a, T, M: Clone + 'a>(
     items: &[&'a T],
@@ -274,6 +291,11 @@ pub fn paginated_card_grid<'a, T, M: Clone + 'a>(
         .into()
 }
 
+/// Builds the list-view top toolbar containing search input, search-field selector,
+/// sort selector, refresh button, and optional primary create button.
+///
+/// When `compact` is `true` (narrow viewport), wraps the field and sort triggers onto a
+/// second row so the search input keeps usable width.
 #[allow(clippy::too_many_arguments)]
 pub fn search_sort_toolbar<'a, M: Clone + 'a>(
     compact: bool,

@@ -1,3 +1,18 @@
+//! Application settings popover, account menu, About dialog, and AI setup modal.
+//!
+//! Provides two top-bar popover modes backed by `Settings`:
+//! - **Pre-login settings panel** (`panel_view`) — theme switcher
+//!   (`Dark`/`Light`/`System`), interface language selector (`RU`/`BE`/`EN`),
+//!   and the About trigger.
+//! - **Authenticated account panel** (`account_panel_view`) — user avatar,
+//!   role badge, Profile navigation, Sign Out, and an animated subview slide
+//!   into the full settings menu (which exposes AI assistant configuration for
+//!   authorized roles).
+//!
+//! Also hosts `about_modal_view` (client/server metadata) and
+//! `ai_modal_view` (OpenAI-compatible endpoint configuration and connection
+//! test).
+
 use crate::components::controls::{
     action_button, chip, divider, form_field, modal_dialog, person_avatar, popover_overlay,
     ButtonKind,
@@ -26,21 +41,31 @@ use iced::{
 use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
+/// Identifies editable fields inside the AI assistant configuration modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AiSettingsField {
+    /// OpenAI-compatible API base URL.
     BaseUrl,
+    /// Secret API key input (blank keeps the server-stored key).
     ApiKey,
+    /// Target chat/completion model identifier.
     Model,
 }
 
+/// Fetch lifecycle state for the backend server version shown in the About dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerVersionState {
+    /// No version fetch has been initiated yet.
     Idle,
+    /// Version request is currently in flight.
     Loading,
+    /// Version string returned by the server.
     Loaded(String),
+    /// Server version request failed with an error description.
     Failed(String),
 }
 
+/// State container for the Settings/Account popover, About modal, and AI setup modal.
 pub struct Settings {
     pub panel_open: bool,
     pub in_settings_subview: bool,
@@ -67,6 +92,8 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// Creates a `Settings` state seeded with `theme_mode` and the active
+    /// `crate::i18n::current()` language.
     pub fn new(theme_mode: ThemeMode) -> Self {
         Self {
             panel_open: false,
@@ -102,6 +129,8 @@ impl Settings {
         }
     }
 
+    /// Toggles the top-bar settings/account popover, resetting `in_settings_subview`
+    /// whenever the popover is opened so it always starts on the main view.
     pub fn toggle_panel(&mut self, now: Instant) {
         self.panel_open = !self.panel_open;
         if self.panel_open {
@@ -113,6 +142,7 @@ impl Settings {
         self.panel_anim.go_mut(self.panel_open, now);
     }
 
+    /// Closes the popover panel if open and animates it out.
     pub fn close_panel(&mut self, now: Instant) {
         if self.panel_open {
             self.panel_open = false;
@@ -120,6 +150,7 @@ impl Settings {
         }
     }
 
+    /// Slides the account popover into the nested settings subview.
     pub fn open_settings_subview(&mut self, now: Instant) {
         if !self.in_settings_subview {
             self.in_settings_subview = true;
@@ -127,6 +158,7 @@ impl Settings {
         }
     }
 
+    /// Slides the nested settings subview back to the account card.
     pub fn close_settings_subview(&mut self, now: Instant) {
         if self.in_settings_subview {
             self.in_settings_subview = false;
@@ -134,12 +166,14 @@ impl Settings {
         }
     }
 
+    /// Closes the popover and opens the About application modal.
     pub fn open_about(&mut self, now: Instant) {
         self.close_panel(now);
         self.about_open = true;
         self.about_anim.go_mut(true, now);
     }
 
+    /// Closes the About modal if open.
     pub fn close_about(&mut self, now: Instant) {
         if self.about_open {
             self.about_open = false;
@@ -147,6 +181,8 @@ impl Settings {
         }
     }
 
+    /// Closes the popover, resets transient AI key/status state, marks AI
+    /// settings as loading, and opens the AI configuration modal.
     pub fn open_ai_modal(&mut self, now: Instant) {
         self.close_panel(now);
         self.ai_modal_open = true;
@@ -157,6 +193,7 @@ impl Settings {
         self.ai_modal_anim.go_mut(true, now);
     }
 
+    /// Closes the AI configuration modal if open.
     pub fn close_ai_modal(&mut self, now: Instant) {
         if self.ai_modal_open {
             self.ai_modal_open = false;
@@ -164,6 +201,8 @@ impl Settings {
         }
     }
 
+    /// Applies fetched or saved `AiAdminSettings`, clears the raw API key
+    /// input buffer, and optionally shows a saved confirmation banner.
     pub fn apply_ai_settings(&mut self, loaded: AiAdminSettings, show_saved_banner: bool) {
         self.ai_loading = false;
         self.ai_saving = false;
@@ -183,12 +222,14 @@ impl Settings {
         }
     }
 
+    /// Records the result of an AI connectivity check and clears `ai_checking`.
     pub fn apply_ai_check(&mut self, check: AiConnectionCheck) {
         self.ai_checking = false;
         self.ai_status_ok = Some(check.connected);
         self.ai_status_text = localize_check_result(&check);
     }
 
+    /// Clears AI busy flags and displays a localized AI error banner.
     pub fn apply_ai_error(&mut self, raw: String) {
         self.ai_loading = false;
         self.ai_saving = false;
@@ -197,18 +238,22 @@ impl Settings {
         self.ai_status_text = localize_ai_error(&raw);
     }
 
+    /// Returns `true` if the settings/account popover is open or still fading out.
     pub fn panel_visible(&self, now: Instant) -> bool {
         self.panel_open || self.panel_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
+    /// Returns `true` if the About modal is open or still fading out.
     pub fn about_visible(&self, now: Instant) -> bool {
         self.about_open || self.about_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
+    /// Returns `true` if the AI configuration modal is open or still fading out.
     pub fn ai_modal_visible(&self, now: Instant) -> bool {
         self.ai_modal_open || self.ai_modal_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
+    /// Returns `true` while any popover, subview, or modal animation is active.
     pub fn animating(&self, now: Instant) -> bool {
         self.panel_anim.is_animating(now)
             || self.subview_anim.is_animating(now)
@@ -216,6 +261,10 @@ impl Settings {
             || self.ai_modal_anim.is_animating(now)
     }
 
+    /// Handles `Escape` by closing the topmost settings overlay (AI modal, About
+    /// modal, nested settings subview, or popover panel).
+    ///
+    /// Returns `true` if an overlay or subview state changed.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.ai_modal_open {
             self.close_ai_modal(now);
@@ -237,6 +286,7 @@ impl Settings {
     }
 }
 
+/// Returns the capitalized application binary name (defaulting to `"Corevia"`).
 pub fn app_display_name() -> String {
     let raw = env!("CARGO_BIN_NAME");
     let mut chars = raw.chars();
@@ -246,10 +296,12 @@ pub fn app_display_name() -> String {
     }
 }
 
+/// Formats the crate version prefixed with `'v'` (e.g. `"v1.0.0"`).
 pub fn app_version_display() -> String {
     format!("v{}", env!("CARGO_PKG_VERSION"))
 }
 
+/// Formats the `CARGO_PKG_AUTHORS` list as a comma-separated string or `"—"`.
 pub fn app_authors_display() -> String {
     let raw = env!("CARGO_PKG_AUTHORS").trim();
     if raw.is_empty() {
@@ -262,6 +314,7 @@ pub fn app_authors_display() -> String {
         .join(", ")
 }
 
+/// Returns the package license from `CARGO_PKG_LICENSE` or `"—"` when empty.
 pub fn app_license_display() -> String {
     let raw = env!("CARGO_PKG_LICENSE").trim();
     if raw.is_empty() {
@@ -271,10 +324,12 @@ pub fn app_license_display() -> String {
     }
 }
 
+/// Returns the compile-time `CARGO_PKG_DESCRIPTION` metadata string.
 pub fn app_description() -> &'static str {
     env!("CARGO_PKG_DESCRIPTION")
 }
 
+/// Maps `std::env::consts::OS` to a human-readable operating system label.
 fn os_label() -> &'static str {
     match std::env::consts::OS {
         "windows" => "Windows",
@@ -284,6 +339,7 @@ fn os_label() -> &'static str {
     }
 }
 
+/// Formats the host OS and CPU architecture (e.g. `"Windows (x86_64)"`).
 pub fn platform_display() -> String {
     format!("{} ({})", os_label(), std::env::consts::ARCH)
 }
@@ -302,6 +358,7 @@ enum MenuGlyphKind {
     About,
 }
 
+/// Canvas program rendering 24x24-scaled vector glyphs for settings and account menu rows.
 struct MenuGlyph {
     kind: MenuGlyphKind,
     color: Color,
@@ -475,6 +532,7 @@ impl canvas::Program<Message> for MenuGlyph {
     }
 }
 
+/// Renders a standalone vector gear icon with the given `color` and square `size`.
 pub fn gear_icon<'a>(color: Color, size: f32) -> Element<'a, Message> {
     Canvas::new(MenuGlyph {
         kind: MenuGlyphKind::Gear,
@@ -1015,6 +1073,7 @@ fn settings_card_body<'a>(
     .into()
 }
 
+/// Renders the standalone pre-login settings popover anchored beneath the top title bar.
 pub fn panel_view(
     s: &Settings,
     size: Size,
@@ -1042,6 +1101,8 @@ pub fn panel_view(
     )
 }
 
+/// Derives up to two uppercase avatar initials from `display_name`, falling back
+/// to `username` or `"?"` if both are empty.
 pub fn user_initials(display_name: &str, username: &str) -> String {
     let mut chars: Vec<char> = display_name
         .split_whitespace()
@@ -1164,6 +1225,8 @@ fn account_card_body<'a>(
     .into()
 }
 
+/// Renders the authenticated account popover, cross-fading smoothly between the
+/// account summary card and the nested settings card during `subview_anim`.
 pub fn account_panel_view<'a>(
     s: &'a Settings,
     session: &'a Session,
@@ -1256,6 +1319,8 @@ fn info_row(
     .into()
 }
 
+/// Renders the About dialog showing app version, live server version status,
+/// server URL, authors, license, and host platform.
 pub fn about_modal_view<'a>(
     s: &'a Settings,
     base_url: &str,
@@ -1450,6 +1515,8 @@ pub fn about_modal_view<'a>(
     )
 }
 
+/// Renders the administrator modal for configuring the OpenAI-compatible AI
+/// assistant endpoint, masked/new API key, model name, and connectivity test.
 pub fn ai_modal_view<'a>(
     s: &'a Settings,
     size: Size,

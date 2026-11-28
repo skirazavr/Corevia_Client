@@ -1,3 +1,12 @@
+//! Global `Ctrl+K` quick-search command palette and Client 360 timeline modal.
+//!
+//! Provides two mutually exclusive modal overlays:
+//! - Quick CRM search (`open_search`), showing pinned favorites and up to 6
+//!   recently visited items when the query is shorter than 2 characters, and
+//!   live backend search results once 2+ characters are entered.
+//! - Client 360 timeline (`open_timeline`), displaying deals, invoices, tasks,
+//!   and manager notes for a specific client with an inline note composer.
+
 use crate::components::animation::{any_animating, any_modal_visible, modal_anim};
 use crate::components::controls::{
     action_button, chip, divider, modal_dialog, row_item_button_style, ButtonKind,
@@ -17,27 +26,42 @@ use iced::widget::{button, column, container, row, space, text_input};
 use iced::{Animation, Element, Length, Size};
 use std::time::Instant;
 
+/// Widget ID used to programmatically focus the global search input on `Ctrl+K`.
 pub const SEARCH_INPUT_ID: &str = "global-search-input";
 
+/// State for the `Ctrl+K` command palette and the Client 360 timeline modal.
 pub struct CommandPalette {
+    /// Whether the quick-search palette is currently open.
     pub open: bool,
+    /// Current search query entered into the palette input.
     pub query: String,
+    /// Search hits returned by the backend for `query`.
     pub results: Vec<GlobalSearchResult>,
+    /// Whether a global search request is currently running.
     pub loading: bool,
+    /// User's pinned favorite CRM entities.
     pub pins: Vec<UserPinEntry>,
+    /// Up to 6 most recently selected search results (most recent first).
     pub recents: Vec<GlobalSearchResult>,
     anim: Animation<bool>,
 
+    /// Client ID whose 360 timeline modal is open (`None` when closed).
     pub timeline_client_id: Option<i64>,
+    /// Display name of the client shown in the timeline modal header.
     pub timeline_client_name: String,
+    /// Chronological timeline events (notes, deals, invoices, tasks) for the client.
     pub timeline_entries: Vec<ClientTimelineEntry>,
+    /// Whether the client timeline is currently loading.
     pub timeline_loading: bool,
+    /// Draft manager note text inside the timeline modal.
     pub note_input: String,
+    /// Whether a note submission request is in flight.
     pub note_saving: bool,
     timeline_anim: Animation<bool>,
 }
 
 impl CommandPalette {
+    /// Creates an empty `CommandPalette` with both modals closed.
     pub fn new() -> Self {
         Self {
             open: false,
@@ -57,16 +81,19 @@ impl CommandPalette {
         }
     }
 
+    /// Resets all palette and timeline state back to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Returns `true` if `(entity_type, entity_id)` is present in `Self::pins`.
     pub fn is_pinned(&self, entity_type: &str, entity_id: &str) -> bool {
         self.pins
             .iter()
             .any(|p| p.entity_type.eq_ignore_ascii_case(entity_type) && p.entity_id == entity_id)
     }
 
+    /// Deduplicates and prepends `item` to `Self::recents`, capping history at 6 entries.
     pub fn push_recent(&mut self, item: GlobalSearchResult) {
         self.recents
             .retain(|r| !(r.category == item.category && r.id == item.id));
@@ -74,6 +101,7 @@ impl CommandPalette {
         self.recents.truncate(6);
     }
 
+    /// Opens the quick-search palette and closes any open client timeline modal.
     pub fn open_search(&mut self, now: Instant) {
         self.timeline_client_id = None;
         self.timeline_anim.go_mut(false, now);
@@ -81,11 +109,13 @@ impl CommandPalette {
         self.anim.go_mut(true, now);
     }
 
+    /// Begins closing the quick-search palette.
     pub fn close_search(&mut self, now: Instant) {
         self.open = false;
         self.anim.go_mut(false, now);
     }
 
+    /// Opens the Client 360 timeline modal for `client_id` and dismisses the search palette.
     pub fn open_timeline(&mut self, client_id: i64, client_name: String, now: Instant) {
         self.open = false;
         self.anim.go_mut(false, now);
@@ -97,11 +127,13 @@ impl CommandPalette {
         self.timeline_anim.go_mut(true, now);
     }
 
+    /// Begins closing the Client 360 timeline modal.
     pub fn close_timeline(&mut self, now: Instant) {
         self.timeline_client_id = None;
         self.timeline_anim.go_mut(false, now);
     }
 
+    /// Returns `true` if either the search palette or timeline modal is open or animating out.
     pub fn modal_visible(&self, now: Instant) -> bool {
         any_modal_visible(
             &[
@@ -112,6 +144,7 @@ impl CommandPalette {
         )
     }
 
+    /// Dismisses the active palette or timeline modal on `Escape`, returning `true` if handled.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.open {
             self.close_search(now);
@@ -124,11 +157,14 @@ impl CommandPalette {
         false
     }
 
+    /// Returns `true` while either modal animation is in progress.
     pub fn animating(&self, now: Instant) -> bool {
         any_animating(&[&self.anim, &self.timeline_anim], now)
     }
 }
 
+/// Renders either the `Ctrl+K` quick-search modal or the Client 360 timeline modal
+/// when active or animating out, returning an empty spacer otherwise.
 pub fn modal_view<'a>(
     p: &'a CommandPalette,
     size: Size,

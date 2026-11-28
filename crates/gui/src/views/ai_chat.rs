@@ -1,3 +1,12 @@
+//! AI CRM assistant chat view (`Page::Assistant`), session history modal,
+//! and admin conversation oversight modal.
+//!
+//! Supports streaming deltas (`AiChat::append_stream_chunk`), full reply
+//! finalization (`AiChat::apply_reply`), one-click prompt retries, collapsible
+//! markdown sections (`<details>`), clickable CRM entity deep-links, tool
+//! execution audit badges for admins, and an oversight modal for reviewing
+//! employee AI conversations and risk flags.
+
 use crate::components::animation::{
     any_animating, any_modal_visible, content_anim, modal_anim, restart_content_anim,
 };
@@ -32,35 +41,60 @@ const QUICK_PROMPTS: &[(&str, &str)] = &[
     ("ai_chat.debtors", "ai_chat.show_list_of_overdue_debtors"),
 ];
 
+/// State for the AI assistant view, active conversation stream, session history
+/// modal, and admin AI oversight modal.
 pub struct AiChat {
+    /// Backend AI configuration status, active model, role, and permitted actions.
     pub status: AiStatus,
+    /// Whether the initial AI status query has completed.
     pub status_loaded: bool,
+    /// Whether a prompt or retry request is currently executing.
     pub busy: bool,
+    /// Whether incremental SSE chunks are currently appending to the last message.
     pub streaming: bool,
+    /// Current text inside the prompt composer input.
     pub input: String,
+    /// Ordered messages in the active conversation.
     pub messages: Vec<AiMessage>,
+    /// Saved conversation summaries shown in the history modal.
     pub sessions: Vec<AiChatSessionSummary>,
+    /// Whether the saved-sessions list is loading.
     pub sessions_loading: bool,
+    /// Localized error string from loading or deleting chat sessions.
     pub sessions_error: String,
+    /// Server UUID of the active conversation (`None` for an unsaved new chat).
     pub active_session_id: Option<String>,
+    /// Prompt currently in flight, retained for retry if the request fails.
     pub pending_prompt: Option<String>,
+    /// Last failed prompt eligible for one-click retry on the trailing error bubble.
     pub last_failed_prompt: Option<String>,
+    /// Keys of expanded markdown `<details>` sections across rendered messages.
     pub expanded_sections: HashSet<String>,
+    /// Whether the chat-history modal is open.
     pub history_open: bool,
     history_anim: Animation<bool>,
+    /// Whether the admin AI oversight modal is open.
     pub oversight_open: bool,
     oversight_anim: Animation<bool>,
+    /// Admin oversight session summaries matching the current filter.
     pub oversight_sessions: Vec<AiAdminSessionSummary>,
+    /// Whether the oversight session list is loading.
     pub oversight_loading: bool,
+    /// Localized error message for the admin oversight modal.
     pub oversight_error: String,
+    /// When `true`, oversight shows only conversations flagged for risk.
     pub oversight_flagged_only: bool,
+    /// Admin oversight search filter (username, UUID, topic, or risk).
     pub oversight_search: String,
+    /// Detailed transcript currently selected inside the oversight modal.
     pub oversight_selected: Option<AiAdminSessionDetail>,
+    /// Whether the selected oversight session transcript is loading.
     pub oversight_detail_loading: bool,
     content_anim: Animation<bool>,
 }
 
 impl AiChat {
+    /// Creates an empty `AiChat` state with no active session and closed modals.
     pub fn new() -> Self {
         Self {
             status: AiStatus::default(),
@@ -91,16 +125,19 @@ impl AiChat {
         }
     }
 
+    /// Toggles the expansion state of a markdown collapsible section by `key`.
     pub fn toggle_section(&mut self, key: String) {
         if !self.expanded_sections.remove(&key) {
             self.expanded_sections.insert(key);
         }
     }
 
+    /// Resets all AI chat, session, and oversight state back to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Opens the chat history modal and ensures the oversight modal is closed.
     pub fn open_history(&mut self, now: Instant) {
         self.oversight_open = false;
         self.oversight_anim.go_mut(false, now);
@@ -108,11 +145,13 @@ impl AiChat {
         self.history_anim.go_mut(true, now);
     }
 
+    /// Begins closing the chat history modal.
     pub fn close_history(&mut self, now: Instant) {
         self.history_open = false;
         self.history_anim.go_mut(false, now);
     }
 
+    /// Opens the admin AI oversight modal and ensures the history modal is closed.
     pub fn open_oversight(&mut self, now: Instant) {
         self.history_open = false;
         self.history_anim.go_mut(false, now);
@@ -120,6 +159,7 @@ impl AiChat {
         self.oversight_anim.go_mut(true, now);
     }
 
+    /// Closes the admin oversight modal and clears any selected session transcript.
     pub fn close_oversight(&mut self, now: Instant) {
         self.oversight_open = false;
         self.oversight_anim.go_mut(false, now);
@@ -127,6 +167,7 @@ impl AiChat {
         self.oversight_detail_loading = false;
     }
 
+    /// Returns `true` if either the history or oversight modal is visible or animating out.
     pub fn modal_visible(&self, now: Instant) -> bool {
         any_modal_visible(
             &[
@@ -137,6 +178,8 @@ impl AiChat {
         )
     }
 
+    /// Handles `Escape` by backing out of an oversight transcript, closing the
+    /// oversight modal, or closing the history modal.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.oversight_open {
             if self.oversight_selected.is_some() {
@@ -153,6 +196,7 @@ impl AiChat {
         false
     }
 
+    /// Clears the active conversation and restarts the body fade-in animation.
     pub fn start_new_chat(&mut self, now: Instant) {
         self.active_session_id = None;
         self.messages.clear();
@@ -162,27 +206,32 @@ impl AiChat {
         restart_content_anim(&mut self.content_anim, 260, now);
     }
 
+    /// Applies a loaded `AiStatus` payload and marks status as initialized.
     pub fn apply_status(&mut self, status: AiStatus) {
         self.status = status;
         self.status_loaded = true;
     }
 
+    /// Marks AI status as loaded but unconfigured after a status request failure.
     pub fn apply_status_error(&mut self) {
         self.status_loaded = true;
         self.status.configured = false;
     }
 
+    /// Stores the fetched session list and clears loading/error state.
     pub fn apply_sessions(&mut self, sessions: Vec<AiChatSessionSummary>) {
         self.sessions = sessions;
         self.sessions_loading = false;
         self.sessions_error.clear();
     }
 
+    /// Records a localized session-list error and clears the loading indicator.
     pub fn apply_sessions_error(&mut self, raw_error: String) {
         self.sessions_loading = false;
         self.sessions_error = localize_ai_error(&raw_error);
     }
 
+    /// Loads a selected session transcript into the active conversation view.
     pub fn apply_session_detail(&mut self, detail: AiChatSessionDetail, now: Instant) {
         self.active_session_id = Some(detail.id);
         self.messages = detail.messages;
@@ -193,6 +242,7 @@ impl AiChat {
         restart_content_anim(&mut self.content_anim, 260, now);
     }
 
+    /// Removes a deleted session by `id` and resets the active chat if it was open.
     pub fn remove_session(&mut self, id: &str, now: Instant) {
         self.sessions.retain(|s| s.id != id);
         if self.active_session_id.as_deref() == Some(id) {
@@ -200,6 +250,7 @@ impl AiChat {
         }
     }
 
+    /// Appends a user prompt message, records it as pending, and sets `busy = true`.
     pub fn push_user_message(&mut self, content: String) {
         self.pending_prompt = Some(content.clone());
         self.last_failed_prompt = None;
@@ -214,6 +265,7 @@ impl AiChat {
         self.busy = true;
     }
 
+    /// Pops the trailing error bubble and returns `Self::last_failed_prompt` for retry.
     pub fn prepare_retry(&mut self) -> Option<String> {
         let prompt = self.last_failed_prompt.take()?;
         if self.messages.last().is_some_and(|m| m.is_error) {
@@ -224,6 +276,8 @@ impl AiChat {
         Some(prompt)
     }
 
+    /// Finalizes a completed assistant turn, registering any newly created session
+    /// summary and replacing an in-progress streamed message if present.
     pub fn apply_reply(&mut self, reply: AiChatReply) {
         self.busy = false;
         self.streaming = false;
@@ -268,6 +322,8 @@ impl AiChat {
         }
     }
 
+    /// Appends a streamed text delta to the active assistant bubble, creating one
+    /// when the first non-empty chunk arrives.
     pub fn append_stream_chunk(&mut self, delta: &str) {
         if delta.is_empty() {
             return;
@@ -290,6 +346,8 @@ impl AiChat {
         }
     }
 
+    /// Discards any partial streamed assistant bubble, preserves the pending prompt
+    /// for retry, and appends a localized error message bubble.
     pub fn apply_chat_error(&mut self, raw_error: String) {
         self.busy = false;
         if self.streaming {
@@ -313,6 +371,7 @@ impl AiChat {
         });
     }
 
+    /// Returns the last 16 non-error `(role, content)` pairs as context for a new prompt.
     pub fn history_for_api(&self) -> Vec<(String, String)> {
         let len = self.messages.len();
         let skip = len.saturating_sub(16);
@@ -323,6 +382,8 @@ impl AiChat {
             .collect()
     }
 
+    /// Returns up to 16 prior non-error `(role, content)` pairs excluding the failed
+    /// user prompt itself, suitable for retrying the last turn.
     pub fn history_for_retry(&self) -> Vec<(String, String)> {
         let non_error: Vec<(String, String)> = self
             .messages
@@ -335,6 +396,7 @@ impl AiChat {
         non_error[skip..trimmed_len].to_vec()
     }
 
+    /// Returns `true` while content or modal animations are active.
     pub fn animating(&self, now: Instant) -> bool {
         any_animating(
             &[&self.content_anim, &self.history_anim, &self.oversight_anim],
@@ -343,6 +405,7 @@ impl AiChat {
     }
 }
 
+/// Formats an ISO-8601 session timestamp (`YYYY-MM-DDTHH:MM...`) as `DD.MM.YYYY · HH:MM`.
 fn format_session_date(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.len() >= 16 {
@@ -356,6 +419,8 @@ fn format_session_date(raw: &str) -> String {
     trimmed.to_string()
 }
 
+/// Renders a tool execution audit pill (`OK`, `DENIED`, or `ERROR`) attached to
+/// an assistant response for users with `can_configure` privileges.
 fn tool_badge<'a>(exec: &'a AiToolExecution, alpha: f32) -> Element<'a, Message> {
     let (accent, prefix) = match exec.status.as_str() {
         "OK" => (rgb(0x8faf9a), "✓"),
@@ -410,6 +475,7 @@ fn tool_badge<'a>(exec: &'a AiToolExecution, alpha: f32) -> Element<'a, Message>
         .into()
 }
 
+/// Estimates a responsive bubble width from the longest markdown line after stripping markers.
 fn estimate_text_width(text_str: &str, min_w: f32, max_w: f32) -> f32 {
     let max_chars = text_str
         .lines()
@@ -425,6 +491,8 @@ fn estimate_text_width(text_str: &str, min_w: f32, max_w: f32) -> f32 {
     ((max_chars as f32) * 6.0 + 36.0).clamp(min_w, max_w)
 }
 
+/// Renders a user or assistant message bubble with markdown content, optional
+/// retry button on errors, and admin tool-execution audit badges.
 fn message_bubble<'a>(
     msg: &'a AiMessage,
     msg_idx: usize,
@@ -585,6 +653,7 @@ fn message_bubble<'a>(
     }
 }
 
+/// Renders a suggested starter prompt chip shown on the empty-chat welcome card.
 fn quick_prompt_btn<'a>(title: &'a str, prompt: &'a str, alpha: f32) -> Element<'a, Message> {
     button(
         text(title)
@@ -624,6 +693,7 @@ fn quick_prompt_btn<'a>(title: &'a str, prompt: &'a str, alpha: f32) -> Element<
     .into()
 }
 
+/// Renders a saved session row inside the chat history modal with selection and delete actions.
 fn history_modal_item<'a>(
     session: &'a AiChatSessionSummary,
     active: bool,
@@ -683,6 +753,7 @@ fn history_modal_item<'a>(
         .into()
 }
 
+/// Maps an AI oversight risk level (`HIGH`, `MEDIUM`, `LOW`) to its badge color.
 fn risk_color(level: &str) -> Color {
     match level {
         "HIGH" => rgb(0xe18b79),
@@ -692,10 +763,13 @@ fn risk_color(level: &str) -> Color {
     }
 }
 
+/// Returns the first 8 characters of a session UUID for compact display.
 fn short_uuid(id: &str) -> &str {
     id.get(..8).unwrap_or(id)
 }
 
+/// Renders the admin AI conversation oversight modal, switching between the
+/// searchable/flagged session list and a selected session's full transcript.
 fn oversight_modal_view<'a>(
     a: &'a AiChat,
     size: Size,
@@ -1017,6 +1091,7 @@ fn oversight_modal_view<'a>(
     )
 }
 
+/// Renders either the admin AI oversight modal or the user's chat history modal.
 pub fn modal_view<'a>(
     a: &'a AiChat,
     size: Size,
@@ -1124,6 +1199,8 @@ pub fn modal_view<'a>(
     )
 }
 
+/// Renders the AI assistant page with role/configuration header actions, welcome
+/// quick prompts, scrollable markdown message feed, and prompt composer.
 pub fn view<'a>(
     a: &'a AiChat,
     wx: f32,

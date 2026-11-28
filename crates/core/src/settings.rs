@@ -1,31 +1,54 @@
+//! Persistent local client configuration (`settings.json`) and data directory resolution.
+//!
+//! This module manages `AppSettings` (theme, backend server URL, notification
+//! sound preference, and UI language) for Corevia Client. It supports both
+//! portable execution (reading/writing `settings.json` alongside the executable
+//! or macOS `.app` bundle) and standard OS user-config fallback directories.
+//!
+//! # Invariants
+//! - Passwords and session tokens are never stored in `settings.json`;
+//!   remembered credentials live in `crate::credentials`.
+//! - Default language is `"en"`.
+//! - `AppSettings::resolved_server_url` honors runtime `COREVIA_API_URL`, then
+//!   compile-time `COREVIA_API_URL`, then `server_url`, then `http://localhost:8080`.
+
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// Returns the default UI theme mode (`"system"`).
 fn default_theme() -> String {
     "system".to_string()
 }
 
+/// Returns the default backend API base URL (`"http://localhost:8080"`).
 fn default_server_url() -> String {
     "http://localhost:8080".to_string()
 }
 
+/// Returns the default notification sound toggle (`true`).
 fn default_sound_enabled() -> bool {
     true
 }
 
+/// Returns the default UI language code (`"en"`).
 fn default_language() -> String {
     "en".to_string()
 }
 
+/// User preferences persisted to `settings.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
+    /// Selected theme mode (`"system"`, `"dark"`, or `"light"`).
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// Configured Corevia backend base URL.
     #[serde(default = "default_server_url")]
     pub server_url: String,
+    /// Whether desktop notification chimes are enabled.
     #[serde(default = "default_sound_enabled")]
     pub sound_enabled: bool,
+    /// Selected UI language code (`"en"`, `"ru"`, or `"be"`).
     #[serde(default = "default_language")]
     pub language: String,
 }
@@ -41,6 +64,7 @@ impl Default for AppSettings {
     }
 }
 
+/// Resolves the portable `settings.json` path next to the executable (or beside `.app` on macOS).
 fn portable_settings_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let exe_dir = exe.parent()?;
@@ -60,6 +84,7 @@ fn portable_settings_path() -> Option<PathBuf> {
     Some(exe_dir.join("settings.json"))
 }
 
+/// Resolves the OS-standard per-user configuration path for `settings.json`.
 fn fallback_settings_path() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -86,6 +111,7 @@ fn fallback_settings_path() -> Option<PathBuf> {
     }
 }
 
+/// Creates parent directories if needed and writes `settings` as pretty-printed JSON with a trailing newline.
 fn write_pretty(path: &PathBuf, settings: &AppSettings) -> bool {
     if let Some(parent) = path.parent()
         && std::fs::create_dir_all(parent).is_err()
@@ -99,6 +125,12 @@ fn write_pretty(path: &PathBuf, settings: &AppSettings) -> bool {
     std::fs::write(path, json).is_ok()
 }
 
+/// Returns the writable application data directory used for logs, crash dumps, and `settings.json`.
+///
+/// Probes the portable executable directory first by attempting to create and
+/// remove a temporary `.corevia_write_probe` file; if that directory is
+/// read-only (such as `Program Files` or `/usr/bin`), falls back to the OS
+/// per-user application support/config directory.
 pub fn app_data_dir() -> Option<PathBuf> {
     if let Some(primary) = portable_settings_path()
         && let Some(dir) = primary.parent()
@@ -113,6 +145,7 @@ pub fn app_data_dir() -> Option<PathBuf> {
 }
 
 impl AppSettings {
+    /// Loads settings from the portable path or OS fallback path, creating defaults on first run.
     pub fn load_or_create() -> Self {
         if let Some(primary) = portable_settings_path()
             && let Ok(content) = std::fs::read_to_string(&primary)
@@ -133,6 +166,7 @@ impl AppSettings {
         defaults
     }
 
+    /// Persists the current settings to the portable path, falling back to the OS user config directory.
     pub fn save(&self) {
         if let Some(primary) = portable_settings_path()
             && write_pretty(&primary, self)
@@ -144,6 +178,13 @@ impl AppSettings {
         }
     }
 
+    /// Resolves the effective backend API URL according to environment, build-time, and stored settings.
+    ///
+    /// Precedence order:
+    /// 1. Runtime `COREVIA_API_URL` environment variable (when non-blank).
+    /// 2. Compile-time `COREVIA_API_URL` environment variable (when non-blank).
+    /// 3. Non-blank `self.server_url`.
+    /// 4. Default `http://localhost:8080`.
     pub fn resolved_server_url(&self) -> String {
         if let Ok(env_url) = std::env::var("COREVIA_API_URL")
             && !env_url.trim().is_empty()

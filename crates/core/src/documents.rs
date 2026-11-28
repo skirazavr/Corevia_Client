@@ -1,31 +1,60 @@
+//! Document archive domain model, GraphQL payload parser, and search/category filtering.
+//!
+//! Normalizes both client agreements (`AGREEMENT`) and order/invoice PDFs (`ORDER`) returned by the
+//! backend `documents` GraphQL query into display-ready `DocumentEntry` values with localized
+//! fallbacks, relation labels, and creation/update timestamps.
+
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
 use serde_json::Value;
 
+/// Category filter applied to the documents archive view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocumentFilter {
+    /// Show all document categories.
     All,
+    /// Show only client contracts (`category == "AGREEMENT"`).
     Agreement,
+    /// Show only deal/invoice documents (`category == "ORDER"`).
     Order,
 }
 
+/// Normalized document record ready for display and download in the documents view.
 #[derive(Debug, Clone)]
 pub struct DocumentEntry {
+    /// Composite key (`"{category}:{id}"`) uniquely identifying the document across categories.
     pub key: String,
+    /// Document category (`"AGREEMENT"` or `"ORDER"`).
     pub category: String,
+    /// Raw document type code (e.g. `"PROFORMA_INVOICE"`, `"FAKTURA"`, `"AGREEMENT"`).
     pub doc_type: String,
+    /// Localized human-readable document type label.
     pub type_label: String,
+    /// Display name of the document (falls back to `type_label` when absent).
     pub name: String,
+    /// Original server filename, or empty if unspecified.
     pub raw_file_name: String,
+    /// Display filename with localized placeholder when `raw_file_name` is empty.
     pub file_name_display: String,
+    /// Associated client name or localized `"no client specified"` fallback.
     pub client_name: String,
+    /// Associated seller company name or localized `"seller not specified"` fallback.
     pub company_name: String,
+    /// Associated deal/order number, or `"—"` when not linked to a deal.
     pub order_number: String,
+    /// Localized relation summary (e.g. client contract vs. specific deal).
     pub relation: String,
+    /// Localized label indicating whether `date_text` represents creation or last update.
     pub date_label: &'static str,
+    /// Formatted `DD.MM.YYYY` date string, or `"—"` if no valid timestamp was provided.
     pub date_text: String,
+    /// Relative or absolute download URL returned by the backend.
     pub url: String,
 }
 
+/// Maps a backend document type code to a localized display string.
+///
+/// Known codes (`"PROFORMA_INVOICE"`, `"FAKTURA"`, `"AGREEMENT"`) resolve via `i18n`; non-empty
+/// unknown codes are returned verbatim, and empty strings fall back to `"documents.document"`.
 pub fn format_document_type(doc_type: &str) -> String {
     match doc_type {
         "PROFORMA_INVOICE" => crate::i18n::t("documents.proforma_invoice").to_string(),
@@ -38,6 +67,7 @@ pub fn format_document_type(doc_type: &str) -> String {
 
 use crate::json_util::json_text;
 
+/// Parses an RFC 3339 or naive ISO-8601 timestamp string into local `DateTime<Local>`.
 fn parse_timestamp(value: &str) -> Option<DateTime<Local>> {
     if value.is_empty() {
         return None;
@@ -53,11 +83,17 @@ fn parse_timestamp(value: &str) -> Option<DateTime<Local>> {
         .and_then(|naive| Local.from_local_datetime(&naive).single())
 }
 
+/// Formats an optional local timestamp as `DD.MM.YYYY`, returning `"—"` when `None`.
 fn format_date(dt: Option<DateTime<Local>>) -> String {
     dt.map(|d| d.format("%d.%m.%Y").to_string())
         .unwrap_or_else(|| "—".to_string())
 }
 
+/// Parses the GraphQL `documents` payload into a list of `DocumentEntry` records.
+///
+/// Returns an error with a localized message if `data["documents"]` is missing or not an array.
+/// Compares `createdAt` and `updatedAt` millisecond timestamps to choose between `"created"` and
+/// `"updated"` labels.
 pub fn parse_documents(data: &Value) -> Result<Vec<DocumentEntry>, String> {
     let list = data
         .get("documents")
@@ -149,17 +185,25 @@ pub fn parse_documents(data: &Value) -> Result<Vec<DocumentEntry>, String> {
     Ok(out)
 }
 
+/// Target field selector for searching documents in the UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocumentSearchField {
+    /// Search across all searchable document attributes.
     All,
+    /// Match against document name or localized type label.
     Name,
+    /// Match against the displayed file name.
     File,
+    /// Match against the client name.
     Client,
+    /// Match against the seller company name.
     Company,
+    /// Match against the order number or relation text.
     Order,
 }
 
 impl DocumentSearchField {
+    /// All search field options in UI selector order.
     pub const ALL: [Self; 6] = [
         Self::All,
         Self::Name,
@@ -169,6 +213,7 @@ impl DocumentSearchField {
         Self::Order,
     ];
 
+    /// Returns the full localized label for dropdowns.
     pub fn label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.search_by_all_fields"),
@@ -180,6 +225,7 @@ impl DocumentSearchField {
         }
     }
 
+    /// Returns the compact localized label for narrow selector pills.
     pub fn short_label(self) -> &'static str {
         match self {
             Self::All => crate::i18n::t("common.all_fields"),
@@ -192,6 +238,10 @@ impl DocumentSearchField {
     }
 }
 
+/// Returns `true` if `doc` satisfies the category `filter` and matches the lowercase `query`.
+///
+/// Callers must pass `query` already lowercased. An empty `query` matches every document that
+/// passes `filter`.
 pub fn document_matches(
     doc: &DocumentEntry,
     filter: DocumentFilter,

@@ -1,3 +1,12 @@
+//! Notification popover panel and floating auto-dismiss toast stack.
+//!
+//! Coordinates two complementary overlays:
+//! - `toasts_view`: Up to `MAX_TOASTS` (4) stacked bottom-right toast banners
+//!   with hover-pausing countdown progress bars and click-through deep-links.
+//! - `panel_view`: An anchored bell popover displaying persistent server
+//!   notifications (`NotificationEntry`), animated row reveal/collapse via the
+//!   custom `RevealRow` widget, and multi-tab WebSocket sync (`Notifications::apply_sync`).
+
 use crate::components::controls::{chip, divider, popover_overlay};
 use crate::components::title_bar;
 use crate::theme::{faded, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
@@ -25,6 +34,7 @@ use std::time::{Duration, Instant};
 const MAX_TOASTS: usize = 4;
 const REALTIME_TOAST_MS: u64 = 10_000;
 
+/// Visual severity and icon tone for toast banners and notification rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastTone {
     Success,
@@ -44,6 +54,7 @@ impl From<NoticeKind> for ToastTone {
 }
 
 impl ToastTone {
+    /// Returns the theme accent color associated with this tone.
     fn accent(self) -> Color {
         match self {
             ToastTone::Success => rgb(0x8faf9a),
@@ -53,6 +64,7 @@ impl ToastTone {
         }
     }
 
+    /// Returns the fallback i18n title key when no explicit title was supplied.
     fn default_title(self) -> &'static str {
         match self {
             ToastTone::Success => "common.ready",
@@ -63,35 +75,53 @@ impl ToastTone {
     }
 }
 
+/// Active floating toast banner with countdown state and hover pause support.
 pub struct ToastItem {
+    /// Locally unique monotonic toast identifier.
     pub id: u64,
+    /// Optional server notification ID so opening the toast marks it read.
     pub notification_id: Option<String>,
+    /// Toast heading text (or i18n key).
     pub title: String,
+    /// Optional body text.
     pub message: String,
+    /// Optional navigation deep-link target triggered by the "Open" button.
     pub link: String,
+    /// Visual tone controlling accent color and glyph.
     pub tone: ToastTone,
+    /// Total auto-dismiss duration in milliseconds (`None` for sticky toasts).
     pub total_ms: Option<u64>,
+    /// Remaining auto-dismiss duration in milliseconds.
     pub remaining_ms: u64,
+    /// Timestamp of the last countdown tick or hover transition.
     pub last_tick: Instant,
+    /// Whether the pointer is currently hovering over the toast (pauses countdown).
     pub hovered: bool,
+    /// Whether the toast is currently playing its exit animation.
     pub closing: bool,
     anim: Animation<bool>,
 }
 
+/// State for the persistent notification panel and transient toast stack.
 pub struct Notifications {
+    /// Active (non-dismissed) persistent notification entries.
     pub items: Vec<NotificationEntry>,
+    /// Count of unread items excluding rows currently animating out.
     pub unread_count: usize,
+    /// Whether the notification popover panel is open.
     pub panel_open: bool,
     panel_anim: Animation<bool>,
     item_anims: HashMap<String, Animation<bool>>,
     dismissing_ids: HashSet<String>,
     empty_anim: Animation<bool>,
     has_loaded: bool,
+    /// Currently visible or exiting floating toast banners.
     pub toasts: Vec<ToastItem>,
     next_toast_id: u64,
 }
 
 impl Notifications {
+    /// Creates an empty `Notifications` state with the popover panel closed.
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
@@ -111,6 +141,8 @@ impl Notifications {
         }
     }
 
+    /// Applies a cross-session WebSocket notification sync event (`READ`,
+    /// `READ_ALL`, `DISMISS`, or `DISMISS_ALL`) and updates unread counts.
     pub fn apply_sync(
         &mut self,
         sync: &corevia_core::notifications::NotificationSyncEvent,
@@ -151,6 +183,7 @@ impl Notifications {
         }
     }
 
+    /// Clears persistent notification items and resets the popover state on logout.
     pub fn clear(&mut self) {
         self.items.clear();
         self.unread_count = 0;
@@ -166,12 +199,14 @@ impl Notifications {
         self.has_loaded = false;
     }
 
+    /// Returns `true` if at least one notification is not currently dismissing.
     pub fn has_active_items(&self) -> bool {
         self.items
             .iter()
             .any(|n| !self.dismissing_ids.contains(&n.id))
     }
 
+    /// Updates `empty_anim` to reflect whether any active notifications remain.
     fn sync_empty_anim(&mut self, now: Instant, animate: bool) {
         let is_empty = !self.has_active_items();
         if animate {
@@ -183,6 +218,8 @@ impl Notifications {
         }
     }
 
+    /// Merges a freshly fetched notification list while preserving in-flight
+    /// dismiss animations when the panel is open and animating newly arrived rows.
     pub fn apply_loaded(&mut self, list: Vec<NotificationEntry>, now: Instant) {
         let prev_ids: HashSet<String> = self.items.iter().map(|n| n.id.clone()).collect();
         let panel_vis = self.panel_visible(now);
@@ -225,6 +262,7 @@ impl Notifications {
         self.sync_empty_anim(now, animate_changes);
     }
 
+    /// Recomputes `Self::unread_count` excluding rows currently dismissing.
     pub fn recount_unread(&mut self) {
         self.unread_count = self
             .items
@@ -233,6 +271,9 @@ impl Notifications {
             .count();
     }
 
+    /// Inserts or updates a real-time WebSocket notification at the top of the list.
+    ///
+    /// Returns `false` if `entry.dismissed` is `true` and the entry was ignored.
     pub fn upsert_realtime(&mut self, entry: NotificationEntry, now: Instant) -> bool {
         if entry.dismissed {
             return false;
@@ -256,6 +297,7 @@ impl Notifications {
         true
     }
 
+    /// Optimistically marks a single notification `id` as read locally.
     pub fn mark_read_local(&mut self, id: &str) {
         if let Some(item) = self.items.iter_mut().find(|n| n.id == id) {
             item.read = true;
@@ -263,6 +305,7 @@ impl Notifications {
         self.recount_unread();
     }
 
+    /// Optimistically marks all loaded notifications as read locally.
     pub fn mark_all_read_local(&mut self) {
         for item in &mut self.items {
             item.read = true;
@@ -270,6 +313,7 @@ impl Notifications {
         self.unread_count = 0;
     }
 
+    /// Starts a collapse animation if the panel is visible, or immediately removes `id`.
     pub fn dismiss_local(&mut self, id: &str, now: Instant) {
         if !self.items.iter().any(|n| n.id == id) {
             return;
@@ -294,6 +338,7 @@ impl Notifications {
         }
     }
 
+    /// Dismisses all active notifications, animating them out if the panel is open.
     pub fn dismiss_all_local(&mut self, now: Instant) {
         if self.panel_visible(now) && !self.items.is_empty() {
             for item in &self.items {
@@ -320,11 +365,13 @@ impl Notifications {
         }
     }
 
+    /// Toggles the notification popover panel open or closed.
     pub fn toggle_panel(&mut self, now: Instant) {
         self.panel_open = !self.panel_open;
         self.panel_anim.go_mut(self.panel_open, now);
     }
 
+    /// Closes the notification popover panel if it is currently open.
     pub fn close_panel(&mut self, now: Instant) {
         if self.panel_open {
             self.panel_open = false;
@@ -332,6 +379,8 @@ impl Notifications {
         }
     }
 
+    /// Enqueues a new toast banner and closes the oldest active toasts when
+    /// exceeding `MAX_TOASTS` (4).
     #[allow(clippy::too_many_arguments)]
     pub fn push_toast(
         &mut self,
@@ -390,6 +439,7 @@ impl Notifications {
         }
     }
 
+    /// Pushes a 10-second floating toast derived from a real-time WebSocket `NotificationEntry`.
     pub fn push_realtime_toast(&mut self, entry: &NotificationEntry, now: Instant) {
         let tone = match entry.kind.as_str() {
             "PAYMENT_OVERDUE" | "PAYMENT_OVERDUE_ESCALATION" => ToastTone::Error,
@@ -407,6 +457,7 @@ impl Notifications {
         );
     }
 
+    /// Starts the exit animation for a single toast by `toast_id`.
     pub fn dismiss_toast(&mut self, toast_id: u64, now: Instant) {
         if let Some(toast) = self.toasts.iter_mut().find(|t| t.id == toast_id)
             && !toast.closing {
@@ -415,6 +466,7 @@ impl Notifications {
             }
     }
 
+    /// Starts the exit animation for every currently open toast.
     pub fn dismiss_all_toasts(&mut self, now: Instant) {
         for toast in &mut self.toasts {
             if !toast.closing {
@@ -424,6 +476,7 @@ impl Notifications {
         }
     }
 
+    /// Updates hover state for `toast_id`, freezing or resuming its auto-dismiss countdown.
     pub fn set_toast_hover(&mut self, toast_id: u64, hovered: bool, now: Instant) {
         if let Some(toast) = self.toasts.iter_mut().find(|t| t.id == toast_id) {
             if hovered && !toast.hovered && toast.total_ms.is_some() && !toast.closing {
@@ -435,6 +488,7 @@ impl Notifications {
         }
     }
 
+    /// Advances toast auto-dismiss timers and prunes finished toast and row-dismiss animations.
     pub fn tick(&mut self, now: Instant) {
         for toast in &mut self.toasts {
             if !toast.closing && !toast.hovered
@@ -476,14 +530,17 @@ impl Notifications {
             .retain(|id, a| self.dismissing_ids.contains(id) || a.is_animating(now));
     }
 
+    /// Returns `true` if the notification popover panel is open or still fading out.
     pub fn panel_visible(&self, now: Instant) -> bool {
         self.panel_open || self.panel_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
+    /// Returns `true` if there is at least one toast currently in `Self::toasts`.
     pub fn has_toasts(&self) -> bool {
         !self.toasts.is_empty()
     }
 
+    /// Returns `true` while the panel, row transitions, or active toast timers need animation ticks.
     pub fn animating(&self, now: Instant) -> bool {
         self.panel_anim.is_animating(now)
             || self.empty_anim.is_animating(now)
@@ -494,6 +551,7 @@ impl Notifications {
             })
     }
 
+    /// Closes the notification popover panel on `Escape`, returning `true` if it was open.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
         if self.panel_open {
             self.close_panel(now);
@@ -503,6 +561,8 @@ impl Notifications {
     }
 }
 
+/// Canvas program drawing crisp vector glyphs for each `ToastTone` (checkmark,
+/// exclamation, cross, or notification bell).
 struct ToneGlyph {
     tone: ToastTone,
     color: Color,
@@ -582,6 +642,7 @@ impl canvas::Program<Message> for ToneGlyph {
     }
 }
 
+/// Wraps `ToneGlyph` in a tinted circular badge matching `tone`.
 fn tone_badge<'a>(tone: ToastTone, alpha: f32) -> Element<'a, Message> {
     let accent = tone.accent();
     container(
@@ -608,6 +669,7 @@ fn tone_badge<'a>(tone: ToastTone, alpha: f32) -> Element<'a, Message> {
     .into()
 }
 
+/// Renders the vector notification bell glyph used in the shell header button.
 pub fn bell_icon<'a>(color: Color, size: f32) -> Element<'a, Message> {
     Canvas::new(ToneGlyph {
         tone: ToastTone::Info,
@@ -618,6 +680,8 @@ pub fn bell_icon<'a>(color: Color, size: f32) -> Element<'a, Message> {
     .into()
 }
 
+/// Renders an individual floating toast card with slide-in animation, hover pause,
+/// optional "Open" deep-link action, and countdown progress bar.
 fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
     let progress = toast.anim.interpolate(0.0, 1.0, now);
     if progress <= 0.001 {
@@ -820,6 +884,7 @@ fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
     .into()
 }
 
+/// Renders the bottom-right stack of active floating toast notifications.
 pub fn toasts_view<'a>(n: &'a Notifications, size: Size, now: Instant) -> Element<'a, Message> {
     if n.toasts.is_empty() {
         return space().into();
@@ -849,6 +914,7 @@ pub fn toasts_view<'a>(n: &'a Notifications, size: Size, now: Instant) -> Elemen
     .into()
 }
 
+/// Maps a backend notification kind string to its `ToastTone`.
 fn category_tone(kind: &str) -> ToastTone {
     match kind {
         "PAYMENT_OVERDUE" | "PAYMENT_OVERDUE_ESCALATION" => ToastTone::Error,
@@ -858,6 +924,8 @@ fn category_tone(kind: &str) -> ToastTone {
     }
 }
 
+/// Custom Iced widget that smoothly clips and slides a row vertically during
+/// notification insert/dismiss animations based on `progress` in `[0.0, 1.0]`.
 struct RevealRow<'a, M> {
     child: Element<'a, M>,
     progress: f32,
@@ -1036,6 +1104,8 @@ impl<'a, M: 'a> From<RevealRow<'a, M>> for Element<'a, M> {
     }
 }
 
+/// Renders a single persistent notification row inside the popover panel with
+/// unread indicator dot, tone badge, open trigger, and dismiss button.
 fn notification_row<'a>(
     item: &'a NotificationEntry,
     alpha: f32,
@@ -1200,6 +1270,7 @@ fn notification_row<'a>(
     .into()
 }
 
+/// Renders a compact header action link (`Mark all read` or `Clear all`) inside the panel.
 fn panel_action_link(
     caption: &str,
     disabled: bool,
@@ -1246,6 +1317,8 @@ fn panel_action_link(
     b.into()
 }
 
+/// Renders the anchored notification bell popover panel with unread count,
+/// bulk actions, animated notification rows, and empty-state transition.
 pub fn panel_view<'a>(
     n: &'a Notifications,
     size: Size,

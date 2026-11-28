@@ -1,3 +1,13 @@
+//! API keys and outgoing webhook subscriptions view (admin-only).
+//!
+//! Provides two management sections backed by `Webhooks`:
+//! - **API Keys** — create new `crv_*` integration keys, display any newly
+//!   created or one-time `revealed_secret` banner with a Copy button, and revoke
+//!   active keys.
+//! - **Webhook Subscriptions** — register outgoing HTTP target URLs with
+//!   comma-separated event filters (default `"LEAD_CREATED,ORDER_CREATED"`) and
+//!   delete existing subscriptions.
+
 use crate::components::animation::{content_anim, restart_content_anim};
 use crate::components::controls::{action_button, chip, divider, page_scroll, ButtonKind};
 use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
@@ -11,6 +21,7 @@ use iced::widget::{column, container, row, text_input};
 use iced::{Animation, Element, Length, Padding};
 use std::time::Instant;
 
+/// State container for the Webhooks & API Keys administration page.
 pub struct Webhooks {
     pub api_keys: Vec<ApiKeySummary>,
     pub subscriptions: Vec<WebhookSubscriptionSummary>,
@@ -26,6 +37,8 @@ pub struct Webhooks {
 }
 
 impl Webhooks {
+    /// Creates an empty `Webhooks` state with default event filter
+    /// `"LEAD_CREATED,ORDER_CREATED"`.
     pub fn new() -> Self {
         Self {
             api_keys: Vec::new(),
@@ -42,19 +55,24 @@ impl Webhooks {
         }
     }
 
+    /// Resets all API keys, webhook subscriptions, inputs, and secrets to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Restarts the page content fade-in animation over 260 ms.
     pub fn restart_anim(&mut self, now: Instant) {
         restart_content_anim(&mut self.content_anim, 260, now);
     }
 
+    /// Returns `true` while the page content fade-in animation is running.
     pub fn is_animating(&self, now: Instant) -> bool {
         self.content_anim.is_animating(now)
     }
 }
 
+/// Renders the Webhooks & API Keys workspace page, including any one-time
+/// revealed secret banner, API key management card, and webhook subscriptions card.
 pub fn view<'a>(
     w: &'a Webhooks,
     wx: f32,

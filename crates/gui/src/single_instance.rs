@@ -1,3 +1,14 @@
+//! Single-instance process guard preventing duplicate Corevia desktop windows.
+//!
+//! - On Windows, creates a session-local named mutex (`Local\CoreviaDesktopSingleInstance`).
+//!   If `ERROR_ALREADY_EXISTS` is returned, locates the existing `"Corevia"` top-level window,
+//!   restores it if minimized, brings it to the foreground, and returns `None`.
+//! - On Unix, acquires a non-blocking exclusive `flock` on `corevia-client.lock` in `temp_dir`.
+
+/// RAII handle holding the OS single-instance lock for the lifetime of the application.
+///
+/// Dropping this guard closes the Windows mutex handle (or closes the Unix lock file),
+/// allowing subsequent launches to acquire the lock.
 pub struct InstanceGuard {
     #[cfg(windows)]
     handle: *mut std::ffi::c_void,
@@ -42,6 +53,10 @@ mod win_ffi {
     }
 }
 
+/// Attempts to acquire the global single-instance lock for Corevia Client.
+///
+/// Returns `Some(InstanceGuard)` if this process is the primary instance, or `None` if another
+/// instance is already running (after attempting to focus the existing Windows window).
 pub fn acquire() -> Option<InstanceGuard> {
     #[cfg(windows)]
     {

@@ -1,3 +1,17 @@
+//! Background task schedule configuration view (admin-only).
+//!
+//! Allows administrators to inspect and adjust daily execution times (`HH:MM`)
+//! for database backups, payment reminders, and overdue payment escalations,
+//! as well as the outbox polling interval in seconds (`1..=3600`).
+//!
+//! # Architecture
+//! - `Scheduler` holds the last saved `SystemTaskSettings` snapshot along
+//!   with editable string buffers, change detection (`has_changes`), validation
+//!   via `corevia_core::scheduler::validate_settings`, and per-card hover
+//!   animations.
+//! - Custom canvas glyphs (`SchedulerGlyph`, `ClockGlyph`, `InfoGlyph`)
+//!   render crisp vector icons in each card badge and time stepper.
+
 use crate::views::shell::Page;
 use crate::components::controls::{action_button, page_scroll, divider, ButtonKind};
 use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
@@ -15,21 +29,31 @@ use iced::{
 };
 use std::time::Instant;
 
+/// Identifies one of the three daily `HH:MM` schedule fields on the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SchedulerTimeField {
+    /// Daily automated database backup time.
     Backup,
+    /// Daily upcoming-payment reminder dispatch time.
     Reminder,
+    /// Daily overdue-payment escalation time.
     Escalation,
 }
 
+/// Severity classification for the scheduler footer status message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SchedulerStatusKind {
+    /// No status message displayed.
     None,
+    /// Informational status (e.g., loading in progress).
     Info,
+    /// Settings saved successfully.
     Success,
+    /// Validation or network error.
     Error,
 }
 
+/// Vector icon variants drawn by `SchedulerGlyph`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CardIcon {
     Backup,
@@ -39,8 +63,14 @@ enum CardIcon {
     Shield,
 }
 
+/// Total number of hover-animated cards on the Scheduler page.
 const CARD_COUNT: usize = 5;
 
+/// State container for the Scheduler administration page.
+///
+/// Tracks editable schedule fields, the last persisted `SystemTaskSettings`
+/// for dirty checking and reset, request busy flags, status feedback, and card
+/// hover animations.
 pub struct Scheduler {
     pub saved: Option<SystemTaskSettings>,
     pub backup_time: String,
@@ -62,6 +92,7 @@ use crate::components::animation::anim_out;
 use crate::components::animation::anim_in_out;
 
 impl Scheduler {
+    /// Creates a `Scheduler` initialized from `SystemTaskSettings::default()`.
     pub fn new() -> Self {
         let defaults = SystemTaskSettings::default();
         Self {
@@ -81,14 +112,18 @@ impl Scheduler {
         }
     }
 
+    /// Resets all fields, status banners, and animations back to defaults.
     pub fn clear(&mut self) {
         *self = Self::new();
     }
 
+    /// Returns `true` while either loading or saving settings is in flight.
     pub fn busy(&self) -> bool {
         self.loading || self.saving
     }
 
+    /// Enters loading state, displays an informational status banner, and
+    /// triggers the content fade-in animation.
     pub fn begin_load(&mut self, now: Instant) {
         self.loading = true;
         self.status_text = crate::i18n::t("scheduler.loading_settings").to_string();
@@ -96,6 +131,8 @@ impl Scheduler {
         self.content_anim.go_mut(true, now);
     }
 
+    /// Populates form buffers from loaded `settings`, stores them as the clean
+    /// baseline in `saved`, and clears any prior status banner.
     pub fn apply_loaded(&mut self, settings: SystemTaskSettings, now: Instant) {
         self.loading = false;
         self.populate(&settings);
@@ -104,12 +141,14 @@ impl Scheduler {
         self.content_anim.go_mut(true, now);
     }
 
+    /// Clears `loading` and records an error status message.
     pub fn apply_load_error(&mut self, error: String) {
         self.loading = false;
         self.status_text = error;
         self.status_kind = SchedulerStatusKind::Error;
     }
 
+    /// Updates `saved` with the persisted `settings` and displays a success banner.
     pub fn apply_saved(&mut self, settings: SystemTaskSettings) {
         self.saving = false;
         self.populate(&settings);
@@ -118,12 +157,14 @@ impl Scheduler {
         self.status_kind = SchedulerStatusKind::Success;
     }
 
+    /// Clears `saving` and records a save error message.
     pub fn apply_save_error(&mut self, error: String) {
         self.saving = false;
         self.status_text = error;
         self.status_kind = SchedulerStatusKind::Error;
     }
 
+    /// Copies values from `settings` into the editable string buffers.
     pub fn populate(&mut self, settings: &SystemTaskSettings) {
         self.backup_time = settings.backup_time.clone();
         self.reminder_time = settings.payment_reminder_time.clone();
@@ -131,6 +172,9 @@ impl Scheduler {
         self.outbox_interval = settings.outbox_interval_seconds.to_string();
     }
 
+    /// Reverts editable fields to `saved` if present and not currently busy.
+    ///
+    /// Returns `true` if a reset was performed.
     pub fn reset_to_saved(&mut self) -> bool {
         if self.busy() {
             return false;
@@ -143,16 +187,20 @@ impl Scheduler {
         true
     }
 
+    /// Clears any footer status banner.
     pub fn clear_status(&mut self) {
         self.status_text.clear();
         self.status_kind = SchedulerStatusKind::None;
     }
 
+    /// Sets the footer status banner text and severity kind.
     pub fn set_status(&mut self, text: impl Into<String>, kind: SchedulerStatusKind) {
         self.status_text = text.into();
         self.status_kind = kind;
     }
 
+    /// Adjusts `field` by `delta_minutes` using `step_time_str`, ignoring input
+    /// while a load/save request is in flight.
     pub fn step_time(&mut self, field: SchedulerTimeField, delta_minutes: i32) {
         if self.busy() {
             return;
@@ -166,6 +214,7 @@ impl Scheduler {
         self.clear_status();
     }
 
+    /// Adjusts `outbox_interval` by `delta` seconds, clamping to `1..=3600`.
     pub fn step_outbox(&mut self, delta: i32) {
         if self.busy() {
             return;
@@ -176,6 +225,8 @@ impl Scheduler {
         self.clear_status();
     }
 
+    /// Validates all four schedule buffers and returns normalized
+    /// `SystemTaskSettings` or a localized validation error string.
     pub fn validate(&self) -> Result<SystemTaskSettings, String> {
         validate_settings(
             &self.backup_time,
@@ -185,6 +236,8 @@ impl Scheduler {
         )
     }
 
+    /// Returns `true` if `saved` is missing, current inputs fail validation, or
+    /// the validated settings differ from `saved`.
     pub fn has_changes(&self) -> bool {
         let Some(saved) = self.saved.as_ref() else {
             return true;
@@ -197,17 +250,20 @@ impl Scheduler {
         current != *saved
     }
 
+    /// Updates the hover animation state for the card at `index`.
     pub fn set_card_hover(&mut self, index: usize, hovered: bool, now: Instant) {
         if let Some(anim) = self.card_hover.get_mut(index) {
             anim.go_mut(hovered, now);
         }
     }
 
+    /// Returns `true` while the content or any card hover animation is running.
     pub fn animating(&self, now: Instant) -> bool {
         self.content_anim.is_animating(now) || self.card_hover.iter().any(|a| a.is_animating(now))
     }
 }
 
+/// Canvas program rendering 24x24-scaled vector icons for scheduler cards.
 struct SchedulerGlyph {
     icon: CardIcon,
     color: Color,
@@ -314,6 +370,7 @@ impl canvas::Program<Message> for SchedulerGlyph {
     }
 }
 
+/// Canvas program drawing a minimalist circular clock icon for time controls.
 struct ClockGlyph {
     color: Color,
 }
@@ -351,6 +408,7 @@ impl canvas::Program<Message> for ClockGlyph {
     }
 }
 
+/// Canvas program drawing an `i`-in-circle info glyph for schedule hint banners.
 struct InfoGlyph {
     color: Color,
 }
@@ -447,6 +505,7 @@ fn step_button<'a>(
     .into()
 }
 
+/// Renders a 15-minute `-`/`+` stepper input control for an `HH:MM` schedule field.
 fn time_control(
     value: &str,
     field: SchedulerTimeField,
@@ -507,6 +566,7 @@ fn time_control(
     .into()
 }
 
+/// Renders a 1-second `-`/`+` stepper input control for the outbox polling interval.
 fn number_control(
     value: &str,
     disabled: bool,
@@ -707,6 +767,8 @@ fn setting_card<'a>(
     )
 }
 
+/// Renders the Scheduler workspace page with four schedule configuration cards
+/// and a save/reset action card.
 pub fn view<'a>(
     s: &'a Scheduler,
     wx: f32,

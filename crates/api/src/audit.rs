@@ -1,9 +1,20 @@
+//! Audit log retrieval endpoints on `ApiClient`.
+//!
+//! Queries the backend audit trail (`GET /api/audit`) with optional entity-type
+//! and search-text filters and parses the response into `corevia_core::audit::AuditEntry`
+//! records.
+
 use crate::client::ApiClient;
 use anyhow::Result;
 use corevia_core::audit::{parse_audit_events, AuditEntry};
 use reqwest::Method;
 
 impl ApiClient {
+    /// Lists audit trail events via `GET /api/audit`.
+    ///
+    /// Trims optional `entity_type` and `search` filters, omitting blank values.
+    /// Spaces in `search` are encoded as `%20` before building the query string,
+    /// and the JSON payload is parsed with `parse_audit_events`.
     pub async fn list_audit_events(
         &self,
         entity_type: Option<&str>,

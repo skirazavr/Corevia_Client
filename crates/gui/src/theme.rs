@@ -1,3 +1,12 @@
+//! Typography, dynamic Dark/Light theme palette mapping, shadows, and layout helpers.
+//!
+//! All views express colors using canonical legacy dark-mode hex constants passed to
+//! `rgb` and `rgba`. At runtime those hex literals are mapped to either the
+//! **Nordic Obsidian & Emerald Teal** dark palette (`map_dark_rgb`) or the
+//! **Alabaster Mint & Deep Pine Teal** light palette (`map_light_rgb`), and smoothly
+//! interpolated according to the atomic `THEME_BLEND` factor (`0.0` dark .. `1.0` light).
+//! Also provides `spaced`, `label`, `at`, and `filled` layout utilities.
+
 use iced::alignment::Vertical;
 use iced::font::Weight;
 use iced::widget::text::IntoFragment;
@@ -5,50 +14,62 @@ use iced::widget::{container, pin, space, text, Text};
 use iced::{Background, Border, Color, Element, Font, Length, Shadow, Vector};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+/// Light-weight body font (`Merriweather 24pt`, Light).
 pub const FONT_LIGHT: Font = Font {
     weight: Weight::Light,
     ..Font::with_name("Merriweather 24pt")
 };
 
+/// Default body font (`Merriweather 24pt`, Normal).
 pub const FONT: Font = Font {
     weight: Weight::Normal,
     ..Font::with_name("Merriweather 24pt")
 };
 
+/// Medium-weight body font (`Merriweather 24pt`, Medium).
 pub const FONT_MEDIUM: Font = Font {
     weight: Weight::Medium,
     ..Font::with_name("Merriweather 24pt")
 };
 
+/// Semibold body font (`Merriweather 24pt`, Semibold).
 pub const FONT_SEMIBOLD: Font = Font {
     weight: Weight::Semibold,
     ..Font::with_name("Merriweather 24pt")
 };
 
+/// Bold body font (`Merriweather 24pt`, Bold).
 pub const FONT_BOLD: Font = Font {
     weight: Weight::Bold,
     ..Font::with_name("Merriweather 24pt")
 };
 
+/// Light-weight display font (`Merriweather 36pt`, Light).
 #[allow(dead_code)]
 pub const FONT_DISPLAY_LIGHT: Font = Font {
     weight: Weight::Light,
     ..Font::with_name("Merriweather 36pt")
 };
 
+/// Bold display font (`Merriweather 36pt`, Bold) used for splash and hero titles.
 pub const FONT_DISPLAY: Font = Font {
     weight: Weight::Bold,
     ..Font::with_name("Merriweather 36pt")
 };
 
+/// User-selectable color theme preference persisted in `settings.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeMode {
+    /// Follow the operating system's light/dark setting dynamically.
     System,
+    /// Force the Nordic Obsidian & Emerald Teal dark palette.
     Dark,
+    /// Force the Alabaster Mint & Deep Pine Teal light palette.
     Light,
 }
 
 impl ThemeMode {
+    /// Serializes this mode into its lowercase settings string (`"system"`, `"dark"`, `"light"`).
     pub fn as_str(self) -> &'static str {
         match self {
             ThemeMode::System => "system",
@@ -57,6 +78,7 @@ impl ThemeMode {
         }
     }
 
+    /// Parses a persisted theme string (case-insensitive; `"auto"` aliases `System`).
     pub fn from_str(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "system" | "auto" => Some(ThemeMode::System),
@@ -67,28 +89,35 @@ impl ThemeMode {
     }
 }
 
+/// Boolean mirror of the active theme (`true` when `THEME_BLEND >= 0.5`).
 static LIGHT_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Bit-packed `f32` blend factor (`0.0` = dark, `1.0` = light) updated each animation frame.
 static THEME_BLEND: AtomicU32 = AtomicU32::new(0);
 
+/// Snaps the global theme state immediately to dark (`false`) or light (`true`).
 pub fn set_light(light: bool) {
     LIGHT_ACTIVE.store(light, Ordering::Relaxed);
     THEME_BLEND.store((if light { 1.0_f32 } else { 0.0_f32 }).to_bits(), Ordering::Relaxed);
 }
 
+/// Updates the global theme cross-fade factor (`0.0..=1.0`) and keeps `is_light` in sync.
 pub fn set_blend(blend: f32) {
     let b = blend.clamp(0.0, 1.0);
     THEME_BLEND.store(b.to_bits(), Ordering::Relaxed);
     LIGHT_ACTIVE.store(b >= 0.5, Ordering::Relaxed);
 }
 
+/// Returns the current theme blend factor in `0.0..=1.0` (`0.0` dark, `1.0` light).
 pub fn light_blend() -> f32 {
     f32::from_bits(THEME_BLEND.load(Ordering::Relaxed))
 }
 
+/// Returns `true` when the active theme is predominantly light (`light_blend() >= 0.5`).
 pub fn is_light() -> bool {
     LIGHT_ACTIVE.load(Ordering::Relaxed)
 }
 
+/// Resolves a `ThemeMode` and OS light-theme flag into a concrete light/dark boolean.
 pub fn resolve_light(mode: ThemeMode, system_is_light: bool) -> bool {
     match mode {
         ThemeMode::Dark => false,
@@ -97,6 +126,7 @@ pub fn resolve_light(mode: ThemeMode, system_is_light: bool) -> bool {
     }
 }
 
+/// Returns the soft drop shadow applied to elevated cards in light mode (transparent in dark mode).
 pub fn card_shadow(alpha: f32) -> Shadow {
     let k = light_blend() * alpha.clamp(0.0, 1.0);
     if k > 0.001 {
@@ -110,6 +140,7 @@ pub fn card_shadow(alpha: f32) -> Shadow {
     }
 }
 
+/// Returns the deeper drop shadow used for modal dialogs in light mode.
 pub fn modal_shadow(alpha: f32) -> Shadow {
     let k = light_blend() * alpha.clamp(0.0, 1.0);
     if k > 0.001 {
@@ -123,21 +154,25 @@ pub fn modal_shadow(alpha: f32) -> Shadow {
     }
 }
 
+/// Loads the persisted `ThemeMode` from `AppSettings`, defaulting to `ThemeMode::System`.
 pub fn load_saved_mode() -> ThemeMode {
     let settings = corevia_core::settings::AppSettings::load_or_create();
     ThemeMode::from_str(&settings.theme).unwrap_or(ThemeMode::System)
 }
 
+/// Persists `mode` into `AppSettings` (`settings.json`).
 pub fn save_mode(mode: ThemeMode) {
     let mut settings = corevia_core::settings::AppSettings::load_or_create();
     settings.theme = mode.as_str().to_string();
     settings.save();
 }
 
+/// Converts a raw `0xRRGGBB` hex integer directly to an opaque `Color` without theme remapping.
 pub fn raw_rgb(hex: u32) -> Color {
     Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
+/// Converts a raw `0xRRGGBBAA` hex integer directly to a `Color` without theme remapping.
 pub fn raw_rgba(hex: u32) -> Color {
     Color::from_rgba8(
         (hex >> 24) as u8,
@@ -147,6 +182,7 @@ pub fn raw_rgba(hex: u32) -> Color {
     )
 }
 
+/// Maps a canonical `0xRRGGBB` color token to the **Nordic Obsidian & Emerald Teal** dark palette.
 fn map_dark_rgb(hex: u32) -> u32 {
     match hex {
         // Core surfaces — deep Nordic slate/obsidian
@@ -268,6 +304,8 @@ fn map_dark_rgb(hex: u32) -> u32 {
     }
 }
 
+/// Maps a canonical `0xRRGGBB` color token to the **Alabaster Mint & Deep Pine Teal** light palette,
+/// automatically inverting low-saturation grays and darkening saturated accents for unmapped values.
 fn map_light_rgb(hex: u32) -> u32 {
     match hex {
         0x111315 => 0xe6edf2,
@@ -415,6 +453,7 @@ fn map_light_rgb(hex: u32) -> u32 {
     }
 }
 
+/// Resolves a canonical `0xRRGGBB` token through the active dark/light palette and blends smoothly.
 pub fn rgb(hex: u32) -> Color {
     let t = light_blend();
     let dark = raw_rgb(map_dark_rgb(hex));
@@ -427,6 +466,7 @@ pub fn rgb(hex: u32) -> Color {
     }
 }
 
+/// Maps a canonical `0xRRGGBBAA` token into the dark palette while preserving its alpha byte.
 fn dark_rgba(hex: u32) -> Color {
     let rgb_part = (hex >> 8) & 0x00ff_ffff;
     let alpha = (hex & 0xff) as f32 / 255.0;
@@ -439,6 +479,8 @@ fn dark_rgba(hex: u32) -> Color {
     )
 }
 
+/// Maps a canonical `0xRRGGBBAA` token into the light palette, attenuating white/black overlays
+/// into crisp slate-tinted borders and scrims.
 fn light_rgba(hex: u32) -> Color {
     let rgb_part = (hex >> 8) & 0x00ff_ffff;
     let alpha = (hex & 0xff) as f32 / 255.0;
@@ -471,6 +513,7 @@ fn light_rgba(hex: u32) -> Color {
     }
 }
 
+/// Resolves a canonical `0xRRGGBBAA` token through the active dark/light palette and blends smoothly.
 pub fn rgba(hex: u32) -> Color {
     let t = light_blend();
     let dark = dark_rgba(hex);
@@ -483,6 +526,7 @@ pub fn rgba(hex: u32) -> Color {
     }
 }
 
+/// Multiplies `color.a` by `k` (clamped to `0.0..=1.0`) for animated opacity fade-ins/outs.
 pub fn faded(color: Color, k: f32) -> Color {
     Color {
         a: color.a * k.clamp(0.0, 1.0),
@@ -490,6 +534,7 @@ pub fn faded(color: Color, k: f32) -> Color {
     }
 }
 
+/// Linearly interpolates RGBA channels between `a` and `b` using `t` (clamped to `0.0..=1.0`).
 pub fn mix(a: Color, b: Color, t: f32) -> Color {
     let t = t.clamp(0.0, 1.0);
 
@@ -501,6 +546,8 @@ pub fn mix(a: Color, b: Color, t: f32) -> Color {
     }
 }
 
+/// Resolves `content` via `crate::i18n::t_str` and inserts Unicode hair-spaces (`U+200A`)
+/// between characters to simulate letter-spacing / tracking in Iced text widgets.
 pub fn spaced(content: &str, spacing: f32, size: f32) -> String {
     let resolved = crate::i18n::t_str(content);
     let count = (spacing / (size * 0.1)).round().max(1.0) as usize;
@@ -513,6 +560,7 @@ pub fn spaced(content: &str, spacing: f32, size: f32) -> String {
         .join(&gap)
 }
 
+/// Creates a vertically centered, full-size localized `Text` widget with `size` and `color`.
 pub fn label<'a>(content: impl IntoFragment<'a>, size: f32, color: Color) -> Text<'a> {
     let fragment = content.into_fragment();
     let translated = crate::i18n::t_owned(fragment.into_owned());
@@ -524,6 +572,7 @@ pub fn label<'a>(content: impl IntoFragment<'a>, size: f32, color: Color) -> Tex
         .align_y(Vertical::Center)
 }
 
+/// Pins `content` at absolute coordinates `(x, y)` with fixed dimensions `(w, h)`.
 pub fn at<'a, M: 'a>(
     x: f32,
     y: f32,
@@ -539,6 +588,8 @@ pub fn at<'a, M: 'a>(
         .into()
 }
 
+/// Renders a full-size rounded rectangle filled with `background` and optional `(width, color)` border,
+/// automatically adding `card_shadow` on bright white light-mode cards.
 pub fn filled<'a, M: 'a>(
     radius: f32,
     background: Color,
