@@ -1,0 +1,495 @@
+use crate::components::animation::{content_anim, modal_anim, restart_content_anim};
+use crate::components::controls::{
+    action_button, chip, modal_dialog, page_scroll, ButtonKind,
+};
+use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
+use crate::i18n::text;
+use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::views::shell::Page;
+use crate::Message;
+use corevia_core::growth::{lead_stage_label, next_lead_stage, LeadEntry, PipelineSummary, LEAD_STAGES};
+use corevia_core::payments::format_price;
+use iced::alignment::Vertical;
+use iced::widget::{button, column, container, row, space, text_input};
+use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
+use std::time::Instant;
+
+pub struct Leads {
+    pub items: Vec<LeadEntry>,
+    pub pipeline: PipelineSummary,
+    pub loading: bool,
+    pub busy: bool,
+    pub error: String,
+    pub stage_filter: Option<&'static str>,
+    pub search: String,
+    pub create_open: bool,
+    pub create_anim: Animation<bool>,
+    pub form_title: String,
+    pub form_contact: String,
+    pub form_company: String,
+    pub form_email: String,
+    pub form_phone: String,
+    pub form_source: String,
+    pub form_value: String,
+    pub form_currency: String,
+    pub form_notes: String,
+    pub form_error: String,
+    content_anim: Animation<bool>,
+}
+
+impl Leads {
+    pub fn new() -> Self {
+        Self {
+            items: Vec::new(),
+            pipeline: PipelineSummary::default(),
+            loading: false,
+            busy: false,
+            error: String::new(),
+            stage_filter: None,
+            search: String::new(),
+            create_open: false,
+            create_anim: modal_anim(),
+            form_title: String::new(),
+            form_contact: String::new(),
+            form_company: String::new(),
+            form_email: String::new(),
+            form_phone: String::new(),
+            form_source: String::new(),
+            form_value: String::new(),
+            form_currency: "EUR".to_string(),
+            form_notes: String::new(),
+            form_error: String::new(),
+            content_anim: content_anim(),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn restart_anim(&mut self, now: Instant) {
+        restart_content_anim(&mut self.content_anim, 260, now);
+    }
+
+    pub fn open_create(&mut self, now: Instant) {
+        self.form_title.clear();
+        self.form_contact.clear();
+        self.form_company.clear();
+        self.form_email.clear();
+        self.form_phone.clear();
+        self.form_source.clear();
+        self.form_value.clear();
+        self.form_currency = "EUR".to_string();
+        self.form_notes.clear();
+        self.form_error.clear();
+        self.create_open = true;
+        self.create_anim.go_mut(true, now);
+    }
+
+    pub fn close_create(&mut self, now: Instant) {
+        self.create_open = false;
+        self.create_anim.go_mut(false, now);
+    }
+
+    pub fn handle_escape(&mut self, now: Instant) -> bool {
+        if self.create_open {
+            self.close_create(now);
+            return true;
+        }
+        false
+    }
+
+    pub fn is_animating(&self, now: Instant) -> bool {
+        self.content_anim.is_animating(now) || self.create_anim.is_animating(now)
+    }
+
+    pub fn has_modal(&self, now: Instant) -> bool {
+        self.create_open || self.create_anim.interpolate(0.0, 1.0, now) > 0.01
+    }
+}
+
+fn stage_color(stage: &str) -> Color {
+    match stage {
+        "NEW" => rgb(0x7fa8d1),
+        "QUALIFIED" => rgb(0xd97757),
+        "PROPOSAL" => rgb(0xd9a857),
+        "NEGOTIATION" => rgb(0xa395c4),
+        "WON" => rgb(0x8faf9a),
+        "LOST" => rgb(0xe18b79),
+        _ => rgb(0xa5a19d),
+    }
+}
+
+fn metric_card<'a>(title_key: &'static str, value: String, accent: Color, alpha: f32) -> Element<'a, Message> {
+    container(
+        column![
+            text(title_key)
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha)),
+            text(value)
+                .font(FONT_BOLD)
+                .size(18.0)
+                .color(faded(accent, alpha)),
+        ]
+        .spacing(4.0),
+    )
+    .padding(14.0)
+    .width(Length::Fill)
+    .style(surface_card_style(alpha))
+    .into()
+}
+
+pub fn view<'a>(
+    l: &'a Leads,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let pad = (ww * 0.035).clamp(16.0, 34.0);
+    let title_size = (ww * 0.025).clamp(20.0, 28.0);
+    let body_alpha = alpha * l.content_anim.interpolate(0.0, 1.0, now);
+
+    let header = row![
+        column![
+            container(label("leads.title", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                .width(Length::Fill)
+                .height(38.0),
+            container(label("leads.subtitle", 10.0, faded(rgb(0x898d91), alpha)).font(FONT_LIGHT))
+                .width(Length::Fill)
+                .height(22.0),
+        ]
+        .width(Length::Fill),
+        container(action_button(
+            "common.refresh",
+            ButtonKind::Default,
+            36.0,
+            l.loading,
+            Message::LeadsRefresh,
+            alpha,
+        ))
+        .width(104.0),
+        container(action_button(
+            "leads.create_lead",
+            ButtonKind::Primary,
+            36.0,
+            l.busy,
+            Message::LeadOpenCreate,
+            alpha,
+        ))
+        .width(136.0),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let won_count = l
+        .pipeline
+        .stages
+        .iter()
+        .find(|s| s.stage == "WON")
+        .map(|s| s.count)
+        .unwrap_or(0);
+
+    let kpi_row = row![
+        metric_card("leads.total_leads", l.pipeline.total_leads.to_string(), rgb(0xf0ece8), body_alpha),
+        metric_card("leads.pipeline_value", format_price(l.pipeline.total_value, "EUR"), rgb(0xd97757), body_alpha),
+        metric_card("leads.won_leads", won_count.to_string(), rgb(0x8faf9a), body_alpha),
+        metric_card("leads.conversion", format!("{:.1}%", l.pipeline.conversion_rate), rgb(0x7fa8d1), body_alpha),
+    ]
+    .spacing(10.0)
+    .width(Length::Fill);
+
+    let mut stage_pills: Vec<Element<'a, Message>> = Vec::new();
+    let all_active = l.stage_filter.is_none();
+    stage_pills.push(filter_pill("leads.all_stages", all_active, Message::LeadFilterStage(None), body_alpha));
+    for stage in LEAD_STAGES {
+        let active = l.stage_filter == Some(stage);
+        stage_pills.push(filter_pill(
+            lead_stage_label(stage),
+            active,
+            Message::LeadFilterStage(Some(stage)),
+            body_alpha,
+        ));
+    }
+
+    let search_bar = row![
+        text_input(crate::i18n::t("leads.search"), &l.search)
+            .font(FONT)
+            .size(11.5)
+            .padding(10.0)
+            .on_input(Message::LeadSearchChanged)
+            .style(form_input_style(body_alpha))
+            .width(Length::Fill),
+    ]
+    .width(Length::Fill);
+
+    let q = l.search.trim().to_lowercase();
+    let filtered: Vec<&LeadEntry> = l
+        .items
+        .iter()
+        .filter(|item| {
+            l.stage_filter.is_none_or(|s| item.stage == s)
+                && (q.is_empty()
+                    || item.title.to_lowercase().contains(&q)
+                    || item.company_name.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                    || item.contact_name.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                    || item.email.as_deref().unwrap_or("").to_lowercase().contains(&q))
+        })
+        .collect();
+
+    let mut rows: Vec<Element<'a, Message>> = vec![
+        kpi_row.into(),
+        row(stage_pills).spacing(6.0).into(),
+        search_bar.into(),
+    ];
+
+    if !l.error.is_empty() {
+        rows.push(
+            text(&l.error)
+                .font(FONT_MEDIUM)
+                .size(11.0)
+                .color(faded(rgb(0xe18b79), body_alpha))
+                .into(),
+        );
+    }
+
+    if filtered.is_empty() {
+        rows.push(
+            container(
+                text(if l.loading { "common.loading" } else { "leads.no_leads" })
+                    .font(FONT_LIGHT)
+                    .size(11.5)
+                    .color(faded(rgb(0x898d91), body_alpha)),
+            )
+            .padding(24.0)
+            .width(Length::Fill)
+            .style(surface_card_style(body_alpha))
+            .into(),
+        );
+    } else {
+        for item in filtered {
+            rows.push(lead_card(item, l.busy, body_alpha));
+        }
+    }
+
+    let scroll = page_scroll(
+        Page::Leads,
+        column(rows).spacing(10.0).width(Length::Fill),
+        4.0,
+        11.0_f32.min(pad),
+        8.0,
+        alpha,
+    );
+
+    let layout = column![
+        container(header)
+            .padding(Padding { top: 22.0, bottom: 14.0, left: pad, right: pad })
+            .width(Length::Fill),
+        container(scroll)
+            .padding(Padding { top: 0.0, bottom: 16.0, left: pad, right: pad - 11.0_f32.min(pad) })
+            .width(Length::Fill)
+            .height(Length::Fill),
+    ]
+    .width(ww)
+    .height(ph);
+
+    at(wx, wy, ww, ph, layout)
+}
+
+fn filter_pill<'a>(label_str: &'a str, active: bool, msg: Message, alpha: f32) -> Element<'a, Message> {
+    button(
+        text(label_str)
+            .font(if active { FONT_SEMIBOLD } else { FONT })
+            .size(10.0)
+            .color(faded(if active { rgb(0xd97757) } else { rgb(0xa5a19d) }, alpha)),
+    )
+    .padding(Padding { top: 6.0, bottom: 6.0, left: 11.0, right: 11.0 })
+    .on_press(msg)
+    .style(move |_, _| button::Style {
+        background: Some(Background::Color(faded(
+            if active { rgb(0x30231f) } else { rgb(0x1f2226) },
+            alpha,
+        ))),
+        border: Border {
+            color: faded(if active { rgb(0xd97757) } else { rgba(0xffffff18) }, alpha),
+            width: 1.0,
+            radius: 999.0.into(),
+        },
+        ..button::Style::default()
+    })
+    .into()
+}
+
+fn lead_card<'a>(item: &'a LeadEntry, busy: bool, alpha: f32) -> Element<'a, Message> {
+    let mut meta_parts: Vec<String> = Vec::new();
+    if let Some(c) = &item.company_name
+        && !c.is_empty()
+    {
+        meta_parts.push(c.clone());
+    }
+    if let Some(c) = &item.contact_name
+        && !c.is_empty()
+    {
+        meta_parts.push(c.clone());
+    }
+    if let Some(e) = &item.email
+        && !e.is_empty()
+    {
+        meta_parts.push(e.clone());
+    }
+    if let Some(s) = &item.source
+        && !s.is_empty()
+    {
+        meta_parts.push(format!("{}: {s}", crate::i18n::t("leads.source")));
+    }
+
+    let mut actions: Vec<Element<'a, Message>> = Vec::new();
+    if let Some(next_stage) = next_lead_stage(&item.stage) {
+        actions.push(
+            container(action_button(
+                "leads.next_stage",
+                ButtonKind::Default,
+                32.0,
+                busy,
+                Message::LeadAdvanceStage(item.id, next_stage),
+                alpha,
+            ))
+            .width(126.0)
+            .into(),
+        );
+    }
+    if item.converted_client_id.is_none() {
+        actions.push(
+            container(action_button(
+                "leads.convert_to_client",
+                ButtonKind::Primary,
+                32.0,
+                busy,
+                Message::LeadConvert(item.id),
+                alpha,
+            ))
+            .width(114.0)
+            .into(),
+        );
+    } else {
+        actions.push(chip("leads.converted", rgb(0x8faf9a), alpha));
+    }
+    actions.push(
+        container(action_button(
+            "common.delete",
+            ButtonKind::Danger,
+            32.0,
+            busy,
+            Message::LeadDelete(item.id),
+            alpha,
+        ))
+        .width(92.0)
+        .into(),
+    );
+
+    let price_str = format_price(item.expected_value, if item.currency.is_empty() { "EUR" } else { &item.currency });
+
+    container(
+        row![
+            column![
+                row![
+                    text(&item.title)
+                        .font(FONT_SEMIBOLD)
+                        .size(13.0)
+                        .color(faded(rgb(0xf0ece8), alpha)),
+                    chip(lead_stage_label(&item.stage), stage_color(&item.stage), alpha),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+                text(meta_parts.join("  ·  "))
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), alpha)),
+            ]
+            .spacing(4.0)
+            .width(Length::Fill),
+            text(price_str)
+                .font(FONT_BOLD)
+                .size(13.0)
+                .color(faded(rgb(0xd97757), alpha)),
+            row(actions).spacing(6.0).align_y(Vertical::Center),
+        ]
+        .spacing(14.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .padding(14.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x1f2226), rgba(0xffffff14), 12.0, alpha))
+    .into()
+}
+
+pub fn modal_view<'a>(l: &'a Leads, size: Size, now: Instant, shell_alpha: f32) -> Element<'a, Message> {
+    let progress = l.create_anim.interpolate(0.0, 1.0, now);
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.01 {
+        return space().into();
+    }
+
+    let field = |placeholder_key: &'static str, val: &'a str, on_in: fn(String) -> Message| {
+        text_input(crate::i18n::t(placeholder_key), val)
+            .font(FONT)
+            .size(12)
+            .padding(11.0)
+            .on_input(on_in)
+            .style(form_input_style(alpha))
+            .width(Length::Fill)
+    };
+
+    let body = column![
+        field("common.title", &l.form_title, Message::LeadFormTitle),
+        row![
+            field("leads.contact", &l.form_contact, Message::LeadFormContact),
+            field("leads.company", &l.form_company, Message::LeadFormCompany),
+        ]
+        .spacing(10.0),
+        row![
+            field("common.email", &l.form_email, Message::LeadFormEmail),
+            field("common.phone", &l.form_phone, Message::LeadFormPhone),
+        ]
+        .spacing(10.0),
+        row![
+            field("leads.source", &l.form_source, Message::LeadFormSource),
+            field("leads.expected_value", &l.form_value, Message::LeadFormValue),
+        ]
+        .spacing(10.0),
+        field("common.notes", &l.form_notes, Message::LeadFormNotes),
+    ]
+    .spacing(10.0)
+    .width(Length::Fill)
+    .into();
+
+    let footer = row![
+        container(action_button("common.cancel", ButtonKind::Default, 40.0, false, Message::LeadCloseCreate, alpha)).width(120.0),
+        space().width(Length::Fill),
+        container(action_button("common.create", ButtonKind::Primary, 40.0, l.busy, Message::LeadSubmitCreate, alpha)).width(136.0),
+    ]
+    .align_y(Vertical::Center)
+    .width(Length::Fill)
+    .into();
+
+    modal_dialog(
+        size,
+        540.0,
+        460.0,
+        progress,
+        shell_alpha,
+        "leads.create_lead",
+        Some(crate::i18n::t("leads.subtitle").to_string()),
+        None,
+        body,
+        (!l.form_error.is_empty()).then_some(l.form_error.as_str()),
+        footer,
+        Message::LeadCloseCreate,
+        Message::Noop,
+    )
+}

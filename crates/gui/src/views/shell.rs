@@ -1,0 +1,2149 @@
+use crate::components::controls::{
+    action_button, app_scroll, chip, divider, page_scroll, reset_all_page_scrolls,
+    set_page_scroll_y, ButtonKind,
+};
+use crate::theme::{
+    at, card_shadow, faded, is_light, mix, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM,
+    FONT_SEMIBOLD,
+};
+use crate::views::ai_chat::{self, AiChat};
+use crate::views::audit::{self, Audit};
+use crate::views::chats::{self, Chats};
+use crate::views::clients::{self, Clients};
+use crate::views::command_palette::{self, CommandPalette};
+use crate::views::companies::{self, Companies};
+use crate::views::documents::{self, Documents};
+use crate::views::leads::{self, Leads};
+use crate::views::notifications::{self, Notifications};
+use crate::views::orders::{self, Orders};
+use crate::views::payments::{self, Payments};
+use crate::views::products::{self, Products};
+use crate::views::profile::{self, Profile};
+use crate::views::quotes::{self, Quotes};
+use crate::views::reports::{self, Reports};
+use crate::views::scheduler::{self, Scheduler};
+use crate::views::tasks::{self, Tasks};
+use crate::views::users::{self, Users};
+use crate::views::webhooks::{self, Webhooks};
+use crate::Message;
+use corevia_core::payments::format_price;
+use corevia_core::notifications::{badge_text, localize_presence_page, OnlineUserPresence};
+use corevia_core::session::Session;
+use iced::alignment::{Horizontal, Vertical};
+use iced::animation::Easing;
+use iced::mouse;
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
+use crate::i18n::text;
+use iced::widget::{button, column, container, mouse_area, row, scrollable, space, stack};
+use iced::{
+    Animation, Background, Border, Color, Element, Length, Padding, Point, Rectangle, Renderer,
+    Shadow, Size, Theme, Vector,
+};
+use std::time::{Duration, Instant};
+
+const PAGE_COUNT: usize = 18;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Page {
+    Dashboard,
+    Assistant,
+    Chats,
+    Clients,
+    Companies,
+    Products,
+    Leads,
+    Quotes,
+    Deals,
+    Payments,
+    Documents,
+    Tasks,
+    Reports,
+    Users,
+    Scheduler,
+    Audit,
+    Webhooks,
+    Profile,
+}
+
+impl Page {
+    pub const WORKSPACE: &'static [Page] = &[
+        Page::Dashboard,
+        Page::Assistant,
+        Page::Chats,
+        Page::Leads,
+        Page::Quotes,
+        Page::Clients,
+        Page::Companies,
+        Page::Products,
+        Page::Deals,
+        Page::Payments,
+        Page::Documents,
+        Page::Tasks,
+        Page::Reports,
+    ];
+
+    pub const ADMIN: &'static [Page] = &[Page::Users, Page::Scheduler, Page::Audit, Page::Webhooks];
+
+    pub fn index(self) -> usize {
+        match self {
+            Page::Dashboard => 0,
+            Page::Clients => 1,
+            Page::Companies => 2,
+            Page::Products => 3,
+            Page::Deals => 4,
+            Page::Payments => 5,
+            Page::Documents => 6,
+            Page::Tasks => 7,
+            Page::Reports => 8,
+            Page::Users => 9,
+            Page::Scheduler => 10,
+            Page::Profile => 11,
+            Page::Assistant => 12,
+            Page::Audit => 13,
+            Page::Chats => 14,
+            Page::Leads => 15,
+            Page::Quotes => 16,
+            Page::Webhooks => 17,
+        }
+    }
+
+    pub fn presence_key(self) -> &'static str {
+        match self {
+            Page::Dashboard => "dashboard",
+            Page::Assistant => "ai",
+            Page::Chats => "chats",
+            Page::Leads => "leads",
+            Page::Quotes => "quotes",
+            Page::Clients => "clients",
+            Page::Companies => "companies",
+            Page::Products => "products",
+            Page::Deals => "orders",
+            Page::Payments => "payments",
+            Page::Documents => "documents",
+            Page::Tasks => "tasks",
+            Page::Reports => "reports",
+            Page::Users => "users",
+            Page::Scheduler => "scheduler",
+            Page::Audit => "audit",
+            Page::Webhooks => "webhooks",
+            Page::Profile => "dashboard",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Page::Dashboard => crate::i18n::t("shell.dashboard"),
+            Page::Assistant => crate::i18n::t("common.ai_assistant"),
+            Page::Chats => crate::i18n::t("common.chats"),
+            Page::Leads => crate::i18n::t("shell.leads"),
+            Page::Quotes => crate::i18n::t("shell.quotes"),
+            Page::Clients => crate::i18n::t("common.clients"),
+            Page::Companies => crate::i18n::t("common.companies"),
+            Page::Products => crate::i18n::t("common.products"),
+            Page::Deals => crate::i18n::t("common.deals"),
+            Page::Payments => crate::i18n::t("common.payments"),
+            Page::Documents => crate::i18n::t("common.documents"),
+            Page::Tasks => crate::i18n::t("common.tasks"),
+            Page::Reports => crate::i18n::t("common.reports"),
+            Page::Users => crate::i18n::t("common.users"),
+            Page::Scheduler => crate::i18n::t("shell.scheduler"),
+            Page::Audit => crate::i18n::t("shell.audit"),
+            Page::Webhooks => crate::i18n::t("shell.webhooks"),
+            Page::Profile => crate::i18n::t("common.profile"),
+        }
+    }
+
+    pub fn scroll_id(self) -> &'static str {
+        match self {
+            Page::Dashboard => "scroll-dashboard",
+            Page::Assistant => "scroll-assistant",
+            Page::Chats => "scroll-chats",
+            Page::Leads => "scroll-leads",
+            Page::Quotes => "scroll-quotes",
+            Page::Clients => "scroll-clients",
+            Page::Companies => "scroll-companies",
+            Page::Products => "scroll-products",
+            Page::Deals => "scroll-deals",
+            Page::Payments => "scroll-payments",
+            Page::Documents => "scroll-documents",
+            Page::Tasks => "scroll-tasks",
+            Page::Reports => "scroll-reports",
+            Page::Users => "scroll-users",
+            Page::Scheduler => "scroll-scheduler",
+            Page::Audit => "scroll-audit",
+            Page::Webhooks => "scroll-webhooks",
+            Page::Profile => "scroll-profile",
+        }
+    }
+
+    pub fn is_visible(self, can_view_finance: bool, can_administer: bool) -> bool {
+        match self {
+            Page::Payments | Page::Reports => can_view_finance,
+            Page::Users | Page::Scheduler | Page::Audit | Page::Webhooks => can_administer,
+            _ => true,
+        }
+    }
+
+    fn shows_home(self) -> bool {
+        matches!(self, Page::Dashboard)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeKind {
+    Error,
+    Warning,
+    Success,
+}
+
+use crate::components::animation::anim_out;
+
+fn anim_hover(initial: bool, ms: u64) -> Animation<bool> {
+    Animation::new(initial)
+        .easing(Easing::EaseOutCubic)
+        .duration(Duration::from_millis(ms))
+}
+
+struct ScrollGlide {
+    page: Page,
+    start_y: f32,
+    started_at: Instant,
+    duration: Duration,
+}
+
+struct BottomGlide {
+    page: Page,
+    start_rel: f32,
+    started_at: Instant,
+    duration: Duration,
+}
+
+pub enum ScrollStep {
+    Absolute(Page, f32),
+    Relative(Page, f32),
+}
+
+pub struct Shell {
+    pub session: Session,
+    pub profile: Profile,
+    pub users: Users,
+    pub tasks: Tasks,
+    pub reports: Reports,
+    pub scheduler: Scheduler,
+    pub documents: Documents,
+    pub payments: Payments,
+    pub products: Products,
+    pub companies: Companies,
+    pub clients: Clients,
+    pub orders: Orders,
+    pub ai: AiChat,
+    pub chats: Chats,
+    pub leads: Leads,
+    pub quotes: Quotes,
+    pub webhooks: Webhooks,
+    pub palette: CommandPalette,
+    pub audit: Audit,
+    pub notifications: Notifications,
+    pub current_page: Page,
+    previous_page: Option<Page>,
+    page_transition: Animation<bool>,
+    nav_selected: [Animation<bool>; PAGE_COUNT],
+    nav_hovered: [Animation<bool>; PAGE_COUNT],
+    page_scroll_y: [f32; PAGE_COUNT],
+    page_scroll_rel_y: [f32; PAGE_COUNT],
+    scroll_top_anim: Animation<bool>,
+    scroll_glide: Option<ScrollGlide>,
+    bottom_glide: Option<BottomGlide>,
+    pub logout_busy: bool,
+    pub ws_connected: bool,
+    pub online_users: Vec<OnlineUserPresence>,
+    pub presence_expanded: bool,
+}
+
+impl Shell {
+    pub fn new() -> Self {
+        let mut nav_selected = std::array::from_fn(|_| anim_hover(false, 210));
+        nav_selected[Page::Dashboard.index()] = anim_hover(true, 210);
+
+        Self {
+            session: Session::default(),
+            profile: Profile::new(),
+            users: Users::new(),
+            tasks: Tasks::new(),
+            reports: Reports::new(),
+            scheduler: Scheduler::new(),
+            documents: Documents::new(),
+            payments: Payments::new(),
+            products: Products::new(),
+            companies: Companies::new(),
+            clients: Clients::new(),
+            orders: Orders::new(),
+            ai: AiChat::new(),
+            chats: Chats::new(),
+            leads: Leads::new(),
+            quotes: Quotes::new(),
+            webhooks: Webhooks::new(),
+            palette: CommandPalette::new(),
+            audit: Audit::new(),
+            notifications: Notifications::new(),
+            current_page: Page::Dashboard,
+            previous_page: None,
+            page_transition: anim_out(true, 320),
+            nav_selected,
+            nav_hovered: std::array::from_fn(|_| anim_hover(false, 200)),
+            page_scroll_y: [0.0; PAGE_COUNT],
+            page_scroll_rel_y: [0.0; PAGE_COUNT],
+            scroll_top_anim: anim_out(false, 260),
+            scroll_glide: None,
+            bottom_glide: None,
+            logout_busy: false,
+            ws_connected: false,
+            online_users: Vec::new(),
+            presence_expanded: false,
+        }
+    }
+
+    pub fn enter(&mut self, session: Session) {
+        self.profile
+            .enter(session.username.clone(), session.has_avatar);
+        self.users.clear();
+        self.tasks.clear();
+        self.reports.clear();
+        self.scheduler.clear();
+        self.documents.clear();
+        self.payments.clear();
+        self.products.clear();
+        self.companies.clear();
+        self.clients.clear();
+        self.orders.clear();
+        self.ai.clear();
+        self.chats.clear();
+        self.palette.clear();
+        self.audit.clear();
+        self.notifications.clear();
+        self.session = session;
+        self.current_page = Page::Dashboard;
+        self.previous_page = None;
+        self.page_transition = anim_out(true, 320);
+        self.nav_selected = std::array::from_fn(|i| anim_hover(i == Page::Dashboard.index(), 210));
+        self.nav_hovered = std::array::from_fn(|_| anim_hover(false, 200));
+        self.page_scroll_y = [0.0; PAGE_COUNT];
+        self.page_scroll_rel_y = [0.0; PAGE_COUNT];
+        reset_all_page_scrolls();
+        self.scroll_top_anim = anim_out(false, 260);
+        self.scroll_glide = None;
+        self.bottom_glide = None;
+        self.logout_busy = false;
+    }
+
+    pub fn on_page_scroll(&mut self, page: Page, viewport: scrollable::Viewport, now: Instant) {
+        let y = viewport.absolute_offset().y.max(0.0);
+        let rel_y = viewport.relative_offset().y.clamp(0.0, 1.0);
+        let idx = page.index();
+        self.page_scroll_y[idx] = y;
+        self.page_scroll_rel_y[idx] = rel_y;
+        set_page_scroll_y(idx, y);
+        if page == self.current_page {
+            self.scroll_top_anim
+                .go_mut(page != Page::Assistant && y > 200.0, now);
+        }
+    }
+
+    pub fn start_scroll_top(&mut self, now: Instant) {
+        let page = self.current_page;
+        let start_y = self.page_scroll_y[page.index()];
+        if start_y <= 1.0 {
+            return;
+        }
+        self.bottom_glide = None;
+        let ms = (240.0 + (start_y / 1400.0).clamp(0.0, 1.0) * 180.0) as u64;
+        self.scroll_glide = Some(ScrollGlide {
+            page,
+            start_y,
+            started_at: now,
+            duration: Duration::from_millis(ms),
+        });
+    }
+
+    pub fn start_scroll_bottom(&mut self, page: Page, force: bool, now: Instant) {
+        let idx = page.index();
+        let cur_rel = self.page_scroll_rel_y[idx];
+        let already_gliding = self
+            .bottom_glide
+            .as_ref()
+            .is_some_and(|g| g.page == page);
+        if !force && !already_gliding && self.page_scroll_y[idx] > 40.0 && cur_rel < 0.88 {
+            return;
+        }
+        self.scroll_glide = None;
+        let start_rel = if force {
+            cur_rel.clamp(0.0, 0.96)
+        } else {
+            cur_rel.clamp(0.75, 0.98)
+        };
+        self.bottom_glide = Some(BottomGlide {
+            page,
+            start_rel,
+            started_at: now,
+            duration: Duration::from_millis(if force { 240 } else { 150 }),
+        });
+    }
+
+    pub fn tick_scroll_glide(&mut self, now: Instant) -> Option<ScrollStep> {
+        if let Some(glide) = self.scroll_glide.as_ref() {
+            let elapsed = now.saturating_duration_since(glide.started_at);
+            let raw = (elapsed.as_secs_f32() / glide.duration.as_secs_f32()).clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - raw).powi(4);
+            let y = glide.start_y * (1.0 - eased);
+            let page = glide.page;
+
+            if raw >= 1.0 || y <= 0.5 {
+                self.scroll_glide = None;
+                self.page_scroll_y[page.index()] = 0.0;
+                self.page_scroll_rel_y[page.index()] = 0.0;
+                set_page_scroll_y(page.index(), 0.0);
+                self.scroll_top_anim.go_mut(false, now);
+                return Some(ScrollStep::Absolute(page, 0.0));
+            }
+
+            return Some(ScrollStep::Absolute(page, y));
+        }
+
+        let bglide = self.bottom_glide.as_ref()?;
+        let elapsed = now.saturating_duration_since(bglide.started_at);
+        let raw = (elapsed.as_secs_f32() / bglide.duration.as_secs_f32()).clamp(0.0, 1.0);
+        let eased = 1.0 - (1.0 - raw).powi(3);
+        let rel_y = bglide.start_rel + (1.0 - bglide.start_rel) * eased;
+        let page = bglide.page;
+
+        if raw >= 1.0 || rel_y >= 0.999 {
+            self.bottom_glide = None;
+            self.page_scroll_rel_y[page.index()] = 1.0;
+            return Some(ScrollStep::Relative(page, 1.0));
+        }
+
+        self.page_scroll_rel_y[page.index()] = rel_y;
+        Some(ScrollStep::Relative(page, rel_y))
+    }
+
+    pub fn navigate(&mut self, page: Page, now: Instant) {
+        if !page.is_visible(self.session.can_view_finance, self.session.can_administer) {
+            return;
+        }
+
+        if page == self.current_page {
+            return;
+        }
+
+        let prev = self.current_page;
+        self.scroll_glide = None;
+        self.bottom_glide = None;
+        self.nav_selected[prev.index()].go_mut(false, now);
+        self.current_page = page;
+        self.nav_selected[page.index()].go_mut(true, now);
+        self.scroll_top_anim.go_mut(
+            page != Page::Assistant && self.page_scroll_y[page.index()] > 200.0,
+            now,
+        );
+
+        if prev.shows_home() && page.shows_home() {
+            self.previous_page = None;
+            self.page_transition = anim_out(true, 320);
+        } else {
+            self.previous_page = Some(prev);
+            self.page_transition = anim_out(false, 320);
+            self.page_transition.go_mut(true, now);
+        }
+    }
+
+    pub fn set_nav_hover(&mut self, page: Page, hovered: bool, now: Instant) {
+        self.nav_hovered[page.index()].go_mut(hovered, now);
+    }
+
+    pub fn show_notice(
+        &mut self,
+        text: impl Into<String>,
+        kind: NoticeKind,
+        auto_hide: Option<Duration>,
+        now: Instant,
+    ) {
+        self.notifications.push_toast(
+            None,
+            crate::i18n::t_owned(text.into()),
+            kind.into(),
+            auto_hide,
+            None,
+            String::new(),
+            now,
+        );
+    }
+
+    pub fn hide_notice(&mut self, now: Instant) {
+        self.notifications.dismiss_all_toasts(now);
+    }
+
+    pub fn notice_visible(&self) -> bool {
+        self.notifications.has_toasts()
+    }
+
+    pub fn has_modal(&self, now: Instant) -> bool {
+        self.profile.modal_visible(now)
+            || self.users.modal_visible(now)
+            || self.tasks.modal_visible(now)
+            || self.reports.modal_visible(now)
+            || self.payments.modal_visible(now)
+            || self.products.modal_visible(now)
+            || self.companies.modal_visible(now)
+            || self.clients.modal_visible(now)
+            || self.orders.modal_visible(now)
+            || self.ai.modal_visible(now)
+            || self.chats.modal_visible(now)
+            || self.leads.has_modal(now)
+            || self.quotes.has_modal(now)
+            || self.palette.modal_visible(now)
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        self.page_transition.is_animating(now)
+            || self.scroll_top_anim.is_animating(now)
+            || self.scroll_glide.is_some()
+            || self.bottom_glide.is_some()
+            || self.notifications.animating(now)
+            || self.profile.animating(now)
+            || self.users.animating(now)
+            || self.tasks.animating(now)
+            || self.reports.animating(now)
+            || self.scheduler.animating(now)
+            || self.documents.animating(now)
+            || self.payments.animating(now)
+            || self.products.animating(now)
+            || self.companies.animating(now)
+            || self.clients.animating(now)
+            || self.orders.animating(now)
+            || self.ai.animating(now)
+            || self.leads.is_animating(now)
+            || self.quotes.is_animating(now)
+            || self.webhooks.is_animating(now)
+            || self.chats.animating(now)
+            || self.palette.animating(now)
+            || self.audit.animating(now)
+            || self.nav_selected.iter().any(|a| a.is_animating(now))
+            || self.nav_hovered.iter().any(|a| a.is_animating(now))
+    }
+}
+
+fn nav_button(
+    s: &Shell,
+    page: Page,
+    height: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'_, Message> {
+    let idx = page.index();
+    let sel = s.nav_selected[idx].interpolate(0.0, 1.0, now);
+    let hov = s.nav_hovered[idx].interpolate(0.0, 1.0, now);
+
+    let idle_bg = mix(Color::TRANSPARENT, rgb(0x25282c), hov);
+    let bg = faded(mix(idle_bg, rgb(0x30231f), sel), alpha);
+    let border_color = faded(rgb(0x76503f), sel * 0.72 * alpha);
+    let idle_text = mix(rgb(0xa8a39e), rgb(0xe8e4df), hov);
+    let text_color = faded(mix(idle_text, rgb(0xf2dcd3), sel), alpha);
+    let pill_color = faded(rgb(0xd97757), sel * alpha);
+    let font_size = (height * 0.30).clamp(10.5, 12.5);
+
+    let indicator = container(space())
+        .width(3.0)
+        .height((16.0 * (0.35 + 0.65 * sel)).max(4.0))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(pill_color)),
+            border: Border {
+                radius: 2.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
+
+    let mut nav_row: Vec<Element<'_, Message>> = vec![
+        indicator.into(),
+        text(page.label())
+            .font(if s.current_page == page {
+                FONT_SEMIBOLD
+            } else {
+                FONT_MEDIUM
+            })
+            .size(font_size)
+            .color(text_color)
+            .width(Length::Fill)
+            .into(),
+    ];
+
+    if page == Page::Chats {
+        let unread = s.chats.total_unread();
+        if unread > 0 {
+            nav_row.push(
+                container(
+                    text(badge_text(unread))
+                        .font(FONT_BOLD)
+                        .size(9.0)
+                        .color(faded(rgb(0x1a1d21), alpha)),
+                )
+                .padding(Padding {
+                    top: 2.0,
+                    bottom: 2.0,
+                    left: 6.0,
+                    right: 6.0,
+                })
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
+                    border: Border {
+                        radius: 9.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                })
+                .into(),
+            );
+        }
+    }
+
+    let box_el = container(
+        row(nav_row)
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(height)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 8.0,
+        right: 10.0,
+    })
+    .align_y(Vertical::Center)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border {
+            color: border_color,
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    mouse_area(box_el)
+        .on_press(Message::Navigate(page))
+        .on_enter(Message::NavHover(page, true))
+        .on_exit(Message::NavHover(page, false))
+        .interaction(mouse::Interaction::Pointer)
+        .into()
+}
+
+fn section_header<'a>(title: &str, alpha: f32) -> Element<'a, Message> {
+    container(
+        text(spaced(title, 0.9, 8.5))
+            .font(FONT_SEMIBOLD)
+            .size(8.5)
+            .color(faded(rgb(0x7d8286), alpha)),
+    )
+    .width(Length::Fill)
+    .padding(Padding {
+        top: 8.0,
+        bottom: 3.0,
+        left: 12.0,
+        right: 8.0,
+    })
+    .into()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sidebar<'a>(
+    s: &'a Shell,
+    w: f32,
+    sx: f32,
+    sy: f32,
+    sw: f32,
+    ph: f32,
+    nav_h: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let f = move |c: Color| faded(c, alpha);
+    let radius = (w * 0.012).min(16.0);
+    let item_h = nav_h.clamp(34.0, 40.0);
+
+    let brand_header = container(
+        column![
+            text(spaced("COREVIA", 1.8, 14.5))
+                .font(FONT_BOLD)
+                .size(14.5)
+                .color(f(rgb(0xf0ece8))),
+            text("shell.workspace_2")
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(f(rgb(0x898d91))),
+        ]
+        .spacing(3.0)
+        .width(Length::Fill),
+    )
+    .padding(Padding {
+        top: 16.0,
+        bottom: 14.0,
+        left: 16.0,
+        right: 14.0,
+    })
+    .width(Length::Fill);
+
+    let quick_search_btn = container(
+        button(
+            row![
+                text(crate::i18n::t("shell.search_crm"))
+                    .font(FONT_LIGHT)
+                    .size(10.0)
+                    .color(f(rgb(0xa8a39e)))
+                    .width(Length::Fill),
+                text("Ctrl+K")
+                    .font(FONT_SEMIBOLD)
+                    .size(9.0)
+                    .color(f(rgb(0xd97757))),
+            ]
+            .spacing(6.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+        )
+        .padding(Padding {
+            top: 7.0,
+            bottom: 7.0,
+            left: 10.0,
+            right: 10.0,
+        })
+        .width(Length::Fill)
+        .on_press(Message::GlobalSearchOpen)
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(Background::Color(f(if hovered {
+                    rgba(0xffffff12)
+                } else {
+                    rgba(0xffffff08)
+                }))),
+                border: Border {
+                    color: f(rgba(0xffffff18)),
+                    width: 1.0,
+                    radius: 8.0.into(),
+                },
+                ..button::Style::default()
+            }
+        }),
+    )
+    .padding(Padding {
+        top: 0.0,
+        bottom: 10.0,
+        left: 10.0,
+        right: 10.0,
+    })
+    .width(Length::Fill);
+
+    let sep = || divider(rgba(0xffffff14), alpha);
+
+    let mut nav_items: Vec<Element<'a, Message>> = Vec::new();
+    nav_items.push(section_header(
+        crate::i18n::t("shell.workspace"),
+        alpha,
+    ));
+
+    for &page in Page::WORKSPACE {
+        if page.is_visible(s.session.can_view_finance, s.session.can_administer) {
+            nav_items.push(nav_button(s, page, item_h, alpha, now));
+        }
+    }
+
+    if s.session.can_administer {
+        nav_items.push(
+            container(sep())
+                .padding(Padding {
+                    top: 6.0,
+                    bottom: 2.0,
+                    left: 8.0,
+                    right: 8.0,
+                })
+                .width(Length::Fill)
+                .into(),
+        );
+        nav_items.push(section_header(
+            crate::i18n::t("shell.administration"),
+            alpha,
+        ));
+
+        for &page in Page::ADMIN {
+            nav_items.push(nav_button(s, page, item_h, alpha, now));
+        }
+    }
+
+    if !s.palette.pins.is_empty() {
+        nav_items.push(
+            container(sep())
+                .padding(Padding {
+                    top: 6.0,
+                    bottom: 2.0,
+                    left: 8.0,
+                    right: 8.0,
+                })
+                .width(Length::Fill)
+                .into(),
+        );
+        nav_items.push(section_header("common.favorites", alpha));
+        for pin in s.palette.pins.iter().take(5) {
+            nav_items.push(
+                button(
+                    row![
+                        text("★")
+                            .font(FONT_BOLD)
+                            .size(10.5)
+                            .color(f(rgb(0xd9a857))),
+                        text(&pin.title)
+                            .font(FONT_MEDIUM)
+                            .size(10.5)
+                            .color(f(rgb(0xe8e4df)))
+                            .width(Length::Fill),
+                    ]
+                    .spacing(7.0)
+                    .align_y(Vertical::Center),
+                )
+                .padding(Padding {
+                    top: 6.0,
+                    bottom: 6.0,
+                    left: 10.0,
+                    right: 8.0,
+                })
+                .width(Length::Fill)
+                .on_press(Message::PinOpen(pin.clone()))
+                .style(move |_, status| {
+                    let hovered =
+                        matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    button::Style {
+                        background: Some(Background::Color(if hovered {
+                            f(rgba(0xffffff0e))
+                        } else {
+                            Color::TRANSPARENT
+                        })),
+                        border: Border {
+                            radius: 8.0.into(),
+                            ..Border::default()
+                        },
+                        ..button::Style::default()
+                    }
+                })
+                .into(),
+            );
+        }
+    }
+
+    nav_items.push(space().height(12.0).into());
+
+    let nav_list = container(app_scroll(
+        column(nav_items).spacing(3.0).width(Length::Fill),
+        3.0,
+        4.0,
+        0.0,
+        alpha,
+    ))
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .padding(Padding {
+        top: 6.0,
+        bottom: 8.0,
+        left: 8.0,
+        right: 4.0,
+    });
+
+    let dot_color = if s.ws_connected {
+        rgb(0x8faf9a)
+    } else {
+        rgb(0xd9a857)
+    };
+    let status_dot = container(space())
+        .width(7.0)
+        .height(7.0)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(f(dot_color))),
+            border: Border {
+                radius: 4.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
+
+    let online_label = if !s.ws_connected {
+        crate::i18n::t("shell.reconnecting").to_string()
+    } else {
+        format!(
+            "{}: {}",
+            crate::i18n::t("shell.online"),
+            s.online_users.len().max(1)
+        )
+    };
+
+    let mut presence_col: Vec<Element<'a, Message>> = vec![button(
+        row![
+            status_dot,
+            text(online_label)
+                .font(FONT_MEDIUM)
+                .size(10.0)
+                .color(f(rgb(0xc8c4bf))),
+            space().width(Length::Fill),
+            text(if s.presence_expanded { "▾" } else { "▴" })
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(f(rgb(0x898d91))),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .padding(Padding {
+        top: 8.0,
+        bottom: 8.0,
+        left: 10.0,
+        right: 10.0,
+    })
+    .width(Length::Fill)
+    .on_press(Message::PresenceToggle)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(if hovered {
+                f(rgba(0xffffff0e))
+            } else {
+                Color::TRANSPARENT
+            })),
+            border: Border {
+                radius: 8.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()];
+
+    if s.presence_expanded && !s.online_users.is_empty() {
+        for u in s.online_users.iter().take(6) {
+            presence_col.push(
+                container(
+                    row![
+                        text(format!("@{}", u.username))
+                            .font(FONT_SEMIBOLD)
+                            .size(9.5)
+                            .color(f(rgb(0xe8e4df))),
+                        space().width(Length::Fill),
+                        text(localize_presence_page(&u.current_page))
+                            .font(FONT_LIGHT)
+                            .size(9.0)
+                            .color(f(rgb(0x898d91))),
+                    ]
+                    .spacing(6.0)
+                    .align_y(Vertical::Center)
+                    .width(Length::Fill),
+                )
+                .padding(Padding {
+                    top: 2.0,
+                    bottom: 2.0,
+                    left: 10.0,
+                    right: 10.0,
+                })
+                .width(Length::Fill)
+                .into(),
+            );
+        }
+    }
+
+    let presence_footer = container(column(presence_col).spacing(2.0).width(Length::Fill))
+        .padding(Padding {
+            top: 4.0,
+            bottom: 8.0,
+            left: 8.0,
+            right: 8.0,
+        })
+        .width(Length::Fill);
+
+    let panel = container(
+        column![
+            brand_header,
+            quick_search_btn,
+            container(sep())
+                .padding(Padding {
+                    top: 0.0,
+                    bottom: 0.0,
+                    left: 12.0,
+                    right: 12.0,
+                })
+                .width(Length::Fill),
+            nav_list,
+            container(sep())
+                .padding(Padding {
+                    top: 0.0,
+                    bottom: 0.0,
+                    left: 12.0,
+                    right: 12.0,
+                })
+                .width(Length::Fill),
+            presence_footer,
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(f(rgb(0x1b1d20)))),
+        border: Border {
+            color: f(rgba(0xffffff1e)),
+            width: 1.0,
+            radius: radius.into(),
+        },
+        shadow: card_shadow(alpha),
+        ..container::Style::default()
+    });
+
+    at(sx, sy, sw, ph, panel)
+}
+
+fn brief_kpi_card(
+    title: &str,
+    value: String,
+    subtitle: String,
+    accent: Color,
+    width: f32,
+    on_press: Message,
+    alpha: f32,
+) -> Element<'_, Message> {
+    let accent_strip = container(space())
+        .width(3.0)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(accent, 0.85 * alpha))),
+            border: Border {
+                radius: 2.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
+
+    let metrics = column![
+        text(title)
+            .font(FONT_MEDIUM)
+            .size(9.5)
+            .color(faded(rgb(0x898d91), alpha)),
+        text(value)
+            .font(FONT_BOLD)
+            .size(23.0)
+            .color(faded(rgb(0xf5f2ee), alpha)),
+        text(subtitle)
+            .font(FONT_LIGHT)
+            .size(9.5)
+            .color(faded(rgb(0x898d91), alpha)),
+    ]
+    .spacing(5.0)
+    .width(Length::Fill);
+
+    let body = row![accent_strip, metrics]
+        .spacing(12.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .height(Length::Fill);
+
+    button(body)
+        .width(width)
+        .height(104.0)
+        .padding(Padding {
+            top: 15.0,
+            bottom: 15.0,
+            left: 14.0,
+            right: 16.0,
+        })
+        .on_press(on_press)
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(Background::Color(faded(
+                    if hovered {
+                        rgb(0x23262a)
+                    } else {
+                        rgb(0x1b1d20)
+                    },
+                    alpha,
+                ))),
+                border: Border {
+                    color: faded(
+                        if hovered {
+                            rgba(0xd9775766)
+                        } else {
+                            rgba(0xffffff1a)
+                        },
+                        alpha,
+                    ),
+                    width: 1.0,
+                    radius: 14.0.into(),
+                },
+                shadow: card_shadow(alpha),
+                ..button::Style::default()
+            }
+        })
+        .into()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn brief_section_card<'a>(
+    title: &'a str,
+    subtitle: &'a str,
+    count: Option<usize>,
+    action_label: &'a str,
+    action_msg: Message,
+    content: Element<'a, Message>,
+    width: f32,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let mut title_row: Vec<Element<'a, Message>> = vec![text(title)
+        .font(FONT_BOLD)
+        .size(14.0)
+        .color(faded(rgb(0xf5f2ee), alpha))
+        .into()];
+
+    if let Some(n) = count {
+        title_row.push(chip(n.to_string(), rgb(0x898d91), alpha));
+    }
+
+    let header = row![
+        column![
+            row(title_row).spacing(8.0).align_y(Vertical::Center),
+            text(subtitle)
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha)),
+        ]
+        .spacing(3.0)
+        .width(Length::Fill),
+        button(
+            text(action_label)
+                .font(FONT_MEDIUM)
+                .size(10.0)
+                .color(faded(rgb(0xd97757), alpha)),
+        )
+        .padding(Padding {
+            top: 6.0,
+            bottom: 6.0,
+            left: 11.0,
+            right: 11.0,
+        })
+        .on_press(action_msg)
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(Background::Color(if hovered {
+                    faded(rgba(0xd977571e), alpha)
+                } else {
+                    Color::TRANSPARENT
+                })),
+                border: Border {
+                    color: if hovered {
+                        faded(rgba(0xd9775744), alpha)
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                    width: 1.0,
+                    radius: 8.0.into(),
+                },
+                ..button::Style::default()
+            }
+        }),
+    ]
+    .spacing(12.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    container(
+        column![header, divider(rgba(0xffffff14), alpha), content]
+            .spacing(13.0)
+            .width(Length::Fill),
+    )
+    .padding(20.0)
+    .width(width)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x1b1d20), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff1a), alpha),
+            width: 1.0,
+            radius: 14.0.into(),
+        },
+        shadow: card_shadow(alpha),
+        ..container::Style::default()
+    })
+    .into()
+}
+
+fn brief_row_item<'a>(
+    dot_color: Option<Color>,
+    title: String,
+    meta: String,
+    right_value: Option<(String, Color)>,
+    badge: Option<(&'a str, Color)>,
+    on_press: Option<Message>,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let mut row_parts: Vec<Element<'a, Message>> = Vec::new();
+
+    if let Some(dot) = dot_color {
+        row_parts.push(
+            container(space())
+                .width(6.0)
+                .height(6.0)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(dot, alpha))),
+                    border: Border {
+                        radius: 3.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                })
+                .into(),
+        );
+    }
+
+    row_parts.push(
+        column![
+            text(title)
+                .font(FONT_SEMIBOLD)
+                .size(11.5)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            text(meta)
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha)),
+        ]
+        .spacing(3.0)
+        .width(Length::Fill)
+        .into(),
+    );
+
+    if let Some((val, col)) = right_value {
+        row_parts.push(
+            text(val)
+                .font(FONT_SEMIBOLD)
+                .size(11.0)
+                .color(faded(col, alpha))
+                .into(),
+        );
+    }
+
+    if let Some((lbl, tint)) = badge {
+        row_parts.push(chip(lbl, tint, alpha));
+    }
+
+    let inner = row(row_parts)
+        .spacing(12.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill);
+
+    let interactive = on_press.is_some();
+    let mut btn = button(inner)
+        .width(Length::Fill)
+        .padding(Padding {
+            top: 11.0,
+            bottom: 11.0,
+            left: 14.0,
+            right: 14.0,
+        })
+        .style(crate::components::controls::row_item_button_style(
+            interactive,
+            alpha,
+        ));
+
+    if let Some(msg) = on_press {
+        btn = btn.on_press(msg);
+    }
+
+    btn.into()
+}
+
+fn order_status_badge(status: &str) -> (&'static str, Color) {
+    match status {
+        "NEW" | "CREATED" => ("shell.new", rgb(0x7fa8d1)),
+        "IN_PROGRESS" | "PROCESSING" => ("common.in_progress", rgb(0xd97757)),
+        "COMPLETED" | "DONE" | "CLOSED" => ("common.completed", rgb(0x8faf9a)),
+        "CANCELLED" => ("shell.cancelled", rgb(0xe18b79)),
+        _ => ("common.active", rgb(0xd9a857)),
+    }
+}
+
+fn dashboard_layer<'a>(
+    s: &'a Shell,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
+    let content_w = (ww - page_padding * 2.0).max(240.0);
+    let content_h = (ph - page_padding * 2.0).max(0.0);
+    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let loading_any = s.tasks.loading || s.orders.loading || s.payments.loading;
+
+    let role_chip = if s.session.can_administer {
+        chip("common.administrator", rgb(0xd97757), alpha)
+    } else if s.session.can_view_finance {
+        chip("common.manager_2", rgb(0x7fa8d1), alpha)
+    } else {
+        chip("shell.employee", rgb(0x8faf9a), alpha)
+    };
+
+    let header = container(
+        row![
+            column![
+                text("shell.dashboard")
+                    .font(FONT_BOLD)
+                    .size(title_size)
+                    .color(faded(rgb(0xf0ece8), alpha)),
+                row![
+                    text(format!("{}, {}", crate::i18n::t("common.welcome"), s.session.display_name))
+                        .font(FONT_LIGHT)
+                        .size(10.5)
+                        .color(faded(rgb(0x898d91), alpha)),
+                    role_chip,
+                ]
+                .spacing(10.0)
+                .align_y(Vertical::Center),
+            ]
+            .spacing(5.0)
+            .width(Length::Fill),
+            container(action_button(
+                if loading_any {
+                    "common.refreshing"
+                } else {
+                    "common.refresh"
+                },
+                ButtonKind::Default,
+                38.0,
+                loading_any,
+                Message::DashboardRefresh,
+                alpha,
+            ))
+            .width(126.0),
+        ]
+        .spacing(14.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .width(content_w);
+
+    let active_tasks = s.tasks.board.active.len();
+    let upcoming_tasks = s.tasks.board.upcoming.len();
+    let overdue_tasks = s.tasks.board.overdue.len();
+
+    let open_orders: Vec<_> = s
+        .orders
+        .items
+        .iter()
+        .filter(|o| !o.closed && !o.is_cancelled())
+        .collect();
+    let open_orders_sum: f64 = open_orders.iter().map(|o| o.total_amount).sum();
+
+    let unpaid_debtors: Vec<_> = s
+        .payments
+        .debtors
+        .iter()
+        .filter(|d| d.outstanding_amount > 0.01)
+        .collect();
+    let total_debt: f64 = unpaid_debtors.iter().map(|d| d.outstanding_amount).sum();
+
+    let wide_kpi = content_w >= 820.0;
+    let kpi_gap = 12.0;
+    let kpi_w = if wide_kpi {
+        ((content_w - kpi_gap * 3.0) / 4.0).max(120.0)
+    } else {
+        ((content_w - kpi_gap) / 2.0).max(120.0)
+    };
+
+    let kpi_tasks = brief_kpi_card(
+        "shell.active_tasks",
+        active_tasks.to_string(),
+        if upcoming_tasks > 0 {
+            format!("{}: {upcoming_tasks}", crate::i18n::t("shell.upcoming"))
+        } else {
+            crate::i18n::t("shell.currently_active").to_string()
+        },
+        rgb(0xd97757),
+        kpi_w,
+        Message::Navigate(Page::Tasks),
+        alpha,
+    );
+
+    let kpi_overdue = brief_kpi_card(
+        "common.overdue",
+        overdue_tasks.to_string(),
+        if overdue_tasks > 0 {
+            crate::i18n::t("shell.urgent_attention").to_string()
+        } else {
+            crate::i18n::t("shell.all_tasks_on_track").to_string()
+        },
+        if overdue_tasks > 0 {
+            rgb(0xe18b79)
+        } else {
+            rgb(0x8faf9a)
+        },
+        kpi_w,
+        Message::Navigate(Page::Tasks),
+        alpha,
+    );
+
+    let kpi_deals = brief_kpi_card(
+        "shell.open_deals",
+        open_orders.len().to_string(),
+        if open_orders.is_empty() {
+            crate::i18n::t("shell.no_open_deals").to_string()
+        } else {
+            format!("{}: {}", crate::i18n::t("common.amount"), format_price(open_orders_sum, "EUR"))
+        },
+        rgb(0x7fa8d1),
+        kpi_w,
+        Message::Navigate(Page::Deals),
+        alpha,
+    );
+
+    let kpi_fourth = if s.session.can_view_finance {
+        brief_kpi_card(
+            "shell.due",
+            unpaid_debtors.len().to_string(),
+            if unpaid_debtors.is_empty() {
+                crate::i18n::t("shell.no_overdue_balances").to_string()
+            } else {
+                format!("{}: {}", crate::i18n::t("common.remaining"), format_price(total_debt, "EUR"))
+            },
+            if unpaid_debtors.is_empty() {
+                rgb(0x8faf9a)
+            } else {
+                rgb(0xd9a857)
+            },
+            kpi_w,
+            Message::Navigate(Page::Payments),
+            alpha,
+        )
+    } else {
+        brief_kpi_card(
+            "shell.notifications",
+            s.notifications.unread_count.to_string(),
+            if s.notifications.unread_count > 0 {
+                crate::i18n::t("shell.unread_events").to_string()
+            } else {
+                crate::i18n::t("shell.all_caught_up").to_string()
+            },
+            rgb(0x8faf9a),
+            kpi_w,
+            Message::NotificationsTogglePanel,
+            alpha,
+        )
+    };
+
+    let kpi_strip: Element<'a, Message> = if wide_kpi {
+        row![kpi_tasks, kpi_overdue, kpi_deals, kpi_fourth]
+            .spacing(kpi_gap)
+            .width(content_w)
+            .into()
+    } else {
+        column![
+            row![kpi_tasks, kpi_overdue].spacing(kpi_gap).width(content_w),
+            row![kpi_deals, kpi_fourth].spacing(kpi_gap).width(content_w),
+        ]
+        .spacing(kpi_gap)
+        .width(content_w)
+        .into()
+    };
+
+    let overdue_iter = s
+        .tasks
+        .board
+        .overdue
+        .iter()
+        .take(4)
+        .map(|t| (t, "shell.overdue_task", "common.overdue_2", rgb(0xe18b79)));
+    let remaining_slots = 5usize.saturating_sub(s.tasks.board.overdue.len().min(4));
+    let active_iter = s
+        .tasks
+        .board
+        .active
+        .iter()
+        .take(remaining_slots)
+        .map(|t| (t, "shell.active_task", "common.in_progress", rgb(0xd97757)));
+
+    let mut task_rows: Vec<Element<'a, Message>> = overdue_iter
+        .chain(active_iter)
+        .map(|(task, fallback, badge, accent)| {
+            let mut meta_parts = Vec::new();
+            if !task.due_date.is_empty() {
+                meta_parts.push(format!("{}: {}", crate::i18n::t("shell.due_2"), task.due_date));
+            }
+            if !task.client_name.is_empty() {
+                meta_parts.push(task.client_name.clone());
+            } else if !task.order_number.is_empty() {
+                meta_parts.push(format!("{} {}", crate::i18n::t("common.deal"), task.order_number));
+            }
+            let meta = if meta_parts.is_empty() {
+                fallback.to_string()
+            } else {
+                meta_parts.join(" · ")
+            };
+            brief_row_item(
+                Some(accent),
+                task.title.clone(),
+                meta,
+                None,
+                Some((badge, accent)),
+                Some(Message::TaskClicked(task.id.clone())),
+                alpha,
+            )
+        })
+        .collect();
+    if task_rows.is_empty() {
+        task_rows.push(
+            container(
+                text(if s.tasks.loading {
+                    "common.loading_tasks"
+                } else {
+                    "shell.no_urgent_tasks_everything_is_under_control"
+                })
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), alpha)),
+            )
+            .padding(Padding {
+                top: 10.0,
+                bottom: 10.0,
+                left: 4.0,
+                right: 4.0,
+            })
+            .into(),
+        );
+    }
+
+    let total_urgent_tasks = overdue_tasks + active_tasks;
+    let tasks_card = brief_section_card(
+        "shell.needs_attention",
+        "shell.overdue_and_high_priority_active_tasks",
+        (total_urgent_tasks > 0).then_some(total_urgent_tasks),
+        "shell.all_tasks",
+        Message::Navigate(Page::Tasks),
+        column(task_rows).spacing(8.0).width(Length::Fill).into(),
+        content_w,
+        alpha,
+    );
+
+    let mut deal_rows: Vec<Element<'a, Message>> = Vec::new();
+    for order in open_orders.iter().take(5) {
+        let client = if order.client_name.is_empty() {
+            crate::i18n::t("common.no_client_specified").to_string()
+        } else {
+            order.client_name.clone()
+        };
+        let meta = if order.created_date_only.is_empty() {
+            client
+        } else {
+            format!("{client} · {}", order.created_date_only)
+        };
+        let (st_label, st_tint) = order_status_badge(&order.status);
+        deal_rows.push(brief_row_item(
+            Some(st_tint),
+            format!("{} {}", crate::i18n::t("common.deal"), order.order_number),
+            meta,
+            Some((format_price(order.total_amount, "EUR"), rgb(0xf0ece8))),
+            Some((st_label, st_tint)),
+            Some(Message::Navigate(Page::Deals)),
+            alpha,
+        ));
+    }
+    if deal_rows.is_empty() {
+        deal_rows.push(
+            container(
+                text(if s.orders.loading {
+                    "common.loading_deals"
+                } else {
+                    "shell.no_active_deals_yet"
+                })
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), alpha)),
+            )
+            .padding(Padding {
+                top: 10.0,
+                bottom: 10.0,
+                left: 4.0,
+                right: 4.0,
+            })
+            .into(),
+        );
+    }
+
+    let deals_card = brief_section_card(
+        "shell.active_deals",
+        "shell.latest_open_deals_in_progress",
+        (!open_orders.is_empty()).then_some(open_orders.len()),
+        "shell.all_deals",
+        Message::Navigate(Page::Deals),
+        column(deal_rows).spacing(8.0).width(Length::Fill).into(),
+        content_w,
+        alpha,
+    );
+
+    let mut notif_rows: Vec<Element<'a, Message>> = Vec::new();
+    for item in s.notifications.items.iter().take(4) {
+        let badge = if !item.read {
+            Some(("shell.new", rgb(0xd97757)))
+        } else {
+            None
+        };
+        let meta = if item.date_display.is_empty() {
+            item.message.clone()
+        } else if item.message.is_empty() {
+            item.date_display.clone()
+        } else {
+            format!("{} · {}", item.message, item.date_display)
+        };
+        notif_rows.push(brief_row_item(
+            if !item.read {
+                Some(rgb(0xd97757))
+            } else {
+                Some(rgb(0x5e6266))
+            },
+            item.title.clone(),
+            meta,
+            None,
+            badge,
+            Some(Message::NotificationOpen {
+                id: item.id.clone(),
+                link: item.link.clone(),
+            }),
+            alpha,
+        ));
+    }
+    if notif_rows.is_empty() {
+        notif_rows.push(
+            container(
+                text("shell.no_new_notifications")
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), alpha)),
+            )
+            .padding(Padding {
+                top: 10.0,
+                bottom: 10.0,
+                left: 4.0,
+                right: 4.0,
+            })
+            .into(),
+        );
+    }
+
+    let notifications_card = brief_section_card(
+        "shell.recent_notifications",
+        "shell.latest_events_and_system_alerts",
+        (s.notifications.unread_count > 0).then_some(s.notifications.unread_count),
+        "shell.open_all",
+        Message::NotificationsTogglePanel,
+        column(notif_rows).spacing(8.0).width(Length::Fill).into(),
+        content_w,
+        alpha,
+    );
+
+    let mut scroll_items: Vec<Element<'a, Message>> = vec![kpi_strip, tasks_card, deals_card];
+
+    if s.session.can_view_finance {
+        let mut debtor_rows: Vec<Element<'a, Message>> = Vec::new();
+        for d in unpaid_debtors.iter().take(4) {
+            let meta = if d.due_date.is_empty() {
+                format!("{} {}", crate::i18n::t("shell.bill"), d.invoice_number)
+            } else {
+                format!("{} {} · {} {}", crate::i18n::t("shell.bill"), d.invoice_number, crate::i18n::t("shell.due_3"), d.due_date)
+            };
+            let overdue = d.status.eq_ignore_ascii_case("common.overdue");
+            let dot = if overdue {
+                rgb(0xe18b79)
+            } else {
+                rgb(0xd9a857)
+            };
+            debtor_rows.push(brief_row_item(
+                Some(dot),
+                d.client_name.clone(),
+                meta,
+                Some((format_price(d.outstanding_amount, &d.currency), dot)),
+                if overdue {
+                    Some(("common.overdue_2", rgb(0xe18b79)))
+                } else {
+                    Some(("shell.pending", rgb(0xd9a857)))
+                },
+                Some(Message::Navigate(Page::Payments)),
+                alpha,
+            ));
+        }
+        if debtor_rows.is_empty() {
+            debtor_rows.push(
+                container(
+                    text(if s.payments.loading {
+                        "common.loading_payments"
+                    } else {
+                        "shell.no_overdue_or_unpaid_invoices"
+                    })
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), alpha)),
+                )
+                .padding(Padding {
+                    top: 10.0,
+                    bottom: 10.0,
+                    left: 4.0,
+                    right: 4.0,
+                })
+                .into(),
+            );
+        }
+
+        let payments_card = brief_section_card(
+            "shell.payment_control",
+            "shell.invoices_awaiting_payment",
+            (!unpaid_debtors.is_empty()).then_some(unpaid_debtors.len()),
+            "shell.all_payments",
+            Message::Navigate(Page::Payments),
+            column(debtor_rows).spacing(8.0).width(Length::Fill).into(),
+            content_w,
+            alpha,
+        );
+
+        scroll_items.push(payments_card);
+    }
+
+    scroll_items.push(notifications_card);
+
+    let scroll_extra = 11.0_f32.min(page_padding);
+    let scroll_body = page_scroll(
+        Page::Dashboard,
+        column(scroll_items).spacing(16.0).width(content_w),
+        4.0,
+        scroll_extra,
+        16.0,
+        alpha,
+    );
+
+    let body = container(
+        column![
+            header,
+            space().height(18.0),
+            container(scroll_body)
+                .width(Length::Fill)
+                .height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(content_h),
+    )
+    .padding(Padding {
+        top: page_padding,
+        left: page_padding,
+        right: (page_padding - scroll_extra).max(0.0),
+        bottom: page_padding,
+    })
+    .width(Length::Fill)
+    .height(Length::Fill);
+
+    at(wx, wy, ww, ph, body)
+}
+
+struct ScrollTopArrow {
+    color: Color,
+}
+
+impl canvas::Program<Message> for ScrollTopArrow {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let side = bounds.width.min(bounds.height);
+        let s = side / 24.0;
+        let ox = (bounds.width - side) * 0.5;
+        let oy = (bounds.height - side) * 0.5;
+        let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
+
+        let stroke = Stroke::default()
+            .with_width((2.1 * s).max(1.5))
+            .with_color(self.color)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        frame.stroke(&Path::line(p(12.0, 18.0), p(12.0, 6.2)), stroke);
+        let head = Path::new(|b| {
+            b.move_to(p(6.8, 11.4));
+            b.line_to(p(12.0, 6.0));
+            b.line_to(p(17.2, 11.4));
+        });
+        frame.stroke(&head, stroke);
+
+        vec![frame.into_geometry()]
+    }
+}
+
+fn back_to_top_overlay<'a>(
+    wx: f32,
+    ww: f32,
+    h: f32,
+    pad: f32,
+    t: f32,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let ba = (alpha * t).clamp(0.0, 1.0);
+    let lift = (1.0 - t) * 18.0;
+
+    let btn = button(
+        row![
+            Canvas::new(ScrollTopArrow {
+                color: faded(rgb(0x211815), ba),
+            })
+            .width(15.0)
+            .height(15.0),
+            text("shell.back_to_top")
+                .font(FONT_BOLD)
+                .size(10.5)
+                .color(faded(rgb(0x211815), ba)),
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center),
+    )
+    .padding(Padding {
+        top: 9.0,
+        bottom: 9.0,
+        left: 14.0,
+        right: 16.0,
+    })
+    .on_press(Message::PageScrollTop)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let pressed = matches!(status, button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(faded(
+                if pressed {
+                    rgb(0xb85f46)
+                } else if hovered {
+                    rgb(0xe48768)
+                } else {
+                    rgb(0xd97757)
+                },
+                ba,
+            ))),
+            border: Border {
+                color: faded(rgba(0xffffff28), ba),
+                width: 1.0,
+                radius: 999.0.into(),
+            },
+            shadow: Shadow {
+                color: faded(
+                    if is_light() {
+                        rgba(0x00000040)
+                    } else {
+                        rgba(0x000000a8)
+                    },
+                    ba,
+                ),
+                offset: Vector::new(0.0, if hovered { 10.0 } else { 7.0 }),
+                blur_radius: if hovered { 26.0 } else { 20.0 },
+            },
+            ..button::Style::default()
+        }
+    });
+
+    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
+    let bottom_band = (pad + page_padding).max(46.0);
+
+    at(
+        wx,
+        (h - bottom_band + lift).min(h),
+        ww,
+        bottom_band,
+        container(btn)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn page_layer(
+    s: &Shell,
+    page: Page,
+    wx: f32,
+    pad: f32,
+    ww: f32,
+    ph: f32,
+    intro: f32,
+    amount: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'_, Message> {
+    let page_alpha = alpha * amount;
+
+    if page.shows_home() {
+        let wy = pad - (1.0 - amount) * 14.0 + (1.0 - intro) * 20.0;
+        dashboard_layer(s, wx, wy, ww, ph, page_alpha)
+    } else {
+        let wy = pad + (1.0 - amount) * 14.0 + (1.0 - intro) * 20.0;
+
+        match page {
+            Page::Profile => profile::view(&s.profile, wx, wy, ww, ph, page_alpha, now),
+            Page::Users if s.session.can_administer => {
+                users::view(&s.users, wx, wy, ww, ph, page_alpha)
+            }
+            Page::Tasks => tasks::view(&s.tasks, wx, wy, ww, ph, page_alpha),
+            Page::Reports if s.session.can_view_finance => {
+                reports::view(&s.reports, wx, wy, ww, ph, page_alpha, now)
+            }
+            Page::Scheduler if s.session.can_administer => {
+                scheduler::view(&s.scheduler, wx, wy, ww, ph, page_alpha, now)
+            }
+            Page::Documents => documents::view(&s.documents, wx, wy, ww, ph, page_alpha, now),
+            Page::Payments if s.session.can_view_finance => {
+                payments::view(&s.payments, wx, wy, ww, ph, page_alpha, now)
+            }
+            Page::Products => products::view(
+                &s.products,
+                s.session.can_view_finance,
+                wx,
+                wy,
+                ww,
+                ph,
+                page_alpha,
+                now,
+            ),
+            Page::Companies => companies::view(
+                &s.companies,
+                s.session.can_administer,
+                wx,
+                wy,
+                ww,
+                ph,
+                page_alpha,
+                now,
+            ),
+            Page::Clients => clients::view(
+                &s.clients,
+                s.session.can_view_finance,
+                wx,
+                wy,
+                ww,
+                ph,
+                page_alpha,
+                now,
+            ),
+            Page::Deals => orders::view(&s.orders, wx, wy, ww, ph, page_alpha, now),
+            Page::Leads => leads::view(&s.leads, wx, wy, ww, ph, page_alpha, now),
+            Page::Quotes => quotes::view(&s.quotes, wx, wy, ww, ph, page_alpha, now),
+            Page::Assistant => ai_chat::view(&s.ai, wx, wy, ww, ph, page_alpha, now),
+            Page::Chats => chats::view(
+                &s.chats,
+                &s.online_users,
+                s.session.can_manage_ai(),
+                wx,
+                wy,
+                ww,
+                ph,
+                page_alpha,
+                now,
+            ),
+            Page::Audit if s.session.can_administer => {
+                audit::view(&s.audit, wx, wy, ww, ph, page_alpha, now)
+            }
+            Page::Webhooks if s.session.can_administer => {
+                webhooks::view(&s.webhooks, wx, wy, ww, ph, page_alpha, now)
+            }
+            _ => dashboard_layer(s, wx, wy, ww, ph, page_alpha),
+        }
+    }
+}
+
+pub fn view<'a>(
+    s: &'a Shell,
+    size: Size,
+    now: Instant,
+    intro: f32,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let (w, h) = (size.width, size.height);
+
+    let nav_h = (h * 0.075).clamp(34.0, 46.0);
+    let sidebar_hidden = w < 760.0;
+    let pad = (w * 0.018).min(h * 0.025);
+    let sw = if sidebar_hidden { 0.0 } else { (w * 0.19).min(250.0) };
+    let sgap = if sidebar_hidden { 0.0 } else { pad };
+    let wx = pad + sw + sgap;
+    let ww = (w - wx - pad).max(0.0);
+    let ph = (h - pad * 2.0).max(0.0);
+
+    let mut layers: Vec<Element<'a, Message>> = Vec::new();
+
+    let sx = pad - (1.0 - intro) * 40.0;
+    if !sidebar_hidden {
+        layers.push(sidebar(s, w, sx, pad, sw, ph, nav_h, alpha, now));
+    }
+
+    let t = s.page_transition.interpolate(0.0, 1.0, now);
+
+    if let Some(prev) = s.previous_page {
+        let out_amount = 1.0 - t;
+        if out_amount > 0.01 {
+            layers.push(page_layer(
+                s, prev, wx, pad, ww, ph, intro, out_amount, alpha, now,
+            ));
+        }
+    }
+
+    if t > 0.01 {
+        layers.push(page_layer(
+            s,
+            s.current_page,
+            wx,
+            pad,
+            ww,
+            ph,
+            intro,
+            t,
+            alpha,
+            now,
+        ));
+    }
+
+    let top_btn_t = s.scroll_top_anim.interpolate(0.0, 1.0, now);
+    if s.current_page != Page::Assistant && top_btn_t > 0.01 {
+        layers.push(back_to_top_overlay(wx, ww, h, pad, top_btn_t, alpha));
+    }
+
+    stack(layers).width(Length::Fill).height(Length::Fill).into()
+}
+
+pub fn modals_view<'a>(
+    s: &'a Shell,
+    size: Size,
+    now: Instant,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let mut layers: Vec<Element<'a, Message>> = Vec::new();
+
+    if s.profile.modal_visible(now) {
+        layers.push(profile::modal_view(&s.profile, size, now, alpha));
+    }
+
+    if s.users.modal_visible(now) {
+        layers.push(users::modal_view(&s.users, size, now, alpha));
+    }
+
+    if s.tasks.modal_visible(now) {
+        layers.push(tasks::modal_view(&s.tasks, size, now, alpha));
+    }
+
+    if s.reports.modal_visible(now) {
+        layers.push(reports::modal_view(&s.reports, size, now, alpha));
+    }
+
+    if s.payments.modal_visible(now) {
+        layers.push(payments::modal_view(
+            &s.payments,
+            s.session.can_view_finance,
+            size,
+            now,
+            alpha,
+        ));
+    }
+
+    if s.products.modal_visible(now) {
+        layers.push(products::modal_view(
+            &s.products,
+            s.session.can_view_finance,
+            s.session.can_administer,
+            size,
+            now,
+            alpha,
+        ));
+    }
+
+    if s.companies.modal_visible(now) {
+        layers.push(companies::modal_view(
+            &s.companies,
+            s.session.can_view_finance,
+            s.session.can_administer,
+            size,
+            now,
+            alpha,
+        ));
+    }
+
+    if s.clients.modal_visible(now) {
+        layers.push(clients::modal_view(
+            &s.clients,
+            s.session.can_view_finance,
+            s.session.can_administer,
+            size,
+            now,
+            alpha,
+        ));
+    }
+
+    if s.orders.modal_visible(now) {
+        layers.push(orders::modal_view(
+            &s.orders,
+            s.session.can_view_finance,
+            s.session.can_administer,
+            size,
+            now,
+            alpha,
+        ));
+    }
+
+    if s.ai.modal_visible(now) {
+        layers.push(ai_chat::modal_view(&s.ai, size, now, alpha));
+    }
+    if s.chats.modal_visible(now) {
+        layers.push(chats::modal_view(&s.chats, size, now, alpha));
+    }
+    if s.leads.has_modal(now) {
+        layers.push(leads::modal_view(&s.leads, size, now, alpha));
+    }
+    if s.quotes.has_modal(now) {
+        layers.push(quotes::modal_view(
+            &s.quotes,
+            &s.companies.items,
+            &s.clients.items,
+            &s.products.items,
+            size,
+            now,
+            alpha,
+        ));
+    }
+    if s.palette.modal_visible(now) {
+        layers.push(command_palette::modal_view(&s.palette, size, now, alpha));
+    }
+
+    crate::components::crud_modal::modal_layers(layers)
+}
+
+pub fn notice_view(s: &Shell, size: Size, now: Instant) -> Element<'_, Message> {
+    notifications::toasts_view(&s.notifications, size, now)
+}
+
+pub fn notifications_panel_view(
+    s: &Shell,
+    size: Size,
+    now: Instant,
+    alpha: f32,
+) -> Element<'_, Message> {
+    notifications::panel_view(&s.notifications, size, now, alpha)
+}

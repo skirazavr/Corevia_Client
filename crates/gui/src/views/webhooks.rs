@@ -1,0 +1,369 @@
+use crate::components::animation::{content_anim, restart_content_anim};
+use crate::components::controls::{action_button, chip, divider, page_scroll, ButtonKind};
+use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
+use crate::i18n::text;
+use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::views::shell::Page;
+use crate::Message;
+use corevia_core::growth::{ApiKeySummary, WebhookSubscriptionSummary};
+use iced::alignment::Vertical;
+use iced::widget::{column, container, row, text_input};
+use iced::{Animation, Element, Length, Padding};
+use std::time::Instant;
+
+pub struct Webhooks {
+    pub api_keys: Vec<ApiKeySummary>,
+    pub subscriptions: Vec<WebhookSubscriptionSummary>,
+    pub loading: bool,
+    pub busy: bool,
+    pub error: String,
+    pub new_key_name: String,
+    pub revealed_secret: Option<String>,
+    pub new_sub_name: String,
+    pub new_sub_url: String,
+    pub new_sub_events: String,
+    content_anim: Animation<bool>,
+}
+
+impl Webhooks {
+    pub fn new() -> Self {
+        Self {
+            api_keys: Vec::new(),
+            subscriptions: Vec::new(),
+            loading: false,
+            busy: false,
+            error: String::new(),
+            new_key_name: String::new(),
+            revealed_secret: None,
+            new_sub_name: String::new(),
+            new_sub_url: String::new(),
+            new_sub_events: "LEAD_CREATED,ORDER_CREATED".to_string(),
+            content_anim: content_anim(),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn restart_anim(&mut self, now: Instant) {
+        restart_content_anim(&mut self.content_anim, 260, now);
+    }
+
+    pub fn is_animating(&self, now: Instant) -> bool {
+        self.content_anim.is_animating(now)
+    }
+}
+
+pub fn view<'a>(
+    w: &'a Webhooks,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let pad = (ww * 0.035).clamp(16.0, 34.0);
+    let title_size = (ww * 0.025).clamp(20.0, 28.0);
+    let body_alpha = alpha * w.content_anim.interpolate(0.0, 1.0, now);
+
+    let header = row![
+        column![
+            container(label("webhooks.title", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                .width(Length::Fill)
+                .height(38.0),
+            container(label("webhooks.subtitle", 10.0, faded(rgb(0x898d91), alpha)).font(FONT_LIGHT))
+                .width(Length::Fill)
+                .height(22.0),
+        ]
+        .width(Length::Fill),
+        container(action_button(
+            "common.refresh",
+            ButtonKind::Default,
+            36.0,
+            w.loading,
+            Message::WebhooksRefresh,
+            alpha,
+        ))
+        .width(104.0),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let mut sections: Vec<Element<'a, Message>> = Vec::new();
+
+    if !w.error.is_empty() {
+        sections.push(
+            text(&w.error)
+                .font(FONT_MEDIUM)
+                .size(11.0)
+                .color(faded(rgb(0xe18b79), body_alpha))
+                .into(),
+        );
+    }
+
+    if let Some(secret) = &w.revealed_secret {
+        sections.push(
+            container(
+                row![
+                    column![
+                        text("webhooks.copy_once")
+                            .font(FONT_SEMIBOLD)
+                            .size(10.5)
+                            .color(faded(rgb(0xd97757), body_alpha)),
+                        text(secret)
+                            .font(FONT_BOLD)
+                            .size(12.0)
+                            .color(faded(rgb(0xf0ece8), body_alpha)),
+                    ]
+                    .spacing(3.0)
+                    .width(Length::Fill),
+                    container(action_button(
+                        "chats.copy",
+                        ButtonKind::Primary,
+                        32.0,
+                        false,
+                        Message::WebhookCopySecret(secret.clone()),
+                        body_alpha,
+                    ))
+                    .width(100.0),
+                ]
+                .spacing(10.0)
+                .align_y(Vertical::Center),
+            )
+            .padding(14.0)
+            .width(Length::Fill)
+            .style(bordered_surface_style(rgb(0x30231f), rgb(0xd97757), 12.0, body_alpha))
+            .into(),
+        );
+    }
+
+    // ── Section 1: API Keys ──
+    let mut key_items: Vec<Element<'a, Message>> = vec![
+        text("webhooks.api_keys")
+            .font(FONT_BOLD)
+            .size(14.0)
+            .color(faded(rgb(0xf0ece8), body_alpha))
+            .into(),
+        text("webhooks.endpoint_hint")
+            .font(FONT_LIGHT)
+            .size(10.0)
+            .color(faded(rgb(0x898d91), body_alpha))
+            .into(),
+        row![
+            text_input(crate::i18n::t("webhooks.key_name"), &w.new_key_name)
+                .font(FONT)
+                .size(11.5)
+                .padding(10.0)
+                .on_input(Message::WebhookKeyNameChanged)
+                .style(form_input_style(body_alpha))
+                .width(Length::Fill),
+            container(action_button(
+                "webhooks.create_key",
+                ButtonKind::Primary,
+                38.0,
+                w.busy || w.new_key_name.trim().is_empty(),
+                Message::WebhookCreateKey,
+                body_alpha,
+            ))
+            .width(140.0),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center)
+        .into(),
+        divider(rgba(0xffffff12), body_alpha),
+    ];
+
+    if w.api_keys.is_empty() {
+        key_items.push(
+            text("webhooks.no_keys")
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), body_alpha))
+                .into(),
+        );
+    } else {
+        for k in &w.api_keys {
+            let status_chip = if k.active {
+                chip("orders.active", rgb(0x8faf9a), body_alpha)
+            } else {
+                chip("webhooks.revoked", rgb(0xe18b79), body_alpha)
+            };
+            let mut r = row![
+                column![
+                    row![
+                        text(&k.name)
+                            .font(FONT_SEMIBOLD)
+                            .size(12.0)
+                            .color(faded(rgb(0xf0ece8), body_alpha)),
+                        status_chip,
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center),
+                    text(format!("{}...", k.key_prefix))
+                        .font(FONT_LIGHT)
+                        .size(10.0)
+                        .color(faded(rgb(0x898d91), body_alpha)),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center);
+            if k.active {
+                r = r.push(
+                    container(action_button(
+                        "webhooks.revoke",
+                        ButtonKind::Danger,
+                        30.0,
+                        w.busy,
+                        Message::WebhookRevokeKey(k.id),
+                        body_alpha,
+                    ))
+                    .width(96.0),
+                );
+            }
+            key_items.push(
+                container(r)
+                    .padding(10.0)
+                    .width(Length::Fill)
+                    .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff12), 10.0, body_alpha))
+                    .into(),
+            );
+        }
+    }
+
+    sections.push(
+        container(column(key_items).spacing(10.0).width(Length::Fill))
+            .padding(18.0)
+            .width(Length::Fill)
+            .style(surface_card_style(body_alpha))
+            .into(),
+    );
+
+    // ── Section 2: Outgoing Webhooks ──
+    let mut sub_items: Vec<Element<'a, Message>> = vec![
+        text("webhooks.subscriptions")
+            .font(FONT_BOLD)
+            .size(14.0)
+            .color(faded(rgb(0xf0ece8), body_alpha))
+            .into(),
+        row![
+            text_input(crate::i18n::t("webhooks.sub_name"), &w.new_sub_name)
+                .font(FONT)
+                .size(11.5)
+                .padding(10.0)
+                .on_input(Message::WebhookSubNameChanged)
+                .style(form_input_style(body_alpha)),
+            text_input(crate::i18n::t("webhooks.target_url"), &w.new_sub_url)
+                .font(FONT)
+                .size(11.5)
+                .padding(10.0)
+                .on_input(Message::WebhookSubUrlChanged)
+                .style(form_input_style(body_alpha)),
+        ]
+        .spacing(8.0)
+        .into(),
+        row![
+            text_input(crate::i18n::t("webhooks.events"), &w.new_sub_events)
+                .font(FONT)
+                .size(11.5)
+                .padding(10.0)
+                .on_input(Message::WebhookSubEventsChanged)
+                .style(form_input_style(body_alpha))
+                .width(Length::Fill),
+            container(action_button(
+                "webhooks.create_sub",
+                ButtonKind::Primary,
+                38.0,
+                w.busy || w.new_sub_name.trim().is_empty() || w.new_sub_url.trim().is_empty(),
+                Message::WebhookCreateSub,
+                body_alpha,
+            ))
+            .width(150.0),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center)
+        .into(),
+        divider(rgba(0xffffff12), body_alpha),
+    ];
+
+    if w.subscriptions.is_empty() {
+        sub_items.push(
+            text("webhooks.no_subs")
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), body_alpha))
+                .into(),
+        );
+    } else {
+        for sub in &w.subscriptions {
+            sub_items.push(
+                container(
+                    row![
+                        column![
+                            text(&sub.name)
+                                .font(FONT_SEMIBOLD)
+                                .size(12.0)
+                                .color(faded(rgb(0xf0ece8), body_alpha)),
+                            text(format!("{}  ·  {}", sub.target_url, sub.events))
+                                .font(FONT_LIGHT)
+                                .size(10.0)
+                                .color(faded(rgb(0x898d91), body_alpha)),
+                        ]
+                        .spacing(2.0)
+                        .width(Length::Fill),
+                        container(action_button(
+                            "common.delete",
+                            ButtonKind::Danger,
+                            30.0,
+                            w.busy,
+                            Message::WebhookDeleteSub(sub.id),
+                            body_alpha,
+                        ))
+                        .width(90.0),
+                    ]
+                    .spacing(10.0)
+                    .align_y(Vertical::Center),
+                )
+                .padding(10.0)
+                .width(Length::Fill)
+                .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff12), 10.0, body_alpha))
+                .into(),
+            );
+        }
+    }
+
+    sections.push(
+        container(column(sub_items).spacing(10.0).width(Length::Fill))
+            .padding(18.0)
+            .width(Length::Fill)
+            .style(surface_card_style(body_alpha))
+            .into(),
+    );
+
+    let scroll = page_scroll(
+        Page::Webhooks,
+        column(sections).spacing(14.0).width(Length::Fill),
+        4.0,
+        11.0_f32.min(pad),
+        8.0,
+        alpha,
+    );
+
+    let layout = column![
+        container(header)
+            .padding(Padding { top: 22.0, bottom: 14.0, left: pad, right: pad })
+            .width(Length::Fill),
+        container(scroll)
+            .padding(Padding { top: 0.0, bottom: 16.0, left: pad, right: pad - 11.0_f32.min(pad) })
+            .width(Length::Fill)
+            .height(Length::Fill),
+    ]
+    .width(ww)
+    .height(ph);
+
+    at(wx, wy, ww, ph, layout)
+}

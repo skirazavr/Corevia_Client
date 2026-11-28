@@ -1,0 +1,20 @@
+[package]
+name = "corevia-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Domain models, validation, i18n, and business logic for Corevia"
+
+[features]
+default = ["embedded-i18n"]
+embedded-i18n = ["dep:i18n_embedded"]
+
+[dependencies]
+chrono.workspace = true
+i18n_embedded = { package = "corevia-i18n", path = "../i18n", optional = true }
+image.workspace = true
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

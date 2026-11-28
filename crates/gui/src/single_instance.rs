@@ -1,0 +1,104 @@
+pub struct InstanceGuard {
+    #[cfg(windows)]
+    handle: *mut std::ffi::c_void,
+    #[cfg(unix)]
+    _file: std::fs::File,
+}
+
+#[cfg(windows)]
+impl Drop for InstanceGuard {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe {
+                win_ffi::CloseHandle(self.handle);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+mod win_ffi {
+    use std::ffi::c_void;
+
+    pub const ERROR_ALREADY_EXISTS: u32 = 183;
+    pub const SW_RESTORE: i32 = 9;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub fn CreateMutexW(
+            lp_mutex_attributes: *const c_void,
+            b_initial_owner: i32,
+            lp_name: *const u16,
+        ) -> *mut c_void;
+        pub fn GetLastError() -> u32;
+        pub fn CloseHandle(h_object: *mut c_void) -> i32;
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        pub fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> *mut c_void;
+        pub fn ShowWindow(h_wnd: *mut c_void, n_cmd_show: i32) -> i32;
+        pub fn SetForegroundWindow(h_wnd: *mut c_void) -> i32;
+    }
+}
+
+pub fn acquire() -> Option<InstanceGuard> {
+    #[cfg(windows)]
+    {
+        let name: Vec<u16> = "Local\\CoreviaDesktopSingleInstance\0"
+            .encode_utf16()
+            .collect();
+        let handle = unsafe { win_ffi::CreateMutexW(std::ptr::null(), 1, name.as_ptr()) };
+        if handle.is_null() {
+            return Some(InstanceGuard {
+                handle: std::ptr::null_mut(),
+            });
+        }
+        let err = unsafe { win_ffi::GetLastError() };
+        if err == win_ffi::ERROR_ALREADY_EXISTS {
+            unsafe {
+                win_ffi::CloseHandle(handle);
+                let title: Vec<u16> = "Corevia\0".encode_utf16().collect();
+                let existing = win_ffi::FindWindowW(std::ptr::null(), title.as_ptr());
+                if !existing.is_null() {
+                    win_ffi::ShowWindow(existing, win_ffi::SW_RESTORE);
+                    win_ffi::SetForegroundWindow(existing);
+                }
+            }
+            return None;
+        }
+        Some(InstanceGuard { handle })
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+
+        unsafe extern "C" {
+            fn flock(fd: std::ffi::c_int, operation: std::ffi::c_int) -> std::ffi::c_int;
+        }
+        const LOCK_EX: std::ffi::c_int = 2;
+        const LOCK_NB: std::ffi::c_int = 4;
+
+        let lock_path = std::env::temp_dir().join("corevia-client.lock");
+        let Ok(file) = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)
+        else {
+            return None;
+        };
+
+        let rc = unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) };
+        if rc != 0 {
+            return None;
+        }
+        Some(InstanceGuard { _file: file })
+    }
+
+    #[cfg(not(any(windows, unix)))]
+    {
+        Some(InstanceGuard {})
+    }
+}

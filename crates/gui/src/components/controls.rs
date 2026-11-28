@@ -1,0 +1,2281 @@
+use crate::theme::{
+    card_shadow, faded, filled, is_light, label, light_blend, mix, modal_shadow, raw_rgb, rgb,
+    rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
+};
+use crate::views::shell::Page;
+use crate::Message;
+use corevia_core::search::split_highlight;
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::overlay;
+use iced::advanced::renderer;
+use iced::advanced::widget::{tree, Operation, Tree};
+use iced::advanced::{Clipboard, Shell, Widget};
+use iced::alignment::{Horizontal, Vertical};
+use iced::animation::Easing;
+use iced::mouse;
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, Path, Stroke};
+use iced::widget::text::LineHeight;
+use iced::widget::{
+    button, column, container, image, mouse_area, pin, row, scrollable, space, stack, text,
+    text_input,
+};
+use iced::gradient;
+use iced::{
+    Animation, Background, Border, Color, ContentFit, Element, Event, Gradient, Length, Padding,
+    Point, Radians, Rectangle, Renderer, Shadow, Size, Theme, Vector,
+};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonKind {
+    Default,
+    Primary,
+    Danger,
+}
+
+impl ButtonKind {
+    pub fn text_color(self, disabled: bool) -> Color {
+        if disabled {
+            rgb(0x6f7479)
+        } else {
+            match self {
+                ButtonKind::Primary => rgb(0x211815),
+                ButtonKind::Danger => rgb(0xe18b79),
+                ButtonKind::Default => rgb(0xd8d4cf),
+            }
+        }
+    }
+}
+
+pub fn action_button<'a, M: Clone + 'a>(
+    caption: impl Into<String>,
+    kind: ButtonKind,
+    height: f32,
+    disabled: bool,
+    on_press: M,
+    alpha: f32,
+) -> Element<'a, M> {
+    let font_size = (height * 0.29).max(11.0);
+    let text_color = faded(kind.text_color(disabled), alpha);
+    let caption = crate::i18n::t_owned(caption.into());
+
+    button(
+        label(caption, font_size, text_color)
+            .font(FONT_BOLD)
+            .align_x(Horizontal::Center),
+    )
+    .width(Length::Fill)
+    .height(height)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 8.0,
+        right: 8.0,
+    })
+    .on_press_maybe((!disabled).then_some(on_press))
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = if disabled {
+            rgb(0x292b2e)
+        } else {
+            match (kind, status) {
+                (ButtonKind::Primary, button::Status::Pressed) => rgb(0xb85f46),
+                (ButtonKind::Primary, button::Status::Hovered) => rgb(0xe48768),
+                (ButtonKind::Primary, _) => rgb(0xd97757),
+                (ButtonKind::Danger, button::Status::Hovered | button::Status::Pressed) => {
+                    rgb(0x3b2926)
+                }
+                (ButtonKind::Danger, _) => rgb(0x292322),
+                (ButtonKind::Default, button::Status::Hovered | button::Status::Pressed) => {
+                    if is_light() {
+                        rgb(0x282b30)
+                    } else {
+                        rgb(0x343638)
+                    }
+                }
+                (ButtonKind::Default, _) => {
+                    if is_light() {
+                        rgb(0x1b1d20)
+                    } else {
+                        rgb(0x222426)
+                    }
+                }
+            }
+        };
+
+        let border_color = if disabled {
+            rgba(0xffffff14)
+        } else {
+            match (kind, hovered) {
+                (ButtonKind::Primary, true) => rgb(0xe48768),
+                (ButtonKind::Primary, false) => rgb(0xd97757),
+                (ButtonKind::Danger, true) => rgb(0xa35b50),
+                (ButtonKind::Danger, false) => rgb(0x75443d),
+                (ButtonKind::Default, true) => rgb(0x6b5d56),
+                (ButtonKind::Default, false) => rgb(0x49403c),
+            }
+        };
+
+        let shadow = if is_light() && !disabled && matches!(kind, ButtonKind::Default) {
+            Shadow {
+                color: Color::from_rgba8(0x0f, 0x17, 0x2a, 0.05 * alpha),
+                offset: Vector::new(0.0, 1.0),
+                blur_radius: 3.0,
+            }
+        } else {
+            Shadow::default()
+        };
+
+        button::Style {
+            background: Some(Background::Color(faded(bg, alpha))),
+            text_color,
+            border: Border {
+                color: faded(border_color, alpha),
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            shadow,
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+pub fn interactive_card<'a, M: Clone + 'a>(
+    content: impl Into<Element<'a, M>>,
+    padding: f32,
+    fixed_height: Option<f32>,
+    overdue_accent: bool,
+    on_press: M,
+    alpha: f32,
+) -> Element<'a, M> {
+    let mut inner = container(content).padding(padding).width(Length::Fill);
+    if let Some(h) = fixed_height {
+        inner = inner.height(h);
+    }
+
+    let mut btn = button(inner)
+        .width(Length::Fill)
+        .padding(0.0)
+        .on_press(on_press)
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            let border = if overdue_accent {
+                if hovered {
+                    rgba(0xe18b7988)
+                } else {
+                    rgba(0xe18b7952)
+                }
+            } else if hovered {
+                rgba(0xffffff2a)
+            } else {
+                rgba(0xffffff18)
+            };
+
+            button::Style {
+                background: Some(Background::Color(faded(
+                    if hovered { rgb(0x2d3034) } else { rgb(0x25282c) },
+                    alpha,
+                ))),
+                border: Border {
+                    color: faded(border, alpha),
+                    width: 1.0,
+                    radius: 12.0.into(),
+                },
+                ..button::Style::default()
+            }
+        });
+
+    if let Some(h) = fixed_height {
+        btn = btn.height(h);
+    }
+
+    btn.into()
+}
+
+struct HoverSurface<'a, M> {
+    content: Element<'a, M>,
+    idle_bg: Color,
+    hover_bg: Color,
+    idle_border: Color,
+    hover_border: Color,
+    radius: f32,
+    alpha: f32,
+}
+
+#[derive(Default)]
+struct HoverSurfaceState {
+    hovered: bool,
+}
+
+macro_rules! delegate_single_child_widget {
+    ($field:ident) => {
+        fn layout(
+            &mut self,
+            tree: &mut Tree,
+            renderer: &Renderer,
+            limits: &layout::Limits,
+        ) -> layout::Node {
+            self.$field
+                .as_widget_mut()
+                .layout(&mut tree.children[0], renderer, limits)
+        }
+
+        fn children(&self) -> Vec<Tree> {
+            vec![Tree::new(&self.$field)]
+        }
+
+        fn diff(&self, tree: &mut Tree) {
+            tree.diff_children(std::slice::from_ref(&self.$field));
+        }
+
+        fn operate(
+            &mut self,
+            tree: &mut Tree,
+            layout: Layout<'_>,
+            renderer: &Renderer,
+            operation: &mut dyn Operation,
+        ) {
+            self.$field
+                .as_widget_mut()
+                .operate(&mut tree.children[0], layout, renderer, operation);
+        }
+
+        fn mouse_interaction(
+            &self,
+            tree: &Tree,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+            renderer: &Renderer,
+        ) -> mouse::Interaction {
+            self.$field.as_widget().mouse_interaction(
+                &tree.children[0],
+                layout,
+                cursor,
+                viewport,
+                renderer,
+            )
+        }
+
+        fn overlay<'b>(
+            &'b mut self,
+            tree: &'b mut Tree,
+            layout: Layout<'b>,
+            renderer: &Renderer,
+            viewport: &Rectangle,
+            translation: Vector,
+        ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
+            self.$field.as_widget_mut().overlay(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                viewport,
+                translation,
+            )
+        }
+    };
+}
+
+impl<'a, M> Widget<M, Theme, Renderer> for HoverSurface<'a, M> {
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    delegate_single_child_widget!(content);
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let hovered = cursor.is_over(bounds);
+        let bg = faded(if hovered { self.hover_bg } else { self.idle_bg }, self.alpha);
+        let border_color = faded(
+            if hovered {
+                self.hover_border
+            } else {
+                self.idle_border
+            },
+            self.alpha,
+        );
+
+        let shadow = if is_light() && self.radius >= 12.0 && self.idle_bg.r > 0.96 && self.idle_bg.g > 0.96 && self.idle_bg.b > 0.96 {
+            card_shadow(self.alpha)
+        } else {
+            Shadow::default()
+        };
+
+        iced::advanced::Renderer::fill_quad(
+            renderer,
+            renderer::Quad {
+                bounds,
+                border: Border {
+                    color: border_color,
+                    width: 1.0,
+                    radius: self.radius.into(),
+                },
+                shadow,
+                snap: true,
+            },
+            Background::Color(bg),
+        );
+
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<HoverSurfaceState>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(HoverSurfaceState::default())
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<HoverSurfaceState>();
+        let now_hovered = cursor.is_over(layout.bounds());
+        if now_hovered != state.hovered {
+            state.hovered = now_hovered;
+            shell.request_redraw();
+        }
+
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+}
+
+pub fn hover_surface<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    idle_bg: Color,
+    hover_bg: Color,
+    idle_border: Color,
+    hover_border: Color,
+    radius: f32,
+    alpha: f32,
+) -> Element<'a, M> {
+    Element::new(HoverSurface {
+        content: content.into(),
+        idle_bg,
+        hover_bg,
+        idle_border,
+        hover_border,
+        radius,
+        alpha,
+    })
+}
+
+pub fn item_card_surface<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    padding: Padding,
+    alpha: f32,
+) -> Element<'a, M> {
+    let wrapped = container(content).padding(padding).width(Length::Fill);
+    hover_surface(
+        wrapped,
+        rgb(0x25282c),
+        rgb(0x2d3034),
+        rgba(0xffffff18),
+        rgba(0xffffff2a),
+        12.0,
+        alpha,
+    )
+}
+
+pub fn panel_card_surface<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    padding: Padding,
+    accent_border: Option<(Color, Color)>,
+    alpha: f32,
+) -> Element<'a, M> {
+    let (idle_b, hover_b) = accent_border.unwrap_or((rgba(0xffffff20), rgba(0xffffff38)));
+    let wrapped = container(content).padding(padding).width(Length::Fill);
+    hover_surface(
+        wrapped,
+        rgb(0x1b1d20),
+        rgb(0x23262a),
+        idle_b,
+        hover_b,
+        12.0,
+        alpha,
+    )
+}
+
+static PAGE_SCROLL_Y: [AtomicU32; 18] = [
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+];
+
+pub fn set_page_scroll_y(page_idx: usize, y: f32) {
+    if let Some(slot) = PAGE_SCROLL_Y.get(page_idx) {
+        slot.store(y.max(0.0).to_bits(), Ordering::Relaxed);
+    }
+}
+
+pub fn reset_all_page_scrolls() {
+    for slot in &PAGE_SCROLL_Y {
+        slot.store(0.0_f32.to_bits(), Ordering::Relaxed);
+    }
+}
+
+fn get_page_scroll_y(page_idx: usize) -> f32 {
+    PAGE_SCROLL_Y
+        .get(page_idx)
+        .map(|slot| f32::from_bits(slot.load(Ordering::Relaxed)))
+        .unwrap_or(0.0)
+}
+
+fn smoothstep(t: f32) -> f32 {
+    let x = t.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+struct GaussianScrollEdge<'a, M> {
+    content: Element<'a, M>,
+    page_idx: usize,
+    right_inset: f32,
+    alpha: f32,
+}
+
+impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    delegate_single_child_widget!(content);
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+
+        if self.alpha <= 0.001 {
+            return;
+        }
+
+        let bounds = layout.bounds();
+        let Some(content_node) = layout.children().next() else {
+            return;
+        };
+        let content_h = content_node.bounds().height;
+        let overflow = content_h - bounds.height;
+        if overflow <= 4.0 {
+            return;
+        }
+
+        let scroll_y = get_page_scroll_y(self.page_idx).clamp(0.0, overflow);
+        let top_k = self.alpha * smoothstep(scroll_y / 20.0);
+        let bottom_k = self.alpha * smoothstep((overflow - scroll_y) / 20.0);
+
+        if top_k <= 0.01 && bottom_k <= 0.01 {
+            return;
+        }
+
+        let edge_w = (bounds.width - self.right_inset).max(0.0);
+        if edge_w <= 16.0 {
+            return;
+        }
+
+        let blend = light_blend();
+        let hairline = mix(raw_rgb(0xffffff), raw_rgb(0x0f172a), blend);
+        let shadow_tint = mix(raw_rgb(0x050607), raw_rgb(0x0f172a), blend);
+        let line_alpha = 0.10 + 0.02 * blend;
+        let shadow_alpha = 0.24 - 0.14 * blend;
+        let depth_h = 10.0_f32;
+
+        iced::advanced::Renderer::with_layer(renderer, bounds, |renderer| {
+            if top_k > 0.01 {
+                let top_grad = gradient::Linear::new(Radians(std::f32::consts::PI))
+                    .add_stop(0.0, faded(shadow_tint, shadow_alpha * top_k))
+                    .add_stop(0.45, faded(shadow_tint, shadow_alpha * 0.30 * top_k))
+                    .add_stop(1.0, Color::TRANSPARENT);
+
+                iced::advanced::Renderer::fill_quad(
+                    renderer,
+                    renderer::Quad {
+                        bounds: Rectangle {
+                            x: bounds.x,
+                            y: bounds.y,
+                            width: edge_w,
+                            height: depth_h,
+                        },
+                        border: Border::default(),
+                        shadow: Shadow::default(),
+                        snap: false,
+                    },
+                    Background::Gradient(Gradient::Linear(top_grad)),
+                );
+
+                iced::advanced::Renderer::fill_quad(
+                    renderer,
+                    renderer::Quad {
+                        bounds: Rectangle {
+                            x: bounds.x,
+                            y: bounds.y,
+                            width: edge_w,
+                            height: 1.0,
+                        },
+                        border: Border::default(),
+                        shadow: Shadow::default(),
+                        snap: true,
+                    },
+                    Background::Color(faded(hairline, line_alpha * top_k)),
+                );
+            }
+
+            if bottom_k > 0.01 {
+                let bottom_grad = gradient::Linear::new(Radians(0.0))
+                    .add_stop(0.0, faded(shadow_tint, shadow_alpha * bottom_k))
+                    .add_stop(0.45, faded(shadow_tint, shadow_alpha * 0.30 * bottom_k))
+                    .add_stop(1.0, Color::TRANSPARENT);
+
+                iced::advanced::Renderer::fill_quad(
+                    renderer,
+                    renderer::Quad {
+                        bounds: Rectangle {
+                            x: bounds.x,
+                            y: bounds.y + bounds.height - depth_h,
+                            width: edge_w,
+                            height: depth_h,
+                        },
+                        border: Border::default(),
+                        shadow: Shadow::default(),
+                        snap: false,
+                    },
+                    Background::Gradient(Gradient::Linear(bottom_grad)),
+                );
+
+                iced::advanced::Renderer::fill_quad(
+                    renderer,
+                    renderer::Quad {
+                        bounds: Rectangle {
+                            x: bounds.x,
+                            y: bounds.y + bounds.height - 1.0,
+                            width: edge_w,
+                            height: 1.0,
+                        },
+                        border: Border::default(),
+                        shadow: Shadow::default(),
+                        snap: true,
+                    },
+                    Background::Color(faded(hairline, line_alpha * bottom_k)),
+                );
+            }
+        });
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+}
+
+fn app_scroll_style(
+    bar_width: f32,
+    alpha: f32,
+) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style {
+    let radius = bar_width / 2.0;
+    move |theme, status| {
+        let mut style = scrollable::default(theme, status);
+        let thumb = match status {
+            scrollable::Status::Dragged {
+                is_vertical_scrollbar_dragged: true,
+                ..
+            } => rgb(0xd97757),
+            scrollable::Status::Hovered {
+                is_vertical_scrollbar_hovered: true,
+                ..
+            } => rgba(0xffffff66),
+            _ => rgba(0xffffff3a),
+        };
+
+        style.container = container::Style::default();
+        style.vertical_rail.background = Some(Background::Color(faded(rgba(0xffffff0f), alpha)));
+        style.vertical_rail.border = Border {
+            radius: radius.into(),
+            ..Border::default()
+        };
+        style.vertical_rail.scroller.background = Background::Color(faded(thumb, alpha));
+        style.vertical_rail.scroller.border = Border {
+            radius: radius.into(),
+            ..Border::default()
+        };
+        style.horizontal_rail.background = None;
+        style.gap = None;
+        style
+    }
+}
+
+pub fn app_scroll<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    bar_width: f32,
+    right_pad: f32,
+    bottom_pad: f32,
+    alpha: f32,
+) -> Element<'a, M> {
+    scrollable(
+        container(content)
+            .width(Length::Fill)
+            .padding(Padding {
+                top: 0.0,
+                bottom: bottom_pad,
+                left: 0.0,
+                right: right_pad,
+            }),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .direction(scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new()
+            .width(bar_width)
+            .scroller_width(bar_width)
+            .margin(0.0),
+    ))
+    .style(app_scroll_style(bar_width, alpha))
+    .into()
+}
+
+pub fn page_scroll<'a>(
+    page: Page,
+    content: impl Into<Element<'a, Message>>,
+    bar_width: f32,
+    right_pad: f32,
+    bottom_pad: f32,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let scroller = scrollable(
+        container(content)
+            .width(Length::Fill)
+            .padding(Padding {
+                top: 2.0,
+                bottom: bottom_pad,
+                left: 0.0,
+                right: right_pad,
+            }),
+    )
+    .id(page.scroll_id())
+    .on_scroll(move |vp| Message::PageScrolled(page, vp))
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .direction(scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new()
+            .width(bar_width)
+            .scroller_width(bar_width)
+            .margin(0.0),
+    ))
+    .style(app_scroll_style(bar_width, alpha));
+
+    Element::new(GaussianScrollEdge {
+        content: scroller.into(),
+        page_idx: page.index(),
+        right_inset: right_pad,
+        alpha,
+    })
+}
+
+struct SearchGlyph {
+    color: Color,
+}
+
+impl<M> canvas::Program<M> for SearchGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let stroke = Stroke::default()
+            .with_width(2.0)
+            .with_color(self.color)
+            .with_line_cap(LineCap::Round);
+
+        frame.stroke(&Path::circle(Point::new(8.0, 21.0), 6.5), stroke);
+        frame.stroke(
+            &Path::line(Point::new(13.0, 26.0), Point::new(19.0, 32.0)),
+            stroke,
+        );
+
+        vec![frame.into_geometry()]
+    }
+}
+
+pub fn search_box<'a, M: Clone + 'a>(
+    placeholder: &'a str,
+    value: &'a str,
+    on_input: fn(String) -> M,
+    alpha: f32,
+) -> Element<'a, M> {
+    let placeholder = crate::i18n::t_str(placeholder);
+    let input = text_input(&placeholder, value)
+        .on_input(on_input)
+        .font(FONT)
+        .size(11)
+        .line_height(LineHeight::Absolute(16.0.into()))
+        .padding(Padding {
+            top: 15.0,
+            bottom: 15.0,
+            left: 46.0,
+            right: 14.0,
+        })
+        .width(Length::Fill)
+        .style(move |_, status| {
+            let focused = matches!(status, text_input::Status::Focused { .. });
+            let hovered = matches!(status, text_input::Status::Hovered);
+
+            text_input::Style {
+                background: Background::Color(faded(
+                    if focused {
+                        if is_light() { rgb(0x1b1d20) } else { rgb(0x25282c) }
+                    } else if hovered {
+                        if is_light() { rgb(0x1b1d20) } else { rgb(0x202327) }
+                    } else {
+                        rgb(0x1a1d20)
+                    },
+                    alpha,
+                )),
+                border: crate::components::styles::field_border(
+                    focused,
+                    hovered,
+                    rgba(0xffffff32),
+                    rgba(0xffffff18),
+                    1.0,
+                    10.0,
+                    alpha,
+                ),
+                icon: Color::TRANSPARENT,
+                placeholder: faded(rgb(0x6b7075), alpha),
+                value: faded(rgb(0xf1eeea), alpha),
+                selection: rgba(0xd9775755),
+            }
+        });
+
+    let icon = container(
+        Canvas::new(SearchGlyph {
+            color: faded(rgb(0x92969a), alpha),
+        })
+        .width(22.0)
+        .height(48.0),
+    )
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 15.0,
+        right: 0.0,
+    });
+
+    container(stack![container(input).width(Length::Fill).height(48.0), icon])
+        .width(Length::Fill)
+        .height(48.0)
+        .into()
+}
+
+fn build_highlighted<'a, M: 'a, S: AsRef<str> + text::IntoFragment<'a>>(
+    prefix: S,
+    matched: S,
+    suffix: S,
+    size: f32,
+    base_color: Color,
+    alpha: f32,
+) -> Element<'a, M> {
+    let mut parts: Vec<Element<'a, M>> = Vec::new();
+    let push_plain = |parts: &mut Vec<Element<'a, M>>, seg: S| {
+        if !seg.as_ref().is_empty() {
+            parts.push(
+                text(seg)
+                    .font(FONT)
+                    .size(size)
+                    .color(faded(base_color, alpha))
+                    .into(),
+            );
+        }
+    };
+    push_plain(&mut parts, prefix);
+    parts.push(
+        container(
+            text(matched)
+                .font(FONT_SEMIBOLD)
+                .size(size)
+                .color(faded(rgb(0xf7b79f), alpha)),
+        )
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: 2.0,
+            right: 2.0,
+        })
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgba(0xd9775740), alpha))),
+            border: Border {
+                radius: 3.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into(),
+    );
+    push_plain(&mut parts, suffix);
+
+    row(parts)
+        .spacing(0.0)
+        .align_y(Vertical::Center)
+        .into()
+}
+
+pub fn highlighted_text<'a, M: 'a>(
+    value: &'a str,
+    query_lower: &str,
+    active: bool,
+    size: f32,
+    base_color: Color,
+    alpha: f32,
+) -> Element<'a, M> {
+    if active && !query_lower.is_empty() {
+        let (prefix, matched, suffix) = split_highlight(value, query_lower);
+        if !matched.is_empty() {
+            return build_highlighted(prefix, matched, suffix, size, base_color, alpha);
+        }
+    }
+    text(value)
+        .font(FONT)
+        .size(size)
+        .color(faded(base_color, alpha))
+        .into()
+}
+
+pub fn highlighted_owned<'a, M: 'a>(
+    value: String,
+    query_lower: &str,
+    active: bool,
+    size: f32,
+    base_color: Color,
+    alpha: f32,
+) -> Element<'a, M> {
+    if active && !query_lower.is_empty() {
+        let (prefix, matched, suffix) = split_highlight(&value, query_lower);
+        if !matched.is_empty() {
+            return build_highlighted(
+                prefix.to_string(),
+                matched.to_string(),
+                suffix.to_string(),
+                size,
+                base_color,
+                alpha,
+            );
+        }
+    }
+    text(value)
+        .font(FONT)
+        .size(size)
+        .color(faded(base_color, alpha))
+        .into()
+}
+
+pub fn highlighted_chip<'a, M: 'a>(
+    caption: &'a str,
+    query_lower: &str,
+    active: bool,
+    tint: Color,
+    alpha: f32,
+) -> Element<'a, M> {
+    let bg = faded(tint, 0.16 * alpha);
+    let border = faded(tint, 0.45 * alpha);
+
+    container(highlighted_text(
+        caption,
+        query_lower,
+        active,
+        9.0,
+        tint,
+        alpha,
+    ))
+    .height(22.0)
+    .align_y(Vertical::Center)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 11.0,
+        right: 11.0,
+    })
+    .style(crate::components::styles::bordered_surface_style(
+        bg, border, 11.0, 1.0,
+    ))
+    .into()
+}
+
+pub fn dropdown_trigger<'a, M: Clone + 'a>(
+    caption: &'a str,
+    open: bool,
+    on_press: M,
+    alpha: f32,
+) -> Element<'a, M> {
+    button(
+        row![
+            label(caption, 11.0, faded(rgb(0xf3f0ec), alpha)).font(FONT_MEDIUM),
+            container(chevron_icon(
+                open,
+                faded(if open { rgb(0xd97757) } else { rgb(0xa5a19d) }, alpha),
+            ))
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill)
+        .height(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(48.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 14.0,
+        right: 14.0,
+    })
+    .on_press(on_press)
+    .style(crate::components::styles::dropdown_trigger_style(
+        open,
+        false,
+        rgb(0x1a1d20),
+        rgba(0xffffff18),
+        alpha,
+    ))
+    .into()
+}
+
+pub fn dropdown_option_style(
+    selected: bool,
+    alpha: f32,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(if hovered {
+                faded(rgb(0x34373b), alpha)
+            } else if selected {
+                faded(rgb(0x2c2f33), alpha)
+            } else {
+                Color::TRANSPARENT
+            })),
+            border: Border {
+                radius: 7.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+pub fn dropdown_option_label<'a>(
+    caption: impl text::IntoFragment<'a>,
+    selected: bool,
+    alpha: f32,
+) -> text::Text<'a> {
+    label(
+        caption,
+        11.0,
+        faded(if selected { rgb(0xf5f2ee) } else { rgb(0xc8c4bf) }, alpha),
+    )
+    .font(if selected { FONT_SEMIBOLD } else { FONT })
+}
+
+pub fn push_dropdown_check<'a, M: 'a>(
+    parts: &mut Vec<Element<'a, M>>,
+    selected: bool,
+    alpha: f32,
+) {
+    if selected {
+        parts.push(
+            container(check_icon(faded(rgb(0xd97757), alpha)))
+                .height(Length::Fill)
+                .align_y(Vertical::Center)
+                .into(),
+        );
+    }
+}
+
+pub fn dropdown_option<'a, M: Clone + 'a>(
+    caption: impl text::IntoFragment<'a>,
+    selected: bool,
+    on_press: M,
+    alpha: f32,
+) -> Element<'a, M> {
+    let mut parts: Vec<Element<'a, M>> = vec![dropdown_option_label(caption, selected, alpha).into()];
+    push_dropdown_check(&mut parts, selected, alpha);
+
+    button(row(parts).spacing(8.0).width(Length::Fill).height(Length::Fill))
+        .width(Length::Fill)
+        .height(36.0)
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: 12.0,
+            right: 12.0,
+        })
+        .on_press(on_press)
+        .style(dropdown_option_style(selected, alpha))
+        .into()
+}
+
+struct AnchoredDropdown<'a, M> {
+    children: Vec<Element<'a, M>>,
+    open: bool,
+    min_width: f32,
+    max_height: f32,
+    alpha: f32,
+    on_close: M,
+}
+
+struct DropdownState {
+    was_open: bool,
+    anim: Animation<bool>,
+    last_now: Instant,
+}
+
+impl Default for DropdownState {
+    fn default() -> Self {
+        Self {
+            was_open: false,
+            anim: Animation::new(false)
+                .easing(Easing::EaseOutQuart)
+                .duration(Duration::from_millis(220)),
+            last_now: Instant::now(),
+        }
+    }
+}
+
+impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for AnchoredDropdown<'a, M> {
+    fn size(&self) -> Size<Length> {
+        self.children[0].as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.children[0].as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let state = tree.state.downcast_mut::<DropdownState>();
+        if self.open != state.was_open {
+            let now = Instant::now();
+            state.was_open = self.open;
+            state.anim.go_mut(self.open, now);
+            state.last_now = now;
+        }
+
+        self.children[0]
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.children[0].as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<DropdownState>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(DropdownState::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        self.children.iter().map(Tree::new).collect()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&self.children);
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.children[0]
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<DropdownState>();
+        let now = match event {
+            Event::Window(iced::window::Event::RedrawRequested(t)) => *t,
+            _ => Instant::now(),
+        };
+
+        if self.open != state.was_open {
+            state.was_open = self.open;
+            state.anim.go_mut(self.open, now);
+            shell.request_redraw();
+        }
+        state.last_now = now;
+        if state.anim.is_animating(now) {
+            shell.request_redraw();
+        }
+
+        self.children[0].as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.children[0].as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
+        let state = tree.state.downcast_ref::<DropdownState>();
+        let progress = state.anim.interpolate(0.0, 1.0, state.last_now);
+
+        if self.children.len() < 2 || (!self.open && progress <= 0.001) {
+            return self.children[0].as_widget_mut().overlay(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                viewport,
+                translation,
+            );
+        }
+
+        let bounds = layout.bounds();
+        let trigger_bounds = Rectangle {
+            x: bounds.x + translation.x,
+            y: bounds.y + translation.y,
+            width: bounds.width,
+            height: bounds.height,
+        };
+
+        let (_, rest_children) = self.children.split_at_mut(1);
+        let (_, rest_trees) = tree.children.split_at_mut(1);
+
+        Some(overlay::Element::new(Box::new(DropdownOverlay {
+            menu: &mut rest_children[0],
+            tree: &mut rest_trees[0],
+            trigger_bounds,
+            viewport: *viewport,
+            min_width: self.min_width,
+            max_height: self.max_height,
+            open: self.open,
+            progress,
+            opened_above: false,
+            alpha: self.alpha,
+            on_close: self.on_close.clone(),
+        })))
+    }
+}
+
+struct DropdownOverlay<'a, 'b, M> {
+    menu: &'a mut Element<'b, M>,
+    tree: &'a mut Tree,
+    trigger_bounds: Rectangle,
+    viewport: Rectangle,
+    min_width: f32,
+    max_height: f32,
+    open: bool,
+    progress: f32,
+    opened_above: bool,
+    alpha: f32,
+    on_close: M,
+}
+
+impl<'a, 'b, M: Clone + 'b> overlay::Overlay<M, Theme, Renderer> for DropdownOverlay<'a, 'b, M> {
+    fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
+        let gap = 6.0;
+        let top_limit = crate::components::title_bar::HEIGHT + 8.0;
+        let menu_w = self
+            .min_width
+            .max(self.trigger_bounds.width)
+            .min((bounds.width - 16.0).max(120.0));
+
+        let initial_limits = layout::Limits::new(
+            Size::new(menu_w, 0.0),
+            Size::new(menu_w, self.max_height.max(60.0)),
+        );
+        let mut node = self
+            .menu
+            .as_widget_mut()
+            .layout(self.tree, renderer, &initial_limits);
+        let natural_h = node.size().height;
+
+        let trigger_bottom = self.trigger_bounds.y + self.trigger_bounds.height;
+        let limit_bottom = (self.viewport.y + self.viewport.height).min(bounds.height - 12.0);
+        let space_below = (limit_bottom - trigger_bottom - gap).max(0.0);
+        let space_above = (self.trigger_bounds.y - top_limit - gap).max(0.0);
+
+        let slide = (1.0 - self.progress) * 10.0;
+
+        let (opened_above, avail_h) = if natural_h <= space_below {
+            (false, None)
+        } else if space_above >= natural_h || space_above > space_below {
+            (true, Some(space_above.min(self.max_height).max(48.0)))
+        } else {
+            let h = (bounds.height - trigger_bottom - gap - 12.0)
+                .min(self.max_height)
+                .max(60.0);
+            (false, Some(h))
+        };
+        self.opened_above = opened_above;
+
+        if let Some(avail_h) = avail_h
+            && natural_h > avail_h
+        {
+            let limits =
+                layout::Limits::new(Size::new(menu_w, 0.0), Size::new(menu_w, avail_h));
+            node = self
+                .menu
+                .as_widget_mut()
+                .layout(self.tree, renderer, &limits);
+        }
+
+        let menu_y = if opened_above {
+            (self.trigger_bounds.y - gap - node.size().height + slide).max(top_limit)
+        } else {
+            trigger_bottom + gap - slide
+        };
+
+        let menu_x = self
+            .trigger_bounds
+            .x
+            .clamp(8.0, (bounds.width - menu_w - 8.0).max(8.0));
+
+        node.move_to(Point::new(menu_x, menu_y))
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
+        let t = self.progress.clamp(0.0, 1.0);
+        let eff = self.alpha * t;
+        if eff <= 0.001 {
+            return;
+        }
+
+        let full = layout.bounds();
+        let vis_h = (full.height * (0.76 + 0.24 * t)).max(1.0);
+        let clip_bounds = Rectangle {
+            x: full.x,
+            y: if self.opened_above {
+                full.y + full.height - vis_h
+            } else {
+                full.y
+            },
+            width: full.width,
+            height: vis_h,
+        };
+
+        let popup_bg = if is_light() {
+            rgb(0x1b1d20)
+        } else {
+            rgb(0x212428)
+        };
+
+        iced::advanced::Renderer::fill_quad(
+            renderer,
+            renderer::Quad {
+                bounds: clip_bounds,
+                border: Border {
+                    color: faded(rgba(0xffffff2c), eff),
+                    width: 1.0,
+                    radius: 10.0.into(),
+                },
+                shadow: Shadow {
+                    color: faded(rgba(0x00000099), eff),
+                    offset: Vector::new(0.0, if self.opened_above { -6.0 } else { 8.0 } * t),
+                    blur_radius: 20.0 * t,
+                },
+                snap: true,
+            },
+            Background::Color(faded(popup_bg, eff)),
+        );
+
+        iced::advanced::Renderer::with_layer(renderer, clip_bounds, |renderer| {
+            self.menu.as_widget().draw(
+                self.tree,
+                renderer,
+                theme,
+                style,
+                layout,
+                cursor,
+                &clip_bounds,
+            );
+
+            if t < 0.999 {
+                iced::advanced::Renderer::fill_quad(
+                    renderer,
+                    renderer::Quad {
+                        bounds: clip_bounds,
+                        border: Border {
+                            radius: 10.0.into(),
+                            ..Border::default()
+                        },
+                        shadow: Shadow::default(),
+                        snap: true,
+                    },
+                    Background::Color(faded(popup_bg, (1.0 - t) * 0.94 * self.alpha)),
+                );
+            }
+        });
+    }
+
+    fn operate(
+        &mut self,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.menu
+            .as_widget_mut()
+            .operate(self.tree, layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+    ) {
+        if !self.open {
+            return;
+        }
+
+        let menu_bounds = layout.bounds();
+
+        if matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+        ) && !cursor.is_over(menu_bounds)
+        {
+            if !cursor.is_over(self.trigger_bounds) {
+                shell.publish(self.on_close.clone());
+                shell.capture_event();
+            }
+            return;
+        }
+
+        self.menu.as_widget_mut().update(
+            self.tree,
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            &menu_bounds,
+        );
+
+        if cursor.is_over(menu_bounds)
+            && matches!(
+                event,
+                Event::Mouse(
+                    mouse::Event::ButtonPressed(_)
+                        | mouse::Event::ButtonReleased(_)
+                        | mouse::Event::WheelScrolled { .. }
+                )
+            )
+        {
+            shell.capture_event();
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        if !self.open {
+            return mouse::Interaction::None;
+        }
+        let menu_bounds = layout.bounds();
+        if cursor.is_over(menu_bounds) {
+            let inner = self
+                .menu
+                .as_widget()
+                .mouse_interaction(self.tree, layout, cursor, &menu_bounds, renderer);
+            if inner == mouse::Interaction::None {
+                mouse::Interaction::Idle
+            } else {
+                inner
+            }
+        } else {
+            mouse::Interaction::None
+        }
+    }
+}
+
+pub fn anchored_popup<'a, M: Clone + 'a>(
+    trigger: impl Into<Element<'a, M>>,
+    open: bool,
+    popup_content: impl FnOnce() -> Element<'a, M>,
+    min_width: f32,
+    max_height: f32,
+    alpha: f32,
+    on_close: M,
+) -> Element<'a, M> {
+    let children = vec![trigger.into(), popup_content()];
+
+    Element::new(AnchoredDropdown {
+        children,
+        open,
+        min_width,
+        max_height,
+        alpha,
+        on_close,
+    })
+}
+
+pub fn dropdown_menu<'a, M: Clone + 'a>(
+    trigger: impl Into<Element<'a, M>>,
+    open: bool,
+    options: impl FnOnce() -> Vec<Element<'a, M>>,
+    max_height: f32,
+    alpha: f32,
+    on_close: M,
+) -> Element<'a, M> {
+    anchored_popup(
+        trigger,
+        open,
+        || {
+            let list = column(options()).spacing(4.0).width(Length::Fill);
+            container(
+                scrollable(container(list).width(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Shrink)
+                    .direction(scrollable::Direction::Vertical(
+                        scrollable::Scrollbar::new()
+                            .width(3.0)
+                            .scroller_width(3.0)
+                            .margin(0.0)
+                            .spacing(4.0),
+                    ))
+                    .style(app_scroll_style(3.0, alpha)),
+            )
+            .padding(6.0)
+            .width(Length::Fill)
+            .height(Length::Shrink)
+            .into()
+        },
+        0.0,
+        max_height,
+        alpha,
+        on_close,
+    )
+}
+
+pub fn field_caption<'a, M: 'a>(caption: &str, alpha: f32) -> Element<'a, M> {
+    let translated = crate::i18n::t_str(caption);
+    let trimmed = translated.trim_end();
+    if let Some(base) = trimmed.strip_suffix('*') {
+        let base = base.trim_end();
+        container(
+            row![
+                text(spaced(base, 0.5, 10.0))
+                    .font(FONT_MEDIUM)
+                    .size(10.0)
+                    .color(faded(rgb(0xa8a39e), alpha))
+                    .height(Length::Fill)
+                    .align_y(Vertical::Center),
+                text("*")
+                    .font(FONT_BOLD)
+                    .size(11.0)
+                    .color(faded(rgb(0xe18b79), alpha))
+                    .height(Length::Fill)
+                    .align_y(Vertical::Center),
+            ]
+            .spacing(4.0)
+            .align_y(Vertical::Center)
+            .height(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(16.0)
+        .into()
+    } else {
+        container(
+            label(
+                spaced(&translated, 0.5, 10.0),
+                10.0,
+                faded(rgb(0xa8a39e), alpha),
+            )
+            .font(FONT_MEDIUM),
+        )
+        .width(Length::Fill)
+        .height(16.0)
+        .into()
+    }
+}
+
+pub fn form_field<'a, M: Clone + 'a>(
+    caption: &str,
+    placeholder: &'a str,
+    value: &'a str,
+    secure: bool,
+    on_input: impl Fn(String) -> M + 'a,
+    alpha: f32,
+) -> Element<'a, M> {
+    let placeholder = crate::i18n::t_str(placeholder);
+    let input = text_input(&placeholder, value)
+        .secure(secure)
+        .on_input(on_input)
+        .font(FONT)
+        .size(12)
+        .line_height(LineHeight::Absolute(16.0.into()))
+        .padding(Padding {
+            top: 18.0,
+            bottom: 18.0,
+            left: 16.0,
+            right: 16.0,
+        })
+        .width(Length::Fill)
+        .style(crate::components::styles::form_input_style(alpha));
+
+    column![
+        field_caption(caption, alpha),
+        space().height(8.0),
+        container(input).width(Length::Fill).height(54.0),
+    ]
+    .width(Length::Fill)
+    .into()
+}
+
+pub fn chip<'a, M: 'a>(caption: impl Into<String>, tint: Color, alpha: f32) -> Element<'a, M> {
+    let bg = faded(tint, 0.16 * alpha);
+    let border = faded(tint, 0.45 * alpha);
+
+    container(
+        text(crate::i18n::t_owned(caption.into()))
+            .font(FONT_SEMIBOLD)
+            .size(9.0)
+            .color(faded(tint, alpha))
+            .height(Length::Fill)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
+    )
+    .height(22.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 11.0,
+        right: 11.0,
+    })
+    .style(crate::components::styles::bordered_surface_style(
+        bg, border, 11.0, 1.0,
+    ))
+    .into()
+}
+
+pub fn person_avatar<'a, M: 'a>(
+    size: f32,
+    photo: Option<&'a image::Handle>,
+    initials: &str,
+    alpha: f32,
+) -> Element<'a, M> {
+    let fallback = if initials.is_empty() {
+        "?".to_string()
+    } else {
+        initials.to_string()
+    };
+
+    let inner: Element<'a, M> = match photo {
+        Some(handle) => image(handle.clone())
+            .width(size)
+            .height(size)
+            .content_fit(ContentFit::Cover)
+            .opacity(alpha)
+            .into(),
+        None => label(fallback, size * 0.36, faded(rgb(0xc8c4bf), alpha))
+            .font(FONT_SEMIBOLD)
+            .align_x(Horizontal::Center)
+            .into(),
+    };
+
+    container(inner)
+        .width(size)
+        .height(size)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgb(0x2a2d31), alpha))),
+            border: Border {
+                color: faded(rgba(0xffffff24), alpha),
+                width: 1.0,
+                radius: (size / 2.0).into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+pub fn divider<'a, M: 'a>(color: Color, alpha: f32) -> Element<'a, M> {
+    container(space())
+        .width(Length::Fill)
+        .height(1.0)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(color, alpha))),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+struct ChevronGlyph {
+    up: bool,
+    color: Color,
+}
+
+impl<M> canvas::Program<M> for ChevronGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let path = Path::new(|b| {
+            if self.up {
+                b.move_to(Point::new(1.0, 8.0));
+                b.line_to(Point::new(7.0, 2.0));
+                b.line_to(Point::new(13.0, 8.0));
+            } else {
+                b.move_to(Point::new(1.0, 2.0));
+                b.line_to(Point::new(7.0, 8.0));
+                b.line_to(Point::new(13.0, 2.0));
+            }
+        });
+
+        frame.stroke(
+            &path,
+            Stroke::default()
+                .with_width(2.0)
+                .with_color(self.color)
+                .with_line_cap(LineCap::Round),
+        );
+
+        vec![frame.into_geometry()]
+    }
+}
+
+pub fn chevron_icon<'a, M: 'a>(up: bool, color: Color) -> Element<'a, M> {
+    Canvas::new(ChevronGlyph { up, color })
+        .width(14.0)
+        .height(10.0)
+        .into()
+}
+
+struct CheckGlyph {
+    color: Color,
+}
+
+impl<M> canvas::Program<M> for CheckGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let path = Path::new(|b| {
+            b.move_to(Point::new(1.0, 6.0));
+            b.line_to(Point::new(5.0, 10.0));
+            b.line_to(Point::new(12.0, 1.0));
+        });
+
+        frame.stroke(
+            &path,
+            Stroke::default()
+                .with_width(2.0)
+                .with_color(self.color)
+                .with_line_cap(LineCap::Round),
+        );
+
+        vec![frame.into_geometry()]
+    }
+}
+
+pub fn check_icon<'a, M: 'a>(color: Color) -> Element<'a, M> {
+    Canvas::new(CheckGlyph { color })
+        .width(13.0)
+        .height(11.0)
+        .into()
+}
+
+struct CloseGlyph {
+    color: Color,
+}
+
+impl<M> canvas::Program<M> for CloseGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let stroke = Stroke::default()
+            .with_width(2.0)
+            .with_color(self.color)
+            .with_line_cap(LineCap::Round);
+
+        frame.stroke(
+            &Path::line(Point::new(10.0, 10.0), Point::new(24.0, 24.0)),
+            stroke,
+        );
+        frame.stroke(
+            &Path::line(Point::new(24.0, 10.0), Point::new(10.0, 24.0)),
+            stroke,
+        );
+
+        vec![frame.into_geometry()]
+    }
+}
+
+pub fn close_circle_button<'a, M: Clone + 'a>(on_press: M, alpha: f32) -> Element<'a, M> {
+    button(
+        Canvas::new(CloseGlyph {
+            color: faded(rgb(0xa5a19d), alpha),
+        })
+        .width(34.0)
+        .height(34.0),
+    )
+    .width(34.0)
+    .height(34.0)
+    .padding(0.0)
+    .on_press(on_press)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(if hovered {
+                faded(rgb(0x2d3034), alpha)
+            } else {
+                Color::TRANSPARENT
+            })),
+            border: Border {
+                color: faded(
+                    if hovered {
+                        rgba(0xffffff24)
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                    alpha,
+                ),
+                width: 1.0,
+                radius: 17.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+pub fn modal_scroll<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    max_height: f32,
+    alpha: f32,
+) -> Element<'a, M> {
+    let bar_width = 4.0;
+
+    container(
+        scrollable(container(content).width(Length::Fill))
+            .width(Length::Fill)
+            .height(Length::Shrink)
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(bar_width)
+                    .scroller_width(bar_width)
+                    .margin(0.0)
+                    .spacing(6.0),
+            ))
+            .style(app_scroll_style(bar_width, alpha)),
+    )
+    .width(Length::Fill)
+    .height(Length::Shrink)
+    .max_height(max_height)
+    .into()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn modal_dialog<'a, M: Clone + 'a>(
+    size: Size,
+    max_width: f32,
+    max_height: f32,
+    progress: f32,
+    shell_alpha: f32,
+    title: impl Into<String>,
+    subtitle: Option<String>,
+    header_badge: Option<Element<'a, M>>,
+    body: Element<'a, M>,
+    error_text: Option<&'a str>,
+    footer: Element<'a, M>,
+    on_close: M,
+    noop: M,
+) -> Element<'a, M> {
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.001 {
+        return space().into();
+    }
+
+    let top_min = crate::components::title_bar::HEIGHT + 8.0;
+    let panel_w = (size.width - 32.0).min(max_width).max(240.0);
+    let avail_h = (size.height - top_min - 24.0).min(max_height).max(200.0);
+
+    let has_subtitle = subtitle.as_deref().is_some_and(|s| !s.is_empty());
+    let has_error = error_text.is_some_and(|s| !s.is_empty());
+
+    let mut title_col: Vec<Element<'a, M>> = vec![text(crate::i18n::t_owned(title.into()))
+        .font(FONT_BOLD)
+        .size(16.5)
+        .color(faded(rgb(0xf5f2ee), alpha))
+        .width(Length::Fill)
+        .into()];
+
+    if let Some(sub) = subtitle.filter(|s| !s.is_empty()) {
+        title_col.push(
+            text(crate::i18n::t_owned(sub))
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha))
+                .width(Length::Fill)
+                .into(),
+        );
+    }
+
+    let mut header_items: Vec<Element<'a, M>> = vec![column(title_col)
+        .spacing(3.0)
+        .width(Length::Fill)
+        .into()];
+
+    if let Some(badge) = header_badge {
+        header_items.push(container(badge).align_y(Vertical::Center).into());
+    }
+
+    header_items.push(close_circle_button(on_close.clone(), alpha));
+
+    let header = row(header_items)
+        .spacing(12.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill);
+
+    let chrome_h = 48.0
+        + if has_subtitle { 48.0 } else { 36.0 }
+        + 2.0
+        + 44.0
+        + if has_error { 32.0 } else { 0.0 }
+        + if has_error { 60.0 } else { 48.0 };
+    let max_body_h = (avail_h - chrome_h).max(80.0);
+
+    let mut modal_rows: Vec<Element<'a, M>> = vec![
+        header.into(),
+        divider(rgba(0xffffff18), alpha),
+        modal_scroll(body, max_body_h, alpha),
+    ];
+
+    if let Some(err) = error_text.filter(|s| !s.is_empty()) {
+        modal_rows.push(
+            text(err)
+                .font(FONT_MEDIUM)
+                .size(10.0)
+                .color(faded(rgb(0xe18b79), alpha))
+                .width(Length::Fill)
+                .into(),
+        );
+    }
+
+    modal_rows.push(divider(rgba(0xffffff18), alpha));
+    modal_rows.push(container(footer).width(Length::Fill).height(44.0).into());
+
+    let card = mouse_area(
+        container(column(modal_rows).spacing(12.0).width(Length::Fill))
+            .width(panel_w)
+            .height(Length::Shrink)
+            .padding(24.0)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x1a1d21), alpha))),
+                border: Border {
+                    color: faded(rgba(0xffffff26), alpha),
+                    width: 1.0,
+                    radius: 14.0.into(),
+                },
+                shadow: modal_shadow(alpha),
+                ..container::Style::default()
+            }),
+    )
+    .on_press(noop);
+
+    let scrim = mouse_area(filled(0.0, faded(rgba(0x090a0bc8), alpha), None)).on_press(on_close);
+
+    let centered = container(card)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding {
+            top: top_min + (1.0 - progress) * 20.0,
+            bottom: 16.0,
+            left: 16.0,
+            right: 16.0,
+        })
+        .align_x(Horizontal::Center)
+        .align_y(Vertical::Center);
+
+    stack![scrim, centered]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn confirm_modal<'a, M: Clone + 'a>(
+    size: Size,
+    progress: f32,
+    shell_alpha: f32,
+    title: impl Into<String>,
+    subtitle: Option<String>,
+    message: impl Into<String>,
+    confirm_caption: impl Into<String>,
+    confirm_kind: ButtonKind,
+    busy: bool,
+    on_cancel: M,
+    on_confirm: M,
+    noop: M,
+) -> Element<'a, M> {
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.001 {
+        return space().into();
+    }
+
+    let body = container(
+        text(crate::i18n::t_owned(message.into()))
+            .font(FONT)
+            .size(11.0)
+            .color(faded(rgb(0xa5a19d), alpha))
+            .width(Length::Fill),
+    )
+    .padding(Padding {
+        top: 4.0,
+        bottom: 4.0,
+        left: 0.0,
+        right: 0.0,
+    })
+    .width(Length::Fill)
+    .into();
+
+    let footer = row![
+        container(action_button(
+            "common.cancel",
+            ButtonKind::Default,
+            44.0,
+            busy,
+            on_cancel.clone(),
+            alpha,
+        ))
+        .width(Length::FillPortion(1)),
+        container(action_button(
+            confirm_caption,
+            confirm_kind,
+            44.0,
+            busy,
+            on_confirm,
+            alpha,
+        ))
+        .width(Length::FillPortion(1)),
+    ]
+    .spacing(10.0)
+    .height(44.0)
+    .width(Length::Fill)
+    .into();
+
+    modal_dialog(
+        size,
+        440.0,
+        360.0,
+        progress,
+        shell_alpha,
+        title,
+        subtitle,
+        None,
+        body,
+        None,
+        footer,
+        on_cancel,
+        noop,
+    )
+}
+
+pub fn arc_polyline(
+    center: Point,
+    radius: f32,
+    start_angle: f32,
+    end_angle: f32,
+    steps: usize,
+) -> Path {
+    Path::new(|b| {
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let angle = start_angle + (end_angle - start_angle) * t;
+            let pt = Point::new(
+                center.x + radius * angle.cos(),
+                center.y + radius * angle.sin(),
+            );
+
+            if i == 0 {
+                b.move_to(pt);
+            } else {
+                b.line_to(pt);
+            }
+        }
+    })
+}
+
+pub fn row_item_button_style(
+    interactive: bool,
+    alpha: f32,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let hovered =
+            interactive && matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(faded(
+                if hovered {
+                    rgb(0x282b30)
+                } else {
+                    rgb(0x1f2226)
+                },
+                alpha,
+            ))),
+            border: Border {
+                color: faded(
+                    if hovered {
+                        rgba(0xd9775766)
+                    } else {
+                        rgba(0xffffff12)
+                    },
+                    alpha,
+                ),
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn popover_overlay<'a, M: Clone + 'a>(
+    content: Element<'a, M>,
+    panel_w: f32,
+    panel_x: f32,
+    panel_y: f32,
+    progress: f32,
+    alpha: f32,
+    on_noop: M,
+    on_close: M,
+) -> Element<'a, M> {
+    let card = mouse_area(
+        container(content)
+            .padding(16.0)
+            .width(panel_w)
+            .height(Length::Shrink)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x1a1d21), 0.99 * alpha))),
+                border: Border {
+                    color: faded(rgba(0xffffff24), alpha),
+                    width: 1.0,
+                    radius: 14.0.into(),
+                },
+                shadow: Shadow {
+                    color: faded(rgba(0x000000b8), alpha),
+                    offset: Vector::new(0.0, 14.0 * progress),
+                    blur_radius: 34.0 * progress,
+                },
+                ..container::Style::default()
+            }),
+    )
+    .on_press(on_noop);
+
+    let dismiss_bg = mouse_area(
+        container(space())
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
+    .on_press(on_close);
+
+    stack![
+        dismiss_bg,
+        pin(container(card).width(panel_w).height(Length::Shrink))
+            .x(panel_x)
+            .y(panel_y)
+            .width(Length::Fill)
+            .height(Length::Fill),
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}

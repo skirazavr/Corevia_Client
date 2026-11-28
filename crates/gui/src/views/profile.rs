@@ -1,0 +1,1146 @@
+use crate::views::shell::Page;
+use crate::components::controls::{
+    action_button, chip, confirm_modal, divider as hairline, field_caption, page_scroll, ButtonKind,
+};
+use crate::theme::{at, faded, label, mix, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::Message;
+use corevia_core::avatar::{prepare_picked_avatar, PendingAvatar, PreparedAvatar, AVATAR_PIXEL_SIZE};
+use corevia_core::notifications::format_notification_date;
+use corevia_core::platform::UserSessionEntry;
+use corevia_core::security::{password_strength, password_strength_text};
+use iced::alignment::{Horizontal, Vertical};
+use iced::mouse;
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
+use iced::widget::text::LineHeight;
+use crate::i18n::text;
+use iced::widget::{column, container, image, mouse_area, row, space, stack, text_input};
+use iced::{
+    Animation, Background, Border, Color, ContentFit, Element, Length, Padding, Point, Rectangle,
+    Renderer, Size, Theme,
+};
+use std::f32::consts::TAU;
+use std::time::Instant;
+
+pub const CURRENT_PASSWORD_ID: &str = "profile-current-password";
+pub const NEW_PASSWORD_ID: &str = "profile-new-password";
+pub const CONFIRM_PASSWORD_ID: &str = "profile-confirm-password";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileButton {
+    PickAvatar,
+    UploadAvatar,
+    DeleteAvatar,
+    ChangePassword,
+    ModalCancel,
+    ModalConfirm,
+}
+
+impl ProfileButton {
+    const COUNT: usize = 6;
+
+    fn index(self) -> usize {
+        match self {
+            ProfileButton::PickAvatar => 0,
+            ProfileButton::UploadAvatar => 1,
+            ProfileButton::DeleteAvatar => 2,
+            ProfileButton::ChangePassword => 3,
+            ProfileButton::ModalCancel => 4,
+            ProfileButton::ModalConfirm => 5,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileCardId {
+    Avatar,
+    Password,
+    Sessions,
+}
+
+impl ProfileCardId {
+    fn index(self) -> usize {
+        match self {
+            ProfileCardId::Avatar => 0,
+            ProfileCardId::Password => 1,
+            ProfileCardId::Sessions => 2,
+        }
+    }
+}
+
+use crate::components::animation::anim_out;
+
+use crate::components::animation::anim_in_out;
+
+pub async fn pick_avatar_file() -> Option<Result<PreparedAvatar, String>> {
+    let file = rfd::AsyncFileDialog::new()
+        .set_title("profile.choose_image")
+        .add_filter("profile.images_jpeg_png", &["jpg", "jpeg", "png"])
+        .pick_file()
+        .await?;
+
+    let bytes = file.read().await;
+    Some(prepare_picked_avatar(bytes))
+}
+
+fn strength_color_for(score: u8) -> Color {
+    match score {
+        0 | 1 => rgb(0xfb7185),
+        2 => rgb(0xfb923c),
+        3 => rgb(0xfacc15),
+        4 => rgb(0xa3e635),
+        _ => rgb(0x34d399),
+    }
+}
+
+pub struct Profile {
+    pub username: String,
+    pub avatar: Option<image::Handle>,
+    pub has_avatar: bool,
+    pub avatar_visible: bool,
+    pub pending_avatar: Option<PendingAvatar>,
+    pub avatar_message: String,
+    pub avatar_success: bool,
+    pub avatar_busy: bool,
+
+    pub current_password: String,
+    pub new_password: String,
+    pub confirm_password: String,
+    pub password_message: String,
+    pub password_success: bool,
+    pub password_busy: bool,
+    pub password_strength: u8,
+
+    pub confirm_delete: bool,
+    confirm_anim: Animation<bool>,
+    pending_border_anim: Animation<bool>,
+
+    strength_from: f32,
+    strength_to: f32,
+    strength_color_from: Color,
+    strength_color_to: Color,
+    strength_anim: Animation<bool>,
+
+    pub sessions: Vec<UserSessionEntry>,
+    pub sessions_loading: bool,
+
+    card_hover: [Animation<bool>; 3],
+    btn_hover: [Animation<bool>; ProfileButton::COUNT],
+    btn_press: [Animation<bool>; ProfileButton::COUNT],
+}
+
+impl Profile {
+    pub fn new() -> Self {
+        Self {
+            username: String::new(),
+            avatar: None,
+            has_avatar: false,
+            avatar_visible: false,
+            pending_avatar: None,
+            avatar_message: String::new(),
+            avatar_success: false,
+            avatar_busy: false,
+
+            current_password: String::new(),
+            new_password: String::new(),
+            confirm_password: String::new(),
+            password_message: String::new(),
+            password_success: false,
+            password_busy: false,
+            password_strength: 0,
+
+            confirm_delete: false,
+            confirm_anim: anim_out(false, 220),
+            pending_border_anim: anim_out(false, 160),
+
+            strength_from: 0.0,
+            strength_to: 0.0,
+            strength_color_from: strength_color_for(0),
+            strength_color_to: strength_color_for(0),
+            strength_anim: anim_out(true, 200),
+
+            sessions: Vec::new(),
+            sessions_loading: false,
+
+            card_hover: std::array::from_fn(|_| anim_in_out(false, 150)),
+            btn_hover: std::array::from_fn(|_| anim_in_out(false, 150)),
+            btn_press: std::array::from_fn(|_| anim_in_out(false, 120)),
+        }
+    }
+
+    pub fn enter(&mut self, username: String, has_avatar: bool) {
+        self.username = username;
+        self.avatar = None;
+        self.has_avatar = has_avatar;
+        self.avatar_visible = false;
+        self.pending_avatar = None;
+        self.avatar_message.clear();
+        self.avatar_success = false;
+        self.avatar_busy = false;
+
+        self.current_password.clear();
+        self.new_password.clear();
+        self.confirm_password.clear();
+        self.password_message.clear();
+        self.password_success = false;
+        self.password_busy = false;
+        self.password_strength = 0;
+
+        self.confirm_delete = false;
+        self.confirm_anim = anim_out(false, 220);
+        self.pending_border_anim = anim_out(false, 160);
+        self.strength_from = 0.0;
+        self.strength_to = 0.0;
+        self.strength_color_from = strength_color_for(0);
+        self.strength_color_to = strength_color_for(0);
+        self.strength_anim = anim_out(true, 200);
+        self.sessions.clear();
+        self.sessions_loading = false;
+        self.card_hover = std::array::from_fn(|_| anim_in_out(false, 150));
+        self.btn_hover = std::array::from_fn(|_| anim_in_out(false, 150));
+        self.btn_press = std::array::from_fn(|_| anim_in_out(false, 120));
+    }
+
+    pub fn clear_sensitive(&mut self) {
+        self.current_password.clear();
+        self.new_password.clear();
+        self.confirm_password.clear();
+        self.confirm_delete = false;
+        self.confirm_anim = anim_out(false, 220);
+    }
+
+    pub fn avatar_pending(&self) -> bool {
+        self.pending_avatar.is_some()
+    }
+
+    pub fn set_loaded_avatar(&mut self, rgba: Option<Vec<u8>>, now: Instant) {
+        match rgba {
+            Some(pixels) => {
+                self.avatar = Some(image::Handle::from_rgba(
+                    AVATAR_PIXEL_SIZE,
+                    AVATAR_PIXEL_SIZE,
+                    pixels,
+                ));
+                self.avatar_visible = true;
+            }
+            None => {
+                self.clear_avatar(now);
+            }
+        }
+    }
+
+    pub fn set_picked_avatar(&mut self, picked: PreparedAvatar, now: Instant) {
+        self.pending_avatar = Some(picked.pending);
+        self.avatar = Some(image::Handle::from_rgba(
+            AVATAR_PIXEL_SIZE,
+            AVATAR_PIXEL_SIZE,
+            picked.rgba,
+        ));
+        self.avatar_visible = true;
+        self.avatar_message.clear();
+        self.pending_border_anim.go_mut(true, now);
+    }
+
+    pub fn set_avatar_uploaded(&mut self, now: Instant) {
+        self.avatar_busy = false;
+        self.pending_avatar = None;
+        self.has_avatar = true;
+        self.avatar_success = true;
+        self.avatar_message = crate::i18n::t("profile.profile_photo_updated").to_string();
+        self.pending_border_anim.go_mut(false, now);
+    }
+
+    pub fn clear_avatar(&mut self, now: Instant) {
+        self.pending_avatar = None;
+        self.avatar = None;
+        self.has_avatar = false;
+        self.avatar_visible = false;
+        self.pending_border_anim.go_mut(false, now);
+    }
+
+    pub fn set_avatar_error(&mut self, message: impl Into<String>) {
+        self.avatar_busy = false;
+        self.avatar_success = false;
+        self.avatar_message = message.into();
+    }
+
+    pub fn set_new_password(&mut self, value: String, now: Instant) {
+        self.new_password = value;
+        self.password_message.clear();
+        let next = password_strength(&self.new_password);
+        self.animate_strength(next, now);
+    }
+
+    pub fn reset_passwords_success(&mut self, now: Instant) {
+        self.password_busy = false;
+        self.current_password.clear();
+        self.new_password.clear();
+        self.confirm_password.clear();
+        self.animate_strength(0, now);
+        self.password_success = true;
+        self.password_message = crate::i18n::t("profile.password_updated").to_string();
+    }
+
+    pub fn set_password_error(&mut self, message: impl Into<String>) {
+        self.password_busy = false;
+        self.password_success = false;
+        self.password_message = message.into();
+    }
+
+    fn animate_strength(&mut self, next: u8, now: Instant) {
+        if next == self.password_strength {
+            return;
+        }
+
+        let t = self.strength_anim.interpolate(0.0, 1.0, now);
+        self.strength_from = self.strength_from + (self.strength_to - self.strength_from) * t;
+        self.strength_color_from = mix(self.strength_color_from, self.strength_color_to, t);
+
+        self.password_strength = next;
+        self.strength_to = next as f32 / 5.0;
+        self.strength_color_to = strength_color_for(next);
+        self.strength_anim = anim_out(false, 200);
+        self.strength_anim.go_mut(true, now);
+    }
+
+    pub fn set_confirm_delete(&mut self, open: bool, now: Instant) {
+        self.confirm_delete = open;
+        self.confirm_anim.go_mut(open, now);
+
+        if !open {
+            for btn in [ProfileButton::ModalCancel, ProfileButton::ModalConfirm] {
+                self.btn_hover[btn.index()].go_mut(false, now);
+                self.btn_press[btn.index()].go_mut(false, now);
+            }
+        }
+    }
+
+    pub fn set_card_hover(&mut self, card: ProfileCardId, hovered: bool, now: Instant) {
+        self.card_hover[card.index()].go_mut(hovered, now);
+    }
+
+    pub fn set_button_hover(&mut self, btn: ProfileButton, hovered: bool, now: Instant) {
+        self.btn_hover[btn.index()].go_mut(hovered, now);
+
+        if !hovered {
+            self.btn_press[btn.index()].go_mut(false, now);
+        }
+    }
+
+    pub fn set_button_press(&mut self, btn: ProfileButton, pressed: bool, now: Instant) {
+        self.btn_press[btn.index()].go_mut(pressed, now);
+    }
+
+    pub fn modal_visible(&self, now: Instant) -> bool {
+        self.confirm_delete || self.confirm_anim.interpolate(0.0, 1.0, now) > 0.001
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        self.confirm_anim.is_animating(now)
+            || self.pending_border_anim.is_animating(now)
+            || self.strength_anim.is_animating(now)
+            || self.card_hover.iter().any(|a| a.is_animating(now))
+            || self.btn_hover.iter().any(|a| a.is_animating(now))
+            || self.btn_press.iter().any(|a| a.is_animating(now))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn app_button<'a>(
+    p: &'a Profile,
+    id: ProfileButton,
+    caption: &'a str,
+    kind: ButtonKind,
+    height: f32,
+    disabled: bool,
+    on_click: Message,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let idx = id.index();
+    let hov = if disabled {
+        0.0
+    } else {
+        p.btn_hover[idx].interpolate(0.0, 1.0, now)
+    };
+    let prs = if disabled {
+        0.0
+    } else {
+        p.btn_press[idx].interpolate(0.0, 1.0, now)
+    };
+
+    let bg = if disabled {
+        rgb(0x292b2e)
+    } else {
+        match kind {
+            ButtonKind::Primary => {
+                let h = mix(rgb(0xd97757), rgb(0xe48768), hov);
+                mix(h, rgb(0xb85f46), prs)
+            }
+            ButtonKind::Danger => mix(rgb(0x292322), rgb(0x3b2926), hov),
+            ButtonKind::Default => mix(rgb(0x222426), rgb(0x343638), hov),
+        }
+    };
+
+    let border_color = match kind {
+        ButtonKind::Primary => rgb(0xd97757),
+        ButtonKind::Danger => rgb(0x75443d),
+        ButtonKind::Default => rgb(0x49403c),
+    };
+
+    let text_color = kind.text_color(disabled);
+
+    let font_size = (height * 0.29).max(11.0);
+
+    let box_el = container(
+        label(caption, font_size, faded(text_color, alpha))
+            .font(FONT_SEMIBOLD)
+            .align_x(Horizontal::Center),
+    )
+    .width(Length::Fill)
+    .height(height)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 8.0,
+        right: 8.0,
+    })
+    .style(crate::components::styles::bordered_surface_style(
+        bg,
+        border_color,
+        10.0,
+        alpha,
+    ));
+
+    if disabled {
+        box_el.into()
+    } else {
+        mouse_area(box_el)
+            .on_enter(Message::ProfileButtonHover(id, true))
+            .on_exit(Message::ProfileButtonHover(id, false))
+            .on_press(Message::ProfileButtonPress(id, true))
+            .on_release(on_click)
+            .interaction(mouse::Interaction::Pointer)
+            .into()
+    }
+}
+
+struct AvatarCanvas {
+    show_placeholder: bool,
+    border_color: Color,
+    alpha: f32,
+}
+
+impl canvas::Program<Message> for AvatarCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let s = bounds.width.min(bounds.height);
+        let cx = bounds.width / 2.0;
+        let cy = bounds.height / 2.0;
+        let r = s / 2.0;
+
+        if self.show_placeholder {
+            frame.fill(
+                &Path::circle(Point::new(cx, cy), r),
+                faded(rgb(0x2a2d31), self.alpha),
+            );
+
+            let glyph = faded(rgb(0x6b6460), self.alpha);
+
+            let head_r = s * 0.17;
+            frame.fill(&Path::circle(Point::new(cx, s * 0.20 + head_r), head_r), glyph);
+
+            let sh_rx = s * 0.32;
+            let sh_ry = s * 0.25;
+            let sh_cy = s * 0.62 + sh_ry;
+            let clip_r = (r - 0.5).max(1.0);
+            let steps = 64usize;
+
+            let shoulders = Path::new(|b| {
+                for i in 0..=steps {
+                    let angle = TAU * (i as f32 / steps as f32);
+                    let mut px = cx + sh_rx * angle.cos();
+                    let mut py = sh_cy + sh_ry * angle.sin();
+                    let dx = px - cx;
+                    let dy = py - cy;
+                    let dist = dx.hypot(dy);
+
+                    if dist > clip_r {
+                        let scale = clip_r / dist;
+                        px = cx + dx * scale;
+                        py = cy + dy * scale;
+                    }
+
+                    if i == 0 {
+                        b.move_to(Point::new(px, py));
+                    } else {
+                        b.line_to(Point::new(px, py));
+                    }
+                }
+                b.close();
+            });
+
+            frame.fill(&shoulders, glyph);
+        }
+
+        frame.stroke(
+            &Path::circle(Point::new(cx, cy), (r - 0.5).max(1.0)),
+            Stroke::default()
+                .with_width(1.0)
+                .with_color(faded(self.border_color, self.alpha)),
+        );
+
+        vec![frame.into_geometry()]
+    }
+}
+
+struct StrengthBar {
+    fraction: f32,
+    color: Color,
+    alpha: f32,
+}
+
+impl canvas::Program<Message> for StrengthBar {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let h = bounds.height;
+        let radius = (h / 2.0).into();
+
+        frame.fill(
+            &Path::rounded_rectangle(Point::ORIGIN, bounds.size(), radius),
+            faded(rgba(0xffffff14), self.alpha),
+        );
+
+        let fill_w = (bounds.width * self.fraction.clamp(0.0, 1.0)).max(0.0);
+        if fill_w >= 1.0 {
+            frame.fill(
+                &Path::rounded_rectangle(Point::ORIGIN, Size::new(fill_w, h), radius),
+                faded(self.color, self.alpha),
+            );
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+fn card_header<'a>(title: &'a str, subtitle: &'a str, alpha: f32) -> Element<'a, Message> {
+    column![
+        container(label(title, 17.0, faded(rgb(0xf5f2ee), alpha)).font(FONT_BOLD))
+            .width(Length::Fill)
+            .height(28.0),
+        space().height(2.0),
+        container(label(subtitle, 10.0, faded(rgb(0x898d91), alpha)).font(FONT_LIGHT))
+            .width(Length::Fill)
+            .height(18.0),
+    ]
+    .width(Length::Fill)
+    .into()
+}
+
+fn divider<'a>(alpha: f32) -> Element<'a, Message> {
+    hairline(rgba(0xffffff1c), alpha)
+}
+
+fn profile_card<'a>(
+    p: &'a Profile,
+    id: ProfileCardId,
+    padding: f32,
+    alpha: f32,
+    now: Instant,
+    content: Element<'a, Message>,
+) -> Element<'a, Message> {
+    crate::components::styles::hover_surface_card(
+        content,
+        padding,
+        p.card_hover[id.index()].interpolate(0.0, 1.0, now),
+        alpha,
+        Message::ProfileCardHover(id, true),
+        Message::ProfileCardHover(id, false),
+    )
+}
+
+fn profile_field<'a>(
+    id: &'static str,
+    caption: &str,
+    placeholder: &'a str,
+    hint: Option<&'a str>,
+    value: &'a str,
+    on_input: fn(String) -> Message,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let input = text_input(placeholder, value)
+        .id(id)
+        .secure(true)
+        .on_input(on_input)
+        .on_submit(Message::ProfileChangePassword)
+        .font(FONT)
+        .size(12)
+        .line_height(LineHeight::Absolute(16.0.into()))
+        .padding(Padding {
+            top: 18.0,
+            bottom: 18.0,
+            left: 16.0,
+            right: 16.0,
+        })
+        .width(Length::Fill)
+        .style(crate::components::styles::form_input_style(alpha));
+
+    let mut items: Vec<Element<'a, Message>> = vec![
+        field_caption(caption, alpha),
+        space().height(8.0).into(),
+        container(input).width(Length::Fill).height(54.0).into(),
+    ];
+
+    if let Some(hint_text) = hint {
+        items.push(space().height(4.0).into());
+        items.push(
+            container(label(hint_text, 9.0, faded(rgb(0x7d8286), alpha)).font(FONT_LIGHT))
+                .width(Length::Fill)
+                .height(16.0)
+                .into(),
+        );
+    }
+
+    column(items).width(Length::Fill).into()
+}
+
+pub fn view<'a>(
+    p: &'a Profile,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let compact = ww < 760.0;
+    let narrow = ww < 480.0;
+    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
+    let content_w = (ww - page_padding * 2.0).max(0.0);
+    let content_h = (ph - page_padding * 2.0).max(0.0);
+    let card_padding = if narrow { 18.0 } else { 24.0 };
+    let avatar_size = if narrow { 80.0 } else { 96.0 };
+    let stacked_buttons = content_w < 680.0;
+    let avatar_row_h = if stacked_buttons { 140.0 } else { avatar_size };
+    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+
+    let header = row![
+        text("profile.profile")
+            .font(FONT_BOLD)
+            .size(title_size)
+            .color(faded(rgb(0xf0ece8), alpha))
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+        text(p.username.as_str())
+            .font(FONT_BOLD)
+            .size(title_size)
+            .color(faded(rgb(0xd97757), alpha))
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    ]
+    .spacing(10.0)
+    .height(38.0)
+    .width(Length::Fill);
+
+    let pending_t = p.pending_border_anim.interpolate(0.0, 1.0, now);
+    let avatar_border = mix(rgba(0xffffff24), rgb(0xd97757), pending_t);
+    let has_photo = p.avatar_visible && p.avatar.is_some();
+
+    let mut avatar_layers: Vec<Element<'a, Message>> = Vec::new();
+    if let (true, Some(handle)) = (has_photo, p.avatar.as_ref()) {
+        avatar_layers.push(
+            container(
+                image(handle.clone())
+                    .width(avatar_size)
+                    .height(avatar_size)
+                    .content_fit(ContentFit::Cover)
+                    .opacity(alpha),
+            )
+            .width(avatar_size)
+            .height(avatar_size)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x2a2d31), alpha))),
+                border: Border {
+                    radius: (avatar_size / 2.0).into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+            .into(),
+        );
+    }
+
+    avatar_layers.push(
+        Canvas::new(AvatarCanvas {
+            show_placeholder: !has_photo,
+            border_color: avatar_border,
+            alpha,
+        })
+        .width(avatar_size)
+        .height(avatar_size)
+        .into(),
+    );
+
+    let avatar_circle = stack(avatar_layers).width(avatar_size).height(avatar_size);
+    let avatar_slot = container(avatar_circle)
+        .width(avatar_size)
+        .height(avatar_row_h)
+        .align_y(if stacked_buttons {
+            Vertical::Top
+        } else {
+            Vertical::Center
+        });
+
+    let upload_caption = if p.avatar_busy {
+        "common.loading"
+    } else {
+        "profile.upload_avatar"
+    };
+
+    let pick_btn = app_button(
+        p,
+        ProfileButton::PickAvatar,
+        "profile.choose_file",
+        ButtonKind::Default,
+        40.0,
+        p.avatar_busy,
+        Message::ProfilePickAvatar,
+        alpha,
+        now,
+    );
+    let upload_btn = app_button(
+        p,
+        ProfileButton::UploadAvatar,
+        upload_caption,
+        ButtonKind::Primary,
+        40.0,
+        p.avatar_busy || !p.avatar_pending(),
+        Message::ProfileUploadAvatar,
+        alpha,
+        now,
+    );
+    let delete_btn = app_button(
+        p,
+        ProfileButton::DeleteAvatar,
+        "profile.remove_avatar",
+        ButtonKind::Danger,
+        40.0,
+        p.avatar_busy || !p.has_avatar,
+        Message::ProfileOpenDeleteModal,
+        alpha,
+        now,
+    );
+
+    let buttons_block: Element<'a, Message> = if stacked_buttons {
+        container(column![pick_btn, upload_btn, delete_btn].spacing(10.0).width(Length::Fill))
+            .width(Length::Fill)
+            .height(avatar_row_h)
+            .align_y(Vertical::Center)
+            .into()
+    } else {
+        container(
+            row![
+                container(pick_btn).width(Length::FillPortion(1)),
+                container(upload_btn).width(Length::FillPortion(1)),
+                container(delete_btn).width(Length::FillPortion(1)),
+            ]
+            .spacing(10.0)
+            .height(40.0)
+            .width(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(avatar_row_h)
+        .align_y(Vertical::Center)
+        .into()
+    };
+
+    let avatar_row = row![avatar_slot, buttons_block]
+        .spacing(if narrow { 16.0 } else { 24.0 })
+        .height(avatar_row_h)
+        .width(Length::Fill);
+
+    let avatar_status_text: &str = if !p.avatar_message.is_empty() {
+        p.avatar_message.as_str()
+    } else if p.avatar_pending() {
+        "profile.file_selected_click_upload_avatar_to_save"
+    } else {
+        ""
+    };
+
+    let avatar_status_color = if p.avatar_message.is_empty() {
+        rgb(0xa8a39e)
+    } else if p.avatar_success {
+        rgb(0xa4c7a6)
+    } else {
+        rgb(0xe18b79)
+    };
+
+    let mut avatar_items: Vec<Element<'a, Message>> = vec![
+        card_header("common.profile", "profile.your_account_settings", alpha),
+        divider(alpha),
+        column![
+            container(label("profile.profile_photo", 13.0, faded(rgb(0xf0ece8), alpha)).font(FONT_SEMIBOLD))
+                .width(Length::Fill)
+                .height(22.0),
+            space().height(2.0),
+            container(
+                label("profile.jpeg_or_png_up_to_5_mb", 10.0, faded(rgb(0x898d91), alpha))
+                    .font(FONT_LIGHT)
+            )
+            .width(Length::Fill)
+            .height(18.0),
+        ]
+        .height(44.0)
+        .width(Length::Fill)
+        .into(),
+        avatar_row.into(),
+    ];
+
+    if !avatar_status_text.is_empty() {
+        avatar_items.push(
+            container(label(avatar_status_text, 10.0, faded(avatar_status_color, alpha)).font(FONT))
+                .width(Length::Fill)
+                .height(20.0)
+                .into(),
+        );
+    }
+
+    let avatar_card = profile_card(
+        p,
+        ProfileCardId::Avatar,
+        card_padding,
+        alpha,
+        now,
+        column(avatar_items).spacing(16.0).width(Length::Fill).into(),
+    );
+
+    let st_t = p.strength_anim.interpolate(0.0, 1.0, now);
+    let strength_frac = p.strength_from + (p.strength_to - p.strength_from) * st_t;
+    let strength_col = mix(p.strength_color_from, p.strength_color_to, st_t);
+
+    let strength_row = row![
+        container(
+            Canvas::new(StrengthBar {
+                fraction: strength_frac,
+                color: strength_col,
+                alpha,
+            })
+            .width(Length::Fill)
+            .height(6.0),
+        )
+        .width(Length::Fill)
+        .height(20.0)
+        .align_y(Vertical::Center),
+        container(
+            label(
+                password_strength_text(p.password_strength),
+                10.0,
+                faded(rgb(0xa8a39e), alpha),
+            )
+            .font(FONT),
+        )
+        .width(if narrow { 124.0 } else { 170.0 })
+        .height(20.0),
+    ]
+    .spacing(14.0)
+    .height(20.0)
+    .width(Length::Fill);
+
+    let change_btn_caption = if p.password_busy {
+        "profile.updating"
+    } else {
+        "profile.change_password_2"
+    };
+
+    let change_btn = app_button(
+        p,
+        ProfileButton::ChangePassword,
+        change_btn_caption,
+        ButtonKind::Primary,
+        44.0,
+        p.password_busy,
+        Message::ProfileChangePassword,
+        alpha,
+        now,
+    );
+
+    let mut pwd_items: Vec<Element<'a, Message>> = vec![
+        card_header(
+            "profile.change_password",
+            "profile.update_your_password_periodically_to_keep_your_a",
+            alpha,
+        ),
+        divider(alpha),
+        profile_field(
+            CURRENT_PASSWORD_ID,
+            "profile.current_password",
+            "common.enter_current_password",
+            None,
+            &p.current_password,
+            Message::ProfileCurrentPasswordChanged,
+            alpha,
+        ),
+        profile_field(
+            NEW_PASSWORD_ID,
+            "profile.new_password",
+            "profile.enter_new_password",
+            Some("profile.use_at_least_8_characters"),
+            &p.new_password,
+            Message::ProfileNewPasswordChanged,
+            alpha,
+        ),
+        profile_field(
+            CONFIRM_PASSWORD_ID,
+            "profile.confirm_new_password",
+            "profile.confirm_new_password_2",
+            None,
+            &p.confirm_password,
+            Message::ProfileConfirmPasswordChanged,
+            alpha,
+        ),
+        strength_row.into(),
+    ];
+
+    if compact {
+        pwd_items.push(
+            container(
+                label(
+                    "profile.do_not_reuse_passwords_from_other_services",
+                    10.0,
+                    faded(rgb(0x7d8286), alpha),
+                )
+                .font(FONT_LIGHT),
+            )
+            .width(Length::Fill)
+            .height(18.0)
+            .into(),
+        );
+        pwd_items.push(change_btn);
+    } else {
+        pwd_items.push(
+            row![
+                container(
+                    label(
+                        "profile.do_not_reuse_passwords_from_other_services",
+                        10.0,
+                        faded(rgb(0x7d8286), alpha),
+                    )
+                    .font(FONT_LIGHT),
+                )
+                .width(Length::Fill)
+                .height(44.0),
+                container(change_btn).width(200.0).height(44.0),
+            ]
+            .spacing(16.0)
+            .height(44.0)
+            .width(Length::Fill)
+            .into(),
+        );
+    }
+
+    let pwd_msg_color = if p.password_success {
+        rgb(0xa4c7a6)
+    } else {
+        rgb(0xe18b79)
+    };
+
+    if !p.password_message.is_empty() {
+        pwd_items.push(
+            container(label(p.password_message.as_str(), 10.0, faded(pwd_msg_color, alpha)).font(FONT_MEDIUM))
+                .width(Length::Fill)
+                .height(20.0)
+                .into(),
+        );
+    }
+
+    let password_card = profile_card(
+        p,
+        ProfileCardId::Password,
+        card_padding,
+        alpha,
+        now,
+        column(pwd_items).spacing(16.0).width(Length::Fill).into(),
+    );
+
+    let has_other_sessions = p.sessions.iter().any(|s| !s.current);
+    let mut sess_items: Vec<Element<'a, Message>> = vec![
+        row![
+            card_header(
+                "profile.active_sessions",
+                "profile.devices_currently_signed_in_to_your_account",
+                alpha,
+            ),
+            container(action_button(
+                "profile.revoke_other_sessions",
+                ButtonKind::Danger,
+                36.0,
+                !has_other_sessions || p.sessions_loading,
+                Message::ProfileRevokeOtherSessions,
+                alpha,
+            ))
+            .width(172.0),
+        ]
+        .spacing(12.0)
+        .align_y(Vertical::Center)
+        .into(),
+        divider(alpha),
+    ];
+
+    if p.sessions_loading && p.sessions.is_empty() {
+        sess_items.push(
+            text("profile.loading_active_sessions")
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+        );
+    } else if p.sessions.is_empty() {
+        sess_items.push(
+            text("profile.no_active_sessions_found")
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+        );
+    } else {
+        for sess in &p.sessions {
+            let ua_short: String = if sess.user_agent.trim().is_empty() {
+                "Corevia Desktop".to_string()
+            } else {
+                sess.user_agent.chars().take(68).collect()
+            };
+            let ip_label = if sess.ip_address.trim().is_empty() {
+                crate::i18n::t("profile.unknown_ip").to_string()
+            } else {
+                sess.ip_address.clone()
+            };
+            let active_time = format_notification_date(&sess.last_active_at);
+            let mut row_els: Vec<Element<'a, Message>> = vec![
+                column![
+                    row![
+                        text(ua_short)
+                            .font(FONT_SEMIBOLD)
+                            .size(11.0)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        if sess.current {
+                            chip("common.current", rgb(0x8faf9a), alpha)
+                        } else {
+                            space().width(0.0).into()
+                        },
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center),
+                    text(format!("IP: {ip_label} · {}: {active_time}", crate::i18n::t("profile.last_active")))
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(rgb(0x898d91), alpha)),
+                ]
+                .spacing(3.0)
+                .width(Length::Fill)
+                .into(),
+            ];
+            if !sess.current {
+                row_els.push(
+                    container(action_button(
+                        "common.complete",
+                        ButtonKind::Danger,
+                        32.0,
+                        false,
+                        Message::ProfileRevokeSession(sess.id.clone()),
+                        alpha,
+                    ))
+                    .width(104.0)
+                    .into(),
+                );
+            }
+            sess_items.push(
+                container(row(row_els).spacing(10.0).align_y(Vertical::Center))
+                    .padding(10.0)
+                    .width(Length::Fill)
+                    .style(crate::components::styles::bordered_surface_style(
+                        rgba(0xffffff06),
+                        rgba(0xffffff14),
+                        10.0,
+                        alpha,
+                    ))
+                    .into(),
+            );
+        }
+    }
+
+    let sessions_card = profile_card(
+        p,
+        ProfileCardId::Sessions,
+        card_padding,
+        alpha,
+        now,
+        column(sess_items).spacing(12.0).width(Length::Fill).into(),
+    );
+
+    let scroll_extra = 11.0_f32.min(page_padding);
+    let scroll_body = page_scroll(Page::Profile, 
+        column![avatar_card, password_card, sessions_card]
+            .spacing(20.0)
+            .width(Length::Fill),
+        4.0,
+        scroll_extra,
+        8.0,
+        alpha,
+    );
+
+    let body_h = (content_h - 38.0 - 18.0).max(0.0);
+
+    let page_content = stack![
+        at(page_padding, page_padding, content_w, 38.0, header),
+        at(
+            page_padding,
+            page_padding + 38.0 + 18.0,
+            content_w + scroll_extra,
+            body_h,
+            scroll_body,
+        ),
+    ];
+
+    at(wx, wy, ww, ph, page_content)
+}
+
+pub fn modal_view(
+    p: &Profile,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'_, Message> {
+    let progress = p.confirm_anim.interpolate(0.0, 1.0, now);
+
+    confirm_modal(
+        size,
+        progress,
+        shell_alpha,
+        "profile.remove_profile_photo",
+        None,
+        "profile.your_current_profile_photo_will_be_removed",
+        "common.delete",
+        ButtonKind::Danger,
+        p.avatar_busy,
+        Message::ProfileCloseDeleteModal,
+        Message::ProfileConfirmDeleteAvatar,
+        Message::Noop,
+    )
+}

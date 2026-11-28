@@ -1,0 +1,384 @@
+use crate::components::animation::content_anim;
+use crate::components::controls::{
+    action_button, chip, divider, page_scroll, search_box, ButtonKind,
+};
+use crate::components::styles::{bordered_surface_style, surface_card_style};
+use crate::theme::{
+    at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
+};
+use crate::views::shell::Page;
+use crate::Message;
+use corevia_core::audit::{localize_audit_action, localize_audit_entity, AuditEntry};
+use iced::alignment::Vertical;
+use iced::widget::text::LineHeight;
+use crate::i18n::text;
+use iced::widget::{button, column, container, row, space};
+use iced::{Animation, Background, Border, Color, Element, Length, Padding};
+use std::time::Instant;
+
+const ENTITY_FILTERS: &[(&str, &str)] = &[
+    ("", "common.all"),
+    ("PAYMENT", "common.payments"),
+    ("INVOICE", "common.invoices"),
+    ("ORDER", "common.deals"),
+    ("common.client", "common.clients"),
+    ("USER", "common.users"),
+];
+
+pub struct Audit {
+    pub items: Vec<AuditEntry>,
+    pub loading: bool,
+    pub error: String,
+    pub entity_filter: String,
+    pub search_text: String,
+    content_anim: Animation<bool>,
+}
+
+impl Audit {
+    pub fn new() -> Self {
+        Self {
+            items: Vec::new(),
+            loading: false,
+            error: String::new(),
+            entity_filter: String::new(),
+            search_text: String::new(),
+            content_anim: content_anim(),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn apply_loaded(&mut self, items: Vec<AuditEntry>) {
+        self.items = items;
+        self.loading = false;
+        self.error.clear();
+    }
+
+    pub fn apply_error(&mut self, error: String) {
+        self.loading = false;
+        self.error = error;
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        self.content_anim.is_animating(now)
+    }
+}
+
+fn format_timestamp(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 19 {
+        let date = &trimmed[..10];
+        let time = &trimmed[11..19];
+        let parts: Vec<&str> = date.split('-').collect();
+        if parts.len() == 3 {
+            return format!("{}.{}.{} · {}", parts[2], parts[1], parts[0], time);
+        }
+    }
+    trimmed.to_string()
+}
+
+fn entity_accent(entity: &str) -> Color {
+    match entity.trim().to_ascii_uppercase().as_str() {
+        "PAYMENT" => rgb(0x8faf9a),
+        "INVOICE" => rgb(0x7fa8d1),
+        "ORDER" => rgb(0xd97757),
+        "USER" => rgb(0xd9a857),
+        _ => rgb(0xa5a19d),
+    }
+}
+
+fn filter_pill<'a>(
+    value: &'a str,
+    title: &'a str,
+    active: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    button(
+        text(title)
+            .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+            .size(10.5)
+            .color(faded(
+                if active { rgb(0xf5f2ee) } else { rgb(0xa5a19d) },
+                alpha,
+            )),
+    )
+    .padding(Padding {
+        top: 7.0,
+        bottom: 7.0,
+        left: 13.0,
+        right: 13.0,
+    })
+    .on_press(Message::AuditFilterChanged(value.to_string()))
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(faded(
+                if active {
+                    rgba(0xd9775728)
+                } else if hovered {
+                    rgba(0xffffff0e)
+                } else {
+                    rgba(0xffffff06)
+                },
+                alpha,
+            ))),
+            border: Border {
+                color: faded(
+                    if active {
+                        rgba(0xd9775777)
+                    } else if hovered {
+                        rgba(0xffffff24)
+                    } else {
+                        rgba(0xffffff14)
+                    },
+                    alpha,
+                ),
+                width: 1.0,
+                radius: 9.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+fn audit_card<'a>(entry: &'a AuditEntry, alpha: f32) -> Element<'a, Message> {
+    let accent = entity_accent(&entry.entity_type);
+    let entity_ru = localize_audit_entity(&entry.entity_type);
+    let action_ru = localize_audit_action(&entry.action);
+    let ts = format_timestamp(&entry.created_at);
+    let actor = if entry.actor_username.is_empty() {
+        "SYSTEM".to_string()
+    } else {
+        format!("@{}", entry.actor_username)
+    };
+
+    let mut rows: Vec<Element<'a, Message>> = vec![
+        row![
+            chip(entity_ru, accent, alpha),
+            text(action_ru)
+                .font(FONT_SEMIBOLD)
+                .size(12.0)
+                .color(faded(rgb(0xf5f2ee), alpha)),
+            space().width(Length::Fill),
+            text(actor)
+                .font(FONT_MEDIUM)
+                .size(10.5)
+                .color(faded(rgb(0xd97757), alpha)),
+            text(ts)
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha)),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into(),
+    ];
+
+    if !entry.old_value.is_empty() || !entry.new_value.is_empty() {
+        rows.push(divider(rgba(0xffffff10), alpha));
+        let details = if !entry.old_value.is_empty() && !entry.new_value.is_empty() {
+            format!("{}  →  {}", entry.old_value, entry.new_value)
+        } else if !entry.new_value.is_empty() {
+            entry.new_value.clone()
+        } else {
+            entry.old_value.clone()
+        };
+        rows.push(
+            text(details)
+                .font(FONT)
+                .size(11.0)
+                .line_height(LineHeight::Relative(1.4))
+                .color(faded(rgb(0xc8c4bf), alpha))
+                .into(),
+        );
+    }
+
+    container(column(rows).spacing(8.0).width(Length::Fill))
+        .padding(14.0)
+        .width(Length::Fill)
+        .style(surface_card_style(alpha))
+        .into()
+}
+
+pub fn view<'a>(
+    a: &'a Audit,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
+    let title_size = (ww * 0.025).clamp(20.0, 28.0);
+    let body_alpha = alpha * a.content_anim.interpolate(0.0, 1.0, now);
+
+    let heading = row![
+        column![
+            container(
+                label("audit.audit_log", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD)
+            )
+            .width(Length::Fill)
+            .height(38.0),
+            container(
+                label(
+                    "audit.history_of_financial_transactions_edits_and_user",
+                    10.0,
+                    faded(rgb(0x898d91), alpha),
+                )
+                .font(FONT_LIGHT),
+            )
+            .width(Length::Fill)
+            .height(22.0),
+        ]
+        .width(Length::Fill),
+        container(action_button(
+            "common.export_excel",
+            ButtonKind::Default,
+            36.0,
+            a.loading,
+            Message::ExportExcel("audit".to_string()),
+            alpha,
+        ))
+        .width(132.0),
+        container(action_button(
+            if a.loading { "common.loading" } else { "common.refresh" },
+            ButtonKind::Default,
+            36.0,
+            a.loading,
+            Message::AuditRefresh,
+            alpha,
+        ))
+        .width(120.0),
+    ]
+    .spacing(12.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let pills: Vec<Element<'a, Message>> = ENTITY_FILTERS
+        .iter()
+        .map(|(val, title)| filter_pill(val, title, a.entity_filter == *val, alpha))
+        .collect();
+
+    let toolbar = column![
+        row(pills).spacing(8.0).align_y(Vertical::Center),
+        search_box(
+            "audit.search_by_user_action_or_details",
+            &a.search_text,
+            Message::AuditSearchChanged,
+            alpha,
+        ),
+    ]
+    .spacing(10.0)
+    .width(Length::Fill);
+
+    let q = a.search_text.trim().to_ascii_lowercase();
+    let filtered: Vec<&AuditEntry> = a
+        .items
+        .iter()
+        .filter(|e| {
+            a.entity_filter.is_empty()
+                || e.entity_type.eq_ignore_ascii_case(&a.entity_filter)
+        })
+        .filter(|e| {
+            q.is_empty()
+                || e.actor_username.to_ascii_lowercase().contains(&q)
+                || e.action.to_ascii_lowercase().contains(&q)
+                || e.entity_type.to_ascii_lowercase().contains(&q)
+                || e.old_value.to_ascii_lowercase().contains(&q)
+                || e.new_value.to_ascii_lowercase().contains(&q)
+                || localize_audit_action(&e.action)
+                    .to_ascii_lowercase()
+                    .contains(&q)
+        })
+        .collect();
+
+    let mut feed: Vec<Element<'a, Message>> = Vec::new();
+    if !a.error.is_empty() {
+        feed.push(
+            container(
+                text(a.error.as_str())
+                    .font(FONT_MEDIUM)
+                    .size(11.0)
+                    .color(faded(rgb(0xe18b79), body_alpha)),
+            )
+            .padding(14.0)
+            .width(Length::Fill)
+            .style(bordered_surface_style(
+                rgb(0x241c1b),
+                rgb(0x654039),
+                10.0,
+                body_alpha,
+            ))
+            .into(),
+        );
+    } else if a.loading && a.items.is_empty() {
+        feed.push(
+            container(
+                text("audit.loading_audit_events")
+                    .font(FONT_LIGHT)
+                    .size(11.5)
+                    .color(faded(rgb(0x898d91), body_alpha)),
+            )
+            .padding(18.0)
+            .width(Length::Fill)
+            .style(surface_card_style(body_alpha))
+            .into(),
+        );
+    } else if filtered.is_empty() {
+        feed.push(
+            container(
+                text("audit.no_events_match_the_selected_filters")
+                    .font(FONT_LIGHT)
+                    .size(11.5)
+                    .color(faded(rgb(0x898d91), body_alpha)),
+            )
+            .padding(18.0)
+            .width(Length::Fill)
+            .style(surface_card_style(body_alpha))
+            .into(),
+        );
+    } else {
+        for entry in filtered.into_iter().take(150) {
+            feed.push(audit_card(entry, body_alpha));
+        }
+    }
+
+    let scroll_extra = 11.0_f32.min(page_padding);
+    let scroll = page_scroll(
+        Page::Audit,
+        column(feed).spacing(10.0).width(Length::Fill),
+        4.0,
+        scroll_extra,
+        16.0,
+        alpha,
+    );
+
+    let layout = column![
+        container(column![heading, toolbar].spacing(12.0).width(Length::Fill))
+            .padding(Padding {
+                top: 22.0,
+                bottom: 12.0,
+                left: page_padding,
+                right: page_padding,
+            })
+            .width(Length::Fill),
+        container(scroll)
+            .padding(Padding {
+                top: 0.0,
+                bottom: 16.0,
+                left: page_padding,
+                right: page_padding - scroll_extra,
+            })
+            .width(Length::Fill)
+            .height(Length::Fill),
+    ]
+    .width(ww)
+    .height(ph);
+
+    at(wx, wy, ww, ph, layout)
+}

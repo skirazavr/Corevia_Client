@@ -1,0 +1,510 @@
+use crate::components::animation::{any_animating, any_modal_visible, modal_anim};
+use crate::components::controls::{
+    action_button, chip, divider, modal_dialog, row_item_button_style, ButtonKind,
+};
+use crate::components::styles::{bordered_surface_style, form_input_style};
+use crate::theme::{faded, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::Message;
+use corevia_core::notifications::format_notification_date;
+use corevia_core::platform::{
+    localize_search_category, localize_timeline_kind, ClientTimelineEntry, GlobalSearchResult,
+    UserPinEntry,
+};
+use iced::alignment::Vertical;
+use iced::widget::text::LineHeight;
+use crate::i18n::text;
+use iced::widget::{button, column, container, row, space, text_input};
+use iced::{Animation, Element, Length, Size};
+use std::time::Instant;
+
+pub const SEARCH_INPUT_ID: &str = "global-search-input";
+
+pub struct CommandPalette {
+    pub open: bool,
+    pub query: String,
+    pub results: Vec<GlobalSearchResult>,
+    pub loading: bool,
+    pub pins: Vec<UserPinEntry>,
+    pub recents: Vec<GlobalSearchResult>,
+    anim: Animation<bool>,
+
+    pub timeline_client_id: Option<i64>,
+    pub timeline_client_name: String,
+    pub timeline_entries: Vec<ClientTimelineEntry>,
+    pub timeline_loading: bool,
+    pub note_input: String,
+    pub note_saving: bool,
+    timeline_anim: Animation<bool>,
+}
+
+impl CommandPalette {
+    pub fn new() -> Self {
+        Self {
+            open: false,
+            query: String::new(),
+            results: Vec::new(),
+            loading: false,
+            pins: Vec::new(),
+            recents: Vec::new(),
+            anim: modal_anim(),
+            timeline_client_id: None,
+            timeline_client_name: String::new(),
+            timeline_entries: Vec::new(),
+            timeline_loading: false,
+            note_input: String::new(),
+            note_saving: false,
+            timeline_anim: modal_anim(),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn is_pinned(&self, entity_type: &str, entity_id: &str) -> bool {
+        self.pins
+            .iter()
+            .any(|p| p.entity_type.eq_ignore_ascii_case(entity_type) && p.entity_id == entity_id)
+    }
+
+    pub fn push_recent(&mut self, item: GlobalSearchResult) {
+        self.recents
+            .retain(|r| !(r.category == item.category && r.id == item.id));
+        self.recents.insert(0, item);
+        self.recents.truncate(6);
+    }
+
+    pub fn open_search(&mut self, now: Instant) {
+        self.timeline_client_id = None;
+        self.timeline_anim.go_mut(false, now);
+        self.open = true;
+        self.anim.go_mut(true, now);
+    }
+
+    pub fn close_search(&mut self, now: Instant) {
+        self.open = false;
+        self.anim.go_mut(false, now);
+    }
+
+    pub fn open_timeline(&mut self, client_id: i64, client_name: String, now: Instant) {
+        self.open = false;
+        self.anim.go_mut(false, now);
+        self.timeline_client_id = Some(client_id);
+        self.timeline_client_name = client_name;
+        self.timeline_entries.clear();
+        self.timeline_loading = true;
+        self.note_input.clear();
+        self.timeline_anim.go_mut(true, now);
+    }
+
+    pub fn close_timeline(&mut self, now: Instant) {
+        self.timeline_client_id = None;
+        self.timeline_anim.go_mut(false, now);
+    }
+
+    pub fn modal_visible(&self, now: Instant) -> bool {
+        any_modal_visible(
+            &[
+                (self.open, &self.anim),
+                (self.timeline_client_id.is_some(), &self.timeline_anim),
+            ],
+            now,
+        )
+    }
+
+    pub fn handle_escape(&mut self, now: Instant) -> bool {
+        if self.open {
+            self.close_search(now);
+            return true;
+        }
+        if self.timeline_client_id.is_some() {
+            self.close_timeline(now);
+            return true;
+        }
+        false
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        any_animating(&[&self.anim, &self.timeline_anim], now)
+    }
+}
+
+pub fn modal_view<'a>(
+    p: &'a CommandPalette,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'a, Message> {
+    let sp = p.anim.interpolate(0.0, 1.0, now);
+    if p.open || sp > 0.01 {
+        let alpha = sp * shell_alpha;
+        let mut items: Vec<Element<'a, Message>> = vec![
+            text_input(
+                crate::i18n::t("command_palette.search_clients_deals_tasks_products_companies"),
+                &p.query,
+            )
+            .id(SEARCH_INPUT_ID)
+            .font(FONT)
+            .size(12)
+            .padding(12.0)
+            .on_input(Message::GlobalSearchChanged)
+            .style(form_input_style(alpha))
+            .into(),
+        ];
+
+        if p.loading {
+            items.push(
+                text("command_palette.search_crm")
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), alpha))
+                    .into(),
+            );
+        } else if p.query.trim().len() < 2 {
+            if !p.pins.is_empty() {
+                items.push(
+                    text("common.favorites")
+                        .font(FONT_SEMIBOLD)
+                        .size(9.5)
+                        .color(faded(rgb(0xd9a857), alpha))
+                        .into(),
+                );
+                for pin in p.pins.iter().take(6) {
+                    items.push(
+                        row![
+                            button(
+                                row![
+                                    chip(
+                                        localize_search_category(&pin.entity_type),
+                                        rgb(0xd9a857),
+                                        alpha
+                                    ),
+                                    column![
+                                        text(&pin.title)
+                                            .font(FONT_SEMIBOLD)
+                                            .size(11.0)
+                                            .color(faded(rgb(0xf0ece8), alpha)),
+                                        text(&pin.subtitle)
+                                            .font(FONT_LIGHT)
+                                            .size(9.5)
+                                            .color(faded(rgb(0x898d91), alpha)),
+                                    ]
+                                    .spacing(2.0)
+                                    .width(Length::Fill),
+                                ]
+                                .spacing(10.0)
+                                .align_y(Vertical::Center),
+                            )
+                            .padding(9.0)
+                            .width(Length::Fill)
+                            .on_press(Message::PinOpen(pin.clone()))
+                            .style(row_item_button_style(true, alpha)),
+                            button(
+                                text("★")
+                                    .font(FONT_BOLD)
+                                    .size(13.0)
+                                    .color(faded(rgb(0xd9a857), alpha)),
+                            )
+                            .padding(9.0)
+                            .on_press(Message::PinToggle {
+                                entity_type: pin.entity_type.clone(),
+                                entity_id: pin.entity_id.clone(),
+                                title: pin.title.clone(),
+                                subtitle: pin.subtitle.clone(),
+                            })
+                            .style(row_item_button_style(true, alpha)),
+                        ]
+                        .spacing(6.0)
+                        .align_y(Vertical::Center)
+                        .into(),
+                    );
+                }
+            }
+            if !p.recents.is_empty() {
+                items.push(
+                    text("command_palette.recents")
+                        .font(FONT_SEMIBOLD)
+                        .size(9.5)
+                        .color(faded(rgb(0x7fa8d1), alpha))
+                        .into(),
+                );
+                for rec in &p.recents {
+                    items.push(
+                        button(
+                            row![
+                                chip(
+                                    localize_search_category(&rec.category),
+                                    rgb(0x7fa8d1),
+                                    alpha
+                                ),
+                                text(&rec.title)
+                                    .font(FONT_MEDIUM)
+                                    .size(11.0)
+                                    .color(faded(rgb(0xf0ece8), alpha))
+                                    .width(Length::Fill),
+                                text("common.open")
+                                    .font(FONT_LIGHT)
+                                    .size(9.5)
+                                    .color(faded(rgb(0x898d91), alpha)),
+                            ]
+                            .spacing(10.0)
+                            .align_y(Vertical::Center),
+                        )
+                        .padding(9.0)
+                        .width(Length::Fill)
+                        .on_press(Message::GlobalSearchSelect(rec.clone()))
+                        .style(row_item_button_style(true, alpha))
+                        .into(),
+                    );
+                }
+            }
+            if p.pins.is_empty() && p.recents.is_empty() {
+                items.push(
+                    text("command_palette.type_at_least_2_characters_to_search_esc_to_clos")
+                        .font(FONT_LIGHT)
+                        .size(10.5)
+                        .color(faded(rgb(0x898d91), alpha))
+                        .into(),
+                );
+            }
+        } else if p.results.is_empty() {
+            items.push(
+                text("command_palette.nothing_found")
+                    .font(FONT_LIGHT)
+                    .size(11.0)
+                    .color(faded(rgb(0x898d91), alpha))
+                    .into(),
+            );
+        } else {
+            for res in &p.results {
+                let accent = match res.category.as_str() {
+                    "CLIENT" => rgb(0x8faf9a),
+                    "ORDER" => rgb(0xd97757),
+                    "TASK" => rgb(0x7fa8d1),
+                    _ => rgb(0xd9a857),
+                };
+                let pinned = p.is_pinned(&res.category, &res.id);
+                items.push(
+                    row![
+                        button(
+                            row![
+                                chip(localize_search_category(&res.category), accent, alpha),
+                                column![
+                                    text(&res.title)
+                                        .font(FONT_SEMIBOLD)
+                                        .size(11.5)
+                                        .color(faded(rgb(0xf0ece8), alpha)),
+                                    text(&res.subtitle)
+                                        .font(FONT_LIGHT)
+                                        .size(9.5)
+                                        .color(faded(rgb(0x898d91), alpha)),
+                                ]
+                                .spacing(2.0)
+                                .width(Length::Fill),
+                                text("command_palette.go_to")
+                                    .font(FONT_MEDIUM)
+                                    .size(10.0)
+                                    .color(faded(rgb(0xd97757), alpha)),
+                            ]
+                            .spacing(10.0)
+                            .align_y(Vertical::Center),
+                        )
+                        .padding(10.0)
+                        .width(Length::Fill)
+                        .on_press(Message::GlobalSearchSelect(res.clone()))
+                        .style(row_item_button_style(true, alpha)),
+                        button(
+                            text(if pinned { "★" } else { "☆" })
+                                .font(FONT_BOLD)
+                                .size(13.0)
+                                .color(faded(
+                                    if pinned { rgb(0xd9a857) } else { rgb(0x898d91) },
+                                    alpha,
+                                )),
+                        )
+                        .padding(10.0)
+                        .on_press(Message::PinToggle {
+                            entity_type: res.category.clone(),
+                            entity_id: res.id.clone(),
+                            title: res.title.clone(),
+                            subtitle: res.subtitle.clone(),
+                        })
+                        .style(row_item_button_style(true, alpha)),
+                    ]
+                    .spacing(6.0)
+                    .align_y(Vertical::Center)
+                    .into(),
+                );
+            }
+        }
+
+        let footer = row![
+            text("command_palette.tip_press_ctrl_k_from_any_page")
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha)),
+            space().width(Length::Fill),
+            container(action_button(
+                "common.close",
+                ButtonKind::Default,
+                38.0,
+                false,
+                Message::GlobalSearchClose,
+                alpha,
+            ))
+            .width(112.0),
+        ]
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into();
+
+        return modal_dialog(
+            size,
+            620.0,
+            520.0,
+            sp,
+            shell_alpha,
+            "command_palette.quick_crm_search",
+            Some(crate::i18n::t("command_palette.jump_instantly_to_clients_deals_tasks_and_produc").to_string()),
+            Some(chip("Ctrl+K", rgb(0xd97757), alpha)),
+            column(items).spacing(8.0).width(Length::Fill).into(),
+            None,
+            footer,
+            Message::GlobalSearchClose,
+            Message::Noop,
+        );
+    }
+
+    let tp = p.timeline_anim.interpolate(0.0, 1.0, now);
+    if p.timeline_client_id.is_some() || tp > 0.01 {
+        let alpha = tp * shell_alpha;
+        let can_add = !p.note_saving && !p.note_input.trim().is_empty();
+        let mut items: Vec<Element<'a, Message>> = vec![
+            row![
+                container(
+                    text_input(crate::i18n::t("command_palette.add_a_note_about_this_client"), &p.note_input)
+                        .font(FONT)
+                        .size(11.5)
+                        .padding(10.0)
+                        .on_input(Message::ClientNoteInputChanged)
+                        .on_submit(Message::ClientNoteSubmit)
+                        .style(form_input_style(alpha)),
+                )
+                .width(Length::Fill),
+                container(action_button(
+                    if p.note_saving { "..." } else { "common.add" },
+                    ButtonKind::Primary,
+                    38.0,
+                    !can_add,
+                    Message::ClientNoteSubmit,
+                    alpha,
+                ))
+                .width(116.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center)
+            .into(),
+            divider(rgba(0xffffff14), alpha),
+        ];
+
+        if p.timeline_loading {
+            items.push(
+                text("command_palette.loading_client_timeline")
+                    .font(FONT_LIGHT)
+                    .size(11.0)
+                    .color(faded(rgb(0x898d91), alpha))
+                    .into(),
+            );
+        } else if p.timeline_entries.is_empty() {
+            items.push(
+                text("command_palette.no_timeline_events_yet")
+                    .font(FONT_LIGHT)
+                    .size(11.0)
+                    .color(faded(rgb(0x898d91), alpha))
+                    .into(),
+            );
+        } else {
+            for e in &p.timeline_entries {
+                let accent = match e.kind.as_str() {
+                    "NOTE" => rgb(0xd97757),
+                    "ORDER" => rgb(0x8faf9a),
+                    "INVOICE" => rgb(0xd9a857),
+                    _ => rgb(0x7fa8d1),
+                };
+                items.push(
+                    container(
+                        column![
+                            row![
+                                chip(localize_timeline_kind(&e.kind), accent, alpha),
+                                text(&e.title)
+                                    .font(FONT_BOLD)
+                                    .size(11.0)
+                                    .color(faded(rgb(0xf0ece8), alpha)),
+                                space().width(Length::Fill),
+                                text(format_notification_date(&e.timestamp))
+                                    .font(FONT_LIGHT)
+                                    .size(9.5)
+                                    .color(faded(rgb(0x898d91), alpha)),
+                            ]
+                            .spacing(8.0)
+                            .align_y(Vertical::Center),
+                            text(&e.details)
+                                .font(FONT)
+                                .size(10.5)
+                                .line_height(LineHeight::Relative(1.4))
+                                .color(faded(rgb(0xc8c4bf), alpha)),
+                        ]
+                        .spacing(5.0)
+                        .width(Length::Fill),
+                    )
+                    .padding(11.0)
+                    .width(Length::Fill)
+                    .style(bordered_surface_style(
+                        rgba(0xffffff06),
+                        rgba(0xffffff14),
+                        10.0,
+                        alpha,
+                    ))
+                    .into(),
+                );
+            }
+        }
+
+        let footer = row![
+            space().width(Length::Fill),
+            container(action_button(
+                "common.close",
+                ButtonKind::Default,
+                38.0,
+                false,
+                Message::ClientTimelineClose,
+                alpha,
+            ))
+            .width(120.0),
+        ]
+        .width(Length::Fill)
+        .into();
+
+        return modal_dialog(
+            size,
+            680.0,
+            580.0,
+            tp,
+            shell_alpha,
+            format!("{} · {}", crate::i18n::t("command_palette.360_timeline"), p.timeline_client_name),
+            Some(crate::i18n::t("command_palette.deals_invoices_tasks_and_manager_notes_for_this").to_string()),
+            Some(chip(
+                format!("{}", p.timeline_entries.len()),
+                rgb(0xd97757),
+                alpha,
+            )),
+            column(items).spacing(8.0).width(Length::Fill).into(),
+            None,
+            footer,
+            Message::ClientTimelineClose,
+            Message::Noop,
+        );
+    }
+
+    space().into()
+}

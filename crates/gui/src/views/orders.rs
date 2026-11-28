@@ -1,0 +1,2398 @@
+use crate::views::shell::Page;
+use crate::components::controls::{
+    action_button, page_scroll, chevron_icon, chip, confirm_modal, divider,
+    dropdown_menu, dropdown_option, dropdown_trigger, field_caption, form_field, highlighted_text,
+    interactive_card, modal_dialog, panel_card_surface, person_avatar, search_box, ButtonKind,
+};
+use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::Message;
+use corevia_core::clients::{format_date_ru, ClientEntry};
+use corevia_core::companies::CompanyEntry;
+use corevia_core::orders::{
+    compute_draft_totals, compute_row_total, filter_and_sort_orders, format_eur,
+    format_number_input, items_count_label, CreateOrderInput, OrderEntry, OrderItemDraft,
+    OrderItemEntry, OrderManagerOption, OrderSearchField, OrderSort, OrderStatusFilter,
+};
+use corevia_core::products::ProductEntry;
+use iced::alignment::Vertical;
+use iced::animation::Easing;
+use crate::i18n::text;
+use iced::widget::{button, column, container, image, row, space};
+use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+const PAGE_SIZE: usize = 12;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrdersSubView {
+    List,
+    Create,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderItemField {
+    Quantity,
+    UnitPrice,
+    VatRate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderConfirmKind {
+    CreateFaktura,
+    Close,
+    Cancel,
+    Delete,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderEntityPreview {
+    Company,
+    Client,
+}
+
+use crate::components::animation::modal_anim;
+
+pub struct Orders {
+    pub subview: OrdersSubView,
+    pub items: Vec<OrderEntry>,
+    pub products: Vec<ProductEntry>,
+    pub loading: bool,
+    pub error_message: String,
+
+    pub search_text: String,
+    pub search_field: OrderSearchField,
+    pub status_filter: OrderStatusFilter,
+    pub sort: OrderSort,
+    pub field_dropdown_open: bool,
+    pub status_dropdown_open: bool,
+    pub sort_dropdown_open: bool,
+    pub page: usize,
+
+    pub detail_open: bool,
+    detail_anim: Animation<bool>,
+    pub selected: Option<OrderEntry>,
+    pub doc_downloading: Option<bool>,
+
+    pub edit_open: bool,
+    edit_anim: Animation<bool>,
+    pub edit_order_id: String,
+    pub edit_order_number: String,
+    pub edit_items: Vec<OrderItemDraft>,
+    pub edit_open_product_row: Option<usize>,
+    pub edit_busy: bool,
+    pub edit_error: String,
+
+    pub confirm_open: bool,
+    confirm_anim: Animation<bool>,
+    pub confirm_kind: Option<OrderConfirmKind>,
+    pub confirm_busy: bool,
+
+    pub create_companies: Vec<CompanyEntry>,
+    pub create_clients: Vec<ClientEntry>,
+    pub create_managers: Vec<OrderManagerOption>,
+    pub manager_avatars: HashMap<String, image::Handle>,
+    pub create_refs_loading: bool,
+    pub create_company_id: String,
+    pub create_client_id: String,
+    pub create_manager_id: Option<String>,
+    pub create_items: Vec<OrderItemDraft>,
+    pub create_company_open: bool,
+    pub create_client_open: bool,
+    pub create_manager_open: bool,
+    pub create_open_product_row: Option<usize>,
+    pub create_busy: bool,
+    pub create_error: String,
+
+    pub preview_open: bool,
+    preview_anim: Animation<bool>,
+    pub preview_kind: Option<OrderEntityPreview>,
+
+    content_anim: Animation<bool>,
+    data_version: u64,
+    filter_cache: std::cell::RefCell<OrderFilterCache>,
+}
+
+struct OrderFilterCache {
+    version: u64,
+    status_filter: OrderStatusFilter,
+    search: String,
+    query_lower: String,
+    field: OrderSearchField,
+    sort: OrderSort,
+    indices: Vec<usize>,
+}
+
+impl Default for OrderFilterCache {
+    fn default() -> Self {
+        Self {
+            version: u64::MAX,
+            status_filter: OrderStatusFilter::Active,
+            search: String::new(),
+            query_lower: String::new(),
+            field: OrderSearchField::All,
+            sort: OrderSort::CreatedDesc,
+            indices: Vec::new(),
+        }
+    }
+}
+
+impl Orders {
+    pub fn new() -> Self {
+        Self {
+            subview: OrdersSubView::List,
+            items: Vec::new(),
+            products: Vec::new(),
+            loading: false,
+            error_message: String::new(),
+
+            search_text: String::new(),
+            search_field: OrderSearchField::All,
+            status_filter: OrderStatusFilter::Active,
+            sort: OrderSort::CreatedDesc,
+            field_dropdown_open: false,
+            status_dropdown_open: false,
+            sort_dropdown_open: false,
+            page: 0,
+
+            detail_open: false,
+            detail_anim: modal_anim(),
+            selected: None,
+            doc_downloading: None,
+
+            edit_open: false,
+            edit_anim: modal_anim(),
+            edit_order_id: String::new(),
+            edit_order_number: String::new(),
+            edit_items: Vec::new(),
+            edit_open_product_row: None,
+            edit_busy: false,
+            edit_error: String::new(),
+
+            confirm_open: false,
+            confirm_anim: modal_anim(),
+            confirm_kind: None,
+            confirm_busy: false,
+
+            create_companies: Vec::new(),
+            create_clients: Vec::new(),
+            create_managers: Vec::new(),
+            manager_avatars: HashMap::new(),
+            create_refs_loading: false,
+            create_company_id: String::new(),
+            create_client_id: String::new(),
+            create_manager_id: None,
+            create_items: vec![OrderItemDraft::new_for_create()],
+            create_company_open: false,
+            create_client_open: false,
+            create_manager_open: false,
+            create_open_product_row: None,
+            create_busy: false,
+            create_error: String::new(),
+
+            preview_open: false,
+            preview_anim: modal_anim(),
+            preview_kind: None,
+
+            content_anim: Animation::new(true)
+                .easing(Easing::EaseOutQuart)
+                .duration(Duration::from_millis(260)),
+            data_version: 0,
+            filter_cache: std::cell::RefCell::new(OrderFilterCache::default()),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn begin_load(&mut self, now: Instant) {
+        self.loading = true;
+        self.error_message.clear();
+        self.content_anim.go_mut(true, now);
+    }
+
+    pub fn apply_loaded(&mut self, list: Vec<OrderEntry>, now: Instant) {
+        self.loading = false;
+        self.error_message.clear();
+        if let Some(sel) = self.selected.as_ref() {
+            if let Some(updated) = list.iter().find(|o| o.id == sel.id).cloned() {
+                self.selected = Some(updated);
+            } else {
+                self.detail_open = false;
+                self.detail_anim.go_mut(false, now);
+                self.selected = None;
+            }
+        }
+        self.items = list;
+        self.data_version = self.data_version.wrapping_add(1);
+        self.content_anim = Animation::new(false)
+            .easing(Easing::EaseOutQuart)
+            .duration(Duration::from_millis(260));
+        self.content_anim.go_mut(true, now);
+    }
+
+    pub fn apply_error(&mut self, message: String) {
+        self.loading = false;
+        self.error_message = message;
+    }
+
+    pub fn close_list_dropdowns(&mut self) {
+        self.field_dropdown_open = false;
+        self.status_dropdown_open = false;
+        self.sort_dropdown_open = false;
+    }
+
+    pub fn close_create_dropdowns(&mut self) {
+        self.create_company_open = false;
+        self.create_client_open = false;
+        self.create_manager_open = false;
+        self.create_open_product_row = None;
+    }
+
+    pub fn open_create_view(&mut self, now: Instant) {
+        self.close_list_dropdowns();
+        self.close_create_dropdowns();
+        self.create_company_id.clear();
+        self.create_client_id.clear();
+        self.create_manager_id = None;
+        self.create_items = vec![OrderItemDraft::new_for_create()];
+        self.create_error.clear();
+        self.create_busy = false;
+        self.create_refs_loading = true;
+        self.subview = OrdersSubView::Create;
+        self.content_anim = Animation::new(false)
+            .easing(Easing::EaseOutQuart)
+            .duration(Duration::from_millis(240));
+        self.content_anim.go_mut(true, now);
+    }
+
+    pub fn back_to_list(&mut self, now: Instant) {
+        self.close_create_dropdowns();
+        self.preview_open = false;
+        self.preview_anim.go_mut(false, now);
+        self.subview = OrdersSubView::List;
+        self.content_anim = Animation::new(false)
+            .easing(Easing::EaseOutQuart)
+            .duration(Duration::from_millis(240));
+        self.content_anim.go_mut(true, now);
+    }
+
+    pub fn open_detail(&mut self, order: OrderEntry, now: Instant) {
+        self.close_list_dropdowns();
+        self.selected = Some(order);
+        self.doc_downloading = None;
+        self.detail_open = true;
+        self.detail_anim.go_mut(true, now);
+    }
+
+    pub fn close_detail(&mut self, now: Instant) {
+        self.detail_open = false;
+        self.edit_open = false;
+        self.confirm_open = false;
+        self.edit_open_product_row = None;
+        self.detail_anim.go_mut(false, now);
+        self.edit_anim.go_mut(false, now);
+        self.confirm_anim.go_mut(false, now);
+    }
+
+    pub fn open_edit(&mut self, now: Instant) {
+        let Some(order) = self.selected.as_ref() else {
+            return;
+        };
+        if !order.is_active() {
+            return;
+        }
+        self.edit_order_id = order.id.clone();
+        self.edit_order_number = order.order_number.clone();
+        self.edit_items = order.items.iter().map(OrderItemDraft::from_item).collect();
+        if self.edit_items.is_empty() {
+            self.edit_items.push(OrderItemDraft::new_for_edit());
+        }
+        self.edit_open_product_row = None;
+        self.edit_error.clear();
+        self.edit_busy = false;
+        self.edit_open = true;
+        self.edit_anim.go_mut(true, now);
+    }
+
+    pub fn close_edit(&mut self, now: Instant) {
+        self.edit_open = false;
+        self.edit_open_product_row = None;
+        self.edit_error.clear();
+        self.edit_anim.go_mut(false, now);
+    }
+
+    pub fn open_confirm(&mut self, kind: OrderConfirmKind, now: Instant) {
+        if self.selected.is_none() {
+            return;
+        }
+        self.confirm_kind = Some(kind);
+        self.confirm_busy = false;
+        self.confirm_open = true;
+        self.confirm_anim.go_mut(true, now);
+    }
+
+    pub fn close_confirm(&mut self, now: Instant) {
+        self.confirm_open = false;
+        self.confirm_anim.go_mut(false, now);
+    }
+
+    pub fn open_preview(&mut self, kind: OrderEntityPreview, now: Instant) {
+        self.close_create_dropdowns();
+        self.preview_kind = Some(kind);
+        self.preview_open = true;
+        self.preview_anim.go_mut(true, now);
+    }
+
+    pub fn close_preview(&mut self, now: Instant) {
+        self.preview_open = false;
+        self.preview_anim.go_mut(false, now);
+    }
+
+    pub fn create_input(&self) -> CreateOrderInput {
+        CreateOrderInput {
+            company_id: self.create_company_id.clone(),
+            client_id: self.create_client_id.clone(),
+            assigned_to_id: self.create_manager_id.clone(),
+            items: self.create_items.clone(),
+        }
+    }
+
+    pub fn select_product_for_row(
+        items: &mut [OrderItemDraft],
+        products: &[ProductEntry],
+        idx: usize,
+        product_id: String,
+    ) {
+        let Some(row) = items.get_mut(idx) else {
+            return;
+        };
+        row.product_id = product_id.clone();
+        if let Some(prod) = products.iter().find(|p| p.id == product_id) {
+            row.unit_price = if prod.default_price.is_finite() {
+                format!("{:.2}", prod.default_price)
+            } else {
+                "0.00".to_string()
+            };
+        } else {
+            row.unit_price = "0.00".to_string();
+        }
+    }
+
+    pub fn set_row_field(
+        items: &mut [OrderItemDraft],
+        idx: usize,
+        field: OrderItemField,
+        value: String,
+    ) {
+        let Some(row) = items.get_mut(idx) else {
+            return;
+        };
+        let clean: String = value
+            .chars()
+            .filter(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+            .take(18)
+            .collect();
+        match field {
+            OrderItemField::Quantity => row.quantity = clean,
+            OrderItemField::UnitPrice => row.unit_price = clean,
+            OrderItemField::VatRate => row.vat_rate = clean,
+        }
+    }
+
+    pub fn handle_escape(&mut self, now: Instant) -> bool {
+        if self.confirm_open {
+            self.close_confirm(now);
+            return true;
+        }
+        if self.preview_open {
+            self.close_preview(now);
+            return true;
+        }
+        if self.edit_open {
+            if self.edit_open_product_row.is_some() {
+                self.edit_open_product_row = None;
+            } else {
+                self.close_edit(now);
+            }
+            return true;
+        }
+        if self.detail_open {
+            self.close_detail(now);
+            return true;
+        }
+        if self.subview == OrdersSubView::Create {
+            if self.create_company_open
+                || self.create_client_open
+                || self.create_manager_open
+                || self.create_open_product_row.is_some()
+            {
+                self.close_create_dropdowns();
+            } else {
+                self.back_to_list(now);
+            }
+            return true;
+        }
+        if self.field_dropdown_open || self.status_dropdown_open || self.sort_dropdown_open {
+            self.close_list_dropdowns();
+            return true;
+        }
+        false
+    }
+
+    pub fn modal_visible(&self, now: Instant) -> bool {
+        crate::components::animation::any_modal_visible(
+            &[
+                (self.detail_open, &self.detail_anim),
+                (self.edit_open, &self.edit_anim),
+                (self.confirm_open, &self.confirm_anim),
+                (self.preview_open, &self.preview_anim),
+            ],
+            now,
+        )
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        crate::components::animation::any_animating(
+            &[
+                &self.content_anim,
+                &self.detail_anim,
+                &self.edit_anim,
+                &self.confirm_anim,
+                &self.preview_anim,
+            ],
+            now,
+        )
+    }
+}
+
+fn status_color(order: &OrderEntry) -> Color {
+    if order.is_cancelled() {
+        rgb(0xe18b79)
+    } else if order.closed {
+        rgb(0x7fa8d1)
+    } else {
+        rgb(0x8faf9a)
+    }
+}
+
+fn or_text<'a>(val: &'a str, fallback: &'a str) -> &'a str {
+    if val.trim().is_empty() {
+        fallback
+    } else {
+        val.trim()
+    }
+}
+
+fn product_option_label(product: &ProductEntry) -> String {
+    if product.sku.trim().is_empty() {
+        product.name.clone()
+    } else {
+        format!("{} (SKU: {})", product.name, product.sku)
+    }
+}
+
+fn kv_line<'a>(
+    caption: &'a str,
+    value: &'a str,
+    fallback: &'a str,
+    query_lower: &str,
+    highlight_active: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    crate::components::crud_modal::kv_line_with_fallback(
+        caption,
+        value,
+        fallback,
+        query_lower,
+        highlight_active,
+        alpha,
+    )
+}
+
+fn order_card<'a>(
+    order: &'a OrderEntry,
+    query_lower: &str,
+    field: OrderSearchField,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let is_hl = |target: OrderSearchField| field == OrderSearchField::All || field == target;
+    let badge_color = status_color(order);
+
+    let title_row = row![
+        container(row![
+            text(format!("{} ", crate::i18n::t("common.deal")))
+                .font(FONT)
+                .size(12.5)
+                .color(faded(rgb(0xa8a39e), alpha)),
+            highlighted_text(
+                or_text(&order.order_number, "—"),
+                query_lower,
+                is_hl(OrderSearchField::OrderNumber) && !order.order_number.trim().is_empty(),
+                12.5,
+                rgb(0xf5f2ee),
+                alpha,
+            ),
+        ])
+        .width(Length::Fill)
+        .height(22.0)
+        .align_y(Vertical::Center),
+        chip(order.status_badge(), badge_color, alpha),
+    ]
+    .spacing(8.0)
+    .height(22.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let body = column![
+        title_row,
+        kv_line(
+            "orders.buyer_4",
+            &order.client_name,
+            "common.not_specified",
+            query_lower,
+            is_hl(OrderSearchField::Client),
+            alpha,
+        ),
+        kv_line(
+            "orders.seller_2",
+            &order.company_name,
+            "common.not_specified",
+            query_lower,
+            is_hl(OrderSearchField::Company),
+            alpha,
+        ),
+        kv_line(
+            "orders.manager",
+            &order.assigned_to_name,
+            "common.unassigned",
+            "",
+            false,
+            alpha,
+        ),
+        kv_line(
+            "orders.created",
+            &order.created_display,
+            "—",
+            query_lower,
+            is_hl(OrderSearchField::CreatedAt),
+            alpha,
+        ),
+        divider(rgba(0xffffff14), alpha),
+        row![
+            text(items_count_label(order.items.len()))
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha))
+                .width(Length::Fill),
+            text(format_eur(order.total_amount))
+                .font(FONT_LIGHT)
+                .size(13.0)
+                .color(faded(rgb(0xe8c4b5), alpha)),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    ]
+    .spacing(6.0)
+    .width(Length::Fill);
+
+    interactive_card(
+        body,
+        14.0,
+        None,
+        order.is_cancelled(),
+        Message::OrderOpenDetail(order.id.clone()),
+        alpha,
+    )
+}
+
+fn list_view<'a>(
+    o: &'a Orders,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
+    let content_w = (ww - page_padding * 2.0).max(0.0);
+    let content_h = (ph - page_padding * 2.0).max(0.0);
+    let compact = content_w < 1120.0;
+    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let body_alpha = alpha * o.content_anim.interpolate(0.0, 1.0, now);
+
+    let (query_lower, total_items, total_pages, current_page, page_indices) = {
+        let mut cache = o.filter_cache.borrow_mut();
+        if cache.version != o.data_version
+            || cache.status_filter != o.status_filter
+            || cache.search != o.search_text
+            || cache.field != o.search_field
+            || cache.sort != o.sort
+        {
+            let q = o.search_text.trim().to_lowercase();
+            let base = o.items.as_ptr() as usize;
+            let stride = size_of::<OrderEntry>();
+            cache.indices =
+                filter_and_sort_orders(&o.items, o.status_filter, &q, o.search_field, o.sort)
+                    .into_iter()
+                    .map(|entry| (entry as *const OrderEntry as usize - base) / stride)
+                    .collect();
+            cache.query_lower = q;
+            cache.status_filter = o.status_filter;
+            cache.search = o.search_text.clone();
+            cache.field = o.search_field;
+            cache.sort = o.sort;
+            cache.version = o.data_version;
+        }
+        let total = cache.indices.len();
+        let pages = total.div_ceil(PAGE_SIZE).max(1);
+        let cur = o.page.min(pages - 1);
+        let start = cur * PAGE_SIZE;
+        let end = (start + PAGE_SIZE).min(total);
+        (
+            cache.query_lower.clone(),
+            total,
+            pages,
+            cur,
+            cache.indices[start..end].to_vec(),
+        )
+    };
+    let page_items: Vec<&OrderEntry> = page_indices.into_iter().map(|i| &o.items[i]).collect();
+
+    let search = search_box(
+        "orders.search_deals",
+        &o.search_text,
+        Message::OrdersSearchChanged,
+        alpha,
+    );
+
+    let field_dd = dropdown_menu(
+        dropdown_trigger(
+            o.search_field.label(),
+            o.field_dropdown_open,
+            Message::OrdersToggleFieldDropdown,
+            alpha,
+        ),
+        o.field_dropdown_open,
+        || {
+            OrderSearchField::ALL
+                .into_iter()
+                .map(|f| {
+                    dropdown_option(
+                        f.short_label(),
+                        o.search_field == f,
+                        Message::OrdersFieldSelected(f),
+                        alpha,
+                    )
+                })
+                .collect()
+        },
+        240.0,
+        alpha,
+        Message::OrdersToggleFieldDropdown,
+    );
+
+    let status_dd = dropdown_menu(
+        dropdown_trigger(
+            o.status_filter.label(),
+            o.status_dropdown_open,
+            Message::OrdersToggleStatusDropdown,
+            alpha,
+        ),
+        o.status_dropdown_open,
+        || {
+            OrderStatusFilter::ALL
+                .into_iter()
+                .map(|st| {
+                    dropdown_option(
+                        st.label(),
+                        o.status_filter == st,
+                        Message::OrdersStatusSelected(st),
+                        alpha,
+                    )
+                })
+                .collect()
+        },
+        210.0,
+        alpha,
+        Message::OrdersToggleStatusDropdown,
+    );
+
+    let sort_dd = dropdown_menu(
+        dropdown_trigger(
+            o.sort.label(),
+            o.sort_dropdown_open,
+            Message::OrdersToggleSortDropdown,
+            alpha,
+        ),
+        o.sort_dropdown_open,
+        || {
+            OrderSort::ALL
+                .into_iter()
+                .map(|s| {
+                    dropdown_option(
+                        s.label(),
+                        o.sort == s,
+                        Message::OrdersSortSelected(s),
+                        alpha,
+                    )
+                })
+                .collect()
+        },
+        260.0,
+        alpha,
+        Message::OrdersToggleSortDropdown,
+    );
+
+    let refresh_btn = action_button(
+        "common.refresh",
+        ButtonKind::Default,
+        48.0,
+        o.loading,
+        Message::OrdersRefresh,
+        alpha,
+    );
+
+    let create_btn = action_button(
+        "orders.create_deal_2",
+        ButtonKind::Primary,
+        48.0,
+        false,
+        Message::OrdersOpenCreateView,
+        alpha,
+    );
+
+    let toolbar: Element<'a, Message> = if compact {
+        column![
+            row![
+                container(search).width(Length::Fill),
+                container(refresh_btn).width(106.0),
+                container(create_btn).width(156.0),
+            ]
+            .spacing(10.0)
+            .height(48.0)
+            .width(Length::Fill),
+            row![
+                container(field_dd).width(Length::FillPortion(1)),
+                container(status_dd).width(Length::FillPortion(1)),
+                container(sort_dd).width(Length::FillPortion(1)),
+            ]
+            .spacing(10.0)
+            .height(48.0)
+            .width(Length::Fill),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        row![
+            container(search).width(Length::Fill),
+            container(field_dd).width(180.0),
+            container(status_dd).width(184.0),
+            container(sort_dd).width(176.0),
+            container(refresh_btn).width(106.0),
+            container(create_btn).width(156.0),
+        ]
+        .spacing(10.0)
+        .height(48.0)
+        .width(Length::Fill)
+        .into()
+    };
+
+    let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
+
+    if !o.error_message.is_empty() {
+        scroll_items.push(crate::components::list_view::error_line(
+            o.error_message.as_str(),
+            alpha,
+        ));
+    }
+
+    if o.loading && o.items.is_empty() {
+        scroll_items.push(
+            crate::components::list_view::loading_state_card("common.loading_deals", alpha),
+        );
+    } else if total_items == 0 && !o.loading {
+        scroll_items.push(
+            crate::components::list_view::empty_state_card("orders.no_deals_found", "orders.no_matching_deals", body_alpha),
+        );
+    } else {
+        let cols = if content_w >= 1180.0 {
+            3
+        } else if content_w >= 740.0 {
+            2
+        } else {
+            1
+        };
+
+        scroll_items.push(crate::components::list_view::paginated_card_grid(
+            &page_items,
+            cols,
+            current_page,
+            total_pages,
+            total_items,
+            PAGE_SIZE,
+            Message::OrdersPageSelected,
+            body_alpha,
+            |order| order_card(order, &query_lower, o.search_field, body_alpha),
+        ));
+    }
+
+    let scroll_extra = 11.0_f32.min(page_padding);
+    let scroll_body = page_scroll(Page::Deals, 
+        column(scroll_items).spacing(16.0).width(Length::Fill),
+        4.0,
+        scroll_extra,
+        8.0,
+        alpha,
+    );
+
+    let body = container(
+        column![
+            container(
+                column![
+                    row![
+                        column![
+                            container(label("common.deals", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                                .width(Length::Fill)
+                                .height(38.0),
+                            container(
+                                label(
+                                    "orders.manage_deals_line_items_and_accompanying_documen",
+                                    10.0,
+                                    faded(rgb(0x898d91), alpha),
+                                )
+                                .font(FONT_LIGHT),
+                            )
+                            .width(Length::Fill)
+                            .height(22.0),
+                        ]
+                        .width(Length::Fill),
+                        container(action_button(
+                            "common.export_excel",
+                            ButtonKind::Default,
+                            38.0,
+                            false,
+                            Message::ExportExcel("orders".to_string()),
+                            alpha,
+                        ))
+                        .width(136.0),
+                    ]
+                    .spacing(12.0)
+                    .align_y(Vertical::Center),
+                    space().height(16.0),
+                    toolbar,
+                    space().height(16.0),
+                ]
+                .width(Length::Fill),
+            )
+            .width(content_w),
+            container(scroll_body)
+                .width(Length::Fill)
+                .height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(content_h),
+    )
+    .padding(Padding {
+        top: page_padding,
+        bottom: page_padding,
+        left: page_padding,
+        right: (page_padding - scroll_extra).max(0.0),
+    })
+    .width(ww)
+    .height(ph);
+
+    at(wx, wy, ww, ph, body)
+}
+
+fn manager_picker<'a>(o: &'a Orders, alpha: f32) -> Element<'a, Message> {
+    let selected_mgr = o
+        .create_manager_id
+        .as_deref()
+        .and_then(|id| o.create_managers.iter().find(|m| m.id == id));
+
+    let trigger_content: Element<'a, Message> = match selected_mgr {
+        Some(mgr) => {
+            let avatar = o.manager_avatars.get(&mgr.id);
+            row![
+                person_avatar(26.0, avatar, &mgr.initials, alpha),
+                label(mgr.display_name.as_str(), 11.5, faded(rgb(0xf3f0ec), alpha)).font(FONT_SEMIBOLD),
+                container(chevron_icon(
+                    o.create_manager_open,
+                    faded(
+                        if o.create_manager_open {
+                            rgb(0xd97757)
+                        } else {
+                            rgb(0xa5a19d)
+                        },
+                        alpha,
+                    ),
+                ))
+                .height(Length::Fill)
+                .align_y(Vertical::Center),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        }
+        None => row![
+            person_avatar(26.0, None, "?", alpha),
+            label(
+                "orders.automatic_assignment",
+                11.5,
+                faded(rgb(0xd8d4cf), alpha),
+            )
+            .font(FONT),
+            container(chevron_icon(
+                o.create_manager_open,
+                faded(
+                    if o.create_manager_open {
+                        rgb(0xd97757)
+                    } else {
+                        rgb(0xa5a19d)
+                    },
+                    alpha,
+                ),
+            ))
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into(),
+    };
+
+    let open = o.create_manager_open;
+    let trigger = button(trigger_content)
+        .width(Length::Fill)
+        .height(48.0)
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: 12.0,
+            right: 14.0,
+        })
+        .on_press(Message::OrderCreateToggleManagerDropdown)
+        .style(crate::components::styles::dropdown_trigger_style(
+            open,
+            false,
+            rgb(0x1a1d20),
+            rgba(0xffffff18),
+            alpha,
+        ));
+
+    dropdown_menu(
+        trigger,
+        open,
+        || {
+            let make_mgr_opt = |avatar: Option<&'a image::Handle>,
+                                initials: &'a str,
+                                title: &'a str,
+                                subtitle: String,
+                                selected: bool,
+                                msg: Message|
+             -> Element<'a, Message> {
+                let mut parts: Vec<Element<'a, Message>> = vec![
+                    person_avatar(28.0, avatar, initials, alpha),
+                    column![
+                        text(title)
+                            .font(FONT)
+                            .size(11.0)
+                            .color(faded(
+                                if selected {
+                                    rgb(0xf5f2ee)
+                                } else {
+                                    rgb(0xd8d4cf)
+                                },
+                                alpha,
+                            )),
+                        text(subtitle)
+                            .font(FONT_LIGHT)
+                            .size(9.0)
+                            .color(faded(rgb(0x898d91), alpha)),
+                    ]
+                    .spacing(2.0)
+                    .width(Length::Fill)
+                    .into(),
+                ];
+                crate::components::controls::push_dropdown_check(&mut parts, selected, alpha);
+                button(
+                    row(parts)
+                        .spacing(10.0)
+                        .align_y(Vertical::Center)
+                        .width(Length::Fill)
+                        .height(Length::Fill),
+                )
+                .width(Length::Fill)
+                .height(48.0)
+                .padding(Padding {
+                    top: 0.0,
+                    bottom: 0.0,
+                    left: 10.0,
+                    right: 12.0,
+                })
+                .on_press(msg)
+                .style(crate::components::controls::dropdown_option_style(
+                    selected, alpha,
+                ))
+                .into()
+            };
+
+            let mut opts: Vec<Element<'a, Message>> = Vec::with_capacity(o.create_managers.len() + 1);
+            opts.push(make_mgr_opt(
+                None,
+                "?",
+                "orders.automatic_assignment",
+                crate::i18n::t("orders.system_will_assign_a_manager").to_string(),
+                o.create_manager_id.is_none(),
+                Message::OrderCreateManagerSelected(None),
+            ));
+
+            for mgr in &o.create_managers {
+                let selected = o.create_manager_id.as_deref() == Some(mgr.id.as_str());
+                opts.push(make_mgr_opt(
+                    o.manager_avatars.get(&mgr.id),
+                    &mgr.initials,
+                    mgr.display_name.as_str(),
+                    format!("@{}", mgr.username),
+                    selected,
+                    Message::OrderCreateManagerSelected(Some(mgr.id.clone())),
+                ));
+            }
+
+            opts
+        },
+        280.0,
+        alpha,
+        Message::OrderCreateToggleManagerDropdown,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draft_item_row<'a>(
+    idx: usize,
+    item: &'a OrderItemDraft,
+    products: &'a [ProductEntry],
+    dropdown_open: bool,
+    compact: bool,
+    on_toggle_product: Message,
+    on_select_product: impl Fn(String) -> Message + Copy + 'a,
+    on_field: impl Fn(OrderItemField, String) -> Message + Copy + 'a,
+    on_remove: Message,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let selected_prod = products.iter().find(|p| p.id == item.product_id);
+    let prod_caption = selected_prod
+        .map(product_option_label)
+        .unwrap_or_else(|| crate::i18n::t("orders.select_product").to_string());
+
+    let product_trigger = button(
+        row![
+            label(prod_caption, 11.0, faded(rgb(0xf3f0ec), alpha)).font(FONT_LIGHT),
+            container(chevron_icon(
+                dropdown_open,
+                faded(if dropdown_open { rgb(0xd97757) } else { rgb(0xa5a19d) }, alpha),
+            ))
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill)
+        .height(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(54.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 14.0,
+        right: 14.0,
+    })
+    .on_press(on_toggle_product.clone())
+    .style(crate::components::styles::field_dropdown_style(
+        dropdown_open,
+        alpha,
+    ));
+
+    let product_dd = column![
+        field_caption("orders.product", alpha),
+        space().height(8.0),
+        dropdown_menu(
+            product_trigger,
+            dropdown_open,
+            || {
+                if products.is_empty() {
+                    vec![dropdown_option(
+                        "common.no_products_found",
+                        false,
+                        on_toggle_product.clone(),
+                        alpha,
+                    )]
+                } else {
+                    products
+                        .iter()
+                        .map(|p| {
+                            let cap = product_option_label(p);
+                            let active = item.product_id == p.id;
+                            let msg = on_select_product(p.id.clone());
+                            dropdown_option(cap, active, msg, alpha)
+                        })
+                        .collect()
+                }
+            },
+            260.0,
+            alpha,
+            on_toggle_product.clone(),
+        ),
+    ]
+    .width(Length::Fill);
+
+    let qty_field = form_field(
+        "orders.qty",
+        "1",
+        &item.quantity,
+        false,
+        move |v| on_field(OrderItemField::Quantity, v),
+        alpha,
+    );
+    let price_field = form_field(
+        "orders.price",
+        "0.00",
+        &item.unit_price,
+        false,
+        move |v| on_field(OrderItemField::UnitPrice, v),
+        alpha,
+    );
+    let vat_field = form_field(
+        "orders.vat_2",
+        "21",
+        &item.vat_rate,
+        false,
+        move |v| on_field(OrderItemField::VatRate, v),
+        alpha,
+    );
+
+    let row_total = compute_row_total(item);
+    let total_block = column![
+        field_caption("orders.total", alpha),
+        space().height(8.0),
+        container(
+            text(format_eur(row_total))
+                .font(FONT)
+                .size(12.0)
+                .color(faded(rgb(0xe8c4b5), alpha))
+                .align_y(Vertical::Center),
+        )
+        .height(54.0)
+        .align_y(Vertical::Center),
+    ];
+
+    let remove_btn = container(action_button(
+        "common.delete",
+        ButtonKind::Danger,
+        54.0,
+        false,
+        on_remove,
+        alpha,
+    ))
+    .width(96.0)
+    .height(78.0)
+    .align_y(Vertical::Bottom);
+
+    let content: Element<'a, Message> = if compact {
+        column![
+            row![
+                text(format!("{} #{}", crate::i18n::t("orders.item"), idx + 1))
+                    .font(FONT)
+                    .size(10.0)
+                    .color(faded(rgb(0xd97757), alpha))
+                    .width(Length::Fill),
+                text(format_eur(row_total))
+                    .font(FONT)
+                    .size(11.5)
+                    .color(faded(rgb(0xe8c4b5), alpha)),
+            ]
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            product_dd,
+            row![
+                container(qty_field).width(Length::FillPortion(1)),
+                container(price_field).width(Length::FillPortion(1)),
+                container(vat_field).width(Length::FillPortion(1)),
+                remove_btn,
+            ]
+            .spacing(8.0)
+            .width(Length::Fill),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        row![
+            container(product_dd).width(Length::FillPortion(4)),
+            container(qty_field).width(Length::FillPortion(1)),
+            container(price_field).width(Length::FillPortion(2)),
+            container(vat_field).width(Length::FillPortion(1)),
+            container(total_block).width(96.0),
+            remove_btn,
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into()
+    };
+
+    container(content)
+        .padding(12.0)
+        .width(Length::Fill)
+        .style(crate::components::styles::inset_card_style(alpha))
+        .into()
+}
+
+fn totals_panel<'a>(net: f64, vat: f64, total: f64, alpha: f32) -> Element<'a, Message> {
+    container(
+        column![
+            row![
+                text("orders.no_vat")
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x9a9ea2), alpha))
+                    .width(Length::Fill),
+                text(format_eur(net))
+                    .font(FONT_LIGHT)
+                    .size(11.5)
+                    .color(faded(rgb(0xe8e4df), alpha)),
+            ]
+            .width(Length::Fill),
+            row![
+                text("orders.vat")
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x9a9ea2), alpha))
+                    .width(Length::Fill),
+                text(format_eur(vat))
+                    .font(FONT_LIGHT)
+                    .size(11.5)
+                    .color(faded(rgb(0xe8e4df), alpha)),
+            ]
+            .width(Length::Fill),
+            divider(rgba(0xffffff18), alpha),
+            row![
+                text("orders.total_2")
+                    .font(FONT)
+                    .size(12.0)
+                    .color(faded(rgb(0xf5f2ee), alpha))
+                    .width(Length::Fill),
+                text(format_eur(total))
+                    .font(FONT_BOLD)
+                    .size(15.0)
+                    .color(faded(rgb(0xd97757), alpha)),
+            ]
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+        ]
+        .spacing(6.0)
+        .width(Length::Fill),
+    )
+    .padding(14.0)
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x212428), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff1a), alpha),
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+fn create_subview<'a>(
+    o: &'a Orders,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
+    let content_w = (ww - page_padding * 2.0).max(0.0);
+    let content_h = (ph - page_padding * 2.0).max(0.0);
+    let compact = content_w < 920.0;
+    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let body_alpha = alpha * o.content_anim.interpolate(0.0, 1.0, now);
+
+    let selected_company = o
+        .create_companies
+        .iter()
+        .find(|c| c.id == o.create_company_id);
+    let company_caption = if o.create_refs_loading && o.create_companies.is_empty() {
+        "common.loading_companies"
+    } else if let Some(c) = selected_company {
+        c.name.as_str()
+    } else {
+        "common.select_company"
+    };
+
+    let company_dd = dropdown_menu(
+        dropdown_trigger(
+            company_caption,
+            o.create_company_open,
+            Message::OrderCreateToggleCompanyDropdown,
+            body_alpha,
+        ),
+        o.create_company_open,
+        || {
+            if o.create_companies.is_empty() {
+                vec![dropdown_option(
+                    "common.no_companies_found",
+                    false,
+                    Message::OrderCreateToggleCompanyDropdown,
+                    body_alpha,
+                )]
+            } else {
+                o.create_companies
+                    .iter()
+                    .map(|c| {
+                        dropdown_option(
+                            c.name.as_str(),
+                            o.create_company_id == c.id,
+                            Message::OrderCreateCompanySelected(c.id.clone()),
+                            body_alpha,
+                        )
+                    })
+                    .collect()
+            }
+        },
+        260.0,
+        body_alpha,
+        Message::OrderCreateToggleCompanyDropdown,
+    );
+
+    let mut seller_col: Vec<Element<'a, Message>> = vec![
+        text(spaced("orders.deal_party", 0.6, 9.5))
+            .font(FONT_SEMIBOLD)
+            .size(9.5)
+            .color(faded(rgb(0xd97757), body_alpha))
+            .into(),
+        text("common.seller_2")
+            .font(FONT_BOLD)
+            .size(16.0)
+            .color(faded(rgb(0xf0ece8), body_alpha))
+            .into(),
+        text("orders.company_issuing_this_deal")
+            .font(FONT_LIGHT)
+            .size(10.0)
+            .color(faded(rgb(0x898d91), body_alpha))
+            .into(),
+        space().height(4.0).into(),
+        field_caption("orders.seller", body_alpha),
+        company_dd,
+    ];
+    if selected_company.is_some() {
+        seller_col.push(
+            action_button(
+                "orders.view_details",
+                ButtonKind::Default,
+                38.0,
+                false,
+                Message::OrderCreateOpenPreview(OrderEntityPreview::Company),
+                body_alpha,
+            ),
+        );
+    }
+    let seller_card = panel_card_surface(
+        column(seller_col).spacing(8.0).width(Length::Fill),
+        Padding::from(18.0),
+        None,
+        body_alpha,
+    );
+
+    let selected_client = o.create_clients.iter().find(|c| c.id == o.create_client_id);
+    let client_caption = if o.create_refs_loading && o.create_clients.is_empty() {
+        "common.loading_clients"
+    } else if let Some(c) = selected_client {
+        c.name.as_str()
+    } else {
+        "orders.select_buyer"
+    };
+
+    let client_dd = dropdown_menu(
+        dropdown_trigger(
+            client_caption,
+            o.create_client_open,
+            Message::OrderCreateToggleClientDropdown,
+            body_alpha,
+        ),
+        o.create_client_open,
+        || {
+            if o.create_clients.is_empty() {
+                vec![dropdown_option(
+                    "common.no_clients_found",
+                    false,
+                    Message::OrderCreateToggleClientDropdown,
+                    body_alpha,
+                )]
+            } else {
+                o.create_clients
+                    .iter()
+                    .map(|c| {
+                        dropdown_option(
+                            c.name.as_str(),
+                            o.create_client_id == c.id,
+                            Message::OrderCreateClientSelected(c.id.clone()),
+                            body_alpha,
+                        )
+                    })
+                    .collect()
+            }
+        },
+        260.0,
+        body_alpha,
+        Message::OrderCreateToggleClientDropdown,
+    );
+
+    let mut buyer_col: Vec<Element<'a, Message>> = vec![
+        text(spaced("orders.deal_party", 0.6, 9.5))
+            .font(FONT_SEMIBOLD)
+            .size(9.5)
+            .color(faded(rgb(0xd97757), body_alpha))
+            .into(),
+        text("orders.buyer_3")
+            .font(FONT_BOLD)
+            .size(16.0)
+            .color(faded(rgb(0xf0ece8), body_alpha))
+            .into(),
+        text("orders.client_for_whom_this_deal_is_created")
+            .font(FONT_LIGHT)
+            .size(10.0)
+            .color(faded(rgb(0x898d91), body_alpha))
+            .into(),
+        space().height(4.0).into(),
+        field_caption("orders.buyer_2", body_alpha),
+        client_dd,
+    ];
+    if selected_client.is_some() {
+        buyer_col.push(
+            action_button(
+                "orders.view_details",
+                ButtonKind::Default,
+                38.0,
+                false,
+                Message::OrderCreateOpenPreview(OrderEntityPreview::Client),
+                body_alpha,
+            ),
+        );
+    }
+    let buyer_card = panel_card_surface(
+        column(buyer_col).spacing(8.0).width(Length::Fill),
+        Padding::from(18.0),
+        None,
+        body_alpha,
+    );
+
+    let parties_section: Element<'a, Message> = if compact {
+        column![seller_card, buyer_card]
+            .spacing(12.0)
+            .width(Length::Fill)
+            .into()
+    } else {
+        row![
+            container(seller_card).width(Length::FillPortion(1)),
+            container(buyer_card).width(Length::FillPortion(1)),
+        ]
+        .spacing(12.0)
+        .width(Length::Fill)
+        .into()
+    };
+
+    let manager_card = panel_card_surface(
+        column![
+            text(spaced("orders.purpose", 0.6, 9.5))
+                .font(FONT_SEMIBOLD)
+                .size(9.5)
+                .color(faded(rgb(0xd97757), body_alpha)),
+            text("orders.assigned_manager")
+                .font(FONT_SEMIBOLD)
+                .size(16.0)
+                .color(faded(rgb(0xf0ece8), body_alpha)),
+            text("orders.choose_the_manager_responsible_for_this_deal_opt")
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), body_alpha)),
+            space().height(4.0),
+            field_caption("common.manager", body_alpha),
+            manager_picker(o, body_alpha),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill),
+        Padding::from(18.0),
+        None,
+        body_alpha,
+    );
+
+    let mut items_section: Vec<Element<'a, Message>> = vec![row![
+        column![
+            text(spaced("orders.deal_items", 0.6, 9.5))
+                .font(FONT_SEMIBOLD)
+                .size(9.5)
+                .color(faded(rgb(0xd97757), body_alpha)),
+            text("orders.products_services")
+                .font(FONT_SEMIBOLD)
+                .size(16.0)
+                .color(faded(rgb(0xf0ece8), body_alpha)),
+            text("orders.add_line_items_quantities_unit_prices_and_vat_ra")
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), body_alpha)),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+        container(action_button(
+            "orders.add_item",
+            ButtonKind::Default,
+            40.0,
+            o.create_busy,
+            Message::OrderCreateAddItem,
+            body_alpha,
+        ))
+        .width(168.0),
+    ]
+    .spacing(12.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill)
+    .into()];
+
+    if o.create_items.is_empty() {
+        items_section.push(
+            text("orders.no_items_added_yet_click_add_item")
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), body_alpha))
+                .into(),
+        );
+    } else {
+        for (idx, item) in o.create_items.iter().enumerate() {
+            items_section.push(draft_item_row(
+                idx,
+                item,
+                &o.products,
+                o.create_open_product_row == Some(idx),
+                compact,
+                Message::OrderCreateToggleProductDropdown(idx),
+                move |pid| Message::OrderCreateItemProductSelected(idx, pid),
+                move |field, val| Message::OrderCreateItemFieldChanged(idx, field, val),
+                Message::OrderCreateRemoveItem(idx),
+                body_alpha,
+            ));
+        }
+    }
+
+    let totals = compute_draft_totals(&o.create_items);
+    items_section.push(totals_panel(totals.net, totals.vat, totals.total, body_alpha));
+
+    let items_card = panel_card_surface(
+        column(items_section).spacing(12.0).width(Length::Fill),
+        Padding::from(18.0),
+        None,
+        body_alpha,
+    );
+
+    let mut submit_col: Vec<Element<'a, Message>> = Vec::new();
+    if !o.create_error.is_empty() {
+        submit_col.push(
+            text(o.create_error.as_str())
+                .font(FONT_MEDIUM)
+                .size(10.5)
+                .color(faded(rgb(0xe18b79), body_alpha))
+                .width(Length::Fill)
+                .into(),
+        );
+    }
+    submit_col.push(
+        row![
+            column![
+                text(spaced("orders.completed_at", 0.6, 9.5))
+                    .font(FONT_SEMIBOLD)
+                    .size(9.5)
+                    .color(faded(rgb(0xd97757), body_alpha)),
+                text("orders.create_deal")
+                    .font(FONT_SEMIBOLD)
+                    .size(16.0)
+                    .color(faded(rgb(0xf0ece8), body_alpha)),
+                text("orders.verify_seller_buyer_and_line_items_before_genera")
+                    .font(FONT_LIGHT)
+                    .size(10.0)
+                    .color(faded(rgb(0x898d91), body_alpha)),
+            ]
+            .spacing(4.0)
+            .width(Length::Fill),
+            container(action_button(
+                if o.create_busy {
+                    "common.creating"
+                } else {
+                    "orders.create_deal_2"
+                },
+                ButtonKind::Primary,
+                46.0,
+                o.create_busy,
+                Message::OrderCreateSubmit,
+                body_alpha,
+            ))
+            .width(176.0),
+        ]
+        .spacing(12.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into(),
+    );
+
+    let submit_card = panel_card_surface(
+        column(submit_col).spacing(10.0).width(Length::Fill),
+        Padding::from(18.0),
+        None,
+        body_alpha,
+    );
+
+    let scroll_extra = 11.0_f32.min(page_padding);
+    let scroll_body = page_scroll(Page::Deals, 
+        column![parties_section, manager_card, items_card, submit_card]
+            .spacing(14.0)
+            .width(Length::Fill),
+        4.0,
+        scroll_extra,
+        8.0,
+        alpha,
+    );
+
+    let header = row![
+        column![
+            container(label("orders.create_deal", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                .width(Length::Fill)
+                .height(38.0),
+            container(
+                label(
+                    "orders.create_a_new_deal_and_generate_a_proforma_invoic",
+                    10.0,
+                    faded(rgb(0x898d91), alpha),
+                )
+                .font(FONT_LIGHT),
+            )
+            .width(Length::Fill)
+            .height(22.0),
+        ]
+        .width(Length::Fill),
+        container(action_button(
+            "orders.back_to_deals",
+            ButtonKind::Default,
+            42.0,
+            o.create_busy,
+            Message::OrdersBackToList,
+            alpha,
+        ))
+        .width(136.0),
+    ]
+    .spacing(12.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let body = container(
+        column![
+            container(column![header, space().height(16.0)].width(Length::Fill)).width(content_w),
+            container(scroll_body)
+                .width(Length::Fill)
+                .height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(content_h),
+    )
+    .padding(Padding {
+        top: page_padding,
+        bottom: page_padding,
+        left: page_padding,
+        right: (page_padding - scroll_extra).max(0.0),
+    })
+    .width(ww)
+    .height(ph);
+
+    at(wx, wy, ww, ph, body)
+}
+
+pub fn view(
+    o: &Orders,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'_, Message> {
+    match o.subview {
+        OrdersSubView::List => list_view(o, wx, wy, ww, ph, alpha, now),
+        OrdersSubView::Create => create_subview(o, wx, wy, ww, ph, alpha, now),
+    }
+}
+
+fn detail_field<'a>(
+    caption: &'a str,
+    value: &str,
+    fallback: &str,
+    alpha: f32,
+) -> Element<'a, Message> {
+    crate::components::crud_modal::detail_field_with_fallback(caption, value, fallback, alpha)
+}
+
+fn detail_item_card<'a>(item: &'a OrderItemEntry, alpha: f32) -> Element<'a, Message> {
+    let mut header_parts: Vec<Element<'a, Message>> = vec![text(or_text(&item.product_name, "—"))
+        .font(FONT_SEMIBOLD)
+        .size(11.5)
+        .color(faded(rgb(0xf0ece8), alpha))
+        .width(Length::Fill)
+        .into()];
+
+    if !item.product_sku.trim().is_empty() {
+        header_parts.push(chip(
+            format!("SKU: {}", item.product_sku.trim()),
+            rgb(0x7fa8d1),
+            alpha,
+        ));
+    }
+
+    let desc = if item.product_description.trim().is_empty() {
+        "common.no_description"
+    } else {
+        item.product_description.trim()
+    };
+
+    container(
+        column![
+            row(header_parts)
+                .spacing(8.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill),
+            text(desc)
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .width(Length::Fill),
+            row![
+                text(format!("{} {} × {} · {} {}%", format_number_input(item.quantity), crate::i18n::t("common.pcs"), format_eur(item.unit_price), crate::i18n::t("orders.vat"), format_number_input(item.vat_rate)
+                ))
+                .font(FONT)
+                .size(10.0)
+                .color(faded(rgb(0xb5b0aa), alpha))
+                .width(Length::Fill),
+                text(format_eur(item.total_amount))
+                    .font(FONT)
+                    .size(11.5)
+                    .color(faded(rgb(0xe8c4b5), alpha)),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+        ]
+        .spacing(5.0)
+        .width(Length::Fill),
+    )
+    .padding(12.0)
+    .width(Length::Fill)
+    .style(crate::components::styles::inset_card_style(alpha))
+    .into()
+}
+
+fn detail_modal<'a>(
+    o: &'a Orders,
+    can_manage: bool,
+    is_admin: bool,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'a, Message> {
+    let progress = o.detail_anim.interpolate(0.0, 1.0, now);
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.001 {
+        return space().into();
+    }
+
+    let Some(order) = o.selected.as_ref() else {
+        return space().into();
+    };
+
+    let mut body_items: Vec<Element<'a, Message>> = vec![
+        row![
+            container(detail_field("orders.buyer", &order.client_name, "common.not_specified", alpha))
+                .width(Length::FillPortion(1)),
+            container(detail_field("common.seller", &order.company_name, "common.not_specified", alpha))
+                .width(Length::FillPortion(1)),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into(),
+        row![
+            container(detail_field(
+                "common.manager",
+                &order.assigned_to_name,
+                "common.unassigned",
+                alpha,
+            ))
+            .width(Length::FillPortion(1)),
+            container(detail_field("orders.created_at", &order.created_display, "—", alpha))
+                .width(Length::FillPortion(1)),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into(),
+        divider(rgba(0xffffff16), alpha),
+        text(spaced(&format!("{} ({})", crate::i18n::t("orders.items"), order.items.len()), 0.6, 10.0))
+            .font(FONT_SEMIBOLD)
+            .size(10.0)
+            .color(faded(rgb(0xd97757), alpha))
+            .into(),
+    ];
+
+    if order.items.is_empty() {
+        body_items.push(
+            text("orders.no_line_items")
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+        );
+    } else {
+        for item in &order.items {
+            body_items.push(detail_item_card(item, alpha));
+        }
+    }
+
+    body_items.push(totals_panel(
+        order.net_amount,
+        order.vat_amount,
+        order.total_amount,
+        alpha,
+    ));
+
+    if !order.is_cancelled() {
+        let proforma_busy = o.doc_downloading == Some(false);
+        let faktura_busy = o.doc_downloading == Some(true);
+
+        let faktura_btn = if order.faktura_exists {
+            action_button(
+                if faktura_busy {
+                    "common.loading"
+                } else {
+                    "common.final_invoice"
+                },
+                ButtonKind::Primary,
+                40.0,
+                o.doc_downloading.is_some(),
+                Message::OrderDownloadDocument(true),
+                alpha,
+            )
+        } else {
+            action_button(
+                "orders.create_final_invoice",
+                ButtonKind::Primary,
+                40.0,
+                o.doc_downloading.is_some() || o.confirm_busy,
+                Message::OrderOpenConfirm(OrderConfirmKind::CreateFaktura),
+                alpha,
+            )
+        };
+
+        body_items.push(divider(rgba(0xffffff16), alpha));
+        body_items.push(
+            text(spaced("orders.deal_documents", 0.6, 10.0))
+                .font(FONT_SEMIBOLD)
+                .size(10.0)
+                .color(faded(rgb(0xd97757), alpha))
+                .into(),
+        );
+        body_items.push(
+            row![
+                container(action_button(
+                    if proforma_busy {
+                        "common.loading"
+                    } else {
+                        "common.proforma_invoice"
+                    },
+                    ButtonKind::Default,
+                    40.0,
+                    o.doc_downloading.is_some(),
+                    Message::OrderDownloadDocument(false),
+                    alpha,
+                ))
+                .width(Length::FillPortion(1)),
+                container(faktura_btn).width(Length::FillPortion(1)),
+            ]
+            .spacing(10.0)
+            .height(40.0)
+            .width(Length::Fill)
+            .into(),
+        );
+    }
+
+    let mut footer_items: Vec<Element<'a, Message>> = Vec::new();
+    if is_admin && !order.is_cancelled() {
+        footer_items.push(
+            container(action_button(
+                "common.delete",
+                ButtonKind::Danger,
+                44.0,
+                false,
+                Message::OrderOpenConfirm(OrderConfirmKind::Delete),
+                alpha,
+            ))
+            .width(96.0)
+            .into(),
+        );
+    }
+    footer_items.push(space().width(Length::Fill).into());
+    if can_manage && order.is_active() {
+        footer_items.push(
+            container(action_button(
+                "common.cancel",
+                ButtonKind::Danger,
+                44.0,
+                false,
+                Message::OrderOpenConfirm(OrderConfirmKind::Cancel),
+                alpha,
+            ))
+            .width(104.0)
+            .into(),
+        );
+        footer_items.push(
+            container(action_button(
+                "orders.close_deal",
+                ButtonKind::Default,
+                44.0,
+                false,
+                Message::OrderOpenConfirm(OrderConfirmKind::Close),
+                alpha,
+            ))
+            .width(142.0)
+            .into(),
+        );
+        footer_items.push(
+            container(action_button(
+                "common.edit",
+                ButtonKind::Primary,
+                44.0,
+                false,
+                Message::OrderOpenEdit,
+                alpha,
+            ))
+            .width(110.0)
+            .into(),
+        );
+    }
+    footer_items.push(
+        container(action_button(
+            "common.close",
+            ButtonKind::Default,
+            44.0,
+            false,
+            Message::OrderCloseDetail,
+            alpha,
+        ))
+        .width(96.0)
+        .into(),
+    );
+
+    let footer = row(footer_items)
+        .spacing(8.0)
+        .height(44.0)
+        .width(Length::Fill)
+        .into();
+
+    modal_dialog(
+        size,
+        780.0,
+        840.0,
+        progress,
+        shell_alpha,
+        format!("{} {}", crate::i18n::t("common.deal"), or_text(&order.order_number, "—")),
+        Some(format!("{} {}", crate::i18n::t("orders.created"), order.created_display)),
+        Some(chip(order.status_badge(), status_color(order), alpha)),
+        column(body_items).spacing(10.0).width(Length::Fill).into(),
+        None,
+        footer,
+        Message::OrderCloseDetail,
+        Message::Noop,
+    )
+}
+
+fn edit_modal<'a>(
+    o: &'a Orders,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'a, Message> {
+    let progress = o.edit_anim.interpolate(0.0, 1.0, now);
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.001 {
+        return space().into();
+    }
+
+    let compact = size.width < 880.0;
+    let mut rows: Vec<Element<'a, Message>> = Vec::new();
+    for (idx, item) in o.edit_items.iter().enumerate() {
+        rows.push(draft_item_row(
+            idx,
+            item,
+            &o.products,
+            o.edit_open_product_row == Some(idx),
+            compact,
+            Message::OrderEditToggleProductDropdown(idx),
+            move |pid| Message::OrderEditItemProductSelected(idx, pid),
+            move |field, val| Message::OrderEditItemFieldChanged(idx, field, val),
+            Message::OrderEditRemoveItem(idx),
+            alpha,
+        ));
+    }
+
+    rows.push(
+        container(action_button(
+            "orders.add_product",
+            ButtonKind::Default,
+            40.0,
+            o.edit_busy,
+            Message::OrderEditAddItem,
+            alpha,
+        ))
+        .width(164.0)
+        .into(),
+    );
+
+    let totals = compute_draft_totals(&o.edit_items);
+    rows.push(totals_panel(totals.net, totals.vat, totals.total, alpha));
+
+    let footer = row![
+        container(action_button(
+            "common.cancel",
+            ButtonKind::Default,
+            44.0,
+            o.edit_busy,
+            Message::OrderCloseEdit,
+            alpha,
+        ))
+        .width(Length::FillPortion(1)),
+        container(action_button(
+            if o.edit_busy {
+                "common.saving"
+            } else {
+                "orders.save_changes"
+            },
+            ButtonKind::Primary,
+            44.0,
+            o.edit_busy,
+            Message::OrderEditSubmit,
+            alpha,
+        ))
+        .width(Length::FillPortion(1)),
+    ]
+    .spacing(10.0)
+    .height(44.0)
+    .width(Length::Fill)
+    .into();
+
+    modal_dialog(
+        size,
+        820.0,
+        840.0,
+        progress,
+        shell_alpha,
+        format!("{} {}", crate::i18n::t("orders.edit_deal"), o.edit_order_number),
+        Some(crate::i18n::t("orders.edit_deal_items").to_string()),
+        None,
+        column(rows).spacing(10.0).width(Length::Fill).into(),
+        Some(o.edit_error.as_str()),
+        footer,
+        Message::OrderCloseEdit,
+        Message::Noop,
+    )
+}
+
+fn preview_modal<'a>(
+    o: &'a Orders,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'a, Message> {
+    let progress = o.preview_anim.interpolate(0.0, 1.0, now);
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.001 {
+        return space().into();
+    }
+
+    let (title, body): (&str, Element<'a, Message>) = match o.preview_kind {
+        Some(OrderEntityPreview::Company) => {
+            let Some(c) = o
+                .create_companies
+                .iter()
+                .find(|item| item.id == o.create_company_id)
+            else {
+                return space().into();
+            };
+            let grid = column![
+                detail_field("common.name", &c.name, "common.not_specified", alpha),
+                row![
+                    container(detail_field(
+                        "common.registration_number",
+                        &c.registration_number,
+                        "common.not_specified",
+                        alpha,
+                    ))
+                    .width(Length::FillPortion(1)),
+                    container(detail_field("common.vat_id", &c.vat_id, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                ]
+                .spacing(10.0)
+                .width(Length::Fill),
+                row![
+                    container(detail_field("common.country", &c.country, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                    container(detail_field("common.phone", &c.phone, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                ]
+                .spacing(10.0)
+                .width(Length::Fill),
+                row![
+                    container(detail_field("E-MAIL", &c.email, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                    container(detail_field("common.signatory", &c.signatory, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                ]
+                .spacing(10.0)
+                .width(Length::Fill),
+                detail_field(
+                    "orders.legal_address",
+                    &c.registration_address,
+                    "common.not_specified",
+                    alpha,
+                ),
+                row![
+                    container(detail_field("orders.bank", &c.bank_name, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                    container(detail_field("orders.bank_account", &c.bank_account, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                ]
+                .spacing(10.0)
+                .width(Length::Fill),
+                row![
+                    container(detail_field("common.bank_address", &c.bank_address, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                    container(detail_field("BIC", &c.bic, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                ]
+                .spacing(10.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill)
+            .into();
+            ("common.company_details", grid)
+        }
+        Some(OrderEntityPreview::Client) => {
+            let Some(c) = o
+                .create_clients
+                .iter()
+                .find(|item| item.id == o.create_client_id)
+            else {
+                return space().into();
+            };
+            let created = format_date_ru(&c.created_at);
+            let updated = format_date_ru(&c.updated_at);
+            let grid = column![
+                detail_field("common.name", &c.name, "common.not_specified", alpha),
+                row![
+                    container(detail_field("common.vat_id", &c.vat_id, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                    container(detail_field(
+                        "common.registration_number",
+                        &c.registration_number,
+                        "common.not_specified",
+                        alpha,
+                    ))
+                    .width(Length::FillPortion(1)),
+                ]
+                .spacing(10.0)
+                .width(Length::Fill),
+                row![
+                    container(detail_field("common.country", &c.country, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                    container(detail_field("E-MAIL", &c.email, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                ]
+                .spacing(10.0)
+                .width(Length::Fill),
+                row![
+                    container(detail_field("common.phone", &c.phone, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                    container(detail_field("common.signatory", &c.signatory, "common.not_specified", alpha))
+                        .width(Length::FillPortion(1)),
+                ]
+                .spacing(10.0)
+                .width(Length::Fill),
+                detail_field("common.address", &c.address, "common.not_specified", alpha),
+                row![
+                    container(detail_field("common.created", &created, "—", alpha))
+                        .width(Length::FillPortion(1)),
+                    container(detail_field("orders.updated", &updated, "—", alpha))
+                        .width(Length::FillPortion(1)),
+                ]
+                .spacing(10.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill)
+            .into();
+            ("orders.buyer_details", grid)
+        }
+        None => return space().into(),
+    };
+
+    let footer = row![
+        space().width(Length::Fill),
+        container(action_button(
+            "common.close",
+            ButtonKind::Default,
+            44.0,
+            false,
+            Message::OrderCreateClosePreview,
+            alpha,
+        ))
+        .width(120.0),
+    ]
+    .height(44.0)
+    .width(Length::Fill)
+    .into();
+
+    modal_dialog(
+        size,
+        680.0,
+        780.0,
+        progress,
+        shell_alpha,
+        title,
+        Some(crate::i18n::t("orders.details_of_the_selected_deal_party").to_string()),
+        None,
+        body,
+        None,
+        footer,
+        Message::OrderCreateClosePreview,
+        Message::Noop,
+    )
+}
+
+fn confirm_action_modal(
+    o: &Orders,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'_, Message> {
+    let progress = o.confirm_anim.interpolate(0.0, 1.0, now);
+    let Some(kind) = o.confirm_kind else {
+        return space().into();
+    };
+    let num = o
+        .selected
+        .as_ref()
+        .map(|s| s.order_number.as_str())
+        .unwrap_or("—");
+
+    let (title, message, caption, btn_kind) = match kind {
+        OrderConfirmKind::CreateFaktura => (
+            "orders.create_invoice",
+            format!("{} «{num}»", crate::i18n::t("orders.a_final_invoice_will_be_created_for_deal")),
+            if o.confirm_busy {
+                "common.creating"
+            } else {
+                "common.create"
+            },
+            ButtonKind::Primary,
+        ),
+        OrderConfirmKind::Close => (
+            "orders.close_deal_2",
+            format!("«{num}» · {}", crate::i18n::t("orders.deal_will_be_moved_to_closed")),
+            if o.confirm_busy {
+                "orders.closing"
+            } else {
+                "common.close"
+            },
+            ButtonKind::Primary,
+        ),
+        OrderConfirmKind::Cancel => (
+            "orders.cancel_deal_2",
+            format!("«{num}» · {}", crate::i18n::t("orders.deal_will_be_marked_as_cancelled_and_kept_in_the")),
+            if o.confirm_busy {
+                "orders.cancelling"
+            } else {
+                "orders.cancel_deal"
+            },
+            ButtonKind::Danger,
+        ),
+        OrderConfirmKind::Delete => (
+            "orders.delete_deal",
+            format!("«{num}» · {}", crate::i18n::t("orders.deal_and_invoice_will_be_deleted_products_remain")),
+            if o.confirm_busy {
+                "common.deleting"
+            } else {
+                "common.delete"
+            },
+            ButtonKind::Danger,
+        ),
+    };
+
+    confirm_modal(
+        size,
+        progress,
+        shell_alpha,
+        title,
+        None,
+        message,
+        caption,
+        btn_kind,
+        o.confirm_busy,
+        Message::OrderCloseConfirm,
+        Message::OrderConfirmAction,
+        Message::Noop,
+    )
+}
+
+pub fn modal_view<'a>(
+    o: &'a Orders,
+    can_manage: bool,
+    is_admin: bool,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'a, Message> {
+    let mut layers: Vec<Element<'a, Message>> = Vec::new();
+
+    if o.detail_open || o.detail_anim.interpolate(0.0, 1.0, now) > 0.001 {
+        layers.push(detail_modal(o, can_manage, is_admin, size, now, shell_alpha));
+    }
+
+    if o.edit_open || o.edit_anim.interpolate(0.0, 1.0, now) > 0.001 {
+        layers.push(edit_modal(o, size, now, shell_alpha));
+    }
+
+    if o.preview_open || o.preview_anim.interpolate(0.0, 1.0, now) > 0.001 {
+        layers.push(preview_modal(o, size, now, shell_alpha));
+    }
+
+    if o.confirm_open || o.confirm_anim.interpolate(0.0, 1.0, now) > 0.001 {
+        layers.push(confirm_action_modal(o, size, now, shell_alpha));
+    }
+
+    crate::components::crud_modal::modal_layers(layers)
+}

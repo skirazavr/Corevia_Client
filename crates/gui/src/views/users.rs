@@ -1,0 +1,777 @@
+use crate::views::shell::Page;
+use crate::components::controls::{
+    action_button, page_scroll, chevron_icon, confirm_modal, divider, dropdown_menu,
+    dropdown_option, dropdown_trigger, field_caption, form_field, highlighted_owned,
+    highlighted_text, item_card_surface, modal_dialog, search_box, ButtonKind,
+};
+use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::Message;
+use corevia_core::session::User;
+use corevia_core::users::{filter_users, role_title, UserRow, UserSearchField};
+use iced::alignment::{Horizontal, Vertical};
+use iced::animation::Easing;
+use crate::i18n::text;
+use iced::widget::{button, column, container, row, space};
+use iced::{Animation, Background, Border, Element, Length, Padding, Size};
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsersModalMode {
+    Create,
+    Edit,
+    Delete,
+}
+
+pub struct Users {
+    pub raw: Vec<User>,
+    pub filtered: Vec<UserRow>,
+    pub loading: bool,
+    pub search_text: String,
+    pub search_field: UserSearchField,
+    pub field_dropdown_open: bool,
+    pub error_message: String,
+    pub success_message: String,
+
+    pub modal_mode: UsersModalMode,
+    pub modal_open: bool,
+    modal_anim: Animation<bool>,
+
+    pub selected_id: String,
+    pub selected_username: String,
+    pub username_input: String,
+    pub password_input: String,
+    pub role_input: String,
+    pub role_expanded: bool,
+    pub first_name_input: String,
+    pub last_name_input: String,
+    pub categories_input: String,
+}
+
+impl Users {
+    pub fn new() -> Self {
+        Self {
+            raw: Vec::new(),
+            filtered: Vec::new(),
+            loading: false,
+            search_text: String::new(),
+            search_field: UserSearchField::All,
+            field_dropdown_open: false,
+            error_message: String::new(),
+            success_message: String::new(),
+
+            modal_mode: UsersModalMode::Create,
+            modal_open: false,
+            modal_anim: Animation::new(false)
+                .easing(Easing::EaseOutQuart)
+                .duration(Duration::from_millis(240)),
+
+            selected_id: String::new(),
+            selected_username: String::new(),
+            username_input: String::new(),
+            password_input: String::new(),
+            role_input: "USER".to_string(),
+            role_expanded: false,
+            first_name_input: String::new(),
+            last_name_input: String::new(),
+            categories_input: String::new(),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.raw.clear();
+        self.filtered.clear();
+        self.loading = false;
+        self.search_text.clear();
+        self.search_field = UserSearchField::All;
+        self.field_dropdown_open = false;
+        self.error_message.clear();
+        self.success_message.clear();
+        self.modal_open = false;
+        self.role_expanded = false;
+        self.modal_anim = Animation::new(false)
+            .easing(Easing::EaseOutQuart)
+            .duration(Duration::from_millis(240));
+    }
+
+    pub fn set_users(&mut self, list: Vec<User>) {
+        self.raw = list;
+        self.filtered = filter_users(&self.raw, &self.search_text, self.search_field);
+    }
+
+    pub fn set_search(&mut self, query: String) {
+        self.search_text = query;
+        self.filtered = filter_users(&self.raw, &self.search_text, self.search_field);
+    }
+
+    pub fn set_search_field(&mut self, field: UserSearchField) {
+        self.search_field = field;
+        self.field_dropdown_open = false;
+        self.filtered = filter_users(&self.raw, &self.search_text, self.search_field);
+    }
+
+    pub fn open_create(&mut self, now: Instant) {
+        self.field_dropdown_open = false;
+        self.modal_mode = UsersModalMode::Create;
+        self.selected_id.clear();
+        self.selected_username.clear();
+        self.username_input.clear();
+        self.password_input.clear();
+        self.role_input = "USER".to_string();
+        self.role_expanded = false;
+        self.first_name_input.clear();
+        self.last_name_input.clear();
+        self.categories_input.clear();
+        self.modal_open = true;
+        self.modal_anim.go_mut(true, now);
+    }
+
+    pub fn open_edit(&mut self, id: &str, now: Instant) {
+        let Some(user) = self.filtered.iter().find(|u| u.id == id).cloned() else {
+            return;
+        };
+
+        self.field_dropdown_open = false;
+        self.modal_mode = UsersModalMode::Edit;
+        self.selected_id = user.id;
+        self.selected_username = user.username;
+        self.first_name_input = user.first_name;
+        self.last_name_input = user.last_name;
+        self.categories_input = user.categories;
+        self.role_input = user.role;
+        self.role_expanded = false;
+        self.modal_open = true;
+        self.modal_anim.go_mut(true, now);
+    }
+
+    pub fn open_delete(&mut self, id: &str, now: Instant) {
+        let Some(user) = self.filtered.iter().find(|u| u.id == id).cloned() else {
+            return;
+        };
+
+        self.field_dropdown_open = false;
+        self.modal_mode = UsersModalMode::Delete;
+        self.selected_id = user.id;
+        self.selected_username = user.username;
+        self.role_expanded = false;
+        self.modal_open = true;
+        self.modal_anim.go_mut(true, now);
+    }
+
+    pub fn close_modal(&mut self, now: Instant) {
+        self.modal_open = false;
+        self.role_expanded = false;
+        self.modal_anim.go_mut(false, now);
+    }
+
+    pub fn handle_escape(&mut self, now: Instant) -> bool {
+        if self.modal_open {
+            self.close_modal(now);
+            return true;
+        }
+        if self.field_dropdown_open {
+            self.field_dropdown_open = false;
+            return true;
+        }
+        false
+    }
+
+    pub fn modal_visible(&self, now: Instant) -> bool {
+        self.modal_open || self.modal_anim.interpolate(0.0, 1.0, now) > 0.001
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        self.modal_anim.is_animating(now)
+    }
+}
+
+fn user_card<'a>(
+    user: &'a UserRow,
+    query_lower: &str,
+    search_field: UserSearchField,
+    compact: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let hl_username = matches!(
+        search_field,
+        UserSearchField::All | UserSearchField::Username
+    );
+    let hl_name = matches!(search_field, UserSearchField::All | UserSearchField::Name);
+    let hl_role = matches!(search_field, UserSearchField::All | UserSearchField::Role);
+
+    let full_name = format!("{} {}", user.first_name, user.last_name).trim().to_string();
+    let role_line = format!(
+        "{}{}",
+        role_title(&user.role),
+        if user.protected_user {
+            "users.protected_account"
+        } else {
+            ""
+        }
+    );
+
+    let info = column![
+        highlighted_text(
+            &user.username,
+            query_lower,
+            hl_username,
+            13.0,
+            rgb(0xf5f2ee),
+            alpha,
+        ),
+        highlighted_owned(
+            if full_name.is_empty() {
+                "—".to_string()
+            } else {
+                full_name
+            },
+            query_lower,
+            hl_name,
+            11.0,
+            rgb(0xa0a3a5),
+            alpha,
+        ),
+        highlighted_owned(
+            role_line,
+            query_lower,
+            hl_role,
+            10.0,
+            rgb(0x84898e),
+            alpha,
+        ),
+    ]
+    .spacing(if compact { 4.0 } else { 5.0 })
+    .width(Length::Fill);
+
+    let edit_btn = action_button(
+        "users.edit",
+        ButtonKind::Default,
+        if compact { 38.0 } else { 40.0 },
+        false,
+        Message::UsersOpenEdit(user.id.clone()),
+        alpha,
+    );
+
+    if compact {
+        let mut btns: Vec<Element<'a, Message>> =
+            vec![container(edit_btn).width(Length::FillPortion(1)).into()];
+
+        if !user.protected_user {
+            btns.push(
+                container(action_button(
+                    "users.delete",
+                    ButtonKind::Danger,
+                    38.0,
+                    false,
+                    Message::UsersOpenDelete(user.id.clone()),
+                    alpha,
+                ))
+                .width(Length::FillPortion(1))
+                .into(),
+            );
+        }
+
+        let inner = column![
+            info,
+            row(btns).spacing(8.0).height(38.0).width(Length::Fill),
+        ]
+        .spacing(12.0)
+        .width(Length::Fill);
+
+        item_card_surface(inner, Padding::from(16.0), alpha)
+    } else {
+        let mut items: Vec<Element<'a, Message>> = vec![
+            container(info)
+                .width(Length::Fill)
+                .align_y(Vertical::Center)
+                .into(),
+            container(edit_btn)
+                .width(120.0)
+                .align_y(Vertical::Center)
+                .into(),
+        ];
+
+        if !user.protected_user {
+            items.push(
+                container(action_button(
+                    "users.delete",
+                    ButtonKind::Danger,
+                    40.0,
+                    false,
+                    Message::UsersOpenDelete(user.id.clone()),
+                    alpha,
+                ))
+                .width(108.0)
+                .align_y(Vertical::Center)
+                .into(),
+            );
+        }
+
+        let inner = row(items)
+            .spacing(12.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill);
+
+        item_card_surface(
+            inner,
+            Padding {
+                top: 16.0,
+                bottom: 16.0,
+                left: 20.0,
+                right: 20.0,
+            },
+            alpha,
+        )
+    }
+}
+
+pub fn view<'a>(
+    u: &'a Users,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let compact = ww < 860.0;
+    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
+    let content_w = (ww - page_padding * 2.0).max(0.0);
+    let content_h = (ph - page_padding * 2.0).max(0.0);
+    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let query_lower = u.search_text.trim().to_lowercase();
+
+    let field_trigger = dropdown_menu(
+        dropdown_trigger(
+            u.search_field.label(),
+            u.field_dropdown_open,
+            Message::UsersToggleFieldDropdown,
+            alpha,
+        ),
+        u.field_dropdown_open,
+        || {
+            UserSearchField::ALL
+                .into_iter()
+                .map(|f| {
+                    dropdown_option(
+                        f.short_label(),
+                        u.search_field == f,
+                        Message::UsersFieldSelected(f),
+                        alpha,
+                    )
+                })
+                .collect()
+        },
+        240.0,
+        alpha,
+        Message::UsersToggleFieldDropdown,
+    );
+
+    let toolbar: Element<'a, Message> = if compact {
+        column![
+            row![
+                container(search_box(
+                    "users.search_users",
+                    &u.search_text,
+                    Message::UsersSearchChanged,
+                    alpha,
+                ))
+                .width(Length::Fill),
+                container(field_trigger).width(184.0),
+            ]
+            .spacing(8.0)
+            .height(48.0)
+            .width(Length::Fill),
+            row![
+                container(action_button(
+                    "common.refresh",
+                    ButtonKind::Default,
+                    44.0,
+                    u.loading,
+                    Message::UsersRefresh,
+                    alpha,
+                ))
+                .width(Length::FillPortion(1)),
+                container(action_button(
+                    "users.create_user_2",
+                    ButtonKind::Primary,
+                    44.0,
+                    false,
+                    Message::UsersOpenCreate,
+                    alpha,
+                ))
+                .width(Length::FillPortion(2)),
+            ]
+            .spacing(8.0)
+            .height(44.0)
+            .width(Length::Fill),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        row![
+            container(search_box(
+                "users.search_users",
+                &u.search_text,
+                Message::UsersSearchChanged,
+                alpha,
+            ))
+            .width(Length::Fill),
+            container(field_trigger).width(196.0),
+            container(action_button(
+                "common.refresh",
+                ButtonKind::Default,
+                48.0,
+                u.loading,
+                Message::UsersRefresh,
+                alpha,
+            ))
+            .width(110.0),
+            container(action_button(
+                "users.create_user_2",
+                ButtonKind::Primary,
+                48.0,
+                false,
+                Message::UsersOpenCreate,
+                alpha,
+            ))
+            .width(196.0),
+        ]
+        .spacing(10.0)
+        .height(48.0)
+        .width(Length::Fill)
+        .into()
+    };
+
+    let section_bar = row![
+        text(spaced("users.accounts", 1.0, 10.0))
+            .font(FONT_SEMIBOLD)
+            .size(10.0)
+            .color(faded(rgb(0xa7a29d), alpha))
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+        container(divider(rgba(0xffffff1e), alpha))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    ]
+    .spacing(14.0)
+    .height(34.0)
+    .width(Length::Fill);
+
+    let mut list_items: Vec<Element<'a, Message>> = u
+        .filtered
+        .iter()
+        .map(|user| user_card(user, &query_lower, u.search_field, compact, alpha))
+        .collect();
+
+    if u.filtered.is_empty() && !u.loading {
+        list_items.push(
+            container(
+                label("users.no_users_found", 11.0, faded(rgb(0x92969a), alpha))
+                    .font(FONT_LIGHT)
+                    .align_x(Horizontal::Center),
+            )
+            .width(Length::Fill)
+            .height(76.0)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x1c1e21), alpha))),
+                border: Border {
+                    color: faded(rgba(0xffffff16), alpha),
+                    width: 1.0,
+                    radius: 12.0.into(),
+                },
+                ..container::Style::default()
+            })
+            .into(),
+        );
+    }
+
+    if u.loading {
+        list_items.push(
+            container(
+                label("users.loading_users", 10.0, faded(rgb(0xa5a19d), alpha))
+                    .font(FONT_LIGHT)
+                    .align_x(Horizontal::Center),
+            )
+            .width(Length::Fill)
+            .height(54.0)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x1c1e21), alpha))),
+                border: Border {
+                    radius: 12.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+            .into(),
+        );
+    }
+
+    let scroll_extra = 11.0_f32.min(page_padding);
+    let scroll_list = page_scroll(Page::Users, 
+        column(list_items).spacing(10.0).width(Length::Fill),
+        4.0,
+        scroll_extra,
+        8.0,
+        alpha,
+    );
+
+    let mut page_rows: Vec<Element<'a, Message>> = vec![
+        container(
+            column![
+                container(label("common.users", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                    .width(Length::Fill)
+                    .height(38.0),
+                container(
+                    label(
+                        "users.manage_user_accounts_and_access_permissions",
+                        10.0,
+                        faded(rgb(0x898d91), alpha),
+                    )
+                    .font(FONT_LIGHT),
+                )
+                .width(Length::Fill)
+                .height(25.0),
+                space().height(17.0),
+                toolbar,
+                space().height(18.0),
+                section_bar,
+            ]
+            .width(Length::Fill),
+        )
+        .width(content_w)
+        .into(),
+        container(scroll_list)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+    ];
+
+    if !u.error_message.is_empty() {
+        page_rows.push(
+            container(label(u.error_message.as_str(), 9.0, faded(rgb(0xe18b79), alpha)).font(FONT_MEDIUM))
+                .width(content_w)
+                .height(30.0)
+                .into(),
+        );
+    }
+
+    if !u.success_message.is_empty() {
+        page_rows.push(
+            container(
+                label(u.success_message.as_str(), 9.0, faded(rgb(0xa4c7a6), alpha)).font(FONT_MEDIUM),
+            )
+            .width(content_w)
+            .height(30.0)
+            .into(),
+        );
+    }
+
+    let body = container(column(page_rows).width(Length::Fill).height(content_h))
+        .padding(Padding {
+            top: page_padding,
+            bottom: page_padding,
+            left: page_padding,
+            right: (page_padding - scroll_extra).max(0.0),
+        })
+        .width(ww)
+        .height(ph);
+
+    at(wx, wy, ww, ph, body)
+}
+
+fn role_field(selected: &str, expanded: bool, alpha: f32) -> Element<'_, Message> {
+    let trigger = button(
+        row![
+            label(role_title(selected), 12.0, faded(rgb(0xf3f0ec), alpha)).font(FONT_SEMIBOLD),
+            container(chevron_icon(
+                expanded,
+                faded(if expanded { rgb(0xd97757) } else { rgb(0xa5a19d) }, alpha),
+            ))
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(12.0)
+        .width(Length::Fill)
+        .height(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(54.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 16.0,
+        right: 18.0,
+    })
+    .on_press(Message::UsersToggleRoleDropdown)
+    .style(crate::components::styles::field_dropdown_style(
+        expanded, alpha,
+    ));
+
+    let anchored = dropdown_menu(
+        trigger,
+        expanded,
+        || {
+            ["USER", "common.manager", "ADMIN"]
+                .into_iter()
+                .map(|role| {
+                    dropdown_option(
+                        role_title(role),
+                        selected == role,
+                        Message::UsersRoleSelected(role.to_string()),
+                        alpha,
+                    )
+                })
+                .collect()
+        },
+        200.0,
+        alpha,
+        Message::UsersToggleRoleDropdown,
+    );
+
+    column![
+        field_caption("users.role", alpha),
+        space().height(8.0),
+        anchored,
+    ]
+    .width(Length::Fill)
+    .into()
+}
+
+pub fn modal_view<'a>(
+    u: &'a Users,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'a, Message> {
+    let progress = u.modal_anim.interpolate(0.0, 1.0, now);
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.001 {
+        return space().into();
+    }
+
+    if u.modal_mode == UsersModalMode::Delete {
+        return confirm_modal(
+            size,
+            progress,
+            shell_alpha,
+            "users.delete_account",
+            Some(u.selected_username.clone()),
+            "users.this_user_will_be_permanently_deleted_this_actio",
+            "common.delete",
+            ButtonKind::Danger,
+            false,
+            Message::UsersCloseModal,
+            Message::UsersConfirmDelete,
+            Message::Noop,
+        );
+    }
+
+    let is_create = u.modal_mode == UsersModalMode::Create;
+    let title = if is_create {
+        "users.create_user"
+    } else {
+        "users.edit_user"
+    };
+    let subtitle = if is_create {
+        crate::i18n::t("users.fill_in_the_new_account_details").to_string()
+    } else {
+        u.selected_username.clone()
+    };
+
+    let body: Element<'a, Message> = if is_create {
+        column![
+            form_field(
+                "users.username",
+                "users.enter_username",
+                &u.username_input,
+                false,
+                Message::UsersUsernameInput,
+                alpha,
+            ),
+            form_field(
+                "common.password",
+                "common.enter_your_password",
+                &u.password_input,
+                true,
+                Message::UsersPasswordInput,
+                alpha,
+            ),
+            role_field(&u.role_input, u.role_expanded, alpha),
+        ]
+        .spacing(12.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        column![
+            form_field(
+                "common.first_name",
+                "users.enter_first_name",
+                &u.first_name_input,
+                false,
+                Message::UsersFirstNameInput,
+                alpha,
+            ),
+            form_field(
+                "common.last_name",
+                "users.enter_last_name",
+                &u.last_name_input,
+                false,
+                Message::UsersLastNameInput,
+                alpha,
+            ),
+            form_field(
+                "users.categories",
+                "users.comma_separated",
+                &u.categories_input,
+                false,
+                Message::UsersCategoriesInput,
+                alpha,
+            ),
+        ]
+        .spacing(12.0)
+        .width(Length::Fill)
+        .into()
+    };
+
+    let footer = row![
+        container(action_button(
+            "common.cancel",
+            ButtonKind::Default,
+            44.0,
+            false,
+            Message::UsersCloseModal,
+            alpha,
+        ))
+        .width(Length::FillPortion(1)),
+        container(action_button(
+            if is_create { "common.create" } else { "common.save" },
+            ButtonKind::Primary,
+            44.0,
+            false,
+            Message::UsersSubmitModal,
+            alpha,
+        ))
+        .width(Length::FillPortion(1)),
+    ]
+    .spacing(10.0)
+    .height(44.0)
+    .width(Length::Fill)
+    .into();
+
+    modal_dialog(
+        size,
+        540.0,
+        560.0,
+        progress,
+        shell_alpha,
+        title,
+        Some(subtitle),
+        None,
+        body,
+        None,
+        footer,
+        Message::UsersCloseModal,
+        Message::Noop,
+    )
+}

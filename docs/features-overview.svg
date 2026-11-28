@@ -1,0 +1,198 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700&amp;display=swap');
+      .serif { font-family: 'Merriweather', 'Merriweather 24pt', Georgia, Cambria, 'Times New Roman', serif; }
+      .display { font-family: 'Merriweather 36pt', 'Merriweather', Georgia, Cambria, serif; }
+      .mono { font-family: 'JetBrains Mono', Consolas, ui-monospace, SFMono-Regular, monospace; }
+    </style>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1016"/>
+      <stop offset="50%" stop-color="#0f1722"/>
+      <stop offset="100%" stop-color="#0b1219"/>
+    </linearGradient>
+    <radialGradient id="glowTeal" cx="15%" cy="15%" r="55%">
+      <stop offset="0%" stop-color="#22b8a6" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#22b8a6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowCyan" cx="88%" cy="85%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accentBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#22b8a6"/>
+      <stop offset="100%" stop-color="#38d2be"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="6" stdDeviation="11" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="620" rx="18" fill="url(#bg)"/>
+  <rect width="1200" height="620" rx="18" fill="url(#glowTeal)"/>
+  <rect width="1200" height="620" rx="18" fill="url(#glowCyan)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="618.5" rx="17.5" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1.5"/>
+
+  <!-- Top App Chrome Header -->
+  <rect x="24" y="20" width="1152" height="52" rx="12" fill="#121a24" stroke="#ffffff" stroke-opacity="0.09"/>
+  <circle cx="46" cy="46" r="5" fill="#fb7185"/>
+  <circle cx="64" cy="46" r="5" fill="#fbbf24"/>
+  <circle cx="82" cy="46" r="5" fill="#34d399"/>
+  <text x="108" y="51" fill="#eef4f8" class="display" font-size="14" font-weight="700" letter-spacing="2">COREVIA</text>
+  <text x="218" y="50" fill="#758b9c" class="serif" font-size="11.5">Workspace · Unified Native CRM Suite</text>
+
+  <rect x="838" y="34" width="104" height="24" rx="12" fill="#112d2f" stroke="#22b8a6" stroke-opacity="0.48"/>
+  <text x="890" y="50" text-anchor="middle" fill="#99ebe0" class="serif" font-size="10" font-weight="700">EN · RU · BE</text>
+  <rect x="952" y="34" width="112" height="24" rx="12" fill="#172838" stroke="#38bdf8" stroke-opacity="0.42"/>
+  <text x="1008" y="50" text-anchor="middle" fill="#7dd3fc" class="serif" font-size="10" font-weight="700">AES-256-GCM</text>
+  <rect x="1074" y="34" width="88" height="24" rx="12" fill="#132a24" stroke="#34d399" stroke-opacity="0.45"/>
+  <circle cx="1090" cy="46" r="3.5" fill="#34d399"/>
+  <text x="1125" y="50" text-anchor="middle" fill="#86efac" class="serif" font-size="10" font-weight="700">LIVE WS</text>
+
+  <!-- CARD 1: Leads & Sales Pipeline -->
+  <g filter="url(#cardShadow)">
+    <rect x="24" y="90" width="372" height="244" rx="14" fill="#131c26" stroke="#ffffff" stroke-opacity="0.09"/>
+  </g>
+  <rect x="40" y="106" width="6" height="22" rx="3" fill="url(#accentBar)"/>
+  <text x="56" y="122" fill="#eef4f8" class="serif" font-size="14" font-weight="700">Leads &amp; Sales Pipeline</text>
+  <rect x="302" y="106" width="78" height="22" rx="11" fill="#112d2f" stroke="#22b8a6" stroke-opacity="0.45"/>
+  <text x="341" y="120" text-anchor="middle" fill="#99ebe0" class="serif" font-size="8.8" font-weight="700">NEW MODULE</text>
+  <text x="40" y="144" fill="#8fa3b3" class="serif" font-size="10.5">Stage tracking, conversion KPIs &amp; 1-click conversion</text>
+
+  <rect x="40" y="160" width="106" height="58" rx="9" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="52" y="178" fill="#758b9c" class="serif" font-size="9">TOTAL LEADS</text>
+  <text x="52" y="204" fill="#eef4f8" class="display" font-size="19" font-weight="700">48</text>
+
+  <rect x="156" y="160" width="112" height="58" rx="9" fill="#112d2f" stroke="#22b8a6" stroke-opacity="0.38"/>
+  <text x="166" y="178" fill="#99ebe0" class="serif" font-size="8.8">PIPELINE VALUE</text>
+  <text x="166" y="204" fill="#38d2be" class="display" font-size="17" font-weight="700">€142.5K</text>
+
+  <rect x="278" y="160" width="102" height="58" rx="9" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="288" y="178" fill="#758b9c" class="serif" font-size="8.8">CONVERSION</text>
+  <text x="288" y="204" fill="#7dd3fc" class="display" font-size="18.5" font-weight="700">31.4%</text>
+
+  <rect x="40" y="232" width="52" height="22" rx="11" fill="#172838" stroke="#38bdf8" stroke-opacity="0.45"/>
+  <text x="66" y="246" text-anchor="middle" fill="#7dd3fc" class="serif" font-size="9" font-weight="700">NEW</text>
+  <rect x="98" y="232" width="76" height="22" rx="11" fill="#112d2f" stroke="#22b8a6" stroke-opacity="0.45"/>
+  <text x="136" y="246" text-anchor="middle" fill="#99ebe0" class="serif" font-size="9" font-weight="700">QUALIFIED</text>
+  <rect x="180" y="232" width="72" height="22" rx="11" fill="#2a2417" stroke="#fbbf24" stroke-opacity="0.45"/>
+  <text x="216" y="246" text-anchor="middle" fill="#fcd34d" class="serif" font-size="9" font-weight="700">PROPOSAL</text>
+  <rect x="258" y="232" width="54" height="22" rx="11" fill="#132a24" stroke="#34d399" stroke-opacity="0.45"/>
+  <text x="285" y="246" text-anchor="middle" fill="#86efac" class="serif" font-size="9" font-weight="700">WON</text>
+  <rect x="318" y="232" width="62" height="22" rx="11" fill="#26131a" stroke="#fb7185" stroke-opacity="0.45"/>
+  <text x="349" y="246" text-anchor="middle" fill="#fda4af" class="serif" font-size="9" font-weight="700">LOST</text>
+
+  <rect x="40" y="268" width="340" height="50" rx="9" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="54" y="289" fill="#eef4f8" class="serif" font-size="11" font-weight="700">Nordic Logistics · Enterprise</text>
+  <text x="54" y="306" fill="#758b9c" class="serif" font-size="9.5">Source: website · €18,400</text>
+  <rect x="290" y="280" width="78" height="24" rx="7" fill="#22b8a6"/>
+  <text x="329" y="295" text-anchor="middle" fill="#0b1016" class="serif" font-size="9.8" font-weight="700">To Client</text>
+
+  <!-- CARD 2: Quotes, Deals & Payments -->
+  <g filter="url(#cardShadow)">
+    <rect x="414" y="90" width="372" height="244" rx="14" fill="#131c26" stroke="#ffffff" stroke-opacity="0.09"/>
+  </g>
+  <rect x="430" y="106" width="6" height="22" rx="3" fill="#38bdf8"/>
+  <text x="446" y="122" fill="#eef4f8" class="serif" font-size="14" font-weight="700">Quotes, Deals &amp; Payments</text>
+  <text x="430" y="144" fill="#8fa3b3" class="serif" font-size="10.5">Proposals, VAT/discounts &amp; 1-click deal creation</text>
+
+  <rect x="430" y="160" width="340" height="72" rx="10" fill="#182330" stroke="#22b8a6" stroke-opacity="0.38"/>
+  <text x="444" y="182" fill="#eef4f8" class="serif" font-size="11.5" font-weight="700">QT-2026-0042</text>
+  <rect x="556" y="169" width="58" height="19" rx="9" fill="#172838" stroke="#38bdf8" stroke-opacity="0.45"/>
+  <text x="585" y="182" text-anchor="middle" fill="#7dd3fc" class="serif" font-size="8.8" font-weight="700">SENT</text>
+  <text x="756" y="183" text-anchor="end" fill="#38d2be" class="display" font-size="13.5" font-weight="700">€12,960.00</text>
+  <text x="444" y="203" fill="#8fa3b3" class="serif" font-size="9.8">Baltic Trade GmbH · 4 items · -10% · VAT 20%</text>
+  <text x="444" y="220" fill="#758b9c" class="serif" font-size="9">Valid until 2026-12-15</text>
+  <rect x="646" y="201" width="112" height="22" rx="6" fill="#22b8a6"/>
+  <text x="702" y="215" text-anchor="middle" fill="#0b1016" class="serif" font-size="9.2" font-weight="700">Convert to Deal</text>
+
+  <rect x="430" y="244" width="164" height="74" rx="10" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="442" y="264" fill="#eef4f8" class="serif" font-size="10.5" font-weight="700">Invoices &amp; Advances</text>
+  <text x="442" y="282" fill="#86efac" class="serif" font-size="9.5">● Partial &amp; full payments</text>
+  <text x="442" y="298" fill="#8fa3b3" class="serif" font-size="9.5">● Overdue escalations</text>
+
+  <rect x="606" y="244" width="164" height="74" rx="10" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="618" y="264" fill="#eef4f8" class="serif" font-size="10.5" font-weight="700">CSV / XLSX Import</text>
+  <text x="618" y="282" fill="#99ebe0" class="serif" font-size="9.5">● Clients deduplication</text>
+  <text x="618" y="298" fill="#8fa3b3" class="serif" font-size="9.5">● Product SKU upsert</text>
+
+  <!-- CARD 3: AI Assistant & Oversight -->
+  <g filter="url(#cardShadow)">
+    <rect x="804" y="90" width="372" height="244" rx="14" fill="#131c26" stroke="#ffffff" stroke-opacity="0.09"/>
+  </g>
+  <rect x="820" y="106" width="6" height="22" rx="3" fill="#34d399"/>
+  <text x="836" y="122" fill="#eef4f8" class="serif" font-size="14" font-weight="700">AI Assistant &amp; Oversight</text>
+  <text x="820" y="144" fill="#8fa3b3" class="serif" font-size="10.5">SSE streaming, Markdown tables &amp; CRM actions</text>
+
+  <rect x="908" y="160" width="252" height="36" rx="10" fill="#112d2f" stroke="#22b8a6" stroke-opacity="0.42"/>
+  <text x="922" y="182" fill="#eef4f8" class="serif" font-size="10.2">Show overdue invoices for November</text>
+
+  <rect x="820" y="206" width="340" height="66" rx="10" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="834" y="224" fill="#99ebe0" class="serif" font-size="9.2" font-weight="700">COREVIA AI · STRICT CRM MODE</text>
+  <text x="834" y="242" fill="#d5e1eb" class="serif" font-size="10.2">Found 3 overdue invoices totaling €8,420.00.</text>
+  <text x="834" y="259" fill="#7dd3fc" class="mono" font-size="10">#INV-2026-109  ·  #INV-2026-114  ·  #ORD-882</text>
+
+  <rect x="820" y="282" width="166" height="36" rx="8" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="903" y="304" text-anchor="middle" fill="#99ebe0" class="serif" font-size="9.8" font-weight="700">UUID Session History</text>
+  <rect x="994" y="282" width="166" height="36" rx="8" fill="#26131a" stroke="#fb7185" stroke-opacity="0.42"/>
+  <text x="1077" y="304" text-anchor="middle" fill="#fda4af" class="serif" font-size="9.8" font-weight="700">Admin Risk Oversight</text>
+
+  <!-- CARD 4: Encrypted Team Chats -->
+  <g filter="url(#cardShadow)">
+    <rect x="24" y="352" width="372" height="244" rx="14" fill="#131c26" stroke="#ffffff" stroke-opacity="0.09"/>
+  </g>
+  <rect x="40" y="368" width="6" height="22" rx="3" fill="#22b8a6"/>
+  <text x="56" y="384" fill="#eef4f8" class="serif" font-size="14" font-weight="700">Encrypted Team Chats</text>
+  <text x="40" y="406" fill="#8fa3b3" class="serif" font-size="10.5">Direct &amp; group rooms with isolated AES-256-GCM keys</text>
+
+  <rect x="40" y="422" width="246" height="44" rx="11" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="54" y="440" fill="#7dd3fc" class="serif" font-size="9.5" font-weight="700">Sales Team · Alex</text>
+  <text x="54" y="456" fill="#d5e1eb" class="serif" font-size="10.2">Contract signed, uploading PDF now</text>
+
+  <rect x="128" y="476" width="252" height="44" rx="11" fill="#112d2f" stroke="#22b8a6" stroke-opacity="0.45"/>
+  <text x="142" y="495" fill="#eef4f8" class="serif" font-size="10.2">Awesome! Converting quote to deal ✓✓</text>
+  <text x="366" y="512" text-anchor="end" fill="#86efac" class="serif" font-size="9">14:32 · read</text>
+
+  <rect x="40" y="534" width="340" height="44" rx="9" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="54" y="553" fill="#d5e1eb" class="serif" font-size="10">Reply · Forward · Copy · Delete for everyone</text>
+  <text x="54" y="569" fill="#758b9c" class="serif" font-size="9.2">Encrypted attachments · Typing indicators · OS alerts</text>
+
+  <!-- CARD 5: Webhooks & Integrations -->
+  <g filter="url(#cardShadow)">
+    <rect x="414" y="352" width="372" height="244" rx="14" fill="#131c26" stroke="#ffffff" stroke-opacity="0.09"/>
+  </g>
+  <rect x="430" y="368" width="6" height="22" rx="3" fill="#fbbf24"/>
+  <text x="446" y="384" fill="#eef4f8" class="serif" font-size="14" font-weight="700">Webhooks &amp; Integrations</text>
+  <text x="430" y="406" fill="#8fa3b3" class="serif" font-size="10.5">Connect websites, forms &amp; bots into Corevia CRM</text>
+
+  <rect x="430" y="422" width="340" height="62" rx="10" fill="#182330" stroke="#22b8a6" stroke-opacity="0.38"/>
+  <text x="444" y="442" fill="#38d2be" class="mono" font-size="11" font-weight="700">POST /api/webhooks/leads</text>
+  <text x="444" y="459" fill="#d5e1eb" class="mono" font-size="10">X-API-Key: crv_9f4a8b21...</text>
+  <text x="444" y="475" fill="#758b9c" class="serif" font-size="9">Stored exclusively as SHA-256 hash in PostgreSQL</text>
+
+  <rect x="430" y="494" width="340" height="84" rx="10" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="444" y="514" fill="#eef4f8" class="serif" font-size="10.8" font-weight="700">Admin Webhook Console</text>
+  <text x="444" y="534" fill="#86efac" class="serif" font-size="9.8">● One-time crv_* API key issuance &amp; revocation</text>
+  <text x="444" y="551" fill="#7dd3fc" class="serif" font-size="9.8">● Outgoing subscriptions with whsec_* secrets</text>
+  <text x="444" y="568" fill="#8fa3b3" class="serif" font-size="9.8">● Instant lead creation into pipeline stage NEW</text>
+
+  <!-- CARD 6: Hardened Native Client -->
+  <g filter="url(#cardShadow)">
+    <rect x="804" y="352" width="372" height="244" rx="14" fill="#131c26" stroke="#ffffff" stroke-opacity="0.09"/>
+  </g>
+  <rect x="820" y="368" width="6" height="22" rx="3" fill="#fb7185"/>
+  <text x="836" y="384" fill="#eef4f8" class="serif" font-size="14" font-weight="700">Hardened Native Client</text>
+  <text x="820" y="406" fill="#8fa3b3" class="serif" font-size="10.5">Zero Electron · wgpu GPU · OS-native security</text>
+
+  <rect x="820" y="422" width="340" height="46" rx="9" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="834" y="441" fill="#eef4f8" class="serif" font-size="10.2" font-weight="700">External i18n Library + SHA-256 Gate</text>
+  <text x="834" y="458" fill="#8fa3b3" class="serif" font-size="9.2">Constant-time digest check before LoadLibraryW</text>
+
+  <rect x="820" y="476" width="340" height="46" rx="9" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="834" y="495" fill="#eef4f8" class="serif" font-size="10.2" font-weight="700">OS-Native Encrypted Remember Me</text>
+  <text x="834" y="512" fill="#8fa3b3" class="serif" font-size="9.2">Windows DPAPI · macOS Keychain · Linux Secret Service</text>
+
+  <rect x="820" y="530" width="340" height="48" rx="9" fill="#182330" stroke="#ffffff" stroke-opacity="0.09"/>
+  <text x="834" y="549" fill="#eef4f8" class="serif" font-size="10.2" font-weight="700">Structured Logging &amp; Dual Themes</text>
+  <text x="834" y="566" fill="#8fa3b3" class="serif" font-size="9.2">5 MB log rotation · Crash reports · Dark &amp; Light</text>
+</svg>

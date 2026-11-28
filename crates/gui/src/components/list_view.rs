@@ -1,0 +1,338 @@
+use crate::components::controls::{action_button, ButtonKind};
+use crate::theme::{faded, label, rgb, rgba, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use iced::alignment::{Horizontal, Vertical};
+use iced::widget::{button, column, container, row, space, text};
+use iced::{Background, Border, Color, Element, Length, Padding};
+
+pub fn error_line<'a, M: 'a>(message: &'a str, alpha: f32) -> Element<'a, M> {
+    container(label(message, 10.0, faded(rgb(0xe18b79), alpha)).font(FONT_MEDIUM))
+        .width(Length::Fill)
+        .height(24.0)
+        .into()
+}
+
+pub fn loading_state_card<'a, M: 'a>(caption: &'a str, alpha: f32) -> Element<'a, M> {
+    container(
+        label(crate::i18n::t_str(caption), 11.0, faded(rgb(0xa5a19d), alpha))
+            .font(FONT_LIGHT)
+            .align_x(Horizontal::Center),
+    )
+    .width(Length::Fill)
+    .height(72.0)
+    .style(crate::components::styles::surface_card_style(alpha))
+    .into()
+}
+
+pub fn empty_state_card<'a, M: 'a>(
+    title: &'a str,
+    subtitle: &'a str,
+    alpha: f32,
+) -> Element<'a, M> {
+    container(
+        column![
+            text("—")
+                .font(FONT_LIGHT)
+                .size(22.0)
+                .color(faded(rgb(0x7d8286), alpha))
+                .width(Length::Fill)
+                .align_x(Horizontal::Center),
+            text(crate::i18n::t_str(title))
+                .font(FONT_LIGHT)
+                .size(15.0)
+                .color(faded(rgb(0xf0ece8), alpha))
+                .width(Length::Fill)
+                .align_x(Horizontal::Center),
+            text(crate::i18n::t_str(subtitle))
+                .font(FONT_LIGHT)
+                .size(11.0)
+                .color(faded(rgb(0x898d91), alpha))
+                .width(Length::Fill)
+                .align_x(Horizontal::Center),
+        ]
+        .spacing(6.0)
+        .width(Length::Fill),
+    )
+    .padding(28.0)
+    .width(Length::Fill)
+    .style(crate::components::styles::surface_card_style(alpha))
+    .into()
+}
+
+pub fn pagination_bar<'a, M: Clone + 'a>(
+    current_page: usize,
+    total_pages: usize,
+    total_items: usize,
+    page_size: usize,
+    on_page: fn(usize) -> M,
+    alpha: f32,
+) -> Element<'a, M> {
+    let start = current_page * page_size + 1;
+    let end = ((current_page + 1) * page_size).min(total_items);
+
+    let mut controls: Vec<Element<'a, M>> = vec![
+        text(format!(
+            "{} {start}–{end} {} {total_items}",
+            crate::i18n::t("ui.showing"),
+            crate::i18n::t("ui.of"),
+        ))
+            .font(FONT_LIGHT)
+            .size(10.5)
+            .color(faded(rgb(0x898d91), alpha))
+            .into(),
+        space().width(Length::Fill).into(),
+    ];
+
+    controls.push(
+        container(action_button(
+            "common.back",
+            ButtonKind::Default,
+            34.0,
+            current_page == 0,
+            on_page(current_page.saturating_sub(1)),
+            alpha,
+        ))
+        .width(86.0)
+        .into(),
+    );
+
+    let window_start = current_page.saturating_sub(2);
+    let window_end = (window_start + 5).min(total_pages);
+    for idx in window_start..window_end {
+        let active = idx == current_page;
+        controls.push(
+            button(
+                label(
+                    (idx + 1).to_string(),
+                    11.0,
+                    faded(if active { rgb(0x1a1d21) } else { rgb(0xe8e4df) }, alpha),
+                )
+                .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+                .align_x(Horizontal::Center),
+            )
+            .width(34.0)
+            .height(34.0)
+            .padding(0.0)
+            .on_press(on_page(idx))
+            .style(move |_, status| {
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(Background::Color(if active {
+                        faded(rgb(0xd97757), alpha)
+                    } else if hovered {
+                        faded(rgb(0x2c2f33), alpha)
+                    } else {
+                        faded(rgb(0x212428), alpha)
+                    })),
+                    border: Border {
+                        color: faded(
+                            if active {
+                                rgb(0xd97757)
+                            } else {
+                                rgba(0xffffff1a)
+                            },
+                            alpha,
+                        ),
+                        width: 1.0,
+                        radius: 8.0.into(),
+                    },
+                    ..button::Style::default()
+                }
+            })
+            .into(),
+        );
+    }
+
+    controls.push(
+        container(action_button(
+            "ui.next",
+            ButtonKind::Default,
+            34.0,
+            current_page + 1 >= total_pages,
+            on_page((current_page + 1).min(total_pages.saturating_sub(1))),
+            alpha,
+        ))
+        .width(86.0)
+        .into(),
+    );
+
+    row(controls)
+        .spacing(8.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into()
+}
+
+pub fn filter_pill<'a, M: Clone + 'a>(
+    caption: &'a str,
+    active: bool,
+    font_size: f32,
+    pad_x: f32,
+    on_press: M,
+    alpha: f32,
+) -> Element<'a, M> {
+    let text_color = if active { rgb(0xf2dcd3) } else { rgb(0xb0aaa6) };
+
+    button(
+        text(crate::i18n::t_str(caption))
+            .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+            .size(font_size)
+            .color(faded(text_color, alpha))
+            .height(Length::Fill)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
+    )
+    .height(40.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: pad_x,
+        right: pad_x,
+    })
+    .on_press(on_press)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = if active {
+            rgb(0x30231f)
+        } else if hovered {
+            rgb(0x292b2e)
+        } else {
+            Color::TRANSPARENT
+        };
+        let border_color = if active {
+            rgb(0x76503f)
+        } else {
+            Color::TRANSPARENT
+        };
+
+        button::Style {
+            background: Some(Background::Color(faded(bg, alpha))),
+            text_color: faded(text_color, alpha),
+            border: Border {
+                color: faded(border_color, alpha),
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+pub fn card_grid<'a, T, M: 'a>(
+    items: &[&'a T],
+    cols: usize,
+    mut render_card: impl FnMut(&'a T) -> Element<'a, M>,
+) -> Element<'a, M> {
+    let mut grid_rows: Vec<Element<'a, M>> = Vec::new();
+    for chunk in items.chunks(cols) {
+        let mut cells: Vec<Element<'a, M>> = Vec::with_capacity(cols);
+        for &item in chunk {
+            cells.push(
+                container(render_card(item))
+                    .width(Length::FillPortion(1))
+                    .into(),
+            );
+        }
+        for _ in chunk.len()..cols {
+            cells.push(space().width(Length::FillPortion(1)).into());
+        }
+        grid_rows.push(row(cells).spacing(12.0).width(Length::Fill).into());
+    }
+    column(grid_rows).spacing(12.0).width(Length::Fill).into()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn paginated_card_grid<'a, T, M: Clone + 'a>(
+    items: &[&'a T],
+    cols: usize,
+    current_page: usize,
+    total_pages: usize,
+    total_items: usize,
+    page_size: usize,
+    on_page: fn(usize) -> M,
+    alpha: f32,
+    render_card: impl FnMut(&'a T) -> Element<'a, M>,
+) -> Element<'a, M> {
+    let mut card_inner: Vec<Element<'a, M>> = vec![card_grid(items, cols, render_card)];
+
+    if total_pages > 1 {
+        card_inner.push(crate::components::controls::divider(rgba(0xffffff16), alpha));
+        card_inner.push(pagination_bar(
+            current_page,
+            total_pages,
+            total_items,
+            page_size,
+            on_page,
+            alpha,
+        ));
+    }
+
+    container(column(card_inner).spacing(16.0).width(Length::Fill))
+        .padding(16.0)
+        .width(Length::Fill)
+        .style(crate::components::styles::surface_card_style(alpha))
+        .into()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn search_sort_toolbar<'a, M: Clone + 'a>(
+    compact: bool,
+    search: Element<'a, M>,
+    field_trigger: Element<'a, M>,
+    sort_trigger: Element<'a, M>,
+    sort_width: f32,
+    refresh_btn: Element<'a, M>,
+    create_btn: Option<(&'a str, f32, M)>,
+    alpha: f32,
+) -> Element<'a, M> {
+    let make_create = |caption: &'a str, width: f32, msg: M| -> Element<'a, M> {
+        container(action_button(
+            caption,
+            ButtonKind::Primary,
+            48.0,
+            false,
+            msg,
+            alpha,
+        ))
+        .width(width)
+        .into()
+    };
+
+    if compact {
+        let mut top_row: Vec<Element<'a, M>> = vec![
+            container(search).width(Length::Fill).into(),
+            container(refresh_btn).width(110.0).into(),
+        ];
+        if let Some((caption, width, msg)) = create_btn {
+            top_row.push(make_create(caption, width, msg));
+        }
+        column![
+            row(top_row).spacing(10.0).height(48.0).width(Length::Fill),
+            row![
+                container(field_trigger).width(Length::FillPortion(1)),
+                container(sort_trigger).width(Length::FillPortion(1)),
+            ]
+            .spacing(10.0)
+            .height(48.0)
+            .width(Length::Fill),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        let mut bar: Vec<Element<'a, M>> = vec![
+            container(search).width(Length::Fill).into(),
+            container(field_trigger).width(196.0).into(),
+            container(sort_trigger).width(sort_width).into(),
+            container(refresh_btn).width(110.0).into(),
+        ];
+        if let Some((caption, width, msg)) = create_btn {
+            bar.push(make_create(caption, width, msg));
+        }
+        row(bar)
+            .spacing(10.0)
+            .height(48.0)
+            .width(Length::Fill)
+            .into()
+    }
+}

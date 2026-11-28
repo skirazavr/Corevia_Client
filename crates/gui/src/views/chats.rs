@@ -1,0 +1,1600 @@
+use crate::components::animation::{
+    any_animating, any_modal_visible, content_anim, modal_anim, restart_content_anim,
+};
+use crate::components::controls::{
+    action_button, app_scroll, chip, divider, modal_dialog, page_scroll, row_item_button_style,
+    ButtonKind,
+};
+use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
+use crate::theme::{
+    at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
+};
+use crate::views::shell::Page;
+use crate::Message;
+use corevia_core::ai::localize_role;
+use corevia_core::chat::{ChatEvent, ChatMessage, ChatPeer, ChatSummary};
+use corevia_core::notifications::{badge_text, format_notification_date, OnlineUserPresence};
+use corevia_core::platform::format_file_size;
+use iced::alignment::{Horizontal, Vertical};
+use iced::widget::text::LineHeight;
+use crate::i18n::text;
+use iced::widget::{button, column, container, mouse_area, row, space, text_input};
+use iced::{Animation, Background, Border, Element, Length, Padding, Size};
+use std::time::Instant;
+
+#[derive(Debug, Clone)]
+pub struct ReplyTarget {
+    pub message_id: String,
+    pub sender_name: String,
+    pub preview: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DeleteTarget {
+    pub chat_id: String,
+    pub message_id: String,
+    pub preview: String,
+    pub own: bool,
+    pub for_everyone: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ForwardTarget {
+    pub sender_name: String,
+    pub content: String,
+}
+
+pub struct Chats {
+    pub list: Vec<ChatSummary>,
+    pub peers: Vec<ChatPeer>,
+    pub active_chat_id: Option<String>,
+    pub messages: Vec<ChatMessage>,
+    pub loading_list: bool,
+    pub loading_messages: bool,
+    pub sending: bool,
+    pub input: String,
+    pub search: String,
+    pub show_peers: bool,
+    pub error: String,
+    pub context_menu_msg_id: Option<String>,
+    pub reply_to: Option<ReplyTarget>,
+    pub delete_target: Option<DeleteTarget>,
+    delete_anim: Animation<bool>,
+    pub forward_target: Option<ForwardTarget>,
+    pub forward_search: String,
+    forward_anim: Animation<bool>,
+    pub group_modal_open: bool,
+    pub group_title: String,
+    pub group_member_ids: Vec<i64>,
+    pub group_creating: bool,
+    group_anim: Animation<bool>,
+    pub typing_chat_id: Option<String>,
+    pub typing_until: Option<Instant>,
+    pub last_typing_sent: Option<Instant>,
+    content_anim: Animation<bool>,
+}
+
+impl Chats {
+    pub fn new() -> Self {
+        Self {
+            list: Vec::new(),
+            peers: Vec::new(),
+            active_chat_id: None,
+            messages: Vec::new(),
+            loading_list: false,
+            loading_messages: false,
+            sending: false,
+            input: String::new(),
+            search: String::new(),
+            show_peers: false,
+            error: String::new(),
+            context_menu_msg_id: None,
+            reply_to: None,
+            delete_target: None,
+            delete_anim: modal_anim(),
+            forward_target: None,
+            forward_search: String::new(),
+            forward_anim: modal_anim(),
+            group_modal_open: false,
+            group_title: String::new(),
+            group_member_ids: Vec::new(),
+            group_creating: false,
+            group_anim: modal_anim(),
+            typing_chat_id: None,
+            typing_until: None,
+            last_typing_sent: None,
+            content_anim: content_anim(),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn total_unread(&self) -> usize {
+        self.list.iter().map(|c| c.unread_count as usize).sum()
+    }
+
+    pub fn active_summary(&self) -> Option<&ChatSummary> {
+        let id = self.active_chat_id.as_deref()?;
+        self.list.iter().find(|c| c.id == id)
+    }
+
+    pub fn find_message(&self, msg_id: &str) -> Option<&ChatMessage> {
+        self.messages.iter().find(|m| m.id == msg_id)
+    }
+
+    pub fn open_delete_confirm(&mut self, msg: &ChatMessage, now: Instant) {
+        self.context_menu_msg_id = None;
+        self.forward_target = None;
+        self.forward_anim.go_mut(false, now);
+        let preview: String = msg.content.chars().take(120).collect();
+        self.delete_target = Some(DeleteTarget {
+            chat_id: msg.chat_id.clone(),
+            message_id: msg.id.clone(),
+            preview,
+            own: msg.own,
+            for_everyone: msg.own,
+        });
+        self.delete_anim.go_mut(true, now);
+    }
+
+    pub fn close_delete_confirm(&mut self, now: Instant) {
+        self.delete_target = None;
+        self.delete_anim.go_mut(false, now);
+    }
+
+    pub fn open_forward(&mut self, msg: &ChatMessage, now: Instant) {
+        self.context_menu_msg_id = None;
+        self.delete_target = None;
+        self.delete_anim.go_mut(false, now);
+        self.forward_search.clear();
+        self.forward_target = Some(ForwardTarget {
+            sender_name: msg.sender_display_name.clone(),
+            content: msg.content.clone(),
+        });
+        self.forward_anim.go_mut(true, now);
+    }
+
+    pub fn close_forward(&mut self, now: Instant) {
+        self.forward_target = None;
+        self.forward_anim.go_mut(false, now);
+    }
+
+    pub fn open_group_modal(&mut self, now: Instant) {
+        self.context_menu_msg_id = None;
+        self.group_title.clear();
+        self.group_member_ids.clear();
+        self.group_creating = false;
+        self.group_modal_open = true;
+        self.group_anim.go_mut(true, now);
+    }
+
+    pub fn close_group_modal(&mut self, now: Instant) {
+        self.group_modal_open = false;
+        self.group_anim.go_mut(false, now);
+    }
+
+    pub fn toggle_group_member(&mut self, peer_id: i64) {
+        if let Some(pos) = self.group_member_ids.iter().position(|id| *id == peer_id) {
+            self.group_member_ids.remove(pos);
+        } else {
+            self.group_member_ids.push(peer_id);
+        }
+    }
+
+    pub fn modal_visible(&self, now: Instant) -> bool {
+        any_modal_visible(
+            &[
+                (self.delete_target.is_some(), &self.delete_anim),
+                (self.forward_target.is_some(), &self.forward_anim),
+                (self.group_modal_open, &self.group_anim),
+            ],
+            now,
+        )
+    }
+
+    pub fn handle_escape(&mut self, now: Instant) -> bool {
+        if self.group_modal_open {
+            self.close_group_modal(now);
+            return true;
+        }
+        if self.delete_target.is_some() {
+            self.close_delete_confirm(now);
+            return true;
+        }
+        if self.forward_target.is_some() {
+            self.close_forward(now);
+            return true;
+        }
+        if self.context_menu_msg_id.is_some() {
+            self.context_menu_msg_id = None;
+            return true;
+        }
+        if self.reply_to.is_some() {
+            self.reply_to = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn apply_list(&mut self, list: Vec<ChatSummary>) {
+        self.list = list;
+        self.loading_list = false;
+        self.error.clear();
+    }
+
+    pub fn apply_peers(&mut self, peers: Vec<ChatPeer>) {
+        self.peers = peers;
+    }
+
+    pub fn apply_opened_chat(&mut self, summary: ChatSummary, now: Instant) {
+        self.show_peers = false;
+        self.context_menu_msg_id = None;
+        self.reply_to = None;
+        let id = summary.id.clone();
+        if let Some(existing) = self.list.iter_mut().find(|c| c.id == id) {
+            *existing = summary;
+        } else {
+            self.list.insert(0, summary);
+        }
+        self.active_chat_id = Some(id);
+        self.loading_messages = true;
+        restart_content_anim(&mut self.content_anim, 220, now);
+    }
+
+    pub fn apply_messages(&mut self, chat_id: &str, messages: Vec<ChatMessage>) {
+        if self.active_chat_id.as_deref() == Some(chat_id) {
+            self.messages = messages;
+            self.loading_messages = false;
+            if let Some(chat) = self.list.iter_mut().find(|c| c.id == chat_id) {
+                chat.unread_count = 0;
+            }
+        }
+    }
+
+    pub fn apply_incoming_message(
+        &mut self,
+        msg: ChatMessage,
+        viewing_this_chat: bool,
+    ) -> bool {
+        let is_new = !self.messages.iter().any(|m| m.id == msg.id);
+        if self.active_chat_id.as_deref() == Some(msg.chat_id.as_str()) && is_new {
+            self.messages.push(msg.clone());
+        }
+
+        if let Some(idx) = self.list.iter().position(|c| c.id == msg.chat_id) {
+            let mut summary = self.list.remove(idx);
+            summary.last_message_preview = if msg.deleted {
+                crate::i18n::t("chats.message_deleted").to_string()
+            } else {
+                msg.content.chars().take(72).collect()
+            };
+            summary.last_message_at = msg.created_at.clone();
+            summary.updated_at = msg.created_at.clone();
+            if !msg.own && !viewing_this_chat {
+                summary.unread_count = summary.unread_count.saturating_add(1);
+            }
+            self.list.insert(0, summary);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn apply_chat_event(&mut self, ev: &ChatEvent) {
+        match ev.kind.as_str() {
+            "READ" => {
+                if self.active_chat_id.as_deref() == Some(ev.chat_id.as_str()) {
+                    for msg in &mut self.messages {
+                        if msg.own {
+                            msg.read = true;
+                        }
+                    }
+                }
+                if let Some(chat) = self.list.iter_mut().find(|c| c.id == ev.chat_id)
+                    && ev.actor_username != chat.peer.username
+                {
+                    chat.unread_count = 0;
+                }
+            }
+            "DELETED" => {
+                if let Some(mid) = ev.message_id.as_deref()
+                    && self.active_chat_id.as_deref() == Some(ev.chat_id.as_str())
+                    && let Some(msg) = self.messages.iter_mut().find(|m| m.id == mid)
+                {
+                    msg.deleted = true;
+                    msg.content.clear();
+                }
+            }
+            "HIDDEN" => {
+                if let Some(mid) = ev.message_id.as_deref()
+                    && self.active_chat_id.as_deref() == Some(ev.chat_id.as_str())
+                {
+                    self.messages.retain(|m| m.id != mid);
+                }
+            }
+            "TYPING" => {
+                self.typing_chat_id = Some(ev.chat_id.clone());
+                self.typing_until = Some(Instant::now() + std::time::Duration::from_secs(4));
+            }
+            _ => {}
+        }
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        any_animating(
+            &[
+                &self.content_anim,
+                &self.delete_anim,
+                &self.forward_anim,
+                &self.group_anim,
+            ],
+            now,
+        )
+    }
+}
+
+fn chat_row_item<'a>(chat: &'a ChatSummary, active: bool, alpha: f32) -> Element<'a, Message> {
+    let time_str = format_notification_date(&chat.last_message_at);
+    let mut top: Vec<Element<'a, Message>> = vec![text(chat.display_title())
+        .font(FONT_SEMIBOLD)
+        .size(11.5)
+        .color(faded(rgb(0xf0ece8), alpha))
+        .into()];
+    if chat.is_group {
+        top.push(chip("chats.group", rgb(0x7fa8d1), alpha));
+    }
+    top.push(space().width(Length::Fill).into());
+    if !time_str.is_empty() {
+        top.push(
+            text(time_str)
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+        );
+    }
+
+    let preview = if chat.last_message_preview.is_empty() {
+        if chat.is_group {
+            format!("{} {}", chat.member_count, crate::i18n::t("chats.members"))
+        } else {
+            format!("@{}", chat.peer.username)
+        }
+    } else {
+        chat.last_message_preview.clone()
+    };
+
+    let mut bottom = vec![
+        text(preview)
+            .font(FONT_LIGHT)
+            .size(10.0)
+            .color(faded(rgb(0xa5a19d), alpha))
+            .into(),
+        space().width(Length::Fill).into(),
+    ];
+
+    if chat.unread_count > 0 {
+        bottom.push(
+            container(
+                text(badge_text(chat.unread_count as usize))
+                    .font(FONT_BOLD)
+                    .size(9.0)
+                    .color(faded(rgb(0x1a1d21), alpha)),
+            )
+            .padding(Padding {
+                top: 2.0,
+                bottom: 2.0,
+                left: 6.0,
+                right: 6.0,
+            })
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
+                border: Border {
+                    radius: 9.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+            .into(),
+        );
+    }
+
+    button(
+        column![
+            row(top).spacing(6.0).align_y(Vertical::Center),
+            row(bottom).spacing(6.0).align_y(Vertical::Center),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+    )
+    .padding(11.0)
+    .width(Length::Fill)
+    .on_press(Message::ChatSelect(chat.id.clone()))
+    .style(move |theme, status| {
+        if active {
+            button::Style {
+                background: Some(Background::Color(faded(rgb(0x30231f), alpha))),
+                border: Border {
+                    color: faded(rgba(0xd9775755), alpha),
+                    width: 1.0,
+                    radius: 10.0.into(),
+                },
+                ..button::Style::default()
+            }
+        } else {
+            row_item_button_style(true, alpha)(theme, status)
+        }
+    })
+    .into()
+}
+
+fn context_action_btn<'a>(
+    label_text: &'a str,
+    danger: bool,
+    msg: Message,
+    alpha: f32,
+) -> Element<'a, Message> {
+    button(
+        text(label_text)
+            .font(FONT_MEDIUM)
+            .size(10.0)
+            .color(faded(
+                if danger { rgb(0xe18b79) } else { rgb(0xe8e4df) },
+                alpha,
+            )),
+    )
+    .padding(Padding {
+        top: 6.0,
+        bottom: 6.0,
+        left: 10.0,
+        right: 10.0,
+    })
+    .on_press(msg)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(faded(
+                if hovered {
+                    if danger {
+                        rgba(0xe18b7924)
+                    } else {
+                        rgb(0x292c31)
+                    }
+                } else {
+                    rgb(0x1f2226)
+                },
+                alpha,
+            ))),
+            border: Border {
+                color: faded(rgba(0xffffff22), alpha),
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+fn chat_message_bubble<'a>(
+    msg: &'a ChatMessage,
+    is_group: bool,
+    menu_open: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let time = format_notification_date(&msg.created_at);
+    let body_text = if msg.deleted {
+        "chats.message_deleted"
+    } else {
+        msg.content.as_str()
+    };
+
+    let status_ticks = if msg.own {
+        if msg.read { " ✓✓" } else { " ✓" }
+    } else {
+        ""
+    };
+
+    let mut content_col: Vec<Element<'a, Message>> = Vec::new();
+
+    if is_group && !msg.own && !msg.deleted {
+        content_col.push(
+            text(format!(
+                "{} (@{})",
+                msg.sender_display_name, msg.sender_username
+            ))
+            .font(FONT_SEMIBOLD)
+            .size(9.5)
+            .color(faded(rgb(0x7fa8d1), alpha))
+            .into(),
+        );
+    }
+
+    if !msg.deleted && !msg.forwarded_from_name.is_empty() {
+        content_col.push(
+            text(format!("{} {}", crate::i18n::t("chats.forwarded_from"), msg.forwarded_from_name))
+                .font(FONT_MEDIUM)
+                .size(9.5)
+                .color(faded(rgb(0xd97757), alpha))
+                .into(),
+        );
+    }
+
+    if !msg.deleted && !msg.reply_to_preview.is_empty() {
+        let reply_bar = container(space())
+            .width(2.5)
+            .height(28.0)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
+                border: Border {
+                    radius: 2.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            });
+
+        content_col.push(
+            container(
+                row![
+                    reply_bar,
+                    column![
+                        text(&msg.reply_to_sender)
+                            .font(FONT_SEMIBOLD)
+                            .size(9.5)
+                            .color(faded(rgb(0xd97757), alpha)),
+                        text(&msg.reply_to_preview)
+                            .font(FONT_LIGHT)
+                            .size(9.5)
+                            .color(faded(rgb(0xa5a19d), alpha)),
+                    ]
+                    .spacing(1.0),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+            )
+            .padding(Padding {
+                top: 4.0,
+                bottom: 4.0,
+                left: 6.0,
+                right: 8.0,
+            })
+            .style(bordered_surface_style(
+                rgba(0xffffff08),
+                rgba(0xffffff10),
+                7.0,
+                alpha,
+            ))
+            .into(),
+        );
+    }
+
+    if !msg.deleted && !msg.attachment_name.is_empty() {
+        let size_label = if msg.attachment_size > 0 {
+            format!(" · {}", format_file_size(msg.attachment_size))
+        } else {
+            String::new()
+        };
+        content_col.push(
+            button(
+                row![
+                    text(format!("{}: {}{}", crate::i18n::t("chats.file"), msg.attachment_name, size_label))
+                        .font(FONT_MEDIUM)
+                        .size(10.5)
+                        .color(faded(rgb(0xf0ece8), alpha)),
+                    text("common.download")
+                        .font(FONT_SEMIBOLD)
+                        .size(9.5)
+                        .color(faded(rgb(0xd97757), alpha)),
+                ]
+                .spacing(10.0)
+                .align_y(Vertical::Center),
+            )
+            .padding(Padding {
+                top: 7.0,
+                bottom: 7.0,
+                left: 10.0,
+                right: 10.0,
+            })
+            .on_press(Message::ChatDownloadAttachment(
+                msg.chat_id.clone(),
+                msg.id.clone(),
+                msg.attachment_name.clone(),
+            ))
+            .style(row_item_button_style(true, alpha))
+            .into(),
+        );
+    }
+
+    if msg.deleted || !msg.content.is_empty() {
+        content_col.push(
+            text(body_text)
+                .font(if msg.deleted { FONT_LIGHT } else { FONT })
+                .size(11.5)
+                .line_height(LineHeight::Relative(1.45))
+                .color(faded(
+                    if msg.deleted {
+                        rgb(0x898d91)
+                    } else {
+                        rgb(0xf0ece8)
+                    },
+                    alpha,
+                ))
+                .into(),
+        );
+    }
+
+    content_col.push(
+        container(
+            text(format!("{time}{status_ticks}"))
+                .font(FONT_LIGHT)
+                .size(9.0)
+                .color(faded(
+                    if msg.own && msg.read {
+                        rgb(0x8faf9a)
+                    } else {
+                        rgb(0x898d91)
+                    },
+                    alpha,
+                )),
+        )
+        .align_x(Horizontal::Right)
+        .into(),
+    );
+
+    let bubble = container(column(content_col).spacing(5.0))
+        .padding(Padding {
+            top: 9.0,
+            bottom: 7.0,
+            left: 13.0,
+            right: 13.0,
+        })
+        .max_width(520.0)
+        .style(bordered_surface_style(
+            if menu_open {
+                rgb(0x382923)
+            } else if msg.own {
+                rgb(0x30231f)
+            } else {
+                rgb(0x212428)
+            },
+            if menu_open {
+                rgb(0xd97757)
+            } else if msg.own {
+                rgba(0xd9775755)
+            } else {
+                rgba(0xffffff1c)
+            },
+            14.0,
+            alpha,
+        ));
+
+    let clickable: Element<'a, Message> = if msg.deleted {
+        bubble.into()
+    } else {
+        mouse_area(bubble)
+            .on_right_press(Message::ChatContextMenu(Some(msg.id.clone())))
+            .on_press(Message::ChatContextMenu(None))
+            .into()
+    };
+
+    let mut stack_col: Vec<Element<'a, Message>> = vec![clickable];
+
+    if menu_open && !msg.deleted {
+        let menu_bar = container(
+            row![
+                context_action_btn(
+                    "chats.reply",
+                    false,
+                    Message::ChatStartReply(msg.id.clone()),
+                    alpha,
+                ),
+                context_action_btn(
+                    "chats.forward",
+                    false,
+                    Message::ChatOpenForward(msg.id.clone()),
+                    alpha,
+                ),
+                context_action_btn(
+                    "chats.copy",
+                    false,
+                    Message::ChatCopyMessage(msg.content.clone()),
+                    alpha,
+                ),
+                context_action_btn(
+                    "common.delete",
+                    true,
+                    Message::ChatOpenDeleteConfirm(msg.id.clone()),
+                    alpha,
+                ),
+            ]
+            .spacing(6.0)
+            .align_y(Vertical::Center),
+        )
+        .padding(4.0)
+        .style(bordered_surface_style(
+            rgb(0x181b1f),
+            rgba(0xffffff24),
+            10.0,
+            alpha,
+        ));
+
+        stack_col.push(menu_bar.into());
+    }
+
+    container(
+        column(stack_col)
+            .spacing(4.0)
+            .align_x(if msg.own {
+                Horizontal::Right
+            } else {
+                Horizontal::Left
+            }),
+    )
+    .width(Length::Fill)
+    .align_x(if msg.own {
+        Horizontal::Right
+    } else {
+        Horizontal::Left
+    })
+    .into()
+}
+
+pub fn modal_view<'a>(
+    c: &'a Chats,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'a, Message> {
+    let del_p = c.delete_anim.interpolate(0.0, 1.0, now);
+    if let Some(target) = &c.delete_target
+        && del_p > 0.01
+    {
+        let alpha = del_p * shell_alpha;
+        let mut body_items: Vec<Element<'a, Message>> = vec![
+            container(
+                text(format!("«{}»", target.preview))
+                    .font(FONT_LIGHT)
+                    .size(11.0)
+                    .line_height(LineHeight::Relative(1.45))
+                    .color(faded(rgb(0xc8c4bf), alpha)),
+            )
+            .padding(12.0)
+            .width(Length::Fill)
+            .style(bordered_surface_style(
+                rgba(0xffffff06),
+                rgba(0xffffff14),
+                10.0,
+                alpha,
+            ))
+            .into(),
+        ];
+
+        if target.own {
+            let checked = target.for_everyone;
+            let checkbox_box = container(
+                text(if checked { "✓" } else { "" })
+                    .font(FONT_BOLD)
+                    .size(11.0)
+                    .color(faded(rgb(0x1a1d21), alpha)),
+            )
+            .width(20.0)
+            .height(20.0)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(
+                    if checked {
+                        rgb(0xd97757)
+                    } else {
+                        rgba(0xffffff0c)
+                    },
+                    alpha,
+                ))),
+                border: Border {
+                    color: faded(
+                        if checked {
+                            rgb(0xd97757)
+                        } else {
+                            rgba(0xffffff30)
+                        },
+                        alpha,
+                    ),
+                    width: 1.0,
+                    radius: 6.0.into(),
+                },
+                ..container::Style::default()
+            });
+
+            body_items.push(
+                button(
+                    row![
+                        checkbox_box,
+                        text("chats.delete_for_all_participants")
+                            .font(FONT_MEDIUM)
+                            .size(11.5)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                    ]
+                    .spacing(10.0)
+                    .align_y(Vertical::Center),
+                )
+                .padding(8.0)
+                .width(Length::Fill)
+                .on_press(Message::ChatToggleDeleteForEveryone)
+                .style(row_item_button_style(true, alpha))
+                .into(),
+            );
+        } else {
+            body_items.push(
+                text("chats.this_message_will_only_be_deleted_for_you")
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), alpha))
+                    .into(),
+            );
+        }
+
+        let footer = row![
+            container(action_button(
+                "common.cancel",
+                ButtonKind::Default,
+                40.0,
+                false,
+                Message::ChatCloseDeleteConfirm,
+                alpha,
+            ))
+            .width(120.0),
+            space().width(Length::Fill),
+            container(action_button(
+                if target.own && target.for_everyone {
+                    "chats.delete_for_everyone"
+                } else {
+                    "common.delete"
+                },
+                ButtonKind::Danger,
+                40.0,
+                false,
+                Message::ChatConfirmDelete,
+                alpha,
+            ))
+            .width(156.0),
+        ]
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into();
+
+        return modal_dialog(
+            size,
+            460.0,
+            320.0,
+            del_p,
+            shell_alpha,
+            "chats.delete_message",
+            Some(crate::i18n::t("chats.this_action_cannot_be_undone").to_string()),
+            None,
+            column(body_items).spacing(12.0).width(Length::Fill).into(),
+            None,
+            footer,
+            Message::ChatCloseDeleteConfirm,
+            Message::Noop,
+        );
+    }
+
+    let fwd_p = c.forward_anim.interpolate(0.0, 1.0, now);
+    if let Some(target) = &c.forward_target
+        && fwd_p > 0.01
+    {
+        let alpha = fwd_p * shell_alpha;
+        let q = c.forward_search.trim().to_lowercase();
+        let preview: String = target.content.chars().take(100).collect();
+
+        let mut items: Vec<Element<'a, Message>> = vec![
+            container(
+                text(format!("{}: «{preview}»", crate::i18n::t("chats.forwarded_message")))
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0xa5a19d), alpha)),
+            )
+            .padding(10.0)
+            .width(Length::Fill)
+            .style(bordered_surface_style(
+                rgba(0xffffff06),
+                rgba(0xffffff14),
+                8.0,
+                alpha,
+            ))
+            .into(),
+            text_input(crate::i18n::t("chats.search_recipient"), &c.forward_search)
+                .font(FONT)
+                .size(11)
+                .padding(10.0)
+                .on_input(Message::ChatForwardSearchChanged)
+                .style(form_input_style(alpha))
+                .into(),
+        ];
+
+        for chat in &c.list {
+            if !q.is_empty()
+                && !chat.peer.username.to_lowercase().contains(&q)
+                && !chat.peer.display_name.to_lowercase().contains(&q)
+            {
+                continue;
+            }
+            items.push(
+                button(
+                    row![
+                        column![
+                            text(&chat.peer.display_name)
+                                .font(FONT_SEMIBOLD)
+                                .size(11.0)
+                                .color(faded(rgb(0xf0ece8), alpha)),
+                            text(format!("@{}", chat.peer.username))
+                                .font(FONT_LIGHT)
+                                .size(9.5)
+                                .color(faded(rgb(0x898d91), alpha)),
+                        ]
+                        .spacing(2.0)
+                        .width(Length::Fill),
+                        text("chats.forward_2")
+                            .font(FONT_MEDIUM)
+                            .size(10.0)
+                            .color(faded(rgb(0xd97757), alpha)),
+                    ]
+                    .align_y(Vertical::Center),
+                )
+                .padding(10.0)
+                .width(Length::Fill)
+                .on_press(Message::ChatForwardToChat(chat.id.clone()))
+                .style(row_item_button_style(true, alpha))
+                .into(),
+            );
+        }
+
+        for peer in &c.peers {
+            if c.list.iter().any(|ch| ch.peer.id == peer.id) {
+                continue;
+            }
+            if !q.is_empty()
+                && !peer.username.to_lowercase().contains(&q)
+                && !peer.display_name.to_lowercase().contains(&q)
+            {
+                continue;
+            }
+            items.push(
+                button(
+                    row![
+                        column![
+                            text(&peer.display_name)
+                                .font(FONT_SEMIBOLD)
+                                .size(11.0)
+                                .color(faded(rgb(0xf0ece8), alpha)),
+                            text(format!("@{} · {}", peer.username, localize_role(&peer.role)))
+                                .font(FONT_LIGHT)
+                                .size(9.5)
+                                .color(faded(rgb(0x898d91), alpha)),
+                        ]
+                        .spacing(2.0)
+                        .width(Length::Fill),
+                        text("chats.forward_2")
+                            .font(FONT_MEDIUM)
+                            .size(10.0)
+                            .color(faded(rgb(0xd97757), alpha)),
+                    ]
+                    .align_y(Vertical::Center),
+                )
+                .padding(10.0)
+                .width(Length::Fill)
+                .on_press(Message::ChatForwardToPeer(peer.id))
+                .style(row_item_button_style(true, alpha))
+                .into(),
+            );
+        }
+
+        let footer = row![
+            space().width(Length::Fill),
+            container(action_button(
+                "common.cancel",
+                ButtonKind::Default,
+                40.0,
+                false,
+                Message::ChatCloseForward,
+                alpha,
+            ))
+            .width(120.0),
+        ]
+        .width(Length::Fill)
+        .into();
+
+        return modal_dialog(
+            size,
+            500.0,
+            520.0,
+            fwd_p,
+            shell_alpha,
+            "chats.forward_message",
+            Some(crate::i18n::t("chats.select_a_chat_or_teammate").to_string()),
+            None,
+            column(items).spacing(8.0).width(Length::Fill).into(),
+            None,
+            footer,
+            Message::ChatCloseForward,
+            Message::Noop,
+        );
+    }
+
+    let grp_p = c.group_anim.interpolate(0.0, 1.0, now);
+    if c.group_modal_open || grp_p > 0.01 {
+        let alpha = grp_p * shell_alpha;
+        let can_create =
+            !c.group_creating && !c.group_title.trim().is_empty() && !c.group_member_ids.is_empty();
+        let mut items: Vec<Element<'a, Message>> = vec![
+            text_input(crate::i18n::t("chats.group_name_e_g_sales_team"), &c.group_title)
+                .font(FONT)
+                .size(12)
+                .padding(11.0)
+                .on_input(Message::ChatGroupTitleChanged)
+                .style(form_input_style(alpha))
+                .into(),
+            text(format!(
+                "{}: {})", crate::i18n::t("chats.members_selected"),
+                c.group_member_ids.len()
+            ))
+            .font(FONT_SEMIBOLD)
+            .size(10.5)
+            .color(faded(rgb(0xd97757), alpha))
+            .into(),
+        ];
+
+        for peer in &c.peers {
+            let selected = c.group_member_ids.contains(&peer.id);
+            items.push(
+                button(
+                    row![
+                        container(
+                            text(if selected { "✓" } else { "" })
+                                .font(FONT_BOLD)
+                                .size(10.5)
+                                .color(faded(rgb(0x1a1d21), alpha)),
+                        )
+                        .width(18.0)
+                        .height(18.0)
+                        .align_x(Horizontal::Center)
+                        .align_y(Vertical::Center)
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(faded(
+                                if selected {
+                                    rgb(0xd97757)
+                                } else {
+                                    rgba(0xffffff0c)
+                                },
+                                alpha,
+                            ))),
+                            border: Border {
+                                color: faded(
+                                    if selected {
+                                        rgb(0xd97757)
+                                    } else {
+                                        rgba(0xffffff2c)
+                                    },
+                                    alpha,
+                                ),
+                                width: 1.0,
+                                radius: 5.0.into(),
+                            },
+                            ..container::Style::default()
+                        }),
+                        column![
+                            text(&peer.display_name)
+                                .font(FONT_SEMIBOLD)
+                                .size(11.0)
+                                .color(faded(rgb(0xf0ece8), alpha)),
+                            text(format!("@{} · {}", peer.username, localize_role(&peer.role)))
+                                .font(FONT_LIGHT)
+                                .size(9.5)
+                                .color(faded(rgb(0x898d91), alpha)),
+                        ]
+                        .spacing(2.0)
+                        .width(Length::Fill),
+                    ]
+                    .spacing(10.0)
+                    .align_y(Vertical::Center),
+                )
+                .padding(9.0)
+                .width(Length::Fill)
+                .on_press(Message::ChatGroupToggleMember(peer.id))
+                .style(row_item_button_style(true, alpha))
+                .into(),
+            );
+        }
+
+        let footer = row![
+            container(action_button(
+                "common.cancel",
+                ButtonKind::Default,
+                40.0,
+                c.group_creating,
+                Message::ChatCloseGroupModal,
+                alpha,
+            ))
+            .width(120.0),
+            space().width(Length::Fill),
+            container(action_button(
+                if c.group_creating {
+                    "common.creating"
+                } else {
+                    "chats.create_group"
+                },
+                ButtonKind::Primary,
+                40.0,
+                !can_create,
+                Message::ChatCreateGroupSubmit,
+                alpha,
+            ))
+            .width(156.0),
+        ]
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into();
+
+        return modal_dialog(
+            size,
+            520.0,
+            540.0,
+            grp_p,
+            shell_alpha,
+            "chats.new_group_chat",
+            Some(crate::i18n::t("chats.shared_encrypted_channel_for_a_team_or_departmen").to_string()),
+            Some(chip("AES-256-GCM", rgb(0x8faf9a), alpha)),
+            column(items).spacing(8.0).width(Length::Fill).into(),
+            None,
+            footer,
+            Message::ChatCloseGroupModal,
+            Message::Noop,
+        );
+    }
+
+    space().into()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn view<'a>(
+    c: &'a Chats,
+    online_users: &'a [OnlineUserPresence],
+    is_protected_admin: bool,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
+    let title_size = (ww * 0.025).clamp(20.0, 28.0);
+    let body_alpha = alpha * c.content_anim.interpolate(0.0, 1.0, now);
+
+    let subtitle_text = if is_protected_admin {
+        "chats.encrypted_messaging_aes_256_gcm_right_click_a_me"
+    } else {
+        "chats.direct_team_messaging_right_click_a_message_for"
+    };
+
+    let mut header_right: Vec<Element<'a, Message>> = Vec::new();
+    if is_protected_admin {
+        header_right.push(chip("AES-256-GCM", rgb(0x8faf9a), alpha));
+    }
+    header_right.push(
+        container(action_button(
+            "chats.group",
+            ButtonKind::Default,
+            36.0,
+            false,
+            Message::ChatOpenGroupModal,
+            alpha,
+        ))
+        .width(96.0)
+        .into(),
+    );
+    header_right.push(
+        container(action_button(
+            if c.show_peers { "chats.back_to_chats" } else { "common.new_chat" },
+            ButtonKind::Primary,
+            36.0,
+            false,
+            Message::ChatTogglePeers,
+            alpha,
+        ))
+        .width(122.0)
+        .into(),
+    );
+
+    let header_bar = row![
+        column![
+            container(label("common.chats", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                .width(Length::Fill)
+                .height(38.0),
+            container(
+                label(subtitle_text, 10.0, faded(rgb(0x898d91), alpha)).font(FONT_LIGHT),
+            )
+            .width(Length::Fill)
+            .height(22.0),
+        ]
+        .width(Length::Fill),
+        row(header_right)
+            .spacing(10.0)
+            .align_y(Vertical::Center),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let search_input = text_input(crate::i18n::t("chats.search_teammate_or_chat"), &c.search)
+        .font(FONT)
+        .size(11)
+        .padding(10.0)
+        .on_input(Message::ChatSearchChanged)
+        .style(form_input_style(alpha));
+
+    let q = c.search.trim().to_lowercase();
+    let mut left_items: Vec<Element<'a, Message>> = Vec::new();
+
+    if c.show_peers {
+        left_items.push(
+            text("common.select_employee")
+                .font(FONT_SEMIBOLD)
+                .size(10.5)
+                .color(faded(rgb(0xd97757), alpha))
+                .into(),
+        );
+        for peer in &c.peers {
+            if !q.is_empty()
+                && !peer.username.to_lowercase().contains(&q)
+                && !peer.display_name.to_lowercase().contains(&q)
+            {
+                continue;
+            }
+            left_items.push(
+                button(
+                    row![column![
+                        text(&peer.display_name)
+                            .font(FONT_SEMIBOLD)
+                            .size(11.0)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        text(format!("@{} · {}", peer.username, localize_role(&peer.role)))
+                            .font(FONT_LIGHT)
+                            .size(9.5)
+                            .color(faded(rgb(0x898d91), alpha)),
+                    ]
+                    .spacing(2.0)
+                    .width(Length::Fill)]
+                    .align_y(Vertical::Center),
+                )
+                .padding(10.0)
+                .width(Length::Fill)
+                .on_press(Message::ChatOpenDirect(peer.id))
+                .style(row_item_button_style(true, alpha))
+                .into(),
+            );
+        }
+    } else if c.list.is_empty() {
+        left_items.push(
+            container(
+                text(if c.loading_list {
+                    "chats.loading_chats"
+                } else {
+                    "chats.no_active_conversations_click_new_chat_to_messag"
+                })
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .line_height(LineHeight::Relative(1.45))
+                .color(faded(rgb(0x898d91), alpha)),
+            )
+            .padding(12.0)
+            .into(),
+        );
+    } else {
+        for chat in &c.list {
+            if !q.is_empty()
+                && !chat.peer.username.to_lowercase().contains(&q)
+                && !chat.peer.display_name.to_lowercase().contains(&q)
+                && !chat.last_message_preview.to_lowercase().contains(&q)
+            {
+                continue;
+            }
+            let active = c.active_chat_id.as_deref() == Some(chat.id.as_str());
+            left_items.push(chat_row_item(chat, active, alpha));
+        }
+    }
+
+    let left_pane = container(
+        column![
+            search_input,
+            divider(rgba(0xffffff12), alpha),
+            app_scroll(
+                column(left_items).spacing(6.0).width(Length::Fill),
+                3.0,
+                4.0,
+                0.0,
+                alpha,
+            ),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .height(Length::Fill),
+    )
+    .padding(12.0)
+    .width((ww * 0.29).clamp(220.0, 310.0))
+    .height(Length::Fill)
+    .style(surface_card_style(alpha));
+
+    let right_pane: Element<'a, Message> = if let Some(summary) = c.active_summary() {
+        let is_typing = c.typing_chat_id.as_deref() == Some(summary.id.as_str())
+            && c.typing_until.is_some_and(|until| now < until);
+        let peer_online = online_users
+            .iter()
+            .any(|u| u.username.eq_ignore_ascii_case(&summary.peer.username));
+        let status_text = if is_typing {
+            crate::i18n::t("chats.typing").to_string()
+        } else if summary.is_group {
+            format!("{} · {} {}", crate::i18n::t("chats.group_chat"), summary.member_count, crate::i18n::t("chats.members"))
+        } else if peer_online {
+            crate::i18n::t("chats.online").to_string()
+        } else if !summary.peer.last_seen_at.is_empty() {
+            format!(
+                "{} {}", crate::i18n::t("chats.last_seen_at"),
+                format_notification_date(&summary.peer.last_seen_at)
+            )
+        } else {
+            localize_role(&summary.peer.role).to_string()
+        };
+        let status_color = if is_typing {
+            rgb(0xd97757)
+        } else if summary.is_group {
+            rgb(0x7fa8d1)
+        } else if peer_online {
+            rgb(0x8faf9a)
+        } else {
+            rgb(0x898d91)
+        };
+
+        let header_sub = if summary.is_group {
+            status_text
+        } else {
+            format!("@{} · {}", summary.peer.username, status_text)
+        };
+
+        let mut peer_header_items: Vec<Element<'a, Message>> = vec![column![
+            text(summary.display_title())
+                .font(FONT_BOLD)
+                .size(14.0)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            text(header_sub)
+                .font(if is_typing || peer_online || summary.is_group {
+                    FONT_MEDIUM
+                } else {
+                    FONT_LIGHT
+                })
+                .size(9.5)
+                .color(faded(status_color, alpha)),
+        ]
+        .spacing(2.0)
+        .width(Length::Fill)
+        .into()];
+
+        if is_protected_admin {
+            peer_header_items.push(chip("chats.e2e_isolated", rgb(0x8faf9a), alpha));
+        }
+
+        let peer_header = row(peer_header_items)
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill);
+
+        let mut msg_items: Vec<Element<'a, Message>> = Vec::new();
+        if c.loading_messages && c.messages.is_empty() {
+            msg_items.push(
+                text("chats.loading_messages")
+                    .font(FONT_LIGHT)
+                    .size(11.0)
+                    .color(faded(rgb(0x898d91), body_alpha))
+                    .into(),
+            );
+        } else if c.messages.is_empty() {
+            msg_items.push(
+                container(
+                    text("chats.send_the_first_message_to_start_the_conversation")
+                        .font(FONT_LIGHT)
+                        .size(11.0)
+                        .line_height(LineHeight::Relative(1.5))
+                        .color(faded(rgb(0x898d91), body_alpha)),
+                )
+                .padding(16.0)
+                .width(Length::Fill)
+                .style(bordered_surface_style(
+                    rgb(0x212428),
+                    rgba(0xffffff18),
+                    10.0,
+                    body_alpha,
+                ))
+                .into(),
+            );
+        } else {
+            for msg in &c.messages {
+                let menu_open = c.context_menu_msg_id.as_deref() == Some(msg.id.as_str());
+                msg_items.push(chat_message_bubble(
+                    msg,
+                    summary.is_group,
+                    menu_open,
+                    body_alpha,
+                ));
+            }
+        }
+
+        let feed = page_scroll(
+            Page::Chats,
+            column(msg_items).spacing(8.0).width(Length::Fill),
+            4.0,
+            6.0,
+            8.0,
+            alpha,
+        );
+
+        let mut composer_col: Vec<Element<'a, Message>> = Vec::new();
+
+        if let Some(reply) = &c.reply_to {
+            composer_col.push(
+                container(
+                    row![
+                        container(space())
+                            .width(2.5)
+                            .height(28.0)
+                            .style(move |_| container::Style {
+                                background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
+                                border: Border {
+                                    radius: 2.0.into(),
+                                    ..Border::default()
+                                },
+                                ..container::Style::default()
+                            }),
+                        column![
+                            text(format!("{} · {}", crate::i18n::t("chats.reply"), reply.sender_name))
+                                .font(FONT_SEMIBOLD)
+                                .size(10.0)
+                                .color(faded(rgb(0xd97757), alpha)),
+                            text(&reply.preview)
+                                .font(FONT_LIGHT)
+                                .size(10.0)
+                                .color(faded(rgb(0xa5a19d), alpha)),
+                        ]
+                        .spacing(1.0)
+                        .width(Length::Fill),
+                        context_action_btn("common.cancel", false, Message::ChatCancelReply, alpha),
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center)
+                    .width(Length::Fill),
+                )
+                .padding(Padding {
+                    top: 6.0,
+                    bottom: 6.0,
+                    left: 10.0,
+                    right: 8.0,
+                })
+                .width(Length::Fill)
+                .style(bordered_surface_style(
+                    rgb(0x30231f),
+                    rgba(0xd9775755),
+                    8.0,
+                    alpha,
+                ))
+                .into(),
+            );
+        }
+
+        let can_send = !c.sending && !c.input.trim().is_empty();
+        composer_col.push(
+            row![
+                container(action_button(
+                    "chats.file",
+                    ButtonKind::Default,
+                    42.0,
+                    c.sending,
+                    Message::ChatPickAttachment,
+                    alpha,
+                ))
+                .width(86.0),
+                container(
+                    text_input(crate::i18n::t("chats.write_a_message"), &c.input)
+                        .font(FONT)
+                        .size(12)
+                        .padding(12.0)
+                        .on_input(Message::ChatInputChanged)
+                        .on_submit(Message::ChatSend)
+                        .style(form_input_style(alpha)),
+                )
+                .width(Length::Fill),
+                container(action_button(
+                    if c.sending { "..." } else { "common.send" },
+                    ButtonKind::Primary,
+                    42.0,
+                    !can_send,
+                    Message::ChatSend,
+                    alpha,
+                ))
+                .width(120.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill)
+            .into(),
+        );
+
+        container(
+            column![
+                peer_header,
+                divider(rgba(0xffffff12), alpha),
+                container(feed).width(Length::Fill).height(Length::Fill),
+                divider(rgba(0xffffff12), alpha),
+                column(composer_col).spacing(8.0).width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill)
+            .height(Length::Fill),
+        )
+        .padding(16.0)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(surface_card_style(alpha))
+        .into()
+    } else {
+        container(
+            column![
+                text("chats.select_a_conversation_on_the_left_or_start_a_new")
+                    .font(FONT_MEDIUM)
+                    .size(14.0)
+                    .color(faded(rgb(0xe8e4df), alpha)),
+                text("chats.private_messages_are_visible_only_to_chat_partic")
+                    .font(FONT_LIGHT)
+                    .size(11.0)
+                    .color(faded(rgb(0x898d91), alpha)),
+            ]
+            .spacing(8.0)
+            .align_x(Horizontal::Center),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Horizontal::Center)
+        .align_y(Vertical::Center)
+        .style(surface_card_style(alpha))
+        .into()
+    };
+
+    let layout = column![
+        container(header_bar)
+            .padding(Padding {
+                top: 22.0,
+                bottom: 14.0,
+                left: page_padding,
+                right: page_padding,
+            })
+            .width(Length::Fill),
+        container(
+            row![left_pane, right_pane]
+                .spacing(14.0)
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .padding(Padding {
+            top: 0.0,
+            bottom: 18.0,
+            left: page_padding,
+            right: page_padding,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill),
+    ]
+    .width(ww)
+    .height(ph);
+
+    at(wx, wy, ww, ph, layout)
+}

@@ -1,0 +1,1600 @@
+use crate::components::controls::{
+    action_button, chip, divider, form_field, modal_dialog, person_avatar, popover_overlay,
+    ButtonKind,
+};
+use crate::components::styles::bordered_surface_style;
+use crate::components::title_bar;
+use crate::i18n::{self, Language};
+use crate::theme::{
+    faded, is_light, rgb, rgba, ThemeMode, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
+};
+use crate::Message;
+use corevia_core::ai::{
+    localize_ai_error, localize_check_result, AiAdminSettings, AiConnectionCheck,
+};
+use corevia_core::session::Session;
+use iced::alignment::{Horizontal, Vertical};
+use iced::animation::Easing;
+use iced::mouse;
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
+use crate::i18n::text;
+use iced::widget::{button, column, container, image, row, space, stack};
+use iced::{
+    Animation, Background, Border, Color, ContentFit, Element, Length, Padding, Point, Rectangle,
+    Renderer, Size, Theme,
+};
+use std::f32::consts::PI;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AiSettingsField {
+    BaseUrl,
+    ApiKey,
+    Model,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerVersionState {
+    Idle,
+    Loading,
+    Loaded(String),
+    Failed(String),
+}
+
+pub struct Settings {
+    pub panel_open: bool,
+    pub in_settings_subview: bool,
+    pub about_open: bool,
+    pub ai_modal_open: bool,
+    pub ai_loading: bool,
+    pub ai_saving: bool,
+    pub ai_checking: bool,
+    pub ai_base_url: String,
+    pub ai_api_key: String,
+    pub ai_model: String,
+    pub ai_has_key: bool,
+    pub ai_masked_key: String,
+    pub ai_configured: bool,
+    pub ai_status_text: String,
+    pub ai_status_ok: Option<bool>,
+    pub theme_mode: ThemeMode,
+    pub language: Language,
+    pub server_version: ServerVersionState,
+    panel_anim: Animation<bool>,
+    subview_anim: Animation<bool>,
+    about_anim: Animation<bool>,
+    ai_modal_anim: Animation<bool>,
+}
+
+impl Settings {
+    pub fn new(theme_mode: ThemeMode) -> Self {
+        Self {
+            panel_open: false,
+            in_settings_subview: false,
+            about_open: false,
+            ai_modal_open: false,
+            ai_loading: false,
+            ai_saving: false,
+            ai_checking: false,
+            ai_base_url: String::new(),
+            ai_api_key: String::new(),
+            ai_model: String::new(),
+            ai_has_key: false,
+            ai_masked_key: String::new(),
+            ai_configured: false,
+            ai_status_text: String::new(),
+            ai_status_ok: None,
+            theme_mode,
+            language: i18n::current(),
+            server_version: ServerVersionState::Idle,
+            panel_anim: Animation::new(false)
+                .easing(Easing::EaseOutQuart)
+                .duration(Duration::from_millis(260)),
+            subview_anim: Animation::new(false)
+                .easing(Easing::EaseInOutCubic)
+                .duration(Duration::from_millis(280)),
+            about_anim: Animation::new(false)
+                .easing(Easing::EaseOutQuart)
+                .duration(Duration::from_millis(260)),
+            ai_modal_anim: Animation::new(false)
+                .easing(Easing::EaseOutQuart)
+                .duration(Duration::from_millis(260)),
+        }
+    }
+
+    pub fn toggle_panel(&mut self, now: Instant) {
+        self.panel_open = !self.panel_open;
+        if self.panel_open {
+            self.in_settings_subview = false;
+            self.subview_anim = Animation::new(false)
+                .easing(Easing::EaseInOutCubic)
+                .duration(Duration::from_millis(280));
+        }
+        self.panel_anim.go_mut(self.panel_open, now);
+    }
+
+    pub fn close_panel(&mut self, now: Instant) {
+        if self.panel_open {
+            self.panel_open = false;
+            self.panel_anim.go_mut(false, now);
+        }
+    }
+
+    pub fn open_settings_subview(&mut self, now: Instant) {
+        if !self.in_settings_subview {
+            self.in_settings_subview = true;
+            self.subview_anim.go_mut(true, now);
+        }
+    }
+
+    pub fn close_settings_subview(&mut self, now: Instant) {
+        if self.in_settings_subview {
+            self.in_settings_subview = false;
+            self.subview_anim.go_mut(false, now);
+        }
+    }
+
+    pub fn open_about(&mut self, now: Instant) {
+        self.close_panel(now);
+        self.about_open = true;
+        self.about_anim.go_mut(true, now);
+    }
+
+    pub fn close_about(&mut self, now: Instant) {
+        if self.about_open {
+            self.about_open = false;
+            self.about_anim.go_mut(false, now);
+        }
+    }
+
+    pub fn open_ai_modal(&mut self, now: Instant) {
+        self.close_panel(now);
+        self.ai_modal_open = true;
+        self.ai_loading = true;
+        self.ai_api_key.clear();
+        self.ai_status_text.clear();
+        self.ai_status_ok = None;
+        self.ai_modal_anim.go_mut(true, now);
+    }
+
+    pub fn close_ai_modal(&mut self, now: Instant) {
+        if self.ai_modal_open {
+            self.ai_modal_open = false;
+            self.ai_modal_anim.go_mut(false, now);
+        }
+    }
+
+    pub fn apply_ai_settings(&mut self, loaded: AiAdminSettings, show_saved_banner: bool) {
+        self.ai_loading = false;
+        self.ai_saving = false;
+        self.ai_base_url = loaded.base_url;
+        self.ai_model = loaded.model;
+        self.ai_has_key = loaded.has_api_key;
+        self.ai_masked_key = loaded.masked_api_key;
+        self.ai_configured = loaded.configured;
+        self.ai_api_key.clear();
+        if show_saved_banner {
+            self.ai_status_ok = Some(true);
+            self.ai_status_text = if loaded.configured {
+                crate::i18n::t("settings.ai_settings_saved").to_string()
+            } else {
+                crate::i18n::t("settings.settings_saved_connection_incomplete_fill_in_all").to_string()
+            };
+        }
+    }
+
+    pub fn apply_ai_check(&mut self, check: AiConnectionCheck) {
+        self.ai_checking = false;
+        self.ai_status_ok = Some(check.connected);
+        self.ai_status_text = localize_check_result(&check);
+    }
+
+    pub fn apply_ai_error(&mut self, raw: String) {
+        self.ai_loading = false;
+        self.ai_saving = false;
+        self.ai_checking = false;
+        self.ai_status_ok = Some(false);
+        self.ai_status_text = localize_ai_error(&raw);
+    }
+
+    pub fn panel_visible(&self, now: Instant) -> bool {
+        self.panel_open || self.panel_anim.interpolate(0.0, 1.0, now) > 0.001
+    }
+
+    pub fn about_visible(&self, now: Instant) -> bool {
+        self.about_open || self.about_anim.interpolate(0.0, 1.0, now) > 0.001
+    }
+
+    pub fn ai_modal_visible(&self, now: Instant) -> bool {
+        self.ai_modal_open || self.ai_modal_anim.interpolate(0.0, 1.0, now) > 0.001
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        self.panel_anim.is_animating(now)
+            || self.subview_anim.is_animating(now)
+            || self.about_anim.is_animating(now)
+            || self.ai_modal_anim.is_animating(now)
+    }
+
+    pub fn handle_escape(&mut self, now: Instant) -> bool {
+        if self.ai_modal_open {
+            self.close_ai_modal(now);
+            return true;
+        }
+        if self.about_open {
+            self.close_about(now);
+            return true;
+        }
+        if self.panel_open && self.in_settings_subview {
+            self.close_settings_subview(now);
+            return true;
+        }
+        if self.panel_open {
+            self.close_panel(now);
+            return true;
+        }
+        false
+    }
+}
+
+pub fn app_display_name() -> String {
+    let raw = env!("CARGO_BIN_NAME");
+    let mut chars = raw.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => "Corevia".to_string(),
+    }
+}
+
+pub fn app_version_display() -> String {
+    format!("v{}", env!("CARGO_PKG_VERSION"))
+}
+
+pub fn app_authors_display() -> String {
+    let raw = env!("CARGO_PKG_AUTHORS").trim();
+    if raw.is_empty() {
+        return "—".to_string();
+    }
+    raw.split(':')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn app_license_display() -> String {
+    let raw = env!("CARGO_PKG_LICENSE").trim();
+    if raw.is_empty() {
+        "—".to_string()
+    } else {
+        raw.to_string()
+    }
+}
+
+pub fn app_description() -> &'static str {
+    env!("CARGO_PKG_DESCRIPTION")
+}
+
+fn os_label() -> &'static str {
+    match std::env::consts::OS {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        other => other,
+    }
+}
+
+pub fn platform_display() -> String {
+    format!("{} ({})", os_label(), std::env::consts::ARCH)
+}
+
+#[derive(Debug, Clone, Copy)]
+enum MenuGlyphKind {
+    Gear,
+    Profile,
+    Logout,
+    ThemeDark,
+    ThemeLight,
+    Language,
+    Notifications,
+    Update,
+    Ai,
+    About,
+}
+
+struct MenuGlyph {
+    kind: MenuGlyphKind,
+    color: Color,
+}
+
+impl canvas::Program<Message> for MenuGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let side = bounds.width.min(bounds.height);
+        let s = side / 24.0;
+        let ox = (bounds.width - side) * 0.5;
+        let oy = (bounds.height - side) * 0.5;
+        let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
+
+        let stroke_w = (1.8 * s).max(1.3);
+        let stroke = Stroke::default()
+            .with_width(stroke_w)
+            .with_color(self.color)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        match self.kind {
+            MenuGlyphKind::Gear => {
+                let cx = 12.0_f32;
+                let cy = 12.0_f32;
+                frame.stroke(&Path::circle(p(cx, cy), 3.1 * s), stroke);
+                frame.stroke(&Path::circle(p(cx, cy), 6.4 * s), stroke);
+                for i in 0..8 {
+                    let angle = (i as f32) * (PI / 4.0);
+                    let (sin_a, cos_a) = angle.sin_cos();
+                    let inner = p(cx + cos_a * 6.9, cy + sin_a * 6.9);
+                    let outer = p(cx + cos_a * 9.3, cy + sin_a * 9.3);
+                    frame.stroke(&Path::line(inner, outer), stroke);
+                }
+            }
+            MenuGlyphKind::Profile => {
+                frame.stroke(&Path::circle(p(12.0, 8.2), 3.6 * s), stroke);
+                let shoulders = Path::new(|b| {
+                    b.move_to(p(5.2, 19.4));
+                    b.bezier_curve_to(p(5.8, 15.2), p(8.6, 13.8), p(12.0, 13.8));
+                    b.bezier_curve_to(p(15.4, 13.8), p(18.2, 15.2), p(18.8, 19.4));
+                });
+                frame.stroke(&shoulders, stroke);
+            }
+            MenuGlyphKind::Logout => {
+                let door = Path::new(|b| {
+                    b.move_to(p(10.5, 4.8));
+                    b.line_to(p(6.5, 4.8));
+                    b.bezier_curve_to(p(5.4, 4.8), p(4.8, 5.4), p(4.8, 6.5));
+                    b.line_to(p(4.8, 17.5));
+                    b.bezier_curve_to(p(4.8, 18.6), p(5.4, 19.2), p(6.5, 19.2));
+                    b.line_to(p(10.5, 19.2));
+                });
+                frame.stroke(&door, stroke);
+                frame.stroke(&Path::line(p(10.0, 12.0), p(19.2, 12.0)), stroke);
+                let arrow = Path::new(|b| {
+                    b.move_to(p(15.6, 8.6));
+                    b.line_to(p(19.2, 12.0));
+                    b.line_to(p(15.6, 15.4));
+                });
+                frame.stroke(&arrow, stroke);
+            }
+            MenuGlyphKind::ThemeDark => {
+                let moon = Path::new(|b| {
+                    b.move_to(p(16.8, 15.6));
+                    b.bezier_curve_to(p(13.2, 16.4), p(9.5, 13.8), p(9.5, 9.8));
+                    b.bezier_curve_to(p(9.5, 7.6), p(10.5, 5.7), p(12.1, 4.5));
+                    b.bezier_curve_to(p(7.8, 4.7), p(4.5, 8.2), p(4.5, 12.6));
+                    b.bezier_curve_to(p(4.5, 17.0), p(8.1, 20.5), p(12.5, 20.5));
+                    b.bezier_curve_to(p(16.0, 20.5), p(18.9, 18.4), p(20.0, 15.3));
+                    b.bezier_curve_to(p(19.0, 15.7), p(17.9, 15.8), p(16.8, 15.6));
+                    b.close();
+                });
+                frame.stroke(&moon, stroke);
+            }
+            MenuGlyphKind::ThemeLight => {
+                let cx = 12.0_f32;
+                let cy = 12.0_f32;
+                frame.stroke(&Path::circle(p(cx, cy), 4.2 * s), stroke);
+                for i in 0..8 {
+                    let angle = (i as f32) * (PI / 4.0);
+                    let (sin_a, cos_a) = angle.sin_cos();
+                    let inner = p(cx + cos_a * 7.0, cy + sin_a * 7.0);
+                    let outer = p(cx + cos_a * 9.3, cy + sin_a * 9.3);
+                    frame.stroke(&Path::line(inner, outer), stroke);
+                }
+            }
+            MenuGlyphKind::Language => {
+                frame.stroke(&Path::circle(p(12.0, 12.0), 8.2 * s), stroke);
+                frame.stroke(&Path::line(p(3.8, 12.0), p(20.2, 12.0)), stroke);
+                let left_arc = Path::new(|b| {
+                    b.move_to(p(12.0, 3.8));
+                    b.bezier_curve_to(p(8.4, 7.2), p(8.4, 16.8), p(12.0, 20.2));
+                });
+                let right_arc = Path::new(|b| {
+                    b.move_to(p(12.0, 3.8));
+                    b.bezier_curve_to(p(15.6, 7.2), p(15.6, 16.8), p(12.0, 20.2));
+                });
+                frame.stroke(&left_arc, stroke);
+                frame.stroke(&right_arc, stroke);
+            }
+            MenuGlyphKind::Notifications => {
+                let speaker = Path::new(|b| {
+                    b.move_to(p(5.0, 10.0));
+                    b.line_to(p(8.5, 10.0));
+                    b.line_to(p(13.0, 6.2));
+                    b.line_to(p(13.0, 17.8));
+                    b.line_to(p(8.5, 14.0));
+                    b.line_to(p(5.0, 14.0));
+                    b.close();
+                });
+                frame.stroke(&speaker, stroke);
+                let wave1 = Path::new(|b| {
+                    b.move_to(p(16.2, 9.2));
+                    b.bezier_curve_to(p(17.7, 10.7), p(17.7, 13.3), p(16.2, 14.8));
+                });
+                let wave2 = Path::new(|b| {
+                    b.move_to(p(18.5, 7.0));
+                    b.bezier_curve_to(p(20.9, 9.6), p(20.9, 14.4), p(18.5, 17.0));
+                });
+                frame.stroke(&wave1, stroke);
+                frame.stroke(&wave2, stroke);
+            }
+            MenuGlyphKind::Update => {
+                let arc = Path::new(|b| {
+                    b.move_to(p(19.0, 11.5));
+                    b.bezier_curve_to(p(18.7, 7.4), p(15.6, 4.5), p(11.6, 4.5));
+                    b.bezier_curve_to(p(7.4, 4.5), p(4.5, 7.8), p(4.5, 12.0));
+                    b.bezier_curve_to(p(4.5, 16.2), p(7.6, 19.5), p(12.0, 19.5));
+                    b.bezier_curve_to(p(14.9, 19.5), p(17.3, 18.0), p(18.5, 15.8));
+                });
+                frame.stroke(&arc, stroke);
+                let arrow = Path::new(|b| {
+                    b.move_to(p(15.8, 11.5));
+                    b.line_to(p(19.0, 11.5));
+                    b.line_to(p(19.0, 8.2));
+                });
+                frame.stroke(&arrow, stroke);
+            }
+            MenuGlyphKind::Ai => {
+                let star = Path::new(|b| {
+                    b.move_to(p(12.0, 4.2));
+                    b.line_to(p(14.1, 9.9));
+                    b.line_to(p(19.8, 12.0));
+                    b.line_to(p(14.1, 14.1));
+                    b.line_to(p(12.0, 19.8));
+                    b.line_to(p(9.9, 14.1));
+                    b.line_to(p(4.2, 12.0));
+                    b.line_to(p(9.9, 9.9));
+                    b.close();
+                });
+                frame.stroke(&star, stroke);
+            }
+            MenuGlyphKind::About => {
+                frame.stroke(&Path::circle(p(12.0, 12.0), 8.2 * s), stroke);
+                frame.fill(&Path::circle(p(12.0, 8.2), (1.15 * s).max(1.0)), self.color);
+                frame.stroke(&Path::line(p(12.0, 11.4), p(12.0, 16.2)), stroke);
+            }
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+pub fn gear_icon<'a>(color: Color, size: f32) -> Element<'a, Message> {
+    Canvas::new(MenuGlyph {
+        kind: MenuGlyphKind::Gear,
+        color,
+    })
+    .width(size)
+    .height(size)
+    .into()
+}
+
+fn glyph_badge<'a>(kind: MenuGlyphKind, accent: Color, alpha: f32) -> Element<'a, Message> {
+    container(
+        Canvas::new(MenuGlyph {
+            kind,
+            color: faded(accent, alpha),
+        })
+        .width(16.0)
+        .height(16.0),
+    )
+    .width(30.0)
+    .height(30.0)
+    .align_x(Horizontal::Center)
+    .align_y(Vertical::Center)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(accent, 0.14 * alpha))),
+        border: Border {
+            color: faded(accent, 0.34 * alpha),
+            width: 1.0,
+            radius: 15.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+fn settings_menu_item<'a>(
+    kind: MenuGlyphKind,
+    accent: Color,
+    title: &'a str,
+    subtitle: String,
+    badge: Option<(&'a str, Color)>,
+    on_press: Option<Message>,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let interactive = on_press.is_some();
+
+    let mut right_parts: Vec<Element<'a, Message>> = Vec::new();
+    if let Some((label_text, tint)) = badge {
+        right_parts.push(chip(label_text, tint, alpha));
+    }
+    if interactive {
+        right_parts.push(
+            text("›")
+                .font(FONT)
+                .size(16.0)
+                .color(faded(rgb(0xa8a39e), alpha))
+                .into(),
+        );
+    }
+
+    let content = row![
+        glyph_badge(kind, accent, alpha),
+        column![
+            text(title)
+                .font(FONT_SEMIBOLD)
+                .size(11.5)
+                .color(faded(
+                    if interactive {
+                        rgb(0xf5f2ee)
+                    } else {
+                        rgb(0xd8d4cf)
+                    },
+                    alpha,
+                ))
+                .width(Length::Fill),
+            text(subtitle)
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .width(Length::Fill),
+        ]
+        .spacing(2.0)
+        .width(Length::Fill),
+        row(right_parts).spacing(6.0).align_y(Vertical::Center),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let mut btn = button(content)
+        .width(Length::Fill)
+        .padding(Padding {
+            top: 9.0,
+            bottom: 9.0,
+            left: 10.0,
+            right: 10.0,
+        })
+        .style(crate::components::controls::row_item_button_style(
+            interactive,
+            alpha,
+        ));
+
+    if let Some(msg) = on_press {
+        btn = btn.on_press(msg);
+    }
+
+    btn.into()
+}
+
+fn theme_segment(
+    caption: &str,
+    mode: ThemeMode,
+    active: bool,
+    alpha: f32,
+) -> Element<'_, Message> {
+    button(
+        text(caption)
+            .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+            .size(10.0)
+            .color(faded(
+                if active { rgb(0x211815) } else { rgb(0xb8b4af) },
+                alpha,
+            ))
+            .width(Length::Fill)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(28.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 6.0,
+        right: 6.0,
+    })
+    .on_press(Message::SettingsSetTheme(mode))
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = if active {
+            if hovered {
+                rgb(0xe48768)
+            } else {
+                rgb(0xd97757)
+            }
+        } else if hovered {
+            if is_light() {
+                rgb(0x1b1d20)
+            } else {
+                rgb(0x2a2d31)
+            }
+        } else {
+            Color::TRANSPARENT
+        };
+
+        button::Style {
+            background: Some(Background::Color(faded(bg, alpha))),
+            border: Border {
+                color: if active {
+                    faded(rgb(0xd97757), alpha)
+                } else {
+                    Color::TRANSPARENT
+                },
+                width: 1.0,
+                radius: 7.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+fn theme_selector_card<'a>(mode: ThemeMode, alpha: f32) -> Element<'a, Message> {
+    let light_now = is_light();
+    let subtitle = match mode {
+        ThemeMode::Dark => crate::i18n::t("settings.dark").to_string(),
+        ThemeMode::Light => crate::i18n::t("settings.light").to_string(),
+        ThemeMode::System => format!(
+            "{} {} ({})",
+            crate::i18n::t("settings.system"),
+            os_label(),
+            if light_now {
+                crate::i18n::t("common.light")
+            } else {
+                crate::i18n::t("common.dark")
+            }
+        ),
+    };
+
+    let glyph = if light_now {
+        MenuGlyphKind::ThemeLight
+    } else {
+        MenuGlyphKind::ThemeDark
+    };
+
+    let segments = container(
+        row![
+            theme_segment(
+                crate::i18n::t("settings.dark"),
+                ThemeMode::Dark,
+                mode == ThemeMode::Dark,
+                alpha
+            ),
+            theme_segment(
+                crate::i18n::t("settings.light"),
+                ThemeMode::Light,
+                mode == ThemeMode::Light,
+                alpha
+            ),
+            theme_segment(
+                crate::i18n::t("settings.auto"),
+                ThemeMode::System,
+                mode == ThemeMode::System,
+                alpha
+            ),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+    )
+    .padding(3.0)
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x1a1d20), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff14), alpha),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    container(
+        column![
+            row![
+                glyph_badge(glyph, rgb(0xd97757), alpha),
+                column![
+                    text(crate::i18n::t("settings.appearance"))
+                        .font(FONT_SEMIBOLD)
+                        .size(11.5)
+                        .color(faded(rgb(0xf5f2ee), alpha))
+                        .width(Length::Fill),
+                    text(subtitle)
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(rgb(0x898d91), alpha))
+                        .width(Length::Fill),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            segments,
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(10.0)
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x1f2226), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff12), alpha),
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+fn language_segment<'a>(
+    caption: &'a str,
+    lang: Language,
+    active: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let text_color = if active {
+        rgb(0x211815)
+    } else {
+        rgb(0xb8b3ae)
+    };
+
+    button(
+        text(caption)
+            .font(if active { FONT_BOLD } else { FONT_MEDIUM })
+            .size(10.0)
+            .color(faded(text_color, alpha))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(28.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 6.0,
+        right: 6.0,
+    })
+    .on_press(Message::SettingsSetLanguage(lang))
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = if active {
+            if hovered {
+                rgb(0xe48768)
+            } else {
+                rgb(0xd97757)
+            }
+        } else if hovered {
+            if is_light() {
+                rgb(0x1b1d20)
+            } else {
+                rgb(0x2a2d31)
+            }
+        } else {
+            Color::TRANSPARENT
+        };
+
+        button::Style {
+            background: Some(Background::Color(faded(bg, alpha))),
+            border: Border {
+                color: if active {
+                    faded(rgb(0xd97757), alpha)
+                } else {
+                    Color::TRANSPARENT
+                },
+                width: 1.0,
+                radius: 7.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+fn language_selector_card<'a>(current: Language, alpha: f32) -> Element<'a, Message> {
+    let segments = container(
+        row![
+            language_segment(Language::Ru.native_name(), Language::Ru, current == Language::Ru, alpha),
+            language_segment(Language::Be.native_name(), Language::Be, current == Language::Be, alpha),
+            language_segment("English", Language::En, current == Language::En, alpha),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+    )
+    .padding(3.0)
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x1a1d20), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff14), alpha),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    container(
+        column![
+            row![
+                glyph_badge(MenuGlyphKind::Language, rgb(0x8faf9a), alpha),
+                column![
+                    text(crate::i18n::t("settings.interface_language"))
+                        .font(FONT_SEMIBOLD)
+                        .size(11.5)
+                        .color(faded(rgb(0xf5f2ee), alpha))
+                        .width(Length::Fill),
+                    text(current.native_name())
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(rgb(0x898d91), alpha))
+                        .width(Length::Fill),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            segments,
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(10.0)
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x1f2226), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff12), alpha),
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+fn back_button<'a>(alpha: f32) -> Element<'a, Message> {
+    button(
+        text("←")
+            .font(FONT)
+            .size(13.0)
+            .color(faded(rgb(0xd8d4cf), alpha))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
+    )
+    .width(28.0)
+    .height(28.0)
+    .padding(0.0)
+    .on_press(Message::SettingsBackToAccount)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(faded(
+                if hovered {
+                    rgb(0x282b30)
+                } else {
+                    rgb(0x1f2226)
+                },
+                alpha,
+            ))),
+            border: Border {
+                color: faded(
+                    if hovered {
+                        rgba(0xd9775766)
+                    } else {
+                        rgba(0xffffff14)
+                    },
+                    alpha,
+                ),
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+fn settings_card_body<'a>(
+    s: &'a Settings,
+    show_back: bool,
+    can_configure_ai: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let title_block = column![
+        text(crate::i18n::t("settings.settings"))
+            .font(FONT_BOLD)
+            .size(14.5)
+            .color(faded(rgb(0xf5f2ee), alpha))
+            .width(Length::Fill),
+        text(crate::i18n::t("settings.client_preferences_and_application_info"))
+            .font(FONT_LIGHT)
+            .size(10.0)
+            .color(faded(rgb(0x898d91), alpha)),
+    ]
+    .spacing(3.0)
+    .width(Length::Fill);
+
+    let header: Element<'a, Message> = if show_back {
+        row![back_button(alpha), title_block]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill)
+            .into()
+    } else {
+        title_block.into()
+    };
+
+    let coming_soon = Some((crate::i18n::t("settings.soon"), rgb(0x898d91)));
+
+    let mut item_list: Vec<Element<'a, Message>> = vec![
+        theme_selector_card(s.theme_mode, alpha),
+        language_selector_card(s.language, alpha),
+    ];
+
+    if can_configure_ai {
+        item_list.push(settings_menu_item(
+            MenuGlyphKind::Ai,
+            rgb(0xd97757),
+            crate::i18n::t("common.ai_assistant"),
+            crate::i18n::t("settings.api_url_key_model_and_connection_check")
+            .to_string(),
+            None,
+            Some(Message::SettingsOpenAi),
+            alpha,
+        ));
+    }
+
+    item_list.push(settings_menu_item(
+        MenuGlyphKind::Notifications,
+        rgb(0xd9a857),
+        crate::i18n::t("settings.notifications_sound"),
+        crate::i18n::t("settings.sound_alerts_and_desktop_popups")
+        .to_string(),
+        coming_soon,
+        None,
+        alpha,
+    ));
+    item_list.push(settings_menu_item(
+        MenuGlyphKind::Update,
+        rgb(0xa395c4),
+        crate::i18n::t("settings.updates"),
+        crate::i18n::t("settings.check_for_new_application_releases")
+        .to_string(),
+        coming_soon,
+        None,
+        alpha,
+    ));
+
+    let items = column(item_list).spacing(8.0).width(Length::Fill);
+
+    let about_item = settings_menu_item(
+        MenuGlyphKind::About,
+        rgb(0xd97757),
+        crate::i18n::t("settings.about"),
+        crate::i18n::t("settings.client_version_server_and_author")
+        .to_string(),
+        None,
+        Some(Message::SettingsOpenAbout),
+        alpha,
+    );
+
+    column![
+        header,
+        divider(rgba(0xffffff16), alpha),
+        items,
+        divider(rgba(0xffffff16), alpha),
+        about_item,
+    ]
+    .spacing(12.0)
+    .width(Length::Fill)
+    .into()
+}
+
+pub fn panel_view(
+    s: &Settings,
+    size: Size,
+    now: Instant,
+) -> Element<'_, Message> {
+    let progress = s.panel_anim.interpolate(0.0, 1.0, now);
+    let alpha = progress;
+    if alpha <= 0.001 {
+        return space().into();
+    }
+
+    let panel_w = (size.width - 24.0).clamp(260.0, 348.0);
+    let panel_x = (size.width - panel_w - 14.0).max(12.0);
+    let panel_y = title_bar::HEIGHT + 8.0 - (1.0 - progress) * 10.0;
+
+    popover_overlay(
+        settings_card_body(s, false, false, alpha),
+        panel_w,
+        panel_x,
+        panel_y,
+        progress,
+        alpha,
+        Message::Noop,
+        Message::SettingsClosePanel,
+    )
+}
+
+pub fn user_initials(display_name: &str, username: &str) -> String {
+    let mut chars: Vec<char> = display_name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .collect();
+
+    if chars.is_empty() {
+        chars = username.trim().chars().take(2).collect();
+    }
+
+    let out: String = chars.into_iter().flat_map(char::to_uppercase).collect();
+    if out.is_empty() {
+        "?".to_string()
+    } else {
+        out
+    }
+}
+
+fn role_label(session: &Session) -> (&'static str, Color) {
+    if session.can_administer {
+        (crate::i18n::t("common.administrator"), rgb(0xd97757))
+    } else if session.can_view_finance {
+        (crate::i18n::t("common.manager_2"), rgb(0x7fa8d1))
+    } else {
+        (crate::i18n::t("settings.user"), rgb(0x8faf9a))
+    }
+}
+
+fn account_card_body<'a>(
+    session: &'a Session,
+    avatar: Option<&'a image::Handle>,
+    logout_busy: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let initials = user_initials(&session.display_name, &session.username);
+    let (role_text, role_tint) = role_label(session);
+
+    let mut sub_row: Vec<Element<'a, Message>> = Vec::new();
+    if !session.username.is_empty() {
+        sub_row.push(
+            text(format!("@{}", session.username))
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+        );
+    }
+    sub_row.push(chip(role_text, role_tint, alpha));
+
+    let account_header = row![
+        person_avatar(42.0, avatar, &initials, alpha),
+        column![
+            text(session.display_name.as_str())
+                .font(FONT_BOLD)
+                .size(13.5)
+                .color(faded(rgb(0xf5f2ee), alpha))
+                .width(Length::Fill),
+            row(sub_row)
+                .spacing(6.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+    ]
+    .spacing(12.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let nav_items = column![
+        settings_menu_item(
+            MenuGlyphKind::Profile,
+            rgb(0xd97757),
+            crate::i18n::t("common.profile"),
+            crate::i18n::t("settings.avatar_password_and_account_info")
+            .to_string(),
+            None,
+            Some(Message::SettingsOpenProfile),
+            alpha,
+        ),
+        settings_menu_item(
+            MenuGlyphKind::Gear,
+            rgb(0x7fa8d1),
+            crate::i18n::t("settings.settings"),
+            crate::i18n::t("settings.theme_language_notifications_and_about")
+            .to_string(),
+            None,
+            Some(Message::SettingsOpenSubview),
+            alpha,
+        ),
+    ]
+    .spacing(8.0)
+    .width(Length::Fill);
+
+    let logout_item = settings_menu_item(
+        MenuGlyphKind::Logout,
+        rgb(0xe18b79),
+        if logout_busy {
+            crate::i18n::t("settings.signing_out")
+        } else {
+            crate::i18n::t("settings.sign_out")
+        },
+        crate::i18n::t("settings.end_the_current_session")
+        .to_string(),
+        None,
+        (!logout_busy).then_some(Message::LogoutRequested),
+        alpha,
+    );
+
+    column![
+        account_header,
+        divider(rgba(0xffffff16), alpha),
+        nav_items,
+        divider(rgba(0xffffff16), alpha),
+        logout_item,
+    ]
+    .spacing(12.0)
+    .width(Length::Fill)
+    .into()
+}
+
+pub fn account_panel_view<'a>(
+    s: &'a Settings,
+    session: &'a Session,
+    avatar: Option<&'a image::Handle>,
+    logout_busy: bool,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'a, Message> {
+    let progress = s.panel_anim.interpolate(0.0, 1.0, now);
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.001 {
+        return space().into();
+    }
+
+    let sub_t = s.subview_anim.interpolate(0.0, 1.0, now);
+    let target_w = 332.0 + (348.0 - 332.0) * sub_t;
+    let panel_w = (size.width - 24.0).min(target_w).max(260.0);
+    let panel_x = (size.width - panel_w - 14.0).max(12.0);
+    let panel_y = title_bar::HEIGHT + 8.0 - (1.0 - progress) * 10.0;
+
+    let body: Element<'a, Message> = if sub_t <= 0.01 {
+        account_card_body(session, avatar, logout_busy, alpha)
+    } else if sub_t >= 0.99 {
+        settings_card_body(s, true, session.can_manage_ai(), alpha)
+    } else {
+        let acc_alpha = alpha * (1.0 - sub_t);
+        let set_alpha = alpha * sub_t;
+
+        let acc_layer = container(account_card_body(session, avatar, logout_busy, acc_alpha))
+            .width(Length::Fill)
+            .padding(Padding {
+                top: sub_t * 6.0,
+                ..Padding::ZERO
+            });
+
+        let set_layer = container(settings_card_body(
+            s,
+            true,
+            session.can_manage_ai(),
+            set_alpha,
+        ))
+            .width(Length::Fill)
+            .padding(Padding {
+                top: (1.0 - sub_t) * 6.0,
+                ..Padding::ZERO
+            });
+
+        if s.in_settings_subview {
+            stack![acc_layer, set_layer].width(Length::Fill).into()
+        } else {
+            stack![set_layer, acc_layer].width(Length::Fill).into()
+        }
+    };
+
+    popover_overlay(
+        body,
+        panel_w,
+        panel_x,
+        panel_y,
+        progress,
+        alpha,
+        Message::Noop,
+        Message::SettingsClosePanel,
+    )
+}
+
+fn info_row(
+    label_text: &str,
+    value: String,
+    value_color: Color,
+    alpha: f32,
+) -> Element<'_, Message> {
+    row![
+        text(label_text)
+            .font(FONT_LIGHT)
+            .size(10.5)
+            .color(faded(rgb(0x898d91), alpha))
+            .width(Length::FillPortion(5)),
+        text(value)
+            .font(FONT_MEDIUM)
+            .size(10.5)
+            .color(faded(value_color, alpha))
+            .align_x(Horizontal::Right)
+            .width(Length::FillPortion(6)),
+    ]
+    .spacing(12.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill)
+    .into()
+}
+
+pub fn about_modal_view<'a>(
+    s: &'a Settings,
+    base_url: &str,
+    size: Size,
+    now: Instant,
+) -> Element<'a, Message> {
+    let progress = s.about_anim.interpolate(0.0, 1.0, now);
+    if progress <= 0.001 {
+        return space().into();
+    }
+
+    let (server_text, server_color) = match &s.server_version {
+        ServerVersionState::Idle | ServerVersionState::Loading => (
+            crate::i18n::t("common.loading").to_string(),
+            rgb(0x898d91),
+        ),
+        ServerVersionState::Loaded(version) => {
+            let formatted = if version.starts_with('v') || version.starts_with('V') {
+                version.clone()
+            } else {
+                format!("v{version}")
+            };
+            (formatted, rgb(0x8faf9a))
+        }
+        ServerVersionState::Failed(_) => (
+            crate::i18n::t("settings.unavailable").to_string(),
+            rgb(0xe18b79),
+        ),
+    };
+
+    let brand_card = container(
+        row![
+            container(
+                image(title_bar::current_logo().clone())
+                    .width(44)
+                    .height(44)
+                    .content_fit(ContentFit::Contain),
+            )
+            .width(56.0)
+            .height(56.0)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgba(0xd977571a), progress))),
+                border: Border {
+                    color: faded(rgba(0xd9775755), progress),
+                    width: 1.0,
+                    radius: 12.0.into(),
+                },
+                ..container::Style::default()
+            }),
+            column![
+                text(app_display_name())
+                    .font(FONT_BOLD)
+                    .size(18.5)
+                    .color(faded(rgb(0xf5f2ee), progress)),
+                text(app_description())
+                    .font(FONT_LIGHT)
+                    .size(10.0)
+                    .color(faded(rgb(0xa39f9a), progress))
+                    .width(Length::Fill),
+            ]
+            .spacing(5.0)
+            .width(Length::Fill),
+        ]
+        .spacing(14.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .padding(14.0)
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x212429), progress))),
+        border: Border {
+            color: faded(rgba(0xffffff18), progress),
+            width: 1.0,
+            radius: 12.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    let details_card = container(
+        column![
+            info_row(
+                crate::i18n::t("settings.app_version"),
+                app_version_display(),
+                rgb(0xf0ece8),
+                progress,
+            ),
+            divider(rgba(0xffffff10), progress),
+            info_row(
+                crate::i18n::t("settings.server_version"),
+                server_text,
+                server_color,
+                progress,
+            ),
+            divider(rgba(0xffffff10), progress),
+            info_row(
+                crate::i18n::t("settings.server_url"),
+                base_url.to_string(),
+                rgb(0xc8c4bf),
+                progress,
+            ),
+            divider(rgba(0xffffff10), progress),
+            info_row(
+                crate::i18n::t("settings.author"),
+                app_authors_display(),
+                rgb(0xf0ece8),
+                progress,
+            ),
+            divider(rgba(0xffffff10), progress),
+            info_row(
+                crate::i18n::t("settings.license"),
+                app_license_display(),
+                rgb(0xc8c4bf),
+                progress,
+            ),
+            divider(rgba(0xffffff10), progress),
+            info_row(
+                crate::i18n::t("settings.platform"),
+                platform_display(),
+                rgb(0xc8c4bf),
+                progress,
+            ),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(14.0)
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x202327), progress))),
+        border: Border {
+            color: faded(rgba(0xffffff14), progress),
+            width: 1.0,
+            radius: 12.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    let body = column![brand_card, details_card]
+        .spacing(12.0)
+        .width(Length::Fill)
+        .into();
+
+    let loading = matches!(s.server_version, ServerVersionState::Loading);
+
+    let footer = row![
+        container(action_button(
+            if loading {
+                "common.refreshing"
+            } else {
+                "settings.check_server"
+            },
+            ButtonKind::Default,
+            40.0,
+            loading,
+            Message::SettingsRefreshServerVersion,
+            progress,
+        ))
+        .width(168.0),
+        space().width(Length::Fill),
+        container(action_button(
+            "common.close",
+            ButtonKind::Primary,
+            40.0,
+            false,
+            Message::SettingsCloseAbout,
+            progress,
+        ))
+        .width(120.0),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill)
+    .into();
+
+    modal_dialog(
+        size,
+        480.0,
+        540.0,
+        progress,
+        1.0,
+        "settings.about",
+        Some(crate::i18n::t("settings.application_details_and_connected_server").to_string()),
+        None,
+        body,
+        None,
+        footer,
+        Message::SettingsCloseAbout,
+        Message::Noop,
+    )
+}
+
+pub fn ai_modal_view<'a>(
+    s: &'a Settings,
+    size: Size,
+    now: Instant,
+) -> Element<'a, Message> {
+    let progress = s.ai_modal_anim.interpolate(0.0, 1.0, now);
+    if progress <= 0.001 {
+        return space().into();
+    }
+
+    let badge = if s.ai_loading {
+        chip("common.loading", rgb(0xa5a19d), progress)
+    } else if s.ai_configured {
+        chip("settings.configured", rgb(0x8faf9a), progress)
+    } else {
+        chip("common.not_configured", rgb(0xe18b79), progress)
+    };
+
+    let key_placeholder = if s.ai_has_key {
+        "settings.key_saved_leave_blank_to_keep_current"
+    } else {
+        "sk-..."
+    };
+
+    let busy = s.ai_loading || s.ai_saving || s.ai_checking;
+
+    let mut form_items: Vec<Element<'a, Message>> = vec![
+        form_field(
+            "settings.api_url_openai_compatible",
+            "https://api.openai.com/v1",
+            &s.ai_base_url,
+            false,
+            |v| Message::SettingsAiFieldChanged(AiSettingsField::BaseUrl, v),
+            progress,
+        ),
+        form_field(
+            "settings.api_key",
+            key_placeholder,
+            &s.ai_api_key,
+            true,
+            |v| Message::SettingsAiFieldChanged(AiSettingsField::ApiKey, v),
+            progress,
+        ),
+    ];
+
+    if s.ai_has_key && !s.ai_masked_key.is_empty() {
+        form_items.push(
+            text(format!("{}: {}", crate::i18n::t("settings.current_key"), s.ai_masked_key))
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), progress))
+                .into(),
+        );
+    }
+
+    form_items.push(form_field(
+        "settings.model",
+        "gpt-4o-mini",
+        &s.ai_model,
+        false,
+        |v| Message::SettingsAiFieldChanged(AiSettingsField::Model, v),
+        progress,
+    ));
+
+    if !s.ai_status_text.is_empty() {
+        let (bg, border, text_color) = match s.ai_status_ok {
+            Some(true) => (rgb(0x1b241f), rgb(0x466d57), rgb(0x8faf9a)),
+            Some(false) => (rgb(0x241c1b), rgb(0x654039), rgb(0xe18b79)),
+            None => (rgb(0x212428), rgba(0xffffff16), rgb(0xc8c4bf)),
+        };
+        form_items.push(
+            container(
+                text(s.ai_status_text.as_str())
+                    .font(FONT_MEDIUM)
+                    .size(10.5)
+                    .color(faded(text_color, progress)),
+            )
+            .padding(12.0)
+            .width(Length::Fill)
+            .style(bordered_surface_style(bg, border, 10.0, progress))
+            .into(),
+        );
+    }
+
+    let body = column(form_items)
+        .spacing(12.0)
+        .width(Length::Fill)
+        .into();
+
+    let footer = row![
+        container(action_button(
+            if s.ai_checking {
+                "common.checking"
+            } else {
+                "settings.test_connection"
+            },
+            ButtonKind::Default,
+            40.0,
+            busy,
+            Message::SettingsAiCheck,
+            progress,
+        ))
+        .width(156.0),
+        space().width(Length::Fill),
+        container(action_button(
+            "common.close",
+            ButtonKind::Default,
+            40.0,
+            s.ai_saving,
+            Message::SettingsCloseAi,
+            progress,
+        ))
+        .width(106.0),
+        container(action_button(
+            if s.ai_saving {
+                "common.saving"
+            } else {
+                "common.save"
+            },
+            ButtonKind::Primary,
+            40.0,
+            busy,
+            Message::SettingsAiSave,
+            progress,
+        ))
+        .width(134.0),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill)
+    .into();
+
+    modal_dialog(
+        size,
+        540.0,
+        560.0,
+        progress,
+        1.0,
+        "settings.ai_assistant_setup",
+        Some(crate::i18n::t("settings.connect_an_openai_compatible_api_administrators").to_string()),
+        Some(badge),
+        body,
+        None,
+        footer,
+        Message::SettingsCloseAi,
+        Message::Noop,
+    )
+}

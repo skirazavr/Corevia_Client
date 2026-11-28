@@ -1,0 +1,15 @@
+[package]
+name = "corevia-i18n"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "External localization library (EN / RU / BE) for Corevia Client"
+
+[lib]
+name = "i18n"
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true

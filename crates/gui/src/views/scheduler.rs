@@ -1,0 +1,968 @@
+use crate::views::shell::Page;
+use crate::components::controls::{action_button, page_scroll, divider, ButtonKind};
+use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::Message;
+use corevia_core::scheduler::{step_time_str, validate_settings, SystemTaskSettings};
+use iced::alignment::{Horizontal, Vertical};
+use iced::mouse;
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
+use iced::widget::text::LineHeight;
+use crate::i18n::text;
+use iced::widget::{button, column, container, row, space, text_input};
+use iced::{
+    Animation, Background, Border, Color, Element, Length, Padding, Point, Rectangle, Renderer,
+    Size, Theme,
+};
+use std::time::Instant;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchedulerTimeField {
+    Backup,
+    Reminder,
+    Escalation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchedulerStatusKind {
+    None,
+    Info,
+    Success,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CardIcon {
+    Backup,
+    Reminder,
+    Escalation,
+    Outbox,
+    Shield,
+}
+
+const CARD_COUNT: usize = 5;
+
+pub struct Scheduler {
+    pub saved: Option<SystemTaskSettings>,
+    pub backup_time: String,
+    pub reminder_time: String,
+    pub escalation_time: String,
+    pub outbox_interval: String,
+
+    pub loading: bool,
+    pub saving: bool,
+    pub status_text: String,
+    pub status_kind: SchedulerStatusKind,
+
+    content_anim: Animation<bool>,
+    card_hover: [Animation<bool>; CARD_COUNT],
+}
+
+use crate::components::animation::anim_out;
+
+use crate::components::animation::anim_in_out;
+
+impl Scheduler {
+    pub fn new() -> Self {
+        let defaults = SystemTaskSettings::default();
+        Self {
+            saved: None,
+            backup_time: defaults.backup_time,
+            reminder_time: defaults.payment_reminder_time,
+            escalation_time: defaults.payment_escalation_time,
+            outbox_interval: defaults.outbox_interval_seconds.to_string(),
+
+            loading: false,
+            saving: false,
+            status_text: String::new(),
+            status_kind: SchedulerStatusKind::None,
+
+            content_anim: anim_out(true, 260),
+            card_hover: std::array::from_fn(|_| anim_in_out(false, 150)),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn busy(&self) -> bool {
+        self.loading || self.saving
+    }
+
+    pub fn begin_load(&mut self, now: Instant) {
+        self.loading = true;
+        self.status_text = crate::i18n::t("scheduler.loading_settings").to_string();
+        self.status_kind = SchedulerStatusKind::Info;
+        self.content_anim.go_mut(true, now);
+    }
+
+    pub fn apply_loaded(&mut self, settings: SystemTaskSettings, now: Instant) {
+        self.loading = false;
+        self.populate(&settings);
+        self.saved = Some(settings);
+        self.clear_status();
+        self.content_anim.go_mut(true, now);
+    }
+
+    pub fn apply_load_error(&mut self, error: String) {
+        self.loading = false;
+        self.status_text = error;
+        self.status_kind = SchedulerStatusKind::Error;
+    }
+
+    pub fn apply_saved(&mut self, settings: SystemTaskSettings) {
+        self.saving = false;
+        self.populate(&settings);
+        self.saved = Some(settings);
+        self.status_text = crate::i18n::t("scheduler.schedule_settings_saved").to_string();
+        self.status_kind = SchedulerStatusKind::Success;
+    }
+
+    pub fn apply_save_error(&mut self, error: String) {
+        self.saving = false;
+        self.status_text = error;
+        self.status_kind = SchedulerStatusKind::Error;
+    }
+
+    pub fn populate(&mut self, settings: &SystemTaskSettings) {
+        self.backup_time = settings.backup_time.clone();
+        self.reminder_time = settings.payment_reminder_time.clone();
+        self.escalation_time = settings.payment_escalation_time.clone();
+        self.outbox_interval = settings.outbox_interval_seconds.to_string();
+    }
+
+    pub fn reset_to_saved(&mut self) -> bool {
+        if self.busy() {
+            return false;
+        }
+        let Some(saved) = self.saved.clone() else {
+            return false;
+        };
+        self.populate(&saved);
+        self.clear_status();
+        true
+    }
+
+    pub fn clear_status(&mut self) {
+        self.status_text.clear();
+        self.status_kind = SchedulerStatusKind::None;
+    }
+
+    pub fn set_status(&mut self, text: impl Into<String>, kind: SchedulerStatusKind) {
+        self.status_text = text.into();
+        self.status_kind = kind;
+    }
+
+    pub fn step_time(&mut self, field: SchedulerTimeField, delta_minutes: i32) {
+        if self.busy() {
+            return;
+        }
+        let target = match field {
+            SchedulerTimeField::Backup => &mut self.backup_time,
+            SchedulerTimeField::Reminder => &mut self.reminder_time,
+            SchedulerTimeField::Escalation => &mut self.escalation_time,
+        };
+        *target = step_time_str(target, delta_minutes);
+        self.clear_status();
+    }
+
+    pub fn step_outbox(&mut self, delta: i32) {
+        if self.busy() {
+            return;
+        }
+        let current = self.outbox_interval.trim().parse::<i32>().unwrap_or(1);
+        let next = (current + delta).clamp(1, 3600);
+        self.outbox_interval = next.to_string();
+        self.clear_status();
+    }
+
+    pub fn validate(&self) -> Result<SystemTaskSettings, String> {
+        validate_settings(
+            &self.backup_time,
+            &self.reminder_time,
+            &self.escalation_time,
+            &self.outbox_interval,
+        )
+    }
+
+    pub fn has_changes(&self) -> bool {
+        let Some(saved) = self.saved.as_ref() else {
+            return true;
+        };
+
+        let Ok(current) = self.validate() else {
+            return true;
+        };
+
+        current != *saved
+    }
+
+    pub fn set_card_hover(&mut self, index: usize, hovered: bool, now: Instant) {
+        if let Some(anim) = self.card_hover.get_mut(index) {
+            anim.go_mut(hovered, now);
+        }
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        self.content_anim.is_animating(now) || self.card_hover.iter().any(|a| a.is_animating(now))
+    }
+}
+
+struct SchedulerGlyph {
+    icon: CardIcon,
+    color: Color,
+}
+
+impl canvas::Program<Message> for SchedulerGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let sx = bounds.width / 24.0;
+        let sy = bounds.height / 24.0;
+        let p = |x: f32, y: f32| Point::new(x * sx, y * sy);
+
+        let stroke = Stroke::default()
+            .with_width(1.8)
+            .with_color(self.color)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        match self.icon {
+            CardIcon::Backup => {
+                let top = Path::new(|b| {
+                    b.move_to(p(4.0, 7.0));
+                    b.line_to(p(4.0, 4.0));
+                    b.line_to(p(20.0, 4.0));
+                    b.line_to(p(20.0, 7.0));
+                });
+                frame.stroke(&top, stroke);
+                frame.stroke(
+                    &Path::rounded_rectangle(p(3.0, 7.0), Size::new(18.0 * sx, 14.0 * sy), 2.0.into()),
+                    stroke,
+                );
+                frame.stroke(&Path::line(p(12.0, 11.0), p(12.0, 17.0)), stroke);
+                let arrow = Path::new(|b| {
+                    b.move_to(p(9.0, 14.0));
+                    b.line_to(p(12.0, 11.0));
+                    b.line_to(p(15.0, 14.0));
+                });
+                frame.stroke(&arrow, stroke);
+            }
+            CardIcon::Reminder => {
+                let bell = Path::new(|b| {
+                    b.move_to(p(6.0, 10.0));
+                    b.bezier_curve_to(p(6.0, 5.5), p(8.7, 3.5), p(12.0, 3.5));
+                    b.bezier_curve_to(p(15.3, 3.5), p(18.0, 5.5), p(18.0, 10.0));
+                    b.line_to(p(18.0, 15.0));
+                    b.line_to(p(20.5, 17.5));
+                    b.line_to(p(3.5, 17.5));
+                    b.line_to(p(6.0, 15.0));
+                    b.close();
+                });
+                frame.stroke(&bell, stroke);
+                frame.stroke(&Path::line(p(10.0, 21.0), p(14.0, 21.0)), stroke);
+            }
+            CardIcon::Escalation => {
+                let tri = Path::new(|b| {
+                    b.move_to(p(12.0, 3.0));
+                    b.line_to(p(21.5, 19.5));
+                    b.line_to(p(2.5, 19.5));
+                    b.close();
+                });
+                frame.stroke(&tri, stroke);
+                frame.stroke(&Path::line(p(12.0, 9.0), p(12.0, 14.0)), stroke);
+                frame.fill(&Path::circle(p(12.0, 17.0), 1.1 * sx), self.color);
+            }
+            CardIcon::Outbox => {
+                frame.stroke(
+                    &Path::rounded_rectangle(p(3.0, 4.0), Size::new(18.0 * sx, 16.0 * sy), 2.0.into()),
+                    stroke,
+                );
+                frame.stroke(&Path::line(p(3.0, 8.0), p(21.0, 8.0)), stroke);
+                frame.stroke(&Path::line(p(8.0, 12.0), p(16.0, 12.0)), stroke);
+                frame.stroke(&Path::line(p(8.0, 16.0), p(13.0, 16.0)), stroke);
+            }
+            CardIcon::Shield => {
+                let shield = Path::new(|b| {
+                    b.move_to(p(12.0, 3.0));
+                    b.line_to(p(20.0, 6.0));
+                    b.line_to(p(20.0, 11.5));
+                    b.bezier_curve_to(p(20.0, 16.0), p(16.5, 19.5), p(12.0, 21.0));
+                    b.bezier_curve_to(p(7.5, 19.5), p(4.0, 16.0), p(4.0, 11.5));
+                    b.line_to(p(4.0, 6.0));
+                    b.close();
+                });
+                frame.stroke(&shield, stroke);
+                let check = Path::new(|b| {
+                    b.move_to(p(9.0, 12.0));
+                    b.line_to(p(11.0, 14.0));
+                    b.line_to(p(15.0, 10.0));
+                });
+                frame.stroke(&check, stroke);
+            }
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+struct ClockGlyph {
+    color: Color,
+}
+
+impl canvas::Program<Message> for ClockGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let cx = bounds.width / 2.0;
+        let cy = bounds.height / 2.0;
+        let r = (bounds.width.min(bounds.height) / 2.0) - 2.0;
+        let stroke = Stroke::default()
+            .with_width(1.6)
+            .with_color(self.color)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        frame.stroke(&Path::circle(Point::new(cx, cy), r), stroke);
+        let hands = Path::new(|b| {
+            b.move_to(Point::new(cx, cy - r * 0.52));
+            b.line_to(Point::new(cx, cy));
+            b.line_to(Point::new(cx + r * 0.36, cy + r * 0.24));
+        });
+        frame.stroke(&hands, stroke);
+
+        vec![frame.into_geometry()]
+    }
+}
+
+struct InfoGlyph {
+    color: Color,
+}
+
+impl canvas::Program<Message> for InfoGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let cx = bounds.width / 2.0;
+        let cy = bounds.height / 2.0;
+        let r = (bounds.width.min(bounds.height) / 2.0) - 1.5;
+        let stroke = Stroke::default()
+            .with_width(1.5)
+            .with_color(self.color)
+            .with_line_cap(LineCap::Round);
+
+        frame.stroke(&Path::circle(Point::new(cx, cy), r), stroke);
+        frame.stroke(
+            &Path::line(Point::new(cx, cy - 0.5), Point::new(cx, cy + r * 0.48)),
+            stroke,
+        );
+        frame.fill(&Path::circle(Point::new(cx, cy - r * 0.42), 0.9), self.color);
+
+        vec![frame.into_geometry()]
+    }
+}
+
+fn icon_badge<'a>(icon: CardIcon, accent: Color, alpha: f32) -> Element<'a, Message> {
+    container(
+        Canvas::new(SchedulerGlyph {
+            icon,
+            color: faded(accent, alpha),
+        })
+        .width(20.0)
+        .height(20.0),
+    )
+    .width(42.0)
+    .height(42.0)
+    .align_x(Horizontal::Center)
+    .align_y(Vertical::Center)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(accent, 0.14 * alpha))),
+        border: Border {
+            color: faded(accent, 0.38 * alpha),
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+fn step_button<'a>(
+    glyph: &'static str,
+    disabled: bool,
+    on_press: Message,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let fg = if disabled { rgb(0x5a5e62) } else { rgb(0xd8d4cf) };
+
+    button(
+        label(glyph, 14.0, faded(fg, alpha))
+            .font(FONT_SEMIBOLD)
+            .align_x(Horizontal::Center),
+    )
+    .width(34.0)
+    .height(34.0)
+    .padding(0.0)
+    .on_press_maybe((!disabled).then_some(on_press))
+    .style(move |_, status| {
+        let hovered = !disabled
+            && matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(if hovered {
+                faded(rgb(0x303338), alpha)
+            } else {
+                Color::TRANSPARENT
+            })),
+            border: Border {
+                radius: 7.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+fn time_control(
+    value: &str,
+    field: SchedulerTimeField,
+    disabled: bool,
+    on_input: fn(String) -> Message,
+    alpha: f32,
+) -> Element<'_, Message> {
+    let mut input = text_input("00:00", value)
+        .font(FONT)
+        .size(13)
+        .line_height(LineHeight::Absolute(16.0.into()))
+        .padding(Padding {
+            top: 8.0,
+            bottom: 8.0,
+            left: 6.0,
+            right: 6.0,
+        })
+        .width(62.0)
+        .style(crate::components::styles::inline_stepper_input_style(
+            disabled, alpha,
+        ));
+
+    if !disabled {
+        input = input.on_input(on_input).on_submit(Message::SchedulerSave);
+    }
+
+    container(
+        row![
+            container(
+                Canvas::new(ClockGlyph {
+                    color: faded(rgb(0xd97757), alpha),
+                })
+                .width(18.0)
+                .height(18.0),
+            )
+            .width(26.0)
+            .height(Length::Fill)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
+            step_button("−", disabled, Message::SchedulerStepTime(field, -15), alpha),
+            container(input)
+                .height(Length::Fill)
+                .align_y(Vertical::Center),
+            step_button("+", disabled, Message::SchedulerStepTime(field, 15), alpha),
+        ]
+        .spacing(4.0)
+        .align_y(Vertical::Center)
+        .height(Length::Fill),
+    )
+    .height(48.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 10.0,
+        right: 8.0,
+    })
+    .style(crate::components::styles::bordered_surface_style(rgb(0x1a1d21), rgba(0xffffff1a), 10.0, alpha))
+    .into()
+}
+
+fn number_control(
+    value: &str,
+    disabled: bool,
+    alpha: f32,
+) -> Element<'_, Message> {
+    let mut input = text_input("1", value)
+        .font(FONT)
+        .size(13)
+        .line_height(LineHeight::Absolute(16.0.into()))
+        .padding(Padding {
+            top: 8.0,
+            bottom: 8.0,
+            left: 8.0,
+            right: 8.0,
+        })
+        .width(64.0)
+        .style(crate::components::styles::inline_stepper_input_style(
+            disabled, alpha,
+        ));
+
+    if !disabled {
+        input = input
+            .on_input(Message::SchedulerOutboxIntervalChanged)
+            .on_submit(Message::SchedulerSave);
+    }
+
+    container(
+        row![
+            step_button("−", disabled, Message::SchedulerStepOutbox(-1), alpha),
+            container(input)
+                .height(Length::Fill)
+                .align_y(Vertical::Center),
+            text("scheduler.s")
+                .font(FONT_LIGHT)
+                .size(11.0)
+                .color(faded(rgb(0x898d91), alpha))
+                .height(Length::Fill)
+                .align_y(Vertical::Center),
+            step_button("+", disabled, Message::SchedulerStepOutbox(1), alpha),
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center)
+        .height(Length::Fill),
+    )
+    .height(48.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 8.0,
+        right: 8.0,
+    })
+    .style(crate::components::styles::bordered_surface_style(rgb(0x1a1d21), rgba(0xffffff1a), 10.0, alpha))
+    .into()
+}
+
+fn hint_box(hint: &str, alpha: f32) -> Element<'_, Message> {
+    container(
+        row![
+            container(
+                Canvas::new(InfoGlyph {
+                    color: faded(rgb(0xd9a857), alpha),
+                })
+                .width(16.0)
+                .height(16.0),
+            )
+            .width(18.0)
+            .height(18.0)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
+            text(hint)
+                .font(FONT)
+                .size(10.0)
+                .color(faded(rgb(0xb5b0aa), alpha))
+                .width(Length::Fill),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .padding(Padding {
+        top: 10.0,
+        bottom: 10.0,
+        left: 14.0,
+        right: 14.0,
+    })
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgba(0xd9a85714), alpha))),
+        border: Border {
+            color: faded(rgba(0xd9a85738), alpha),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+fn scheduler_card<'a>(
+    s: &'a Scheduler,
+    card_idx: usize,
+    padding: f32,
+    alpha: f32,
+    now: Instant,
+    content: Element<'a, Message>,
+) -> Element<'a, Message> {
+    crate::components::styles::hover_surface_card(
+        content,
+        padding,
+        s.card_hover[card_idx].interpolate(0.0, 1.0, now),
+        alpha,
+        Message::SchedulerCardHover(card_idx, true),
+        Message::SchedulerCardHover(card_idx, false),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn setting_card<'a>(
+    s: &'a Scheduler,
+    card_idx: usize,
+    icon: CardIcon,
+    accent: Color,
+    title: &'a str,
+    subtitle: &'a str,
+    field_label: &'a str,
+    field_desc: &'a str,
+    control: Element<'a, Message>,
+    hint: Option<&'a str>,
+    compact: bool,
+    card_padding: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let heading = row![
+        icon_badge(icon, accent, alpha),
+        column![
+            container(label(title, 16.0, faded(rgb(0xf5f2ee), alpha)).font(FONT_BOLD))
+                .width(Length::Fill)
+                .height(24.0),
+            text(subtitle)
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha))
+                .width(Length::Fill),
+        ]
+        .spacing(2.0)
+        .width(Length::Fill),
+    ]
+    .spacing(14.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let info_block = column![
+        text(field_label)
+            .font(FONT)
+            .size(12.0)
+            .color(faded(rgb(0xf0ece8), alpha))
+            .width(Length::Fill),
+        text(field_desc)
+            .font(FONT_LIGHT)
+            .size(10.0)
+            .color(faded(rgb(0x898d91), alpha))
+            .width(Length::Fill),
+    ]
+    .spacing(4.0)
+    .width(Length::Fill);
+
+    let setting_row: Element<'a, Message> = if compact {
+        column![info_block, control]
+            .spacing(12.0)
+            .width(Length::Fill)
+            .into()
+    } else {
+        row![info_block, control]
+            .spacing(18.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill)
+            .into()
+    };
+
+    let mut items: Vec<Element<'a, Message>> = vec![
+        heading.into(),
+        divider(rgba(0xffffff1c), alpha),
+        setting_row,
+    ];
+
+    if let Some(hint_text) = hint {
+        items.push(hint_box(hint_text, alpha));
+    }
+
+    scheduler_card(
+        s,
+        card_idx,
+        card_padding,
+        alpha,
+        now,
+        column(items).spacing(16.0).width(Length::Fill).into(),
+    )
+}
+
+pub fn view<'a>(
+    s: &'a Scheduler,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
+    let content_w = (ww - page_padding * 2.0).max(0.0);
+    let content_h = (ph - page_padding * 2.0).max(0.0);
+    let compact = content_w < 700.0;
+    let narrow = ww < 480.0;
+    let card_padding = if narrow { 18.0 } else { 24.0 };
+    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let body_alpha = alpha * s.content_anim.interpolate(0.0, 1.0, now);
+    let disabled = s.busy();
+
+    let header = container(
+        label("scheduler.schedule_settings", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD),
+    )
+    .width(Length::Fill)
+    .height(38.0);
+
+    let backup_card = setting_card(
+        s,
+        0,
+        CardIcon::Backup,
+        rgb(0xd97757),
+        "scheduler.database_backup",
+        "scheduler.configure_automated_daily_backup_schedule",
+        "scheduler.run_time",
+        "scheduler.daily_time_to_run_automated_database_backups",
+        time_control(
+            &s.backup_time,
+            SchedulerTimeField::Backup,
+            disabled,
+            Message::SchedulerBackupTimeChanged,
+            body_alpha,
+        ),
+        None,
+        compact,
+        card_padding,
+        body_alpha,
+        now,
+    );
+
+    let reminder_card = setting_card(
+        s,
+        1,
+        CardIcon::Reminder,
+        rgb(0x7fa8d1),
+        "scheduler.payment_reminders",
+        "scheduler.configure_automated_payment_reminder_schedule",
+        "scheduler.reminder_time",
+        "scheduler.daily_time_to_check_and_send_upcoming_payment_re",
+        time_control(
+            &s.reminder_time,
+            SchedulerTimeField::Reminder,
+            disabled,
+            Message::SchedulerReminderTimeChanged,
+            body_alpha,
+        ),
+        None,
+        compact,
+        card_padding,
+        body_alpha,
+        now,
+    );
+
+    let escalation_card = setting_card(
+        s,
+        2,
+        CardIcon::Escalation,
+        rgb(0xd9a857),
+        "scheduler.payment_escalation",
+        "scheduler.configure_overdue_payment_escalation_schedule",
+        "scheduler.escalation_time",
+        "scheduler.daily_time_to_escalate_overdue_payments",
+        time_control(
+            &s.escalation_time,
+            SchedulerTimeField::Escalation,
+            disabled,
+            Message::SchedulerEscalationTimeChanged,
+            body_alpha,
+        ),
+        Some("scheduler.escalation_time_must_be_later_than_payment_remin"),
+        compact,
+        card_padding,
+        body_alpha,
+        now,
+    );
+
+    let outbox_card = setting_card(
+        s,
+        3,
+        CardIcon::Outbox,
+        rgb(0x8faf9a),
+        "Outbox Publisher",
+        "scheduler.configure_event_outbox_polling_frequency",
+        "scheduler.polling_interval",
+        "scheduler.interval_between_consecutive_outbox_event_pollin",
+        number_control(&s.outbox_interval, disabled, body_alpha),
+        Some("scheduler.minimum_polling_interval_is_1_second"),
+        compact,
+        card_padding,
+        body_alpha,
+        now,
+    );
+
+    let save_caption = if s.busy() {
+        "scheduler.processing"
+    } else {
+        "scheduler.save_settings"
+    };
+
+    let reset_btn = action_button(
+        "scheduler.reset_changes",
+        ButtonKind::Default,
+        44.0,
+        disabled || s.saved.is_none() || !s.has_changes(),
+        Message::SchedulerReset,
+        body_alpha,
+    );
+
+    let save_btn = action_button(
+        save_caption,
+        ButtonKind::Primary,
+        44.0,
+        disabled,
+        Message::SchedulerSave,
+        body_alpha,
+    );
+
+    let footer_info = row![
+        icon_badge(CardIcon::Shield, rgb(0xd97757), body_alpha),
+        column![
+            text("scheduler.applying_settings")
+                .font(FONT_SEMIBOLD)
+                .size(14.0)
+                .color(faded(rgb(0xf5f2ee), body_alpha))
+                .width(Length::Fill),
+            text("scheduler.after_saving_the_new_schedule_is_applied_automat")
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), body_alpha))
+                .width(Length::Fill),
+        ]
+        .spacing(3.0)
+        .width(Length::Fill),
+    ]
+    .spacing(14.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let footer_actions: Element<'a, Message> = if compact {
+        column![save_btn, reset_btn]
+            .spacing(10.0)
+            .width(Length::Fill)
+            .into()
+    } else {
+        row![
+            space().width(Length::Fill),
+            container(reset_btn).width(190.0),
+            container(save_btn).width(210.0),
+        ]
+        .spacing(12.0)
+        .height(44.0)
+        .width(Length::Fill)
+        .into()
+    };
+
+    let mut footer_items: Vec<Element<'a, Message>> = vec![
+        footer_info.into(),
+        divider(rgba(0xffffff1c), body_alpha),
+        footer_actions,
+    ];
+
+    if !s.status_text.is_empty() {
+        let status_color = match s.status_kind {
+            SchedulerStatusKind::Success => rgb(0xa4c7a6),
+            SchedulerStatusKind::Error => rgb(0xe18b79),
+            _ => rgb(0xa8a39e),
+        };
+        footer_items.push(
+            text(s.status_text.as_str())
+                .font(FONT_MEDIUM)
+                .size(10.0)
+                .color(faded(status_color, body_alpha))
+                .width(Length::Fill)
+                .into(),
+        );
+    }
+
+    let footer_card = scheduler_card(
+        s,
+        4,
+        card_padding,
+        body_alpha,
+        now,
+        column(footer_items).spacing(16.0).width(Length::Fill).into(),
+    );
+
+    let scroll_extra = 11.0_f32.min(page_padding);
+    let scroll_body = page_scroll(Page::Scheduler, 
+        column![
+            backup_card,
+            reminder_card,
+            escalation_card,
+            outbox_card,
+            footer_card,
+        ]
+        .spacing(16.0)
+        .width(Length::Fill),
+        4.0,
+        scroll_extra,
+        8.0,
+        alpha,
+    );
+
+    let body = container(
+        column![
+            container(
+                column![
+                    header,
+                    container(
+                        label(
+                            "scheduler.automated_system_jobs_and_execution_schedules",
+                            10.0,
+                            faded(rgb(0x898d91), alpha),
+                        )
+                        .font(FONT_LIGHT),
+                    )
+                    .width(Length::Fill)
+                    .height(25.0),
+                    space().height(16.0),
+                ]
+                .width(Length::Fill),
+            )
+            .width(content_w),
+            container(scroll_body)
+                .width(Length::Fill)
+                .height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(content_h),
+    )
+    .padding(Padding {
+        top: page_padding,
+        bottom: page_padding,
+        left: page_padding,
+        right: (page_padding - scroll_extra).max(0.0),
+    })
+    .width(ww)
+    .height(ph);
+
+    at(wx, wy, ww, ph, body)
+}

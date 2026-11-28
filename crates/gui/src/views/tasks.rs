@@ -1,0 +1,1811 @@
+use crate::views::shell::Page;
+use crate::components::controls::{
+    action_button, anchored_popup, page_scroll, chevron_icon, chip, divider,
+    dropdown_menu, dropdown_option, dropdown_trigger, field_caption, form_field, highlighted_text,
+    interactive_card, modal_dialog, person_avatar, search_box, ButtonKind,
+};
+use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::Message;
+use corevia_core::avatar::AVATAR_PIXEL_SIZE;
+use corevia_core::tasks::{
+    current_year_month, format_due, priority_text,
+    status_text, task_matches, CommentEntry, CreateTaskInput, OrderOption, PersonOption,
+    TaskBoard, TaskDetail, TaskEntry, TaskSearchField, PRIORITIES,
+};
+use iced::alignment::{Horizontal, Vertical};
+use crate::i18n::text;
+use iced::widget::{button, column, container, image, row, space};
+use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
+use std::collections::HashMap;
+use std::time::Instant;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskPickerId {
+    ViewPriority,
+    CreateOrder,
+    CreateAssignee,
+    CreatePriority,
+    CreateDue,
+    ReassignUser,
+}
+
+pub struct Tasks {
+    pub board: TaskBoard,
+    pub loading: bool,
+    pub error_message: String,
+    pub search_text: String,
+    pub search_field: TaskSearchField,
+    pub field_dropdown_open: bool,
+
+    pub people: Vec<PersonOption>,
+    pub avatars: HashMap<String, image::Handle>,
+    pub orders: Vec<OrderOption>,
+
+    pub view_open: bool,
+    view_anim: Animation<bool>,
+    pub detail: TaskDetail,
+    pub comments: Vec<CommentEntry>,
+    pub comments_loading: bool,
+    pub view_busy: bool,
+    pub view_error: String,
+    pub comment_text: String,
+
+    pub create_open: bool,
+    create_anim: Animation<bool>,
+    pub create_busy: bool,
+    pub create_error: String,
+    pub create_title: String,
+    pub create_description: String,
+    pub create_order_id: String,
+    pub create_order_title: String,
+    pub create_assignee_id: String,
+    pub create_assignee_title: String,
+    pub create_priority_id: String,
+    pub create_due: String,
+
+    pub cal_year: i32,
+    pub cal_month: u32,
+    pub cal_day: u32,
+    pub cal_hour: u32,
+    pub cal_minute: u32,
+
+    pub reassign_open: bool,
+    reassign_anim: Animation<bool>,
+    pub reassign_busy: bool,
+    pub reassign_error: String,
+    pub reassign_user_id: String,
+    pub reassign_user_title: String,
+
+    pub open_picker: Option<TaskPickerId>,
+    pub kanban_mode: bool,
+    data_version: u64,
+    filter_cache: std::cell::RefCell<TasksFilterCache>,
+}
+
+struct TasksFilterCache {
+    version: u64,
+    search: String,
+    query_lower: String,
+    field: TaskSearchField,
+    active_indices: Vec<usize>,
+    upcoming_indices: Vec<usize>,
+    overdue_indices: Vec<usize>,
+}
+
+impl Default for TasksFilterCache {
+    fn default() -> Self {
+        Self {
+            version: u64::MAX,
+            search: String::new(),
+            query_lower: String::new(),
+            field: TaskSearchField::All,
+            active_indices: Vec::new(),
+            upcoming_indices: Vec::new(),
+            overdue_indices: Vec::new(),
+        }
+    }
+}
+
+use crate::components::animation::modal_anim;
+
+impl Tasks {
+    pub fn new() -> Self {
+        let (year, month) = current_year_month();
+
+        Self {
+            board: TaskBoard::default(),
+            loading: false,
+            error_message: String::new(),
+            search_text: String::new(),
+            search_field: TaskSearchField::All,
+            field_dropdown_open: false,
+
+            people: Vec::new(),
+            avatars: HashMap::new(),
+            orders: Vec::new(),
+
+            view_open: false,
+            view_anim: modal_anim(),
+            detail: TaskDetail::default(),
+            comments: Vec::new(),
+            comments_loading: false,
+            view_busy: false,
+            view_error: String::new(),
+            comment_text: String::new(),
+
+            create_open: false,
+            create_anim: modal_anim(),
+            create_busy: false,
+            create_error: String::new(),
+            create_title: String::new(),
+            create_description: String::new(),
+            create_order_id: String::new(),
+            create_order_title: String::new(),
+            create_assignee_id: String::new(),
+            create_assignee_title: String::new(),
+            create_priority_id: "NORMAL".to_string(),
+            create_due: String::new(),
+
+            cal_year: year,
+            cal_month: month,
+            cal_day: 0,
+            cal_hour: 12,
+            cal_minute: 0,
+
+            reassign_open: false,
+            reassign_anim: modal_anim(),
+            reassign_busy: false,
+            reassign_error: String::new(),
+            reassign_user_id: String::new(),
+            reassign_user_title: String::new(),
+
+            open_picker: None,
+            kanban_mode: true,
+            data_version: 0,
+            filter_cache: std::cell::RefCell::new(TasksFilterCache::default()),
+        }
+    }
+
+    pub fn apply_board(&mut self, board: TaskBoard) {
+        self.board = board;
+        self.data_version = self.data_version.wrapping_add(1);
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn open_view(&mut self, detail: TaskDetail, now: Instant) {
+        self.detail = detail;
+        self.view_error.clear();
+        self.comment_text.clear();
+        self.comments.clear();
+        self.comments_loading = true;
+        self.view_busy = false;
+        self.open_picker = None;
+        self.view_open = true;
+        self.view_anim.go_mut(true, now);
+    }
+
+    pub fn close_view(&mut self, now: Instant) {
+        self.view_open = false;
+        self.reassign_open = false;
+        self.open_picker = None;
+        self.view_anim.go_mut(false, now);
+        self.reassign_anim.go_mut(false, now);
+    }
+
+    pub fn open_create(&mut self, now: Instant) {
+        let (year, month) = current_year_month();
+        self.create_title.clear();
+        self.create_description.clear();
+        self.create_order_id.clear();
+        self.create_order_title.clear();
+        self.create_assignee_id.clear();
+        self.create_assignee_title.clear();
+        self.create_priority_id = "NORMAL".to_string();
+        self.create_due.clear();
+        self.cal_year = year;
+        self.cal_month = month;
+        self.cal_day = 0;
+        self.cal_hour = 12;
+        self.cal_minute = 0;
+        self.create_error.clear();
+        self.create_busy = false;
+        self.open_picker = None;
+        self.create_open = true;
+        self.create_anim.go_mut(true, now);
+    }
+
+    pub fn close_create(&mut self, now: Instant) {
+        self.create_open = false;
+        self.open_picker = None;
+        self.create_anim.go_mut(false, now);
+    }
+
+    pub fn open_reassign(&mut self, now: Instant) {
+        self.reassign_user_id.clear();
+        self.reassign_user_title.clear();
+        self.reassign_error.clear();
+        self.reassign_busy = false;
+        self.open_picker = None;
+        self.reassign_open = true;
+        self.reassign_anim.go_mut(true, now);
+    }
+
+    pub fn close_reassign(&mut self, now: Instant) {
+        self.reassign_open = false;
+        if self.open_picker == Some(TaskPickerId::ReassignUser) {
+            self.open_picker = None;
+        }
+        self.reassign_anim.go_mut(false, now);
+    }
+
+    pub fn toggle_picker(&mut self, picker: TaskPickerId) {
+        self.open_picker = if self.open_picker == Some(picker) {
+            None
+        } else {
+            Some(picker)
+        };
+    }
+
+    pub fn set_avatar(&mut self, id: String, rgba: Vec<u8>) {
+        self.avatars.insert(
+            id,
+            image::Handle::from_rgba(AVATAR_PIXEL_SIZE, AVATAR_PIXEL_SIZE, rgba),
+        );
+    }
+
+    pub fn modal_visible(&self, now: Instant) -> bool {
+        crate::components::animation::any_modal_visible(
+            &[
+                (self.view_open, &self.view_anim),
+                (self.create_open, &self.create_anim),
+                (self.reassign_open, &self.reassign_anim),
+            ],
+            now,
+        )
+    }
+
+    pub fn handle_escape(&mut self, now: Instant) -> bool {
+        if self.reassign_open {
+            self.close_reassign(now);
+            return true;
+        }
+        if self.create_open {
+            self.close_create(now);
+            return true;
+        }
+        if self.view_open {
+            self.close_view(now);
+            return true;
+        }
+        if self.field_dropdown_open {
+            self.field_dropdown_open = false;
+            return true;
+        }
+        false
+    }
+
+    pub fn animating(&self, now: Instant) -> bool {
+        crate::components::animation::any_animating(
+            &[&self.view_anim, &self.create_anim, &self.reassign_anim],
+            now,
+        )
+    }
+
+    pub fn cal_confirm(&mut self) {
+        if self.cal_day > 0 {
+            self.create_due = format!(
+                "{:04}-{:02}-{:02}T{:02}:{:02}",
+                self.cal_year, self.cal_month, self.cal_day, self.cal_hour, self.cal_minute
+            );
+            self.open_picker = None;
+        }
+    }
+
+    pub fn due_display(&self) -> String {
+        if self.cal_day == 0 {
+            crate::i18n::t("common.not_specified").to_string()
+        } else {
+            format!(
+                "{:02}.{:02}.{:04} {:02}:{:02}",
+                self.cal_day, self.cal_month, self.cal_year, self.cal_hour, self.cal_minute
+            )
+        }
+    }
+
+    pub fn create_input(&self) -> CreateTaskInput {
+        CreateTaskInput {
+            title: self.create_title.clone(),
+            description: self.create_description.clone(),
+            order_id: self.create_order_id.clone(),
+            assignee_id: self.create_assignee_id.clone(),
+            priority: self.create_priority_id.clone(),
+            due_date: self.create_due.clone(),
+        }
+    }
+}
+
+crate::components::calendar::impl_calendar_nav!(Tasks);
+
+fn status_color(status: &str) -> Color {
+    match status {
+        "IN_PROGRESS" => rgb(0x7fa8d1),
+        "CANCELLED" => rgb(0x7d8286),
+        "COMPLETED" | "DONE" => rgb(0x8faf9a),
+        _ => rgb(0xa8a39e),
+    }
+}
+
+fn priority_color(priority: &str) -> Color {
+    match priority {
+        "URGENT" => rgb(0xe18b79),
+        "HIGH" => rgb(0xd8b16d),
+        "LOW" => rgb(0x8faf9a),
+        _ => rgb(0xa8a39e),
+    }
+}
+
+fn task_card<'a>(
+    task: &'a TaskEntry,
+    query_lower: &str,
+    search_field: TaskSearchField,
+    overdue: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let hl_title = matches!(search_field, TaskSearchField::All | TaskSearchField::Title);
+    let hl_order = matches!(search_field, TaskSearchField::All | TaskSearchField::Order);
+    let hl_client = matches!(search_field, TaskSearchField::All | TaskSearchField::Client);
+    let hl_desc = matches!(
+        search_field,
+        TaskSearchField::All | TaskSearchField::Description
+    );
+    let hl_assignee = matches!(
+        search_field,
+        TaskSearchField::All | TaskSearchField::Assignee
+    );
+
+    let title = if task.title.is_empty() {
+        "common.untitled"
+    } else {
+        task.title.as_str()
+    };
+    let order = if task.order_number.is_empty() {
+        "tasks.no_deal_specified"
+    } else {
+        task.order_number.as_str()
+    };
+    let client = if task.client_name.is_empty() {
+        "common.no_client_specified"
+    } else {
+        task.client_name.as_str()
+    };
+    let assignee = if task.assignee.is_empty() {
+        "common.unassigned"
+    } else {
+        task.assignee.as_str()
+    };
+    let due = format_due(&task.due_date);
+
+    let body = column![
+        row![
+            container(highlighted_text(
+                title,
+                query_lower,
+                hl_title && !task.title.is_empty(),
+                12.0,
+                rgb(0xf5f2ee),
+                alpha,
+            ))
+            .width(Length::Fill)
+            .height(22.0)
+            .align_y(Vertical::Center),
+            chip(status_text(&task.status), status_color(&task.status), alpha),
+        ]
+        .spacing(8.0)
+        .height(22.0)
+        .width(Length::Fill),
+        container(highlighted_text(
+            order,
+            query_lower,
+            hl_order && !task.order_number.is_empty(),
+            10.0,
+            rgb(0xa0a3a5),
+            alpha,
+        ))
+        .width(Length::Fill)
+        .height(16.0)
+        .align_y(Vertical::Center),
+        container(highlighted_text(
+            client,
+            query_lower,
+            hl_client && !task.client_name.is_empty(),
+            10.0,
+            rgb(0xa0a3a5),
+            alpha,
+        ))
+        .width(Length::Fill)
+        .height(16.0)
+        .align_y(Vertical::Center),
+        container(highlighted_text(
+            task.description.as_str(),
+            query_lower,
+            hl_desc,
+            10.0,
+            rgb(0x7d8286),
+            alpha,
+        ))
+        .width(Length::Fill)
+        .height(16.0)
+        .align_y(Vertical::Center),
+        row![
+            chip(
+                priority_text(&task.priority),
+                priority_color(&task.priority),
+                alpha
+            ),
+            if overdue {
+                chip("common.overdue_2", rgb(0xe18b79), alpha)
+            } else {
+                space().width(0.0).into()
+            },
+        ]
+        .spacing(6.0)
+        .height(22.0)
+        .width(Length::Fill),
+        row![
+            container(highlighted_text(
+                assignee,
+                query_lower,
+                hl_assignee && !task.assignee.is_empty(),
+                10.0,
+                rgb(0xb5b0aa),
+                alpha,
+            ))
+            .width(Length::Fill)
+            .height(18.0)
+            .align_y(Vertical::Center),
+            text(due)
+                .font(FONT_MEDIUM)
+                .size(10.0)
+                .color(faded(
+                    if overdue { rgb(0xe18b79) } else { rgb(0x898d91) },
+                    alpha
+                ))
+                .height(18.0)
+                .align_y(Vertical::Center),
+        ]
+        .spacing(8.0)
+        .height(18.0)
+        .width(Length::Fill),
+        row![
+            if task.status != "IN_PROGRESS" {
+                button(
+                    text("tasks.start")
+                        .font(FONT_MEDIUM)
+                        .size(9.5)
+                        .color(faded(rgb(0xd97757), alpha)),
+                )
+                .padding(Padding {
+                    top: 3.0,
+                    bottom: 3.0,
+                    left: 8.0,
+                    right: 8.0,
+                })
+                .on_press(Message::TaskQuickStatus(
+                    task.id.clone(),
+                    "IN_PROGRESS".to_string(),
+                ))
+                .style(crate::components::controls::row_item_button_style(true, alpha))
+            } else {
+                button(
+                    text("tasks.pending")
+                        .font(FONT_MEDIUM)
+                        .size(9.5)
+                        .color(faded(rgb(0x7fa8d1), alpha)),
+                )
+                .padding(Padding {
+                    top: 3.0,
+                    bottom: 3.0,
+                    left: 8.0,
+                    right: 8.0,
+                })
+                .on_press(Message::TaskQuickStatus(
+                    task.id.clone(),
+                    "TODO".to_string(),
+                ))
+                .style(crate::components::controls::row_item_button_style(true, alpha))
+            },
+            space().width(Length::Fill),
+            button(
+                text("tasks.done")
+                    .font(FONT_MEDIUM)
+                    .size(9.5)
+                    .color(faded(rgb(0x8faf9a), alpha)),
+            )
+            .padding(Padding {
+                top: 3.0,
+                bottom: 3.0,
+                left: 8.0,
+                right: 8.0,
+            })
+            .on_press(Message::TaskQuickStatus(
+                task.id.clone(),
+                "COMPLETED".to_string(),
+            ))
+            .style(crate::components::controls::row_item_button_style(true, alpha)),
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    ]
+    .spacing(6.0)
+    .width(Length::Fill);
+
+    interactive_card(
+        body,
+        14.0,
+        None,
+        overdue,
+        Message::TaskClicked(task.id.clone()),
+        alpha,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn task_column<'a>(
+    title: &'a str,
+    empty_text: &'a str,
+    tasks: &[&'a TaskEntry],
+    query_lower: &str,
+    search_field: TaskSearchField,
+    overdue: bool,
+    accent: Color,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let mut items: Vec<Element<'a, Message>> = vec![
+        row![
+            container(label(title, 13.0, faded(rgb(0xf0ece8), alpha)).font(FONT_SEMIBOLD))
+                .width(Length::Fill)
+                .height(26.0),
+            chip(tasks.len().to_string(), accent, alpha),
+        ]
+        .spacing(10.0)
+        .height(26.0)
+        .width(Length::Fill)
+        .into(),
+        divider(rgba(0xffffff1c), alpha),
+    ];
+
+    if tasks.is_empty() {
+        items.push(
+            container(
+                label(empty_text, 10.0, faded(rgb(0x7d8286), alpha))
+                    .font(FONT_LIGHT)
+                    .align_x(Horizontal::Center),
+            )
+            .width(Length::Fill)
+            .height(64.0)
+            .into(),
+        );
+    } else {
+        for task in tasks {
+            items.push(task_card(task, query_lower, search_field, overdue, alpha));
+        }
+    }
+
+    container(column(items).spacing(10.0).width(Length::Fill))
+        .padding(16.0)
+        .width(Length::Fill)
+        .style(crate::components::styles::surface_card_style(alpha))
+        .into()
+}
+
+pub fn view<'a>(
+    t: &'a Tasks,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
+    let content_w = (ww - page_padding * 2.0).max(0.0);
+    let content_h = (ph - page_padding * 2.0).max(0.0);
+    let stacked = content_w < 900.0;
+    let compact_toolbar = content_w < 900.0;
+    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let (query, active_idx, upcoming_idx, overdue_idx) = {
+        let mut cache = t.filter_cache.borrow_mut();
+        if cache.version != t.data_version
+            || cache.search != t.search_text
+            || cache.field != t.search_field
+        {
+            let q = t.search_text.trim().to_lowercase();
+            cache.active_indices = t
+                .board
+                .active
+                .iter()
+                .enumerate()
+                .filter(|(_, task)| task_matches(task, &q, t.search_field))
+                .map(|(i, _)| i)
+                .collect();
+            cache.upcoming_indices = t
+                .board
+                .upcoming
+                .iter()
+                .enumerate()
+                .filter(|(_, task)| task_matches(task, &q, t.search_field))
+                .map(|(i, _)| i)
+                .collect();
+            cache.overdue_indices = t
+                .board
+                .overdue
+                .iter()
+                .enumerate()
+                .filter(|(_, task)| task_matches(task, &q, t.search_field))
+                .map(|(i, _)| i)
+                .collect();
+            cache.query_lower = q;
+            cache.search = t.search_text.clone();
+            cache.field = t.search_field;
+            cache.version = t.data_version;
+        }
+        (
+            cache.query_lower.clone(),
+            cache.active_indices.clone(),
+            cache.upcoming_indices.clone(),
+            cache.overdue_indices.clone(),
+        )
+    };
+
+    let active: Vec<&TaskEntry> = active_idx.into_iter().map(|i| &t.board.active[i]).collect();
+    let upcoming: Vec<&TaskEntry> = upcoming_idx
+        .into_iter()
+        .map(|i| &t.board.upcoming[i])
+        .collect();
+    let overdue: Vec<&TaskEntry> = overdue_idx
+        .into_iter()
+        .map(|i| &t.board.overdue[i])
+        .collect();
+
+    let field_trigger = dropdown_menu(
+        dropdown_trigger(
+            t.search_field.label(),
+            t.field_dropdown_open,
+            Message::TasksToggleFieldDropdown,
+            alpha,
+        ),
+        t.field_dropdown_open,
+        || {
+            TaskSearchField::ALL
+                .into_iter()
+                .map(|f| {
+                    dropdown_option(
+                        f.short_label(),
+                        t.search_field == f,
+                        Message::TasksFieldSelected(f),
+                        alpha,
+                    )
+                })
+                .collect()
+        },
+        260.0,
+        alpha,
+        Message::TasksToggleFieldDropdown,
+    );
+
+    let toolbar: Element<'a, Message> = if compact_toolbar {
+        column![
+            row![
+                container(search_box(
+                    "tasks.search_tasks",
+                    &t.search_text,
+                    Message::TasksSearchChanged,
+                    alpha,
+                ))
+                .width(Length::Fill),
+                container(field_trigger).width(184.0),
+            ]
+            .spacing(8.0)
+            .height(48.0)
+            .width(Length::Fill),
+            row![
+                container(action_button(
+                    "common.refresh",
+                    ButtonKind::Default,
+                    44.0,
+                    t.loading,
+                    Message::TasksRefresh,
+                    alpha,
+                ))
+                .width(Length::FillPortion(1)),
+                container(action_button(
+                    "tasks.create_task",
+                    ButtonKind::Primary,
+                    44.0,
+                    false,
+                    Message::TasksOpenCreate,
+                    alpha,
+                ))
+                .width(Length::FillPortion(2)),
+            ]
+            .spacing(8.0)
+            .height(44.0)
+            .width(Length::Fill),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        row![
+            container(search_box(
+                "tasks.search_tasks",
+                &t.search_text,
+                Message::TasksSearchChanged,
+                alpha,
+            ))
+            .width(Length::Fill),
+            container(field_trigger).width(196.0),
+            container(action_button(
+                if t.kanban_mode {
+                    "tasks.view_kanban"
+                } else {
+                    "tasks.view_list"
+                },
+                ButtonKind::Default,
+                48.0,
+                false,
+                Message::TasksToggleKanban,
+                alpha,
+            ))
+            .width(126.0),
+            container(action_button(
+                "common.refresh",
+                ButtonKind::Default,
+                48.0,
+                t.loading,
+                Message::TasksRefresh,
+                alpha,
+            ))
+            .width(110.0),
+            container(action_button(
+                "tasks.create_task",
+                ButtonKind::Primary,
+                48.0,
+                false,
+                Message::TasksOpenCreate,
+                alpha,
+            ))
+            .width(176.0),
+        ]
+        .spacing(10.0)
+        .height(48.0)
+        .width(Length::Fill)
+        .into()
+    };
+
+    let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
+
+    if !t.error_message.is_empty() {
+        scroll_items.push(
+            crate::components::list_view::error_line(t.error_message.as_str(), alpha),
+        );
+    }
+
+    if t.loading {
+        scroll_items.push(
+            container(label("common.loading_tasks", 10.0, faded(rgb(0xa5a19d), alpha)).font(FONT_LIGHT))
+                .width(Length::Fill)
+                .height(24.0)
+                .into(),
+        );
+    }
+
+    let (col_active, col_upcoming, col_overdue) = if t.kanban_mode {
+        let mut todo_tasks: Vec<&TaskEntry> = Vec::new();
+        let mut progress_tasks: Vec<&TaskEntry> = Vec::new();
+        for task in active.iter().chain(upcoming.iter()) {
+            if task.status == "IN_PROGRESS" {
+                progress_tasks.push(task);
+            } else {
+                todo_tasks.push(task);
+            }
+        }
+        (
+            task_column(
+                "tasks.to_do",
+                "tasks.no_pending_tasks",
+                &todo_tasks,
+                &query,
+                t.search_field,
+                false,
+                rgb(0x7fa8d1),
+                alpha,
+            ),
+            task_column(
+                "common.in_progress",
+                "tasks.no_tasks_in_progress",
+                &progress_tasks,
+                &query,
+                t.search_field,
+                false,
+                rgb(0xd97757),
+                alpha,
+            ),
+            task_column(
+                "common.overdue_2",
+                "tasks.no_overdue_tasks",
+                &overdue,
+                &query,
+                t.search_field,
+                true,
+                rgb(0xe18b79),
+                alpha,
+            ),
+        )
+    } else {
+        (
+            task_column(
+                "common.active",
+                "tasks.no_active_tasks",
+                &active,
+                &query,
+                t.search_field,
+                false,
+                rgb(0xd97757),
+                alpha,
+            ),
+            task_column(
+                "tasks.later",
+                "tasks.no_scheduled_tasks",
+                &upcoming,
+                &query,
+                t.search_field,
+                false,
+                rgb(0x7fa8d1),
+                alpha,
+            ),
+            task_column(
+                "common.overdue_2",
+                "tasks.no_overdue_tasks",
+                &overdue,
+                &query,
+                t.search_field,
+                true,
+                rgb(0xe18b79),
+                alpha,
+            ),
+        )
+    };
+
+    if stacked {
+        scroll_items.push(col_active);
+        scroll_items.push(col_upcoming);
+        scroll_items.push(col_overdue);
+    } else {
+        scroll_items.push(
+            row![
+                container(col_active).width(Length::FillPortion(1)),
+                container(col_upcoming).width(Length::FillPortion(1)),
+                container(col_overdue).width(Length::FillPortion(1)),
+            ]
+            .spacing(16.0)
+            .width(Length::Fill)
+            .into(),
+        );
+    }
+
+    let scroll_extra = 11.0_f32.min(page_padding);
+    let board_scroll = page_scroll(Page::Tasks, 
+        column(scroll_items).spacing(14.0).width(Length::Fill),
+        4.0,
+        scroll_extra,
+        8.0,
+        alpha,
+    );
+
+    let body = container(
+        column![
+            container(
+                column![
+                    container(label("common.tasks", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                        .width(Length::Fill)
+                        .height(38.0),
+                    container(
+                        label(
+                            "tasks.active_scheduled_and_overdue_tasks",
+                            10.0,
+                            faded(rgb(0x898d91), alpha),
+                        )
+                        .font(FONT_LIGHT),
+                    )
+                    .width(Length::Fill)
+                    .height(25.0),
+                    space().height(17.0),
+                    toolbar,
+                    space().height(16.0),
+                ]
+                .width(Length::Fill),
+            )
+            .width(content_w),
+            container(board_scroll)
+                .width(Length::Fill)
+                .height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(content_h),
+    )
+    .padding(Padding {
+        top: page_padding,
+        bottom: page_padding,
+        left: page_padding,
+        right: (page_padding - scroll_extra).max(0.0),
+    })
+    .width(ww)
+    .height(ph);
+
+    at(wx, wy, ww, ph, body)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn picker_field<'a>(
+    caption: &str,
+    display: &'a str,
+    placeholder: &'a str,
+    picker: TaskPickerId,
+    is_open: bool,
+    avatar: Option<(Option<&'a image::Handle>, &'a str)>,
+    options: impl FnOnce() -> Vec<Element<'a, Message>>,
+    max_height: f32,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let text_str = if display.is_empty() {
+        placeholder
+    } else {
+        display
+    };
+    let text_color = if display.is_empty() {
+        rgb(0x5a5e62)
+    } else {
+        rgb(0xf3f0ec)
+    };
+
+    let mut content_row: Vec<Element<'a, Message>> = Vec::new();
+    push_avatar_slot(&mut content_row, avatar, alpha);
+    content_row.push(
+        label(text_str, 12.0, faded(text_color, alpha))
+            .font(FONT)
+            .into(),
+    );
+    content_row.push(
+        container(chevron_icon(
+            is_open,
+            faded(if is_open { rgb(0xd97757) } else { rgb(0xa5a19d) }, alpha),
+        ))
+        .height(Length::Fill)
+        .align_y(Vertical::Center)
+        .into(),
+    );
+
+    let btn = button(
+        row(content_row)
+            .spacing(10.0)
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(54.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: if avatar.is_some() { 12.0 } else { 16.0 },
+        right: 18.0,
+    })
+    .on_press(Message::TaskTogglePicker(picker))
+    .style(crate::components::styles::field_dropdown_style(
+        is_open, alpha,
+    ));
+
+    let anchored = dropdown_menu(
+        btn,
+        is_open,
+        options,
+        max_height,
+        alpha,
+        Message::TaskTogglePicker(picker),
+    );
+
+    column![
+        field_caption(caption, alpha),
+        space().height(8.0),
+        anchored,
+    ]
+    .width(Length::Fill)
+    .into()
+}
+
+fn push_avatar_slot<'a>(
+    parts: &mut Vec<Element<'a, Message>>,
+    avatar: Option<(Option<&'a image::Handle>, &'a str)>,
+    alpha: f32,
+) {
+    if let Some((photo, initials)) = avatar {
+        parts.push(
+            container(person_avatar(30.0, photo, initials, alpha))
+                .height(Length::Fill)
+                .align_y(Vertical::Center)
+                .into(),
+        );
+    }
+}
+
+fn picker_option_row<'a>(
+    title: &'a str,
+    subtitle: &'a str,
+    selected: bool,
+    avatar: Option<(Option<&'a image::Handle>, &'a str)>,
+    on_press: Message,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let mut parts: Vec<Element<'a, Message>> = Vec::new();
+    push_avatar_slot(&mut parts, avatar, alpha);
+
+    let title_label = crate::components::controls::dropdown_option_label(title, selected, alpha);
+    let text_col: Element<'a, Message> = if subtitle.is_empty() {
+        container(title_label)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    } else {
+        container(
+            column![
+                title_label,
+                label(subtitle, 9.0, faded(rgb(0x7d8286), alpha))
+                    .font(if selected { FONT_SEMIBOLD } else { FONT }),
+            ]
+            .spacing(2.0)
+            .width(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_y(Vertical::Center)
+        .into()
+    };
+
+    parts.push(text_col);
+    crate::components::controls::push_dropdown_check(&mut parts, selected, alpha);
+
+    button(row(parts).spacing(10.0).width(Length::Fill).height(Length::Fill))
+        .width(Length::Fill)
+        .height(44.0)
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: if avatar.is_some() { 8.0 } else { 12.0 },
+            right: 12.0,
+        })
+        .on_press(on_press)
+        .style(crate::components::controls::dropdown_option_style(
+            selected, alpha,
+        ))
+        .into()
+}
+
+fn meta_row<'a>(k: &'a str, v: &'a str, value_color: Color, alpha: f32) -> Element<'a, Message> {
+    row![
+        container(label(k, 10.0, faded(rgb(0x7d8286), alpha)).font(FONT_LIGHT))
+            .width(90.0)
+            .height(20.0),
+        container(label(v, 11.0, faded(value_color, alpha)).font(FONT_LIGHT))
+            .width(Length::Fill)
+            .height(20.0),
+    ]
+    .spacing(12.0)
+    .height(20.0)
+    .width(Length::Fill)
+    .into()
+}
+
+fn calendar_popup<'a>(t: &'a Tasks, alpha: f32) -> Element<'a, Message> {
+    let calendar_body = crate::components::calendar::calendar_grid_body(
+        t.cal_year,
+        t.cal_month,
+        t.cal_day,
+        Message::TaskCalYear,
+        Message::TaskCalMonth,
+        Message::TaskCalDay,
+        alpha,
+    );
+
+    let step_btn = |glyph: &'static str, msg: Message| -> Element<'a, Message> {
+        button(
+            label(glyph, 14.0, faded(rgb(0xc8c4bf), alpha))
+                .font(FONT_SEMIBOLD)
+                .align_x(Horizontal::Center),
+        )
+        .width(28.0)
+        .height(28.0)
+        .padding(0.0)
+        .on_press(msg)
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(Background::Color(if hovered {
+                    faded(rgb(0x2c2f33), alpha)
+                } else {
+                    Color::TRANSPARENT
+                })),
+                border: Border {
+                    radius: 4.0.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            }
+        })
+        .into()
+    };
+
+    let time_box = |value: u32, dec: Message, inc: Message| -> Element<'a, Message> {
+        container(
+            row![
+                step_btn("−", dec),
+                container(
+                    label(format!("{value:02}"), 13.0, faded(rgb(0xf3f0ec), alpha))
+                        .font(FONT_SEMIBOLD)
+                        .align_x(Horizontal::Center),
+                )
+                .width(Length::Fill)
+                .height(28.0),
+                step_btn("+", inc),
+            ]
+            .spacing(4.0)
+            .width(Length::Fill),
+        )
+        .padding(8.0)
+        .width(Length::FillPortion(1))
+        .height(44.0)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgb(0x1a1d20), alpha))),
+            border: Border {
+                color: faded(rgba(0xffffff14), alpha),
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+    };
+
+    let time_row = row![
+        container(label("tasks.time", 10.0, faded(rgb(0xa8a39e), alpha)).font(FONT))
+            .width(60.0)
+            .height(44.0),
+        time_box(t.cal_hour, Message::TaskCalHour(-1), Message::TaskCalHour(1)),
+        container(
+            label(":", 16.0, faded(rgb(0xa8a39e), alpha))
+                .font(FONT_BOLD)
+                .align_x(Horizontal::Center),
+        )
+        .width(12.0)
+        .height(44.0),
+        time_box(
+            t.cal_minute,
+            Message::TaskCalMinute(-15),
+            Message::TaskCalMinute(15),
+        ),
+    ]
+    .spacing(8.0)
+    .height(44.0)
+    .width(Length::Fill);
+
+    let confirm_btn = action_button(
+        "tasks.select",
+        ButtonKind::Primary,
+        40.0,
+        t.cal_day == 0,
+        Message::TaskCalConfirm,
+        alpha,
+    );
+
+    container(
+        column![calendar_body, time_row, confirm_btn]
+            .spacing(10.0)
+            .width(Length::Fill),
+    )
+    .padding(14.0)
+    .width(Length::Fill)
+    .into()
+}
+
+fn view_modal<'a>(t: &'a Tasks, size: Size, now: Instant, shell_alpha: f32) -> Element<'a, Message> {
+    let progress = t.view_anim.interpolate(0.0, 1.0, now);
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.001 {
+        return space().into();
+    }
+
+    let d = &t.detail;
+    let prio_open = t.open_picker == Some(TaskPickerId::ViewPriority);
+
+    let prio_col = picker_field(
+        "tasks.priority",
+        priority_text(&d.priority_key),
+        "tasks.normal",
+        TaskPickerId::ViewPriority,
+        prio_open,
+        None,
+        || {
+            PRIORITIES
+                .into_iter()
+                .map(|(id, title)| {
+                    picker_option_row(
+                        title,
+                        "",
+                        d.priority_key == id,
+                        None,
+                        Message::TaskPrioritySelected(id.to_string()),
+                        alpha,
+                    )
+                })
+                .collect()
+        },
+        200.0,
+        alpha,
+    );
+
+    let desc_text = if d.description.is_empty() {
+        "common.no_description"
+    } else {
+        d.description.as_str()
+    };
+    let desc_color = if d.description.is_empty() {
+        rgb(0x5a5e62)
+    } else {
+        rgb(0xc8c4bf)
+    };
+
+    let mut comment_items: Vec<Element<'a, Message>> = vec![container(
+        label(spaced("tasks.comments", 0.5, 10.0), 10.0, faded(rgb(0xa8a39e), alpha)).font(FONT_SEMIBOLD),
+    )
+    .width(Length::Fill)
+    .height(16.0)
+    .into()];
+
+    if t.comments_loading {
+        comment_items.push(
+            container(label("tasks.loading_comments", 10.0, faded(rgb(0x7d8286), alpha)).font(FONT_LIGHT))
+                .width(Length::Fill)
+                .height(24.0)
+                .into(),
+        );
+    } else if t.comments.is_empty() {
+        comment_items.push(
+            container(label("tasks.no_comments_yet", 10.0, faded(rgb(0x7d8286), alpha)).font(FONT_LIGHT))
+                .width(Length::Fill)
+                .height(24.0)
+                .into(),
+        );
+    } else {
+        for c in &t.comments {
+            comment_items.push(
+                container(
+                    column![
+                        row![
+                            container(label(c.author.as_str(), 10.0, faded(rgb(0xd8d4cf), alpha)).font(FONT))
+                                .width(Length::Fill)
+                                .height(18.0),
+                            text(c.date_text.as_str())
+                                .font(FONT_LIGHT)
+                                .size(9.0)
+                                .color(faded(rgb(0x7d8286), alpha))
+                                .height(18.0)
+                                .align_y(Vertical::Center),
+                        ]
+                        .spacing(8.0)
+                        .height(18.0)
+                        .width(Length::Fill),
+                        text(c.text.as_str())
+                            .font(FONT)
+                            .size(10.0)
+                            .color(faded(rgb(0xb5b0aa), alpha))
+                            .width(Length::Fill),
+                    ]
+                    .spacing(6.0)
+                    .width(Length::Fill),
+                )
+                .padding(12.0)
+                .width(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(rgb(0x212428), alpha))),
+                    border: Border {
+                        color: faded(rgba(0xffffff14), alpha),
+                        width: 1.0,
+                        radius: 8.0.into(),
+                    },
+                    ..container::Style::default()
+                })
+                .into(),
+            );
+        }
+    }
+
+    comment_items.push(
+        column![
+            form_field(
+                "tasks.new_comment",
+                "tasks.write_a_comment",
+                &t.comment_text,
+                false,
+                Message::TaskCommentInput,
+                alpha,
+            ),
+            container(action_button(
+                "common.add",
+                ButtonKind::Default,
+                34.0,
+                t.comment_text.trim().is_empty() || t.view_busy,
+                Message::TaskAddComment,
+                alpha,
+            ))
+            .width(160.0),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill)
+        .into(),
+    );
+
+    let scroll_body: Element<'a, Message> = column![
+        column![
+            meta_row("common.deal", &d.order_number, rgb(0xe8e4df), alpha),
+            meta_row("common.client_2", &d.client_name, rgb(0xe8e4df), alpha),
+            meta_row("common.company", &d.company_name, rgb(0xe8e4df), alpha),
+            meta_row("tasks.deal_amount", &d.amount_text, rgb(0xe8e4df), alpha),
+            meta_row("tasks.assignee_2", &d.assignee, rgb(0xe8e4df), alpha),
+            meta_row("tasks.created_by", &d.creator, rgb(0xe8e4df), alpha),
+            meta_row(
+                "tasks.due_by",
+                &d.due_text,
+                if d.overdue { rgb(0xe18b79) } else { rgb(0xe8e4df) },
+                alpha
+            ),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill),
+        prio_col,
+        column![
+            container(
+                label(spaced("common.description", 0.5, 10.0), 10.0, faded(rgb(0xa8a39e), alpha))
+                    .font(FONT_SEMIBOLD)
+            )
+            .width(Length::Fill)
+            .height(16.0),
+            text(desc_text)
+                .font(FONT)
+                .size(11.0)
+                .color(faded(desc_color, alpha))
+                .width(Length::Fill),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill),
+        column(comment_items).spacing(10.0).width(Length::Fill),
+    ]
+    .spacing(12.0)
+    .width(Length::Fill)
+    .into();
+
+    let mut footer_items: Vec<Element<'a, Message>> = Vec::new();
+    if d.can_reassign {
+        footer_items.push(
+            container(action_button(
+                "tasks.reassign",
+                ButtonKind::Default,
+                44.0,
+                t.view_busy,
+                Message::TaskOpenReassign,
+                alpha,
+            ))
+            .width(140.0)
+            .into(),
+        );
+    }
+    footer_items.push(space().width(Length::Fill).into());
+    if d.can_delete {
+        footer_items.push(
+            container(action_button(
+                "common.delete",
+                ButtonKind::Danger,
+                44.0,
+                t.view_busy,
+                Message::TaskDelete,
+                alpha,
+            ))
+            .width(100.0)
+            .into(),
+        );
+    }
+    if d.can_complete {
+        footer_items.push(
+            container(action_button(
+                "common.complete",
+                ButtonKind::Primary,
+                44.0,
+                t.view_busy,
+                Message::TaskComplete,
+                alpha,
+            ))
+            .width(120.0)
+            .into(),
+        );
+    }
+
+    let footer = row(footer_items)
+        .spacing(10.0)
+        .height(44.0)
+        .width(Length::Fill)
+        .into();
+
+    modal_dialog(
+        size,
+        840.0,
+        860.0,
+        progress,
+        shell_alpha,
+        d.title.as_str(),
+        None,
+        Some(chip(&d.status_text, status_color(&d.status_key), alpha)),
+        scroll_body,
+        Some(t.view_error.as_str()),
+        footer,
+        Message::TaskCloseView,
+        Message::Noop,
+    )
+}
+
+fn create_modal<'a>(t: &'a Tasks, size: Size, now: Instant, shell_alpha: f32) -> Element<'a, Message> {
+    let progress = t.create_anim.interpolate(0.0, 1.0, now);
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.001 {
+        return space().into();
+    }
+
+    let order_open = t.open_picker == Some(TaskPickerId::CreateOrder);
+    let assignee_open = t.open_picker == Some(TaskPickerId::CreateAssignee);
+    let prio_open = t.open_picker == Some(TaskPickerId::CreatePriority);
+    let due_open = t.open_picker == Some(TaskPickerId::CreateDue);
+
+    let selected_person = t
+        .people
+        .iter()
+        .find(|p| p.id == t.create_assignee_id);
+
+    let assignee_avatar = selected_person.map(|p| (t.avatars.get(&p.id), p.initials.as_str()));
+
+    let mut form_items: Vec<Element<'a, Message>> = vec![
+        form_field(
+            "common.name_2",
+            "tasks.short_task_title",
+            &t.create_title,
+            false,
+            Message::TaskCreateTitle,
+            alpha,
+        ),
+        form_field(
+            "common.description",
+            "tasks.task_details",
+            &t.create_description,
+            false,
+            Message::TaskCreateDescription,
+            alpha,
+        ),
+        picker_field(
+            "tasks.deal",
+            &t.create_order_title,
+            "tasks.not_linked",
+            TaskPickerId::CreateOrder,
+            order_open,
+            None,
+            || {
+                let mut opts: Vec<Element<'a, Message>> = vec![picker_option_row(
+                    "tasks.not_linked",
+                    "",
+                    t.create_order_id.is_empty(),
+                    None,
+                    Message::TaskCreateSelectOrder(String::new(), String::new()),
+                    alpha,
+                )];
+                for order in &t.orders {
+                    opts.push(picker_option_row(
+                        &order.title,
+                        "",
+                        t.create_order_id == order.id,
+                        None,
+                        Message::TaskCreateSelectOrder(order.id.clone(), order.title.clone()),
+                        alpha,
+                    ));
+                }
+                opts
+            },
+            220.0,
+            alpha,
+        ),
+        picker_field(
+            "tasks.assignee",
+            &t.create_assignee_title,
+            "common.unassigned",
+            TaskPickerId::CreateAssignee,
+            assignee_open,
+            assignee_avatar,
+            || {
+                let mut opts: Vec<Element<'a, Message>> = vec![picker_option_row(
+                    "common.unassigned",
+                    "",
+                    t.create_assignee_id.is_empty(),
+                    Some((None, "?")),
+                    Message::TaskCreateSelectAssignee(String::new(), String::new()),
+                    alpha,
+                )];
+                for person in &t.people {
+                    opts.push(picker_option_row(
+                        &person.title,
+                        &person.subtitle,
+                        t.create_assignee_id == person.id,
+                        Some((t.avatars.get(&person.id), person.initials.as_str())),
+                        Message::TaskCreateSelectAssignee(person.id.clone(), person.title.clone()),
+                        alpha,
+                    ));
+                }
+                opts
+            },
+            240.0,
+            alpha,
+        ),
+        picker_field(
+            "tasks.priority",
+            priority_text(&t.create_priority_id),
+            "tasks.normal",
+            TaskPickerId::CreatePriority,
+            prio_open,
+            None,
+            || {
+                PRIORITIES
+                    .into_iter()
+                    .map(|(id, title)| {
+                        picker_option_row(
+                            title,
+                            "",
+                            t.create_priority_id == id,
+                            None,
+                            Message::TaskCreateSelectPriority(id.to_string()),
+                            alpha,
+                        )
+                    })
+                    .collect()
+            },
+            200.0,
+            alpha,
+        ),
+    ];
+
+    let due_text = t.due_display();
+    let due_trigger = button(
+        row![
+            label(
+                due_text,
+                12.0,
+                faded(
+                    if t.cal_day == 0 {
+                        rgb(0x5a5e62)
+                    } else {
+                        rgb(0xf3f0ec)
+                    },
+                    alpha,
+                ),
+            )
+            .font(FONT_LIGHT),
+            container(chevron_icon(
+                due_open,
+                faded(if due_open { rgb(0xd97757) } else { rgb(0xa5a19d) }, alpha),
+            ))
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .height(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(54.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 16.0,
+        right: 18.0,
+    })
+    .on_press(Message::TaskTogglePicker(TaskPickerId::CreateDue))
+    .style(crate::components::styles::field_dropdown_style(
+        due_open, alpha,
+    ));
+
+    let due_anchored = anchored_popup(
+        due_trigger,
+        due_open,
+        || calendar_popup(t, alpha),
+        320.0,
+        440.0,
+        alpha,
+        Message::TaskTogglePicker(TaskPickerId::CreateDue),
+    );
+
+    form_items.push(
+        column![
+            container(
+                label(
+                    spaced("tasks.due_date", 0.5, 10.0),
+                    10.0,
+                    faded(rgb(0xa8a39e), alpha),
+                )
+                .font(FONT_SEMIBOLD)
+            )
+            .width(Length::Fill)
+            .height(16.0),
+            space().height(8.0),
+            due_anchored,
+        ]
+        .width(Length::Fill)
+        .into(),
+    );
+
+    let scroll_form: Element<'a, Message> =
+        column(form_items).spacing(12.0).width(Length::Fill).into();
+
+    let footer = row![
+        container(action_button(
+            "common.cancel",
+            ButtonKind::Default,
+            44.0,
+            t.create_busy,
+            Message::TasksCloseCreate,
+            alpha,
+        ))
+        .width(Length::FillPortion(1)),
+        container(action_button(
+            "common.create",
+            ButtonKind::Primary,
+            44.0,
+            t.create_title.trim().is_empty() || t.create_busy,
+            Message::TaskCreateSubmit,
+            alpha,
+        ))
+        .width(Length::FillPortion(1)),
+    ]
+    .spacing(10.0)
+    .height(44.0)
+    .width(Length::Fill)
+    .into();
+
+    modal_dialog(
+        size,
+        660.0,
+        760.0,
+        progress,
+        shell_alpha,
+        "tasks.create_task",
+        None,
+        None,
+        scroll_form,
+        Some(t.create_error.as_str()),
+        footer,
+        Message::TasksCloseCreate,
+        Message::Noop,
+    )
+}
+
+fn reassign_modal(
+    t: &Tasks,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'_, Message> {
+    let progress = t.reassign_anim.interpolate(0.0, 1.0, now);
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.001 {
+        return space().into();
+    }
+
+    let open = t.open_picker == Some(TaskPickerId::ReassignUser);
+    let selected_person = t.people.iter().find(|p| p.id == t.reassign_user_id);
+    let sel_avatar = selected_person.map(|p| (t.avatars.get(&p.id), p.initials.as_str()));
+
+    let body = picker_field(
+        "tasks.new_assignee",
+        &t.reassign_user_title,
+        "common.select_employee",
+        TaskPickerId::ReassignUser,
+        open,
+        sel_avatar,
+        || {
+            t.people
+                .iter()
+                .filter(|p| p.id != t.detail.assignee_id)
+                .map(|person| {
+                    picker_option_row(
+                        &person.title,
+                        &person.subtitle,
+                        t.reassign_user_id == person.id,
+                        Some((t.avatars.get(&person.id), person.initials.as_str())),
+                        Message::TaskReassignSelect(person.id.clone(), person.title.clone()),
+                        alpha,
+                    )
+                })
+                .collect()
+        },
+        220.0,
+        alpha,
+    );
+
+    let footer = row![
+        container(action_button(
+            "common.cancel",
+            ButtonKind::Default,
+            44.0,
+            t.reassign_busy,
+            Message::TaskCloseReassign,
+            alpha,
+        ))
+        .width(Length::FillPortion(1)),
+        container(action_button(
+            "tasks.reassign",
+            ButtonKind::Primary,
+            44.0,
+            t.reassign_user_id.is_empty() || t.reassign_busy,
+            Message::TaskReassignSubmit,
+            alpha,
+        ))
+        .width(Length::FillPortion(1)),
+    ]
+    .spacing(10.0)
+    .height(44.0)
+    .width(Length::Fill)
+    .into();
+
+    modal_dialog(
+        size,
+        520.0,
+        420.0,
+        progress,
+        shell_alpha,
+        "tasks.reassign_task",
+        None,
+        None,
+        body,
+        Some(t.reassign_error.as_str()),
+        footer,
+        Message::TaskCloseReassign,
+        Message::Noop,
+    )
+}
+
+pub fn modal_view<'a>(
+    t: &'a Tasks,
+    size: Size,
+    now: Instant,
+    shell_alpha: f32,
+) -> Element<'a, Message> {
+    let mut layers: Vec<Element<'a, Message>> = Vec::new();
+
+    if t.view_open || t.view_anim.interpolate(0.0, 1.0, now) > 0.001 {
+        layers.push(view_modal(t, size, now, shell_alpha));
+    }
+
+    if t.create_open || t.create_anim.interpolate(0.0, 1.0, now) > 0.001 {
+        layers.push(create_modal(t, size, now, shell_alpha));
+    }
+
+    if t.reassign_open || t.reassign_anim.interpolate(0.0, 1.0, now) > 0.001 {
+        layers.push(reassign_modal(t, size, now, shell_alpha));
+    }
+
+    crate::components::crud_modal::modal_layers(layers)
+}

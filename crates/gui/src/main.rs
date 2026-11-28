@@ -1,0 +1,7511 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod components;
+mod desktop_notify;
+mod i18n;
+mod logging;
+mod native_window;
+mod single_instance;
+mod theme;
+mod views;
+
+use components::{backdrop, title_bar};
+use corevia_api::{ApiClient, SessionEvent};
+use corevia_core::avatar::{PreparedAvatar, AVATAR_PIXEL_SIZE};
+use corevia_core::clients::{
+    ClientAgreementEntry, ClientEntry, ClientOrderEntry, ClientSearchField, ClientSort,
+};
+use corevia_core::companies::{CompanyEntry, CompanySearchField, CompanySort};
+use corevia_core::documents::{DocumentEntry, DocumentFilter, DocumentSearchField};
+use corevia_core::notifications::NotificationEntry;
+use corevia_core::orders::{
+    OrderEntry, OrderItemDraft, OrderManagerOption, OrderSearchField, OrderSort, OrderStatusFilter,
+};
+use corevia_core::payments::{
+    format_price, validate_due_date, DebtorEntry, DebtorStatusFilter, PaymentEntry, PaymentOutcome,
+    PaymentSearchField,
+};
+use corevia_core::products::{ProductEntry, ProductSearchField, ProductSort};
+use corevia_core::reports::{AnnualReportData, GenerateOutcome};
+use corevia_core::scheduler::SystemTaskSettings;
+use corevia_core::session::{Session, User};
+use corevia_core::setup::{SetupApiError, SetupStatus};
+use corevia_core::tasks::{
+    CommentEntry, OrderOption, PersonOption, TaskBoard, TaskDetail, TaskSearchField,
+};
+use corevia_core::users::{find_user_display_name, parse_categories, UserSearchField};
+use iced::animation::Easing;
+use iced::futures::channel::mpsc;
+use iced::futures::{SinkExt, Stream};
+use iced::widget::{container, operation, responsive, scrollable, stack};
+use iced::{
+    event, keyboard, stream, window, Animation, Element, Length, Padding, Size, Subscription, Task,
+};
+use std::any::TypeId;
+use std::hash::{Hash, Hasher};
+use std::time::{Duration, Instant};
+use theme::{rgb, ThemeMode, FONT};
+use views::clients::{AgreementFieldId, ClientFieldId, Clients};
+use views::companies::{Companies, CompanyFieldId};
+use views::documents;
+use views::login::{self, Login, LoginFailure};
+use views::orders::{OrderConfirmKind, OrderEntityPreview, OrderItemField, Orders};
+use views::payments::PaymentDateTarget;
+use views::profile::{self, ProfileButton, ProfileCardId};
+use views::reports::ReportStatusKind;
+use views::scheduler::{SchedulerStatusKind, SchedulerTimeField};
+use views::settings::{self, ServerVersionState, Settings};
+use views::setup::{self, Setup, SetupAdminField, SetupScheduleField};
+use views::shell::{self, NoticeKind, Page, Shell};
+use views::splash::{self, Splash};
+use views::tasks::TaskPickerId;
+use views::users::UsersModalMode;
+
+const FONT_LIGHT_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Light.ttf");
+const FONT_REGULAR_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Regular.ttf");
+const FONT_MEDIUM_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Medium.ttf");
+const FONT_SEMIBOLD_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-SemiBold.ttf");
+const FONT_BOLD_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Bold.ttf");
+const FONT_DISPLAY_LIGHT_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_36pt-Light.ttf");
+const FONT_DISPLAY_BOLD_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_36pt-Bold.ttf");
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    SplashOpened(window::Id),
+    RevealSplash,
+    DragSplash,
+    MainOpened(window::Id),
+    MainHwndReady(Option<isize>),
+    MainFocused(bool),
+    RevealMain,
+    CloseRequested(window::Id),
+    WindowClosed(window::Id),
+    Tick(Instant),
+    DragWindow,
+    Minimize,
+    ToggleMaximize,
+    Close,
+    Resized(window::Id),
+    Maximized(bool),
+    UsernameChanged(String),
+    PasswordChanged(String),
+    LoginPasswordFocus(bool),
+    TogglePassword,
+    ToggleRememberMe,
+    EyeHover(bool),
+    Submit,
+    LoginLockTick,
+    LoggedIn(Result<Session, LoginFailure>),
+    Tab(bool),
+    Escape,
+    Navigate(Page),
+    NavHover(Page, bool),
+    PageScrolled(Page, scrollable::Viewport),
+    PageScrollTop,
+    DashboardRefresh,
+    LogoutRequested,
+    LoggedOut(Result<(), String>),
+    SessionEvent(SessionEvent),
+
+    NotificationsLoaded(Result<Vec<NotificationEntry>, String>),
+    WsRealtime(corevia_core::notifications::WsRealtimeEvent),
+    PresenceToggle,
+    PresenceLoaded(Result<Vec<corevia_core::notifications::OnlineUserPresence>, String>),
+    NotificationsTogglePanel,
+    NotificationsClosePanel,
+    SettingsTogglePanel,
+    SettingsClosePanel,
+    SettingsSetTheme(ThemeMode),
+    SettingsSetLanguage(i18n::Language),
+    SystemThemeChanged(bool),
+    SettingsOpenProfile,
+    SettingsOpenSubview,
+    SettingsBackToAccount,
+    SettingsOpenAbout,
+    SettingsCloseAbout,
+    SettingsRefreshServerVersion,
+    SettingsServerVersionLoaded(Result<String, String>),
+    NotificationOpen {
+        id: String,
+        link: String,
+    },
+    NotificationDismiss(String),
+    NotificationsReadAll,
+    NotificationsClearAll,
+    NotificationToastDismiss(u64),
+    NotificationToastHover(u64, bool),
+    NotificationToastOpen {
+        toast_id: u64,
+        notification_id: String,
+        link: String,
+    },
+
+    ProfileCardHover(ProfileCardId, bool),
+    ProfileButtonHover(ProfileButton, bool),
+    ProfileButtonPress(ProfileButton, bool),
+    ProfileAvatarLoaded(Result<Option<Vec<u8>>, String>),
+    ProfilePickAvatar,
+    ProfileAvatarPicked(Option<Result<PreparedAvatar, String>>),
+    ProfileUploadAvatar,
+    ProfileAvatarUploaded(Result<(), String>),
+    ProfileOpenDeleteModal,
+    ProfileCloseDeleteModal,
+    ProfileConfirmDeleteAvatar,
+    ProfileAvatarDeleted(Result<(), String>),
+    ProfileCurrentPasswordChanged(String),
+    ProfileNewPasswordChanged(String),
+    ProfileConfirmPasswordChanged(String),
+    ProfileChangePassword,
+    ProfilePasswordChanged(Result<(), String>),
+
+    UsersRefresh,
+    UsersLoaded(Result<Vec<User>, String>),
+    UsersSearchChanged(String),
+    UsersToggleFieldDropdown,
+    UsersFieldSelected(UserSearchField),
+    UsersOpenCreate,
+    UsersOpenEdit(String),
+    UsersOpenDelete(String),
+    UsersCloseModal,
+    UsersUsernameInput(String),
+    UsersPasswordInput(String),
+    UsersToggleRoleDropdown,
+    UsersRoleSelected(String),
+    UsersFirstNameInput(String),
+    UsersLastNameInput(String),
+    UsersCategoriesInput(String),
+    UsersSubmitModal,
+    UsersConfirmDelete,
+    UsersMutated(&'static str, Result<Vec<User>, String>),
+
+    TasksRefresh,
+    TasksLoaded(Result<TaskBoard, String>),
+    TasksSearchChanged(String),
+    TasksToggleFieldDropdown,
+    TasksFieldSelected(TaskSearchField),
+    TaskClicked(String),
+    TaskDetailLoaded(Result<TaskDetail, String>),
+    TaskCommentsLoaded(String, Result<Vec<CommentEntry>, String>),
+    TaskPeopleLoaded(Result<Vec<PersonOption>, String>),
+    TaskPersonAvatarLoaded(String, Option<Vec<u8>>),
+    TaskOrdersLoaded(Result<Vec<OrderOption>, String>),
+    TaskTogglePicker(TaskPickerId),
+    TaskCloseView,
+    TaskPrioritySelected(String),
+    TaskPriorityUpdated(Result<TaskDetail, String>),
+    TaskCommentInput(String),
+    TaskAddComment,
+    TaskCommentAdded(String, Result<Vec<CommentEntry>, String>),
+    TaskComplete,
+    TaskDelete,
+    TaskActionDone(Result<(), String>),
+    TasksOpenCreate,
+    TasksCloseCreate,
+    TaskCreateTitle(String),
+    TaskCreateDescription(String),
+    TaskCreateSelectOrder(String, String),
+    TaskCreateSelectAssignee(String, String),
+    TaskCreateSelectPriority(String),
+    TaskCalYear(i32),
+    TaskCalMonth(i32),
+    TaskCalDay(u32),
+    TaskCalHour(i32),
+    TaskCalMinute(i32),
+    TaskCalConfirm,
+    TaskCreateSubmit,
+    TaskCreated(Result<(), String>),
+    TaskOpenReassign,
+    TaskCloseReassign,
+    TaskReassignSelect(String, String),
+    TaskReassignSubmit,
+    TaskReassigned(Result<TaskDetail, String>),
+
+    ReportsToggleYearPicker,
+    ReportsYearSelected(i32),
+    ReportsLoaded(i32, Result<AnnualReportData, String>),
+    ReportsGenerate,
+    ReportsCancelConfirm,
+    ReportsConfirmRegenerate,
+    ReportsGenerated(i32, GenerateOutcome),
+    ReportsToggleLine(usize, usize),
+    ReportsToggleStatus(usize),
+    ReportsChartHover(Option<(usize, usize, usize)>),
+
+    SchedulerLoaded(Result<SystemTaskSettings, String>),
+    SchedulerBackupTimeChanged(String),
+    SchedulerReminderTimeChanged(String),
+    SchedulerEscalationTimeChanged(String),
+    SchedulerStepTime(SchedulerTimeField, i32),
+    SchedulerOutboxIntervalChanged(String),
+    SchedulerStepOutbox(i32),
+    SchedulerCardHover(usize, bool),
+    SchedulerReset,
+    SchedulerSave,
+    SchedulerSaved(Result<SystemTaskSettings, String>),
+
+    DocumentsRefresh,
+    DocumentsLoaded(Result<Vec<DocumentEntry>, String>),
+    DocumentsFilterSelected(DocumentFilter),
+    DocumentsSearchChanged(String),
+    DocumentsToggleFieldDropdown,
+    DocumentsFieldSelected(DocumentSearchField),
+    DocumentDownload {
+        key: String,
+        url: String,
+        file_name: String,
+    },
+    DocumentDownloaded(String, Result<Option<String>, String>),
+
+    PaymentsRefresh,
+    PaymentsLoaded(Option<String>, Result<Vec<DebtorEntry>, String>),
+    PaymentsSearchChanged(String),
+    PaymentsToggleFieldDropdown,
+    PaymentsFieldSelected(PaymentSearchField),
+    PaymentsFilterSelected(DebtorStatusFilter),
+    PaymentOpenInvoice(String),
+    PaymentCloseInvoice,
+    PaymentAdvanceLoaded(String, Result<f64, String>),
+    PaymentHistoryLoaded(String, Result<Vec<PaymentEntry>, String>),
+    PaymentDueDateInput(String),
+    PaymentSaveDueDate,
+    PaymentClearDueDate,
+    PaymentDueDateSaved(String, bool, Result<(), String>),
+    PaymentOpenCreate,
+    PaymentCloseCreate,
+    PaymentCreateAmountChanged(String),
+    PaymentCreatePaidAtChanged(String),
+    PaymentCreateToggleMethod,
+    PaymentCreateMethodSelected(String),
+    PaymentCreateReferenceChanged(String),
+    PaymentCreateNoteChanged(String),
+    PaymentCreateSubmit,
+    PaymentCreated(String, Result<PaymentOutcome, String>),
+    PaymentOpenRedeem,
+    PaymentCloseRedeem,
+    PaymentConfirmRedeem,
+    PaymentRedeemed(String, Result<PaymentOutcome, String>),
+    PaymentOpenVoid(String),
+    PaymentCloseVoid,
+    PaymentVoidReasonChanged(String),
+    PaymentConfirmVoid,
+    PaymentVoided(String, Result<(), String>),
+    PaymentToggleCalendar(PaymentDateTarget),
+    PaymentCalYear(i32),
+    PaymentCalMonth(i32),
+    PaymentCalDay(u32),
+
+    ProductsRefresh,
+    ProductsLoaded(Result<Vec<ProductEntry>, String>),
+    ProductsSearchChanged(String),
+    ProductsToggleFieldDropdown,
+    ProductsFieldSelected(ProductSearchField),
+    ProductsToggleSortDropdown,
+    ProductsSortSelected(ProductSort),
+    ProductsPageSelected(usize),
+    ProductOpenCreate,
+    ProductCloseCreate,
+    ProductCreateNameChanged(String),
+    ProductCreateSkuChanged(String),
+    ProductCreatePriceChanged(String),
+    ProductCreateCurrencyChanged(String),
+    ProductCreateCategoryChanged(String),
+    ProductCreateDescriptionChanged(String),
+    ProductCreateSubmit,
+    ProductCreated(Result<ProductEntry, String>),
+    ProductOpenDetail(String),
+    ProductCloseDetail,
+    ProductStartEdit,
+    ProductCancelEdit,
+    ProductEditNameChanged(String),
+    ProductEditSkuChanged(String),
+    ProductEditPriceChanged(String),
+    ProductEditCurrencyChanged(String),
+    ProductEditCategoryChanged(String),
+    ProductEditDescriptionChanged(String),
+    ProductSaveEdit,
+    ProductSaved(Result<ProductEntry, String>),
+    ProductOpenDelete,
+    ProductCloseDelete,
+    ProductConfirmDelete,
+    ProductDeleted(String, Result<(), String>),
+
+    CompaniesRefresh,
+    CompaniesLoaded(Result<Vec<CompanyEntry>, String>),
+    CompaniesSearchChanged(String),
+    CompaniesToggleFieldDropdown,
+    CompaniesFieldSelected(CompanySearchField),
+    CompaniesToggleSortDropdown,
+    CompaniesSortSelected(CompanySort),
+    CompaniesPageSelected(usize),
+    CompanyOpenCreate,
+    CompanyCloseCreate,
+    CompanyCreateFieldChanged(CompanyFieldId, String),
+    CompanyCreateSubmit,
+    CompanyCreated(Result<CompanyEntry, String>),
+    CompanyOpenDetail(String),
+    CompanyCloseDetail,
+    CompanyStartEdit,
+    CompanyCancelEdit,
+    CompanyEditFieldChanged(CompanyFieldId, String),
+    CompanySaveEdit,
+    CompanySaved(Result<CompanyEntry, String>),
+    CompanyOpenDelete,
+    CompanyCloseDelete,
+    CompanyConfirmDelete,
+    CompanyDeleted(String, Result<(), String>),
+
+    ClientsRefresh,
+    ClientsLoaded(Result<Vec<ClientEntry>, String>),
+    ClientsSearchChanged(String),
+    ClientsToggleFieldDropdown,
+    ClientsFieldSelected(ClientSearchField),
+    ClientsToggleSortDropdown,
+    ClientsSortSelected(ClientSort),
+    ClientsPageSelected(usize),
+    ClientOpenCreate,
+    ClientCloseCreate,
+    ClientCreateFieldChanged(ClientFieldId, String),
+    ClientCreateSubmit,
+    ClientCreated(Result<ClientEntry, String>),
+    ClientOpenDetail(String),
+    ClientCloseDetail,
+    ClientAdvanceLoaded(String, Result<f64, String>),
+    ClientAgreementsLoaded(String, Result<Vec<ClientAgreementEntry>, String>),
+    ClientOrdersLoaded(String, Result<Vec<ClientOrderEntry>, String>),
+    ClientStartEdit,
+    ClientCancelEdit,
+    ClientEditFieldChanged(ClientFieldId, String),
+    ClientSaveEdit,
+    ClientSaved(Result<ClientEntry, String>),
+    ClientOpenDelete,
+    ClientCloseDelete,
+    ClientConfirmDelete,
+    ClientDeleted(String, Result<(), String>),
+    ClientOpenAgreement,
+    ClientCloseAgreement,
+    ClientAgreementCompaniesLoaded(Result<Vec<CompanyEntry>, String>),
+    ClientAgreementToggleCompanyDropdown,
+    ClientAgreementCompanySelected(String),
+    ClientAgreementFieldChanged(AgreementFieldId, String),
+    ClientAgreementToggleCalendar,
+    ClientAgreementCalYear(i32),
+    ClientAgreementCalMonth(i32),
+    ClientAgreementCalDay(u32),
+    ClientAgreementSubmit,
+    ClientAgreementCreated(String, Result<ClientAgreementEntry, String>),
+
+    OrdersRefresh,
+    OrdersLoaded(Result<Vec<OrderEntry>, String>),
+    OrdersProductsLoaded(Result<Vec<ProductEntry>, String>),
+    OrdersSearchChanged(String),
+    OrdersToggleFieldDropdown,
+    OrdersFieldSelected(OrderSearchField),
+    OrdersToggleStatusDropdown,
+    OrdersStatusSelected(OrderStatusFilter),
+    OrdersToggleSortDropdown,
+    OrdersSortSelected(OrderSort),
+    OrdersPageSelected(usize),
+    OrderOpenDetail(String),
+    OrderCloseDetail,
+    OrderDownloadDocument(bool),
+    OrderDocumentDownloaded(bool, Result<Option<String>, String>),
+    OrderOpenEdit,
+    OrderCloseEdit,
+    OrderEditToggleProductDropdown(usize),
+    OrderEditItemProductSelected(usize, String),
+    OrderEditItemFieldChanged(usize, OrderItemField, String),
+    OrderEditAddItem,
+    OrderEditRemoveItem(usize),
+    OrderEditSubmit,
+    OrderEdited(Result<OrderEntry, String>),
+    OrderOpenConfirm(OrderConfirmKind),
+    OrderCloseConfirm,
+    OrderConfirmAction,
+    OrderActionDone(OrderConfirmKind, Result<(), String>),
+    OrdersOpenCreateView,
+    OrdersBackToList,
+    OrderCreateCompaniesLoaded(Result<Vec<CompanyEntry>, String>),
+    OrderCreateClientsLoaded(Result<Vec<ClientEntry>, String>),
+    OrderCreateManagersLoaded(Result<Vec<OrderManagerOption>, String>),
+    OrderManagerAvatarLoaded(String, Option<Vec<u8>>),
+    OrderCreateToggleCompanyDropdown,
+    OrderCreateCompanySelected(String),
+    OrderCreateToggleClientDropdown,
+    OrderCreateClientSelected(String),
+    OrderCreateToggleManagerDropdown,
+    OrderCreateManagerSelected(Option<String>),
+    OrderCreateOpenPreview(OrderEntityPreview),
+    OrderCreateClosePreview,
+    OrderCreateAddItem,
+    OrderCreateRemoveItem(usize),
+    OrderCreateToggleProductDropdown(usize),
+    OrderCreateItemProductSelected(usize, String),
+    OrderCreateItemFieldChanged(usize, OrderItemField, String),
+    OrderCreateSubmit,
+    OrderCreated(Result<OrderEntry, String>),
+
+    SetupCheckStatus,
+    SetupStatusLoaded(Result<SetupStatus, String>),
+    SetupStartWizard,
+    SetupBackToNotice,
+    SetupGoToLogin,
+    SetupToggleShowPasswords,
+    SetupAdminFieldChanged(SetupAdminField, String),
+    SetupSubmitAdministrator,
+    SetupAdministratorCreated(Result<String, SetupApiError>),
+    SetupScheduleFieldChanged(SetupScheduleField, String),
+    SetupScheduleStep(SetupScheduleField, i32),
+    SetupSubmitSchedules,
+    SetupSchedulesCompleted(Result<Session, SetupApiError>),
+
+    AiInputChanged(String),
+    AiQuickPrompt(String),
+    AiOpenHistory,
+    AiCloseHistory,
+    AiToggleSection(String),
+    AiLinkClicked(String),
+    AiNewChat,
+    AiRetry,
+    AiStatusLoaded(Result<corevia_core::ai::AiStatus, String>),
+    AiSessionsLoaded(Result<Vec<corevia_core::ai::AiChatSessionSummary>, String>),
+    AiSelectSession(String),
+    AiSessionLoaded(Result<corevia_core::ai::AiChatSessionDetail, String>),
+    AiDeleteSession(String),
+    AiSessionDeleted(String, Result<(), String>),
+    AiSend,
+    AiStreamEvent(corevia_core::ai::AiStreamEvent),
+    AiOpenOversight,
+    AiCloseOversight,
+    AiOversightSearchChanged(String),
+    AiOversightToggleFlagged,
+    AiOversightRefresh,
+    AiOversightSessionsLoaded(Result<Vec<corevia_core::ai::AiAdminSessionSummary>, String>),
+    AiOversightSelectSession(String),
+    AiOversightDetailLoaded(Result<corevia_core::ai::AiAdminSessionDetail, String>),
+    AiOversightBackToList,
+
+    AuditLoaded(Result<Vec<corevia_core::audit::AuditEntry>, String>),
+    AuditFilterChanged(String),
+    AuditSearchChanged(String),
+    AuditRefresh,
+
+    ChatTogglePeers,
+    ChatSearchChanged(String),
+    ChatInputChanged(String),
+    ChatOpenDirect(i64),
+    ChatOpened(Result<corevia_core::chat::ChatSummary, String>),
+    ChatListLoaded(Result<Vec<corevia_core::chat::ChatSummary>, String>),
+    ChatPeersLoaded(Result<Vec<corevia_core::chat::ChatPeer>, String>),
+    ChatSelect(String),
+    ChatMessagesLoaded(String, Result<Vec<corevia_core::chat::ChatMessage>, String>),
+    ChatSend,
+    ChatSent(Result<corevia_core::chat::ChatMessage, String>),
+    ChatContextMenu(Option<String>),
+    ChatDismissContextMenu,
+    ChatStartReply(String),
+    ChatCancelReply,
+    ChatCopyMessage(String),
+    ChatOpenForward(String),
+    ChatForwardSearchChanged(String),
+    ChatForwardToChat(String),
+    ChatForwardToPeer(i64),
+    ChatCloseForward,
+    ChatOpenDeleteConfirm(String),
+    ChatToggleDeleteForEveryone,
+    ChatConfirmDelete,
+    ChatCloseDeleteConfirm,
+    ChatMessageDeleted(Result<(), String>),
+
+    SettingsOpenAi,
+    SettingsCloseAi,
+    SettingsAiFieldChanged(settings::AiSettingsField, String),
+    SettingsAiLoaded(Result<corevia_core::ai::AiAdminSettings, String>),
+    SettingsAiSave,
+    SettingsAiSaved(Result<corevia_core::ai::AiAdminSettings, String>),
+    SettingsAiCheck,
+    SettingsAiChecked(Result<corevia_core::ai::AiConnectionCheck, String>),
+
+    UpdateChecked(Option<corevia_api::UpdateInfo>),
+
+    GlobalSearchOpen,
+    GlobalSearchClose,
+    GlobalSearchChanged(String),
+    GlobalSearchLoaded(Result<Vec<corevia_core::platform::GlobalSearchResult>, String>),
+    GlobalSearchSelect(corevia_core::platform::GlobalSearchResult),
+
+    ClientOpenTimeline(i64, String),
+    ClientTimelineLoaded(Result<Vec<corevia_core::platform::ClientTimelineEntry>, String>),
+    ClientNoteInputChanged(String),
+    ClientNoteSubmit,
+    ClientNoteSaved(Result<(), String>),
+    ClientTimelineClose,
+
+    ChatPickAttachment,
+    ChatAttachmentPicked(Option<(String, Vec<u8>)>),
+    ChatDownloadAttachment(String, String, String),
+    ChatAttachmentDownloaded(Result<String, String>),
+
+    ExportExcel(String),
+    ExportFinished(Result<String, String>),
+
+    ProfileSessionsLoaded(Result<Vec<corevia_core::platform::UserSessionEntry>, String>),
+    ProfileRevokeSession(String),
+    ProfileRevokeOtherSessions,
+    ProfileSessionRevoked(Result<(), String>),
+
+    TasksToggleKanban,
+    TaskQuickStatus(String, String),
+
+    ChatOpenGroupModal,
+    ChatCloseGroupModal,
+    ChatGroupTitleChanged(String),
+    ChatGroupToggleMember(i64),
+    ChatCreateGroupSubmit,
+
+    PinsLoaded(Result<Vec<corevia_core::platform::UserPinEntry>, String>),
+    PinToggle {
+        entity_type: String,
+        entity_id: String,
+        title: String,
+        subtitle: String,
+    },
+    PinOpen(corevia_core::platform::UserPinEntry),
+
+    // Leads & Pipeline
+    LeadsRefresh,
+    LeadsLoaded(Result<(Vec<corevia_core::growth::LeadEntry>, corevia_core::growth::PipelineSummary), String>),
+    LeadFilterStage(Option<&'static str>),
+    LeadSearchChanged(String),
+    LeadOpenCreate,
+    LeadCloseCreate,
+    LeadFormTitle(String),
+    LeadFormContact(String),
+    LeadFormCompany(String),
+    LeadFormEmail(String),
+    LeadFormPhone(String),
+    LeadFormSource(String),
+    LeadFormValue(String),
+    LeadFormNotes(String),
+    LeadSubmitCreate,
+    LeadMutated(Result<&'static str, String>),
+    LeadAdvanceStage(i64, &'static str),
+    LeadConvert(i64),
+    LeadDelete(i64),
+
+    // Commercial Quotes
+    QuotesRefresh,
+    QuotesLoaded(Result<Vec<corevia_core::growth::QuoteEntry>, String>),
+    QuoteFilterStatus(Option<&'static str>),
+    QuoteOpenCreate,
+    QuoteCloseCreate,
+    QuoteCycleCompany,
+    QuoteCycleClient,
+    QuoteCycleProduct,
+    QuoteFormQty(String),
+    QuoteFormVat(String),
+    QuoteFormDiscount(String),
+    QuoteFormNotes(String),
+    QuoteSubmitCreate,
+    QuoteSetStatus(i64, &'static str),
+    QuoteConvertToOrder(i64),
+    QuoteDelete(i64),
+    QuoteMutated(Result<&'static str, String>),
+
+    // Webhooks & API Keys
+    WebhooksRefresh,
+    WebhooksLoaded(Result<(Vec<corevia_core::growth::ApiKeySummary>, Vec<corevia_core::growth::WebhookSubscriptionSummary>), String>),
+    WebhookKeyNameChanged(String),
+    WebhookCreateKey,
+    WebhookKeyCreated(Result<corevia_core::growth::ApiKeyCreated, String>),
+    WebhookRevokeKey(i64),
+    WebhookSubNameChanged(String),
+    WebhookSubUrlChanged(String),
+    WebhookSubEventsChanged(String),
+    WebhookCreateSub,
+    WebhookSubCreated(Result<corevia_core::growth::WebhookSubscriptionCreated, String>),
+    WebhookDeleteSub(i64),
+    WebhookCopySecret(String),
+    WebhookMutated(Result<&'static str, String>),
+
+    // CSV / Excel Bulk Import
+    ImportClientsPick,
+    ImportClientsDone(Result<corevia_core::growth::ImportResult, String>),
+    ImportProductsPick,
+    ImportProductsDone(Result<corevia_core::growth::ImportResult, String>),
+
+    Noop,
+}
+
+pub fn version_text() -> String {
+    format!("v{}", env!("CARGO_PKG_VERSION"))
+}
+
+fn spawn_ai_stream(
+    api: ApiClient,
+    prompt: String,
+    history: Vec<(String, String)>,
+    session_id: Option<String>,
+) -> Task<Message> {
+    Task::stream(stream::channel(
+        64,
+        move |mut output: mpsc::Sender<Message>| async move {
+            let res = api
+                .ai_chat_stream(&prompt, &history, session_id.as_deref(), |ev| {
+                    let _ = output.try_send(Message::AiStreamEvent(ev));
+                })
+                .await;
+            if let Err(err) = res {
+                let _ = output.try_send(Message::AiStreamEvent(
+                    corevia_core::ai::AiStreamEvent::Error(err.to_string()),
+                ));
+            }
+        },
+    ))
+}
+
+struct App {
+    api: ApiClient,
+    splash_window: Option<window::Id>,
+    splash_prepared: bool,
+    splash_revealed: bool,
+    splash_frames: u8,
+    splash: Splash,
+    main_window: Option<window::Id>,
+    main_hwnd: Option<isize>,
+    main_focused: bool,
+    main_prepared: bool,
+    main_revealed: bool,
+    main_frames: u8,
+    maximized: bool,
+    login: Login,
+    setup: Setup,
+    settings: Settings,
+    authenticated: bool,
+    ws_session_epoch: u64,
+    ws_had_disconnect: bool,
+    ws_page_tx: std::sync::Arc<std::sync::Mutex<Option<corevia_api::RealtimePageSender>>>,
+    auth_progress: Animation<bool>,
+    theme_anim: Animation<bool>,
+    focus_login_pending: bool,
+    now: Instant,
+    shell: Shell,
+}
+
+fn app_icon_for(light: bool) -> Option<window::Icon> {
+    let (w, h, rgba) = title_bar::logo_rgba_for(light)?;
+    window::icon::from_rgba(rgba, w, h).ok()
+}
+
+fn app_icon() -> Option<window::Icon> {
+    app_icon_for(theme::is_light())
+}
+
+fn splash_window_settings() -> window::Settings {
+    window::Settings {
+        size: Size::new(splash::WIDTH, splash::HEIGHT),
+        position: window::Position::Centered,
+        maximized: false,
+        visible: false,
+        resizable: false,
+        decorations: false,
+        transparent: cfg!(target_os = "linux"),
+        level: window::Level::AlwaysOnTop,
+        exit_on_close_request: false,
+        icon: app_icon(),
+        ..window::Settings::default()
+    }
+}
+
+fn main_window_settings() -> window::Settings {
+    window::Settings {
+        size: Size::new(1440.0, 900.0),
+        maximized: true,
+        visible: false,
+        min_size: Some(Size::new(360.0, 560.0)),
+        decorations: false,
+        exit_on_close_request: false,
+        icon: app_icon(),
+        ..window::Settings::default()
+    }
+}
+
+#[derive(Clone)]
+struct SessionWatcher {
+    api: ApiClient,
+}
+
+impl Hash for SessionWatcher {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        TypeId::of::<Self>().hash(state);
+    }
+}
+
+fn watch_session(watcher: &SessionWatcher) -> impl Stream<Item = Message> + use<> {
+    let mut sub = watcher.api.subscribe_session();
+
+    stream::channel(16, move |mut output: mpsc::Sender<Message>| async move {
+        while let Some(event) = sub.recv().await {
+            if output.send(Message::SessionEvent(event)).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+#[derive(Clone)]
+struct RealtimeWatcher {
+    api: ApiClient,
+    epoch: u64,
+    subscribe_security: bool,
+    page_tx_slot: std::sync::Arc<std::sync::Mutex<Option<corevia_api::RealtimePageSender>>>,
+}
+
+impl Hash for RealtimeWatcher {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        TypeId::of::<Self>().hash(state);
+        self.epoch.hash(state);
+        self.subscribe_security.hash(state);
+    }
+}
+
+fn watch_realtime(watcher: &RealtimeWatcher) -> impl Stream<Item = Message> + use<> {
+    let api = watcher.api.clone();
+    let subscribe_security = watcher.subscribe_security;
+    let page_tx_slot = watcher.page_tx_slot.clone();
+
+    stream::channel(64, move |mut output: mpsc::Sender<Message>| async move {
+        let (page_tx, mut sub) = api.subscribe_realtime(subscribe_security);
+        if let Ok(mut guard) = page_tx_slot.lock() {
+            *guard = Some(page_tx);
+        }
+        while let Some(ev) = sub.recv().await {
+            if output.send(Message::WsRealtime(ev)).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+impl App {
+    fn new() -> (Self, Task<Message>) {
+        let theme_mode = theme::load_saved_mode();
+        i18n::set(i18n::load_saved());
+        let system_light = native_window::detect_system_light_theme();
+        theme::set_light(theme::resolve_light(theme_mode, system_light));
+
+        let app_settings = corevia_core::settings::AppSettings::load_or_create();
+        let api = ApiClient::new(app_settings.resolved_server_url())
+            .expect("failed to create HTTP client");
+        let (splash_id, open_splash) = window::open(splash_window_settings());
+
+        let app = Self {
+            api,
+            splash_window: Some(splash_id),
+            splash_prepared: false,
+            splash_revealed: false,
+            splash_frames: 0,
+            splash: Splash::new(),
+            main_window: None,
+            main_hwnd: None,
+            main_focused: true,
+            main_prepared: false,
+            main_revealed: false,
+            main_frames: 0,
+            maximized: true,
+            login: Login::new(),
+            setup: Setup::new(),
+            settings: Settings::new(theme_mode),
+            authenticated: false,
+            ws_session_epoch: 0,
+            ws_had_disconnect: false,
+            ws_page_tx: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            auth_progress: Animation::new(false)
+                .easing(Easing::EaseInOutCubic)
+                .duration(Duration::from_millis(560)),
+            theme_anim: Animation::new(theme::is_light())
+                .easing(Easing::EaseInOutCubic)
+                .duration(Duration::from_millis(280)),
+            focus_login_pending: false,
+            now: Instant::now(),
+            shell: Shell::new(),
+        };
+
+        (app, open_splash.map(Message::SplashOpened))
+    }
+
+    fn title(&self, _window: window::Id) -> String {
+        "Corevia".to_string()
+    }
+
+    fn reveal_splash(&mut self, now: Instant) -> Task<Message> {
+        if self.splash_revealed {
+            return Task::none();
+        }
+
+        let Some(id) = self.splash_window else {
+            return Task::none();
+        };
+
+        self.splash_revealed = true;
+        self.splash.start(now);
+
+        #[cfg(windows)]
+        {
+            window::run(id, |handle| native_window::reveal(handle))
+                .then(move |_| window::gain_focus(id))
+        }
+        #[cfg(not(windows))]
+        {
+            window::set_mode(id, window::Mode::Windowed).chain(window::gain_focus(id))
+        }
+    }
+
+    fn finish_splash(&mut self, now: Instant) -> Task<Message> {
+        if self.main_revealed {
+            return Task::none();
+        }
+
+        let Some(main_id) = self.main_window else {
+            return Task::none();
+        };
+
+        self.main_revealed = true;
+        self.login.start(now);
+        self.splash.begin_fade_out(now);
+
+        #[cfg(windows)]
+        let reveal_main = window::run(main_id, |handle| native_window::reveal(handle)).discard();
+        #[cfg(not(windows))]
+        let reveal_main = window::set_mode(main_id, window::Mode::Windowed)
+            .chain(window::maximize(main_id, true));
+
+        Task::batch([reveal_main, self.check_setup_status_task()])
+    }
+
+    fn load_oversight_sessions_task(&mut self) -> Task<Message> {
+        if !self.authenticated || !self.shell.session.can_manage_ai() {
+            return Task::none();
+        }
+        self.shell.ai.oversight_loading = true;
+        let api = self.api.clone();
+        let flagged_only = self.shell.ai.oversight_flagged_only;
+        let search = self.shell.ai.oversight_search.clone();
+        Task::perform(
+            async move {
+                api.ai_admin_list_sessions("", flagged_only, &search)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            Message::AiOversightSessionsLoaded,
+        )
+    }
+
+    fn refresh_active_page_task(&mut self, now: Instant) -> Task<Message> {
+        if !self.authenticated {
+            return Task::none();
+        }
+        match self.shell.current_page {
+            Page::Deals => self.load_orders_page_task(now),
+            Page::Payments if self.shell.session.can_view_finance => {
+                self.load_debtors_task(None, now)
+            }
+            Page::Documents => self.load_documents_task(now),
+            Page::Clients => self.load_clients_task(now),
+            Page::Products => self.load_products_task(now),
+            Page::Companies => self.load_companies_task(now),
+            Page::Tasks if !self.shell.tasks.loading => self.load_tasks_task(),
+            Page::Audit if self.shell.session.can_administer => {
+                let api = self.api.clone();
+                let entity = self.shell.audit.entity_filter.clone();
+                let search = self.shell.audit.search_text.clone();
+                Task::perform(
+                    async move {
+                        let e_opt = (!entity.is_empty()).then_some(entity.as_str());
+                        let s_opt = (!search.trim().is_empty()).then_some(search.trim());
+                        api.list_audit_events(e_opt, s_opt)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::AuditLoaded,
+                )
+            }
+            _ => Task::none(),
+        }
+    }
+
+    fn check_setup_status_task(&mut self) -> Task<Message> {
+        if self.setup.checking {
+            return Task::none();
+        }
+        self.setup.checking = true;
+        let api = self.api.clone();
+
+        Task::perform(
+            async move { api.check_setup_status().await.map_err(|e| e.to_string()) },
+            Message::SetupStatusLoaded,
+        )
+    }
+
+    fn enter_authenticated_session(&mut self, session: Session, now: Instant) -> Task<Message> {
+        self.login.password.clear();
+        self.login.set_error("", now);
+        self.setup.mark_completed(now);
+        self.settings.close_panel(now);
+        self.shell.hide_notice(now);
+        let is_admin = session.can_administer;
+        let can_finance = session.can_view_finance;
+        self.shell.enter(session);
+        self.authenticated = true;
+        self.ws_session_epoch = self.ws_session_epoch.wrapping_add(1);
+        self.auth_progress.go_mut(true, now);
+
+        let api_chats = self.api.clone();
+        let chats_task = Task::perform(
+            async move { api_chats.chat_list().await.map_err(|e| e.to_string()) },
+            Message::ChatListLoaded,
+        );
+
+        let api = self.api.clone();
+        let avatar_task = Task::perform(
+            async move {
+                api.get_my_avatar_rgba()
+                    .await
+                    .map_err(|error| error.to_string())
+            },
+            Message::ProfileAvatarLoaded,
+        );
+
+        let api_upd = self.api.clone();
+        let update_task = Task::perform(
+            async move { api_upd.check_for_update(env!("CARGO_PKG_VERSION")).await },
+            Message::UpdateChecked,
+        );
+
+        let mut tasks = vec![
+            avatar_task,
+            chats_task,
+            update_task,
+            self.load_tasks_task(),
+            self.load_notifications_task(),
+            self.load_orders_page_task(now),
+        ];
+        if can_finance {
+            tasks.push(self.load_debtors_task(None, now));
+        }
+        if is_admin {
+            tasks.push(self.load_users_task());
+        }
+        Task::batch(tasks)
+    }
+
+    fn load_notifications_task(&self) -> Task<Message> {
+        let api = self.api.clone();
+        Task::perform(
+            async move { api.active_notifications().await.map_err(|e| e.to_string()) },
+            Message::NotificationsLoaded,
+        )
+    }
+
+    fn navigate_from_link(&mut self, link: &str, now: Instant) -> Task<Message> {
+        let path = link.trim().split('?').next().unwrap_or("");
+        let target = match path {
+            "/tasks" => Some(Page::Tasks),
+            "/orders" | "/deals" => Some(Page::Deals),
+            "/payments" => Some(Page::Payments),
+            "/clients" => Some(Page::Clients),
+            "/companies" => Some(Page::Companies),
+            "/products" => Some(Page::Products),
+            "/documents" => Some(Page::Documents),
+            "/reports" => Some(Page::Reports),
+            "/users" => Some(Page::Users),
+            "/scheduler" => Some(Page::Scheduler),
+            "/profile" => Some(Page::Profile),
+            _ => None,
+        };
+
+        let Some(page) = target else {
+            return Task::none();
+        };
+
+        if !page.is_visible(
+            self.shell.session.can_view_finance,
+            self.shell.session.can_administer,
+        ) {
+            return Task::none();
+        }
+
+        self.shell.navigate(page, now);
+        match page {
+            Page::Users => self.load_users_task(),
+            Page::Tasks => self.load_tasks_task(),
+            Page::Reports => {
+                let year = self.shell.reports.year;
+                self.load_report_task(year, now)
+            }
+            Page::Scheduler => self.load_scheduler_task(now),
+            Page::Documents => self.load_documents_task(now),
+            Page::Payments => self.load_debtors_task(None, now),
+            Page::Products => self.load_products_task(now),
+            Page::Companies => self.load_companies_task(now),
+            Page::Clients => self.load_clients_task(now),
+            Page::Deals => {
+                self.shell.orders.back_to_list(now);
+                self.load_orders_page_task(now)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    fn end_session(&mut self, now: Instant) {
+        if let Some(saved) = corevia_core::credentials::load() {
+            self.login.username = saved.username;
+            self.login.password = saved.password;
+            self.login.remember_me = true;
+        } else {
+            self.login.username.clear();
+            self.login.password.clear();
+            self.login.remember_me = false;
+        }
+        self.login.set_error("", now);
+        self.shell.logout_busy = false;
+        self.shell.profile.clear_sensitive();
+        self.shell.users.clear();
+        self.shell.tasks.clear();
+        self.shell.reports.clear();
+        self.shell.scheduler.clear();
+        self.shell.documents.clear();
+        self.shell.payments.clear();
+        self.shell.products.clear();
+        self.shell.companies.clear();
+        self.shell.clients.clear();
+        self.shell.orders.clear();
+        self.shell.leads.clear();
+        self.shell.quotes.clear();
+        self.shell.webhooks.clear();
+        self.shell.notifications.clear();
+        self.authenticated = false;
+        self.focus_login_pending = true;
+        self.auth_progress.go_mut(false, now);
+    }
+
+    fn load_leads_task(&mut self) -> Task<Message> {
+        self.shell.leads.loading = true;
+        self.shell.leads.error.clear();
+        let api = self.api.clone();
+        Task::perform(
+            async move {
+                let items = api.list_leads().await.map_err(|e| e.to_string())?;
+                let pipe = api.get_pipeline().await.map_err(|e| e.to_string())?;
+                Ok((items, pipe))
+            },
+            Message::LeadsLoaded,
+        )
+    }
+
+    fn load_quotes_task(&mut self) -> Task<Message> {
+        self.shell.quotes.loading = true;
+        self.shell.quotes.error.clear();
+        let api = self.api.clone();
+        Task::perform(
+            async move { api.list_quotes().await.map_err(|e| e.to_string()) },
+            Message::QuotesLoaded,
+        )
+    }
+
+    fn load_webhooks_task(&mut self) -> Task<Message> {
+        self.shell.webhooks.loading = true;
+        self.shell.webhooks.error.clear();
+        let api = self.api.clone();
+        Task::perform(
+            async move {
+                let keys = api.list_api_keys().await.map_err(|e| e.to_string())?;
+                let subs = api.list_webhook_subscriptions().await.map_err(|e| e.to_string())?;
+                Ok((keys, subs))
+            },
+            Message::WebhooksLoaded,
+        )
+    }
+
+    fn load_users_task(&mut self) -> Task<Message> {
+        self.shell.users.loading = true;
+        self.shell.users.error_message.clear();
+        self.shell.users.success_message.clear();
+        let api = self.api.clone();
+
+        Task::perform(
+            async move { api.users().await.map_err(|e| e.to_string()) },
+            Message::UsersLoaded,
+        )
+    }
+
+    fn load_tasks_task(&mut self) -> Task<Message> {
+        self.shell.tasks.loading = true;
+        self.shell.tasks.error_message.clear();
+        let api = self.api.clone();
+
+        Task::perform(
+            async move { api.my_tasks_board().await.map_err(|e| e.to_string()) },
+            Message::TasksLoaded,
+        )
+    }
+
+    fn load_people_task(&self) -> Task<Message> {
+        let api = self.api.clone();
+
+        Task::perform(
+            async move { api.task_people().await.map_err(|e| e.to_string()) },
+            Message::TaskPeopleLoaded,
+        )
+    }
+
+    fn load_orders_task(&self) -> Task<Message> {
+        let api = self.api.clone();
+
+        Task::perform(
+            async move { api.task_orders().await.map_err(|e| e.to_string()) },
+            Message::TaskOrdersLoaded,
+        )
+    }
+
+    fn load_comments_task(&self, task_id: String) -> Task<Message> {
+        let api = self.api.clone();
+        let id = task_id.clone();
+
+        Task::perform(
+            async move {
+                let res = api
+                    .load_task_comments(&id)
+                    .await
+                    .map_err(|e| e.to_string());
+                (task_id, res)
+            },
+            |(id, res)| Message::TaskCommentsLoaded(id, res),
+        )
+    }
+
+    fn load_report_task(&mut self, year: i32, now: Instant) -> Task<Message> {
+        self.shell.reports.begin_load(now);
+        let api = self.api.clone();
+
+        Task::perform(
+            async move {
+                let res = api
+                    .load_annual_report(year)
+                    .await
+                    .map_err(|e| e.to_string());
+                (year, res)
+            },
+            |(yr, res)| Message::ReportsLoaded(yr, res),
+        )
+    }
+
+    fn load_scheduler_task(&mut self, now: Instant) -> Task<Message> {
+        if self.shell.scheduler.loading {
+            return Task::none();
+        }
+        self.shell.scheduler.begin_load(now);
+        let api = self.api.clone();
+
+        Task::perform(
+            async move { api.get_task_settings().await.map_err(|e| e.to_string()) },
+            Message::SchedulerLoaded,
+        )
+    }
+
+    fn load_documents_task(&mut self, now: Instant) -> Task<Message> {
+        if self.shell.documents.loading {
+            return Task::none();
+        }
+        self.shell.documents.begin_load(now);
+        let api = self.api.clone();
+
+        Task::perform(
+            async move { api.documents().await.map_err(|e| e.to_string()) },
+            Message::DocumentsLoaded,
+        )
+    }
+
+    fn load_debtors_task(
+        &mut self,
+        refresh_invoice_id: Option<String>,
+        now: Instant,
+    ) -> Task<Message> {
+        if self.shell.payments.loading && refresh_invoice_id.is_none() {
+            return Task::none();
+        }
+        self.shell.payments.begin_load(now);
+        let api = self.api.clone();
+
+        Task::perform(
+            async move {
+                let res = api.debtors(false).await.map_err(|e| e.to_string());
+                (refresh_invoice_id, res)
+            },
+            |(inv_id, res)| Message::PaymentsLoaded(inv_id, res),
+        )
+    }
+
+    fn load_invoice_extras_task(&mut self, debtor: &DebtorEntry) -> Task<Message> {
+        self.shell.payments.history_loading = true;
+        self.shell.payments.history_error.clear();
+
+        let invoice_id = debtor.invoice_id.clone();
+        let api = self.api.clone();
+        let inv_for_hist = invoice_id.clone();
+        let history_task = Task::perform(
+            async move {
+                let res = api
+                    .payments_for_invoice(&inv_for_hist)
+                    .await
+                    .map_err(|e| e.to_string());
+                (inv_for_hist, res)
+            },
+            |(id, res)| Message::PaymentHistoryLoaded(id, res),
+        );
+
+        let mut tasks = vec![history_task];
+
+        if self.shell.session.can_view_finance && !debtor.client_id.is_empty() {
+            let api = self.api.clone();
+            let client_id = debtor.client_id.clone();
+            let currency = debtor.currency.clone();
+            let inv_for_adv = invoice_id;
+            tasks.push(Task::perform(
+                async move {
+                    let res = api
+                        .client_advance(&client_id, &currency)
+                        .await
+                        .map_err(|e| e.to_string());
+                    (inv_for_adv, res)
+                },
+                |(id, res)| Message::PaymentAdvanceLoaded(id, res),
+            ));
+        }
+
+        Task::batch(tasks)
+    }
+
+    fn load_products_task(&mut self, now: Instant) -> Task<Message> {
+        if self.shell.products.loading {
+            return Task::none();
+        }
+        self.shell.products.begin_load(now);
+        let api = self.api.clone();
+
+        Task::perform(
+            async move { api.products().await.map_err(|e| e.to_string()) },
+            Message::ProductsLoaded,
+        )
+    }
+
+    fn load_companies_task(&mut self, now: Instant) -> Task<Message> {
+        if self.shell.companies.loading {
+            return Task::none();
+        }
+        self.shell.companies.begin_load(now);
+        let api = self.api.clone();
+
+        Task::perform(
+            async move { api.companies().await.map_err(|e| e.to_string()) },
+            Message::CompaniesLoaded,
+        )
+    }
+
+    fn load_clients_task(&mut self, now: Instant) -> Task<Message> {
+        if self.shell.clients.loading {
+            return Task::none();
+        }
+        self.shell.clients.begin_load(now);
+        let api = self.api.clone();
+
+        Task::perform(
+            async move { api.clients().await.map_err(|e| e.to_string()) },
+            Message::ClientsLoaded,
+        )
+    }
+
+    fn load_client_agreements_task(&self, client_id: String) -> Task<Message> {
+        let api = self.api.clone();
+        let id = client_id.clone();
+
+        Task::perform(
+            async move {
+                let res = api
+                    .client_agreements(&id)
+                    .await
+                    .map_err(|e| e.to_string());
+                (client_id, res)
+            },
+            |(id, res)| Message::ClientAgreementsLoaded(id, res),
+        )
+    }
+
+    fn load_client_details_tasks(&self, client_id: String) -> Task<Message> {
+        let api_adv = self.api.clone();
+        let id_adv = client_id.clone();
+        let advance_task = Task::perform(
+            async move {
+                let res = api_adv
+                    .client_advance_eur(&id_adv)
+                    .await
+                    .map_err(|e| e.to_string());
+                (id_adv, res)
+            },
+            |(id, res)| Message::ClientAdvanceLoaded(id, res),
+        );
+
+        let agreements_task = self.load_client_agreements_task(client_id.clone());
+
+        let api_ord = self.api.clone();
+        let id_ord = client_id;
+        let orders_task = Task::perform(
+            async move {
+                let res = api_ord
+                    .client_orders(&id_ord)
+                    .await
+                    .map_err(|e| e.to_string());
+                (id_ord, res)
+            },
+            |(id, res)| Message::ClientOrdersLoaded(id, res),
+        );
+
+        Task::batch([advance_task, agreements_task, orders_task])
+    }
+
+    fn load_orders_page_task(&mut self, now: Instant) -> Task<Message> {
+        if self.shell.orders.loading {
+            return Task::none();
+        }
+        self.shell.orders.begin_load(now);
+        let api_orders = self.api.clone();
+        let orders_task = Task::perform(
+            async move { api_orders.orders().await.map_err(|e| e.to_string()) },
+            Message::OrdersLoaded,
+        );
+
+        let api_products = self.api.clone();
+        let products_task = Task::perform(
+            async move { api_products.products().await.map_err(|e| e.to_string()) },
+            Message::OrdersProductsLoaded,
+        );
+
+        Task::batch([orders_task, products_task])
+    }
+
+    fn load_create_order_refs_task(&self) -> Task<Message> {
+        let api_comp = self.api.clone();
+        let companies_task = Task::perform(
+            async move { api_comp.companies().await.map_err(|e| e.to_string()) },
+            Message::OrderCreateCompaniesLoaded,
+        );
+
+        let api_cli = self.api.clone();
+        let clients_task = Task::perform(
+            async move { api_cli.clients().await.map_err(|e| e.to_string()) },
+            Message::OrderCreateClientsLoaded,
+        );
+
+        let api_prod = self.api.clone();
+        let products_task = Task::perform(
+            async move { api_prod.products().await.map_err(|e| e.to_string()) },
+            Message::OrdersProductsLoaded,
+        );
+
+        let api_mgr = self.api.clone();
+        let managers_task = Task::perform(
+            async move { api_mgr.order_managers().await.map_err(|e| e.to_string()) },
+            Message::OrderCreateManagersLoaded,
+        );
+
+        Task::batch([companies_task, clients_task, products_task, managers_task])
+    }
+
+    fn sync_current_user_name(&mut self, users: &[User]) {
+        if let Some(name) =
+            find_user_display_name(users, &self.shell.session.id, &self.shell.session.username)
+        {
+            self.shell.session.display_name = name;
+        }
+    }
+
+    fn apply_theme(&mut self, light: bool, now: Instant) -> Task<Message> {
+        self.theme_anim.go_mut(light, now);
+        theme::set_blend(self.theme_anim.interpolate(0.0, 1.0, now));
+
+        let mut tasks = Vec::new();
+        for id in [self.main_window, self.splash_window].into_iter().flatten() {
+            tasks.push(
+                window::run(id, move |handle| {
+                    native_window::apply_window_theme(handle, light);
+                })
+                .discard(),
+            );
+            if let Some(icon) = app_icon_for(light) {
+                tasks.push(window::set_icon(id, icon));
+            }
+        }
+        Task::batch(tasks)
+    }
+
+    fn show_notice(
+        &mut self,
+        text: impl Into<String>,
+        kind: NoticeKind,
+        auto_hide: Option<Duration>,
+        now: Instant,
+    ) -> Task<Message> {
+        self.shell.show_notice(text, kind, auto_hide, now);
+        Task::none()
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
+        let now = match &message {
+            Message::Tick(frame_now) => (*frame_now).max(self.now),
+            _ => Instant::now().max(self.now),
+        };
+        self.now = now;
+
+        match message {
+            Message::SplashOpened(id) => {
+                self.splash_window = Some(id);
+                self.splash_prepared = true;
+
+                #[cfg(windows)]
+                {
+                    return window::run(id, |handle| native_window::prepare_splash(handle))
+                        .then(move |_| window::set_mode(id, window::Mode::Windowed));
+                }
+                #[cfg(not(windows))]
+                {
+                    return window::run(id, |handle| native_window::prepare_splash(handle))
+                        .discard();
+                }
+            }
+            Message::RevealSplash => return self.reveal_splash(now),
+            Message::DragSplash => {
+                if let Some(id) = self.splash_window {
+                    return window::drag(id);
+                }
+            }
+            Message::MainOpened(id) => {
+                self.main_window = Some(id);
+                self.main_prepared = true;
+
+                #[cfg(windows)]
+                {
+                    return Task::batch([
+                        window::run(id, |handle| {
+                            native_window::prepare(handle);
+                            native_window::raw_hwnd(handle)
+                        })
+                        .map(Message::MainHwndReady),
+                        window::set_mode(id, window::Mode::Windowed),
+                    ]);
+                }
+                #[cfg(not(windows))]
+                {
+                    return window::run(id, |handle| {
+                        native_window::prepare(handle);
+                        native_window::raw_hwnd(handle)
+                    })
+                    .map(Message::MainHwndReady);
+                }
+            }
+            Message::MainHwndReady(hwnd) => {
+                self.main_hwnd = hwnd;
+            }
+            Message::MainFocused(focused) => {
+                self.main_focused = focused;
+            }
+            Message::RevealMain => {
+                if self.main_window.is_some() && !self.main_revealed {
+                    self.main_prepared = true;
+                    self.main_frames = 3;
+
+                    if self.splash.is_complete(now) {
+                        return self.finish_splash(now);
+                    }
+                }
+            }
+            Message::CloseRequested(id) => {
+                if self.splash_window == Some(id) || self.main_window == Some(id) {
+                    return window::close(id);
+                }
+            }
+            Message::WindowClosed(id) => {
+                if self.splash_window == Some(id) {
+                    self.splash_window = None;
+
+                    if self.main_window.is_none() {
+                        logging::info("app", "Splash closed without main window, exiting");
+                        logging::flush();
+                        return iced::exit();
+                    }
+                } else if self.main_window == Some(id) {
+                    desktop_notify::cleanup_desktop_notification(self.main_hwnd);
+                    self.main_window = None;
+                    logging::info("app", "Main window closed, shutting down");
+                    logging::flush();
+                    return iced::exit();
+                }
+            }
+            Message::Tick(_) => {
+                theme::set_blend(self.theme_anim.interpolate(0.0, 1.0, now));
+                self.shell.notifications.tick(now);
+
+                if self.splash_window.is_some() && !self.splash_revealed {
+                    if self.splash_prepared {
+                        self.splash_frames = self.splash_frames.saturating_add(1);
+
+                        if self.splash_frames >= 3 {
+                            return self.reveal_splash(now);
+                        }
+                    }
+
+                    return Task::none();
+                }
+
+                let mut tasks = Vec::new();
+
+                if self.splash_revealed
+                    && self.main_window.is_none()
+                    && self.splash.should_preload_main(now)
+                {
+                    let (main_id, open_main) = window::open(main_window_settings());
+                    self.main_window = Some(main_id);
+                    tasks.push(open_main.map(Message::MainOpened));
+                }
+
+                if self.main_prepared && !self.main_revealed {
+                    self.main_frames = self.main_frames.saturating_add(1);
+                }
+
+                if self.splash.is_complete(now)
+                    && self.main_prepared
+                    && self.main_frames >= 3
+                    && !self.main_revealed
+                {
+                    tasks.push(self.finish_splash(now));
+                }
+
+                if self.splash.is_fading_out()
+                    && let Some(splash_id) = self.splash_window
+                {
+                    if self.splash.is_fade_out_done(now) {
+                        tasks.push(window::close(splash_id));
+                        if let Some(main_id) = self.main_window {
+                            tasks.push(window::gain_focus(main_id));
+                        }
+                        tasks.push(operation::focus(login::USERNAME_ID));
+                    } else {
+                        let opacity = self.splash.fade_out_opacity(now);
+                        tasks.push(
+                            window::run(splash_id, move |handle| {
+                                native_window::set_window_opacity(handle, opacity);
+                            })
+                            .discard(),
+                        );
+                    }
+                }
+
+                if self.focus_login_pending
+                    && !self.authenticated
+                    && self.auth_progress.interpolate(0.0, 1.0, now) < 0.50
+                {
+                    self.focus_login_pending = false;
+                    tasks.push(operation::focus(login::USERNAME_ID));
+                }
+
+                if let Some(step) = self.shell.tick_scroll_glide(now) {
+                    match step {
+                        shell::ScrollStep::Absolute(glide_page, glide_y) => {
+                            tasks.push(operation::scroll_to(
+                                glide_page.scroll_id(),
+                                scrollable::AbsoluteOffset { x: 0.0, y: glide_y },
+                            ));
+                        }
+                        shell::ScrollStep::Relative(glide_page, rel_y) => {
+                            tasks.push(operation::snap_to(
+                                glide_page.scroll_id(),
+                                scrollable::RelativeOffset { x: 0.0, y: rel_y },
+                            ));
+                        }
+                    }
+                }
+
+                return Task::batch(tasks);
+            }
+            Message::Resized(id) => {
+                if self.main_window == Some(id) {
+                    return window::is_maximized(id).map(Message::Maximized);
+                }
+            }
+            Message::Maximized(value) => self.maximized = value,
+            Message::DragWindow => {
+                if let Some(id) = self.main_window {
+                    return window::drag(id);
+                }
+            }
+            Message::Minimize => {
+                if let Some(id) = self.main_window {
+                    return window::minimize(id, true);
+                }
+            }
+            Message::ToggleMaximize => {
+                if let Some(id) = self.main_window {
+                    return window::toggle_maximize(id);
+                }
+            }
+            Message::Close => {
+                if let Some(id) = self.main_window {
+                    return window::close(id);
+                }
+                return iced::exit();
+            }
+            Message::UsernameChanged(value) => {
+                self.login.username = value;
+                self.login.password_focused = false;
+                self.login.sync_mascot(now);
+            }
+            Message::PasswordChanged(value) => {
+                self.login.password = value;
+                self.login.password_focused = true;
+                self.login.sync_mascot(now);
+            }
+            Message::LoginPasswordFocus(focused) => {
+                if self.login.password_focused != focused {
+                    self.login.password_focused = focused;
+                    self.login.sync_mascot(now);
+                }
+            }
+            Message::TogglePassword => {
+                self.login.show_password = !self.login.show_password;
+                self.login.password_focused = true;
+                self.login.sync_mascot(now);
+                return operation::focus(login::PASSWORD_ID);
+            }
+            Message::ToggleRememberMe => {
+                self.login.remember_me = !self.login.remember_me;
+                if !self.login.remember_me {
+                    corevia_core::credentials::clear();
+                }
+            }
+            Message::EyeHover(value) => self.login.eye_hover = value,
+            Message::Tab(back) => {
+                if !self.main_revealed {
+                    return Task::none();
+                }
+
+                if self.authenticated
+                    && !matches!(
+                        self.shell.current_page,
+                        Page::Profile
+                            | Page::Users
+                            | Page::Tasks
+                            | Page::Scheduler
+                            | Page::Documents
+                            | Page::Payments
+                            | Page::Products
+                            | Page::Companies
+                            | Page::Clients
+                            | Page::Deals
+                    )
+                {
+                    return Task::none();
+                }
+
+                let focus_task = if back {
+                    operation::focus_previous()
+                } else {
+                    operation::focus_next()
+                };
+                if !self.authenticated {
+                    return focus_task.chain(
+                        operation::is_focused(login::PASSWORD_ID).map(Message::LoginPasswordFocus),
+                    );
+                }
+                return focus_task;
+            }
+            Message::Escape => {
+                if self.settings.handle_escape(now) {
+                } else if self.authenticated {
+                    if self.shell.palette.handle_escape(now)
+                        || self.shell.notifications.handle_escape(now)
+                    {
+                    } else if self.shell.profile.confirm_delete {
+                        self.shell.profile.set_confirm_delete(false, now);
+                    } else if self.shell.reports.confirm_open {
+                        self.shell.reports.close_confirm(now);
+                        self.shell.reports.generating = false;
+                    } else if self.shell.reports.year_open {
+                        self.shell.reports.year_open = false;
+                    } else if !self.shell.users.handle_escape(now)
+                        && !self.shell.tasks.handle_escape(now)
+                        && !self.shell.payments.handle_escape(now)
+                        && !self.shell.products.handle_escape(now)
+                        && !self.shell.companies.handle_escape(now)
+                        && !self.shell.clients.handle_escape(now)
+                        && !self.shell.orders.handle_escape(now)
+                        && !self.shell.ai.handle_escape(now)
+                        && !self.shell.chats.handle_escape(now)
+                        && !self.shell.leads.handle_escape(now)
+                        && !self.shell.quotes.handle_escape(now)
+                    {
+                        self.shell.documents.handle_escape();
+                    }
+                } else if self.setup.wizard_open
+                    && !self.setup.admin_busy
+                    && !self.setup.schedule_busy
+                {
+                    self.setup.exit_wizard_to_notice(now);
+                }
+            }
+            Message::LoginLockTick => self.login.tick_lock(now),
+            Message::Submit => {
+                if self.login.busy || self.authenticated || self.setup.active(now) {
+                    return Task::none();
+                }
+
+                if self.login.lock_remaining(now).is_some() {
+                    return Task::none();
+                }
+
+                self.login.set_error("", now);
+
+                if self.login.username.trim().is_empty() || self.login.password.is_empty() {
+                    self.login.set_error("app.enter_username_and_password", now);
+                    return Task::none();
+                }
+
+                self.login.busy = true;
+
+                let api = self.api.clone();
+                let username = self.login.username.clone();
+                let password = self.login.password.clone();
+
+                return Task::perform(
+                    async move {
+                        api.login(&username, &password).await.map_err(|error| {
+                            LoginFailure {
+                                retry_after_secs: error
+                                    .downcast_ref::<corevia_api::LoginLocked>()
+                                    .map(|locked| locked.retry_after_secs.unwrap_or(30)),
+                                message: error.to_string(),
+                            }
+                        })
+                    },
+                    Message::LoggedIn,
+                );
+            }
+            Message::LoggedIn(result) => {
+                self.login.busy = false;
+
+                match result {
+                    Ok(session) => {
+                        self.login.clear_lock();
+                        if self.login.remember_me {
+                            corevia_core::credentials::save(
+                                self.login.username.trim(),
+                                &self.login.password,
+                            );
+                        } else {
+                            corevia_core::credentials::clear();
+                        }
+
+                        return self.enter_authenticated_session(session, now);
+                    }
+                    Err(failure) => match failure.retry_after_secs {
+                        Some(secs) => self.login.lock(secs, now),
+                        None => {
+                            self.login.clear_lock();
+                            self.login.set_error(failure.message, now);
+                        }
+                    },
+                }
+            }
+            Message::Navigate(page) => {
+                if self.authenticated {
+                    self.shell.navigate(page, now);
+                    if let Ok(guard) = self.ws_page_tx.lock()
+                        && let Some(tx) = guard.as_ref()
+                    {
+                        tx.send_page(page.presence_key());
+                    }
+
+                    if page == Page::Profile {
+                        self.shell.profile.sessions_loading = true;
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move { api.account_sessions().await.map_err(|e| e.to_string()) },
+                            Message::ProfileSessionsLoaded,
+                        );
+                    }
+
+                    if page == Page::Users && self.shell.session.can_administer {
+                        return self.load_users_task();
+                    }
+
+                    if page == Page::Tasks && !self.shell.tasks.loading {
+                        return self.load_tasks_task();
+                    }
+
+                    if page == Page::Reports && self.shell.session.can_view_finance {
+                        let year = self.shell.reports.year;
+                        return self.load_report_task(year, now);
+                    }
+
+                    if page == Page::Scheduler && self.shell.session.can_administer {
+                        return self.load_scheduler_task(now);
+                    }
+
+                    if page == Page::Audit && self.shell.session.can_administer {
+                        self.shell.audit.loading = true;
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move {
+                                api.list_audit_events(None, None)
+                                    .await
+                                    .map_err(|e| e.to_string())
+                            },
+                            Message::AuditLoaded,
+                        );
+                    }
+
+                    if page == Page::Documents {
+                        return self.load_documents_task(now);
+                    }
+
+                    if page == Page::Payments && self.shell.session.can_view_finance {
+                        return self.load_debtors_task(None, now);
+                    }
+
+                    if page == Page::Products {
+                        return self.load_products_task(now);
+                    }
+
+                    if page == Page::Companies {
+                        return self.load_companies_task(now);
+                    }
+
+                    if page == Page::Clients {
+                        return self.load_clients_task(now);
+                    }
+
+                    if page == Page::Deals {
+                        self.shell.orders.back_to_list(now);
+                        return self.load_orders_page_task(now);
+                    }
+
+                    if page == Page::Leads {
+                        self.shell.leads.restart_anim(now);
+                        return self.load_leads_task();
+                    }
+
+                    if page == Page::Quotes {
+                        self.shell.quotes.restart_anim(now);
+                        let mut tasks = vec![self.load_quotes_task()];
+                        if self.shell.companies.items.is_empty() {
+                            tasks.push(self.load_companies_task(now));
+                        }
+                        if self.shell.clients.items.is_empty() {
+                            tasks.push(self.load_clients_task(now));
+                        }
+                        if self.shell.products.items.is_empty() {
+                            tasks.push(self.load_products_task(now));
+                        }
+                        return Task::batch(tasks);
+                    }
+
+                    if page == Page::Webhooks && self.shell.session.can_administer {
+                        self.shell.webhooks.restart_anim(now);
+                        return self.load_webhooks_task();
+                    }
+
+                    if page == Page::Chats {
+                        let api1 = self.api.clone();
+                        let api2 = self.api.clone();
+                        self.shell.chats.loading_list = true;
+                        let mut tasks = vec![
+                            Task::perform(
+                                async move { api1.chat_list().await.map_err(|e| e.to_string()) },
+                                Message::ChatListLoaded,
+                            ),
+                            Task::perform(
+                                async move { api2.chat_peers().await.map_err(|e| e.to_string()) },
+                                Message::ChatPeersLoaded,
+                            ),
+                        ];
+                        if let Some(cid) = self.shell.chats.active_chat_id.clone() {
+                            let api3 = self.api.clone();
+                            tasks.push(Task::perform(
+                                async move {
+                                    let _ = api3.chat_mark_read(&cid).await;
+                                    Ok(())
+                                },
+                                Message::ChatMessageDeleted,
+                            ));
+                        }
+                        return Task::batch(tasks);
+                    }
+
+                    if page == Page::Assistant {
+                        let mut tasks = Vec::new();
+                        if !self.shell.ai.status_loaded {
+                            let api = self.api.clone();
+                            tasks.push(Task::perform(
+                                async move { api.ai_status().await.map_err(|e| e.to_string()) },
+                                Message::AiStatusLoaded,
+                            ));
+                        }
+                        if !self.shell.ai.sessions_loading {
+                            self.shell.ai.sessions_loading = true;
+                            let api = self.api.clone();
+                            tasks.push(Task::perform(
+                                async move {
+                                    api.ai_list_sessions().await.map_err(|e| e.to_string())
+                                },
+                                Message::AiSessionsLoaded,
+                            ));
+                        }
+                        if !tasks.is_empty() {
+                            return Task::batch(tasks);
+                        }
+                    }
+                }
+            }
+            Message::NavHover(page, hovered) => self.shell.set_nav_hover(page, hovered, now),
+            Message::PageScrolled(page, viewport) => {
+                self.shell.on_page_scroll(page, viewport, now);
+            }
+            Message::PageScrollTop => {
+                self.shell.start_scroll_top(now);
+            }
+            Message::DashboardRefresh => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                let mut tasks = vec![
+                    self.load_tasks_task(),
+                    self.load_notifications_task(),
+                    self.load_orders_page_task(now),
+                ];
+                if self.shell.session.can_view_finance {
+                    tasks.push(self.load_debtors_task(None, now));
+                }
+                return Task::batch(tasks);
+            }
+            Message::LogoutRequested => {
+                self.settings.close_panel(now);
+
+                if !self.authenticated || self.shell.logout_busy {
+                    return Task::none();
+                }
+
+                self.shell.logout_busy = true;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { api.logout().await.map_err(|error| error.to_string()) },
+                    Message::LoggedOut,
+                );
+            }
+            Message::LoggedOut(result) => {
+                self.shell.logout_busy = false;
+
+                match result {
+                    Ok(()) => {
+                        self.shell.hide_notice(now);
+                        self.end_session(now);
+                    }
+                    Err(error) => {
+                        if self.authenticated {
+                            return self.show_notice(
+                                format!("{}: {error}", i18n::t("app.failed_to_sign_out")),
+                                NoticeKind::Error,
+                                Some(Duration::from_secs(6)),
+                                now,
+                            );
+                        }
+                    }
+                }
+            }
+            Message::SessionEvent(event) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+
+                return match event {
+                    SessionEvent::Expired => {
+                        self.end_session(now);
+                        self.show_notice(
+                            "app.session_expired_please_sign_in_again",
+                            NoticeKind::Warning,
+                            None,
+                            now,
+                        )
+                    }
+                    SessionEvent::Unreachable => {
+                        self.show_notice(
+                            "app.server_unreachable_check_your_connection_display",
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(8)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::NotificationsLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                if let Ok(list) = result {
+                    self.shell.notifications.apply_loaded(list, now);
+                }
+            }
+            Message::PresenceToggle => {
+                self.shell.presence_expanded = !self.shell.presence_expanded;
+            }
+            Message::PresenceLoaded(result) => {
+                if let Ok(users) = result {
+                    self.shell.online_users = users;
+                }
+            }
+            Message::WsRealtime(event) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match event {
+                    corevia_core::notifications::WsRealtimeEvent::Connected => {
+                        self.shell.ws_connected = true;
+                        let was_disconnected = self.ws_had_disconnect;
+                        self.ws_had_disconnect = false;
+
+                        let api_pres = self.api.clone();
+                        let mut tasks = vec![Task::perform(
+                            async move {
+                                api_pres
+                                    .online_presence()
+                                    .await
+                                    .map_err(|e| e.to_string())
+                            },
+                            Message::PresenceLoaded,
+                        )];
+
+                        if was_disconnected {
+                            let api_n = self.api.clone();
+                            tasks.push(Task::perform(
+                                async move {
+                                    api_n
+                                        .active_notifications()
+                                        .await
+                                        .map_err(|e| e.to_string())
+                                },
+                                Message::NotificationsLoaded,
+                            ));
+                            tasks.push(self.refresh_active_page_task(now));
+                        }
+                        return Task::batch(tasks);
+                    }
+                    corevia_core::notifications::WsRealtimeEvent::Disconnected => {
+                        self.shell.ws_connected = false;
+                        self.ws_had_disconnect = true;
+                    }
+                    corevia_core::notifications::WsRealtimeEvent::Notification(entry) => {
+                        let added = self.shell.notifications.upsert_realtime(entry.clone(), now);
+                        if !added {
+                            return Task::none();
+                        }
+
+                        desktop_notify::play_notification_sound();
+
+                        let is_active =
+                            self.main_focused && native_window::is_window_active(self.main_hwnd);
+                        if !is_active {
+                            desktop_notify::show_desktop_notification(
+                                self.main_hwnd,
+                                &entry.title,
+                                &entry.message,
+                            );
+                        }
+
+                        self.shell.notifications.push_realtime_toast(&entry, now);
+                    }
+                    corevia_core::notifications::WsRealtimeEvent::NotificationSync(sync) => {
+                        self.shell.notifications.apply_sync(&sync, now);
+                    }
+                    corevia_core::notifications::WsRealtimeEvent::Presence(users) => {
+                        self.shell.online_users = users;
+                    }
+                    corevia_core::notifications::WsRealtimeEvent::CrmEvent(crm) => {
+                        let page = self.shell.current_page;
+                        let entity = crm.entity.as_str();
+                        let should_refresh = match page {
+                            Page::Audit => true,
+                            Page::Deals => matches!(entity, "ORDER" | "PAYMENT" | "INVOICE"),
+                            Page::Payments => matches!(entity, "PAYMENT" | "INVOICE" | "ORDER"),
+                            Page::Documents => matches!(entity, "INVOICE" | "ORDER" | "DOCUMENT"),
+                            Page::Clients => entity == "common.client",
+                            Page::Tasks => entity == "TASK",
+                            Page::Products => entity == "PRODUCT",
+                            Page::Companies => entity == "COMPANY",
+                            Page::Dashboard => {
+                                matches!(entity, "ORDER" | "PAYMENT" | "INVOICE" | "CLIENT" | "TASK")
+                            }
+                            _ => false,
+                        };
+                        if should_refresh {
+                            return self.refresh_active_page_task(now);
+                        }
+                    }
+                    corevia_core::notifications::WsRealtimeEvent::ChatMessage(msg) => {
+                        let is_active_window =
+                            self.main_focused && native_window::is_window_active(self.main_hwnd);
+                        let viewing_this_chat = is_active_window
+                            && self.shell.current_page == Page::Chats
+                            && self.shell.chats.active_chat_id.as_deref()
+                                == Some(msg.chat_id.as_str());
+
+                        let had_summary = self
+                            .shell
+                            .chats
+                            .apply_incoming_message(msg.clone(), viewing_this_chat);
+                        if viewing_this_chat {
+                            self.shell.start_scroll_bottom(Page::Chats, false, now);
+                        }
+
+                        let mut tasks = Vec::new();
+                        if !had_summary {
+                            let api = self.api.clone();
+                            tasks.push(Task::perform(
+                                async move { api.chat_list().await.map_err(|e| e.to_string()) },
+                                Message::ChatListLoaded,
+                            ));
+                        }
+
+                        if !msg.own {
+                            if viewing_this_chat {
+                                let api = self.api.clone();
+                                let cid = msg.chat_id.clone();
+                                tasks.push(Task::perform(
+                                    async move {
+                                        let _ = api.chat_mark_read(&cid).await;
+                                        Ok(())
+                                    },
+                                    Message::ChatMessageDeleted,
+                                ));
+                            } else {
+                                desktop_notify::play_chat_sound();
+                                let preview: String = msg.content.chars().take(120).collect();
+                                if !is_active_window {
+                                    desktop_notify::show_desktop_notification(
+                                        self.main_hwnd,
+                                        &format!("{} (@{})", msg.sender_display_name, msg.sender_username),
+                                        &preview,
+                                    );
+                                } else {
+                                    tasks.push(self.show_notice(
+                                        format!("{}: {}", msg.sender_display_name, preview),
+                                        NoticeKind::Success,
+                                        Some(Duration::from_secs(6)),
+                                        now,
+                                    ));
+                                }
+                            }
+                        }
+
+                        if !tasks.is_empty() {
+                            return Task::batch(tasks);
+                        }
+                    }
+                    corevia_core::notifications::WsRealtimeEvent::ChatEvent(ev) => {
+                        let need_reload = ev.kind == "GROUP_CREATED";
+                        self.shell.chats.apply_chat_event(&ev);
+                        if need_reload {
+                            let api = self.api.clone();
+                            return Task::perform(
+                                async move { api.chat_list().await.map_err(|e| e.to_string()) },
+                                Message::ChatListLoaded,
+                            );
+                        }
+                    }
+                    corevia_core::notifications::WsRealtimeEvent::SecurityAlert(alert) => {
+                        if self.shell.session.can_manage_ai() {
+                            desktop_notify::play_notification_sound();
+                            let flags_str = alert
+                                .risk_flags
+                                .iter()
+                                .map(|f| corevia_core::ai::localize_risk_flag(f))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            let notice_text = format!(
+                                "{} · @{}: {}", i18n::t("common.ai_oversight"),
+                                alert.username,
+                                if flags_str.is_empty() {
+                                    alert.summary.as_str()
+                                } else {
+                                    flags_str.as_str()
+                                }
+                            );
+                            let is_active = self.main_focused
+                                && native_window::is_window_active(self.main_hwnd);
+                            if !is_active {
+                                desktop_notify::show_desktop_notification(
+                                    self.main_hwnd,
+                                    "app.ai_security_oversight",
+                                    &notice_text,
+                                );
+                            }
+                            let mut tasks = vec![self.show_notice(
+                                notice_text,
+                                NoticeKind::Warning,
+                                Some(Duration::from_secs(9)),
+                                now,
+                            )];
+                            if self.shell.ai.oversight_open {
+                                tasks.push(self.load_oversight_sessions_task());
+                            }
+                            return Task::batch(tasks);
+                        }
+                    }
+                }
+            }
+            Message::NotificationsTogglePanel => {
+                if self.authenticated {
+                    self.settings.close_panel(now);
+                    self.settings.close_about(now);
+                    self.shell.notifications.toggle_panel(now);
+                }
+            }
+            Message::NotificationsClosePanel => {
+                self.shell.notifications.close_panel(now);
+            }
+            Message::SettingsTogglePanel => {
+                self.shell.notifications.close_panel(now);
+                self.settings.close_about(now);
+                self.settings.toggle_panel(now);
+            }
+            Message::SettingsClosePanel => {
+                self.settings.close_panel(now);
+            }
+            Message::SettingsSetTheme(mode) => {
+                self.settings.theme_mode = mode;
+                theme::save_mode(mode);
+
+                let light = theme::resolve_light(mode, native_window::detect_system_light_theme());
+                return self.apply_theme(light, now);
+            }
+            Message::SettingsSetLanguage(lang) => {
+                self.settings.language = lang;
+                i18n::set(lang);
+                i18n::save(lang);
+            }
+            Message::SystemThemeChanged(light) => {
+                if self.settings.theme_mode == ThemeMode::System {
+                    return self.apply_theme(light, now);
+                }
+            }
+            Message::SettingsOpenProfile => {
+                self.settings.close_panel(now);
+                if self.authenticated {
+                    return self.update(Message::Navigate(Page::Profile));
+                }
+            }
+            Message::SettingsOpenSubview => {
+                self.settings.open_settings_subview(now);
+            }
+            Message::SettingsBackToAccount => {
+                self.settings.close_settings_subview(now);
+            }
+            Message::SettingsOpenAbout => {
+                self.settings.open_about(now);
+                self.settings.server_version = ServerVersionState::Loading;
+
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.server_version().await.map_err(|e| e.to_string()) },
+                    Message::SettingsServerVersionLoaded,
+                );
+            }
+            Message::SettingsCloseAbout => {
+                self.settings.close_about(now);
+            }
+            Message::SettingsRefreshServerVersion => {
+                if matches!(self.settings.server_version, ServerVersionState::Loading) {
+                    return Task::none();
+                }
+
+                self.settings.server_version = ServerVersionState::Loading;
+
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.server_version().await.map_err(|e| e.to_string()) },
+                    Message::SettingsServerVersionLoaded,
+                );
+            }
+            Message::SettingsServerVersionLoaded(result) => {
+                self.settings.server_version = match result {
+                    Ok(version) => ServerVersionState::Loaded(version),
+                    Err(error) => ServerVersionState::Failed(error),
+                };
+            }
+            Message::NotificationOpen { id, link } => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                self.shell.notifications.close_panel(now);
+                let was_unread = self
+                    .shell
+                    .notifications
+                    .items
+                    .iter()
+                    .find(|n| n.id == id)
+                    .map(|n| !n.read)
+                    .unwrap_or(false);
+                self.shell.notifications.mark_read_local(&id);
+
+                let mut tasks = Vec::new();
+                if was_unread && !id.is_empty() {
+                    let api = self.api.clone();
+                    tasks.push(Task::perform(
+                        async move {
+                            let _ = api.mark_notification_read(&id).await;
+                        },
+                        |()| Message::Noop,
+                    ));
+                }
+                if !link.is_empty() {
+                    tasks.push(self.navigate_from_link(&link, now));
+                }
+                return Task::batch(tasks);
+            }
+            Message::NotificationDismiss(id) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                self.shell.notifications.dismiss_local(&id, now);
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let _ = api.dismiss_notification(&id).await;
+                    },
+                    |()| Message::Noop,
+                );
+            }
+            Message::NotificationsReadAll => {
+                if !self.authenticated || self.shell.notifications.unread_count == 0 {
+                    return Task::none();
+                }
+                self.shell.notifications.mark_all_read_local();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let _ = api.mark_all_notifications_read().await;
+                    },
+                    |()| Message::Noop,
+                );
+            }
+            Message::NotificationsClearAll => {
+                if !self.authenticated || !self.shell.notifications.has_active_items() {
+                    return Task::none();
+                }
+                self.shell.notifications.dismiss_all_local(now);
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let _ = api.dismiss_all_notifications().await;
+                    },
+                    |()| Message::Noop,
+                );
+            }
+            Message::NotificationToastDismiss(toast_id) => {
+                self.shell.notifications.dismiss_toast(toast_id, now);
+            }
+            Message::NotificationToastHover(toast_id, hovered) => {
+                self.shell
+                    .notifications
+                    .set_toast_hover(toast_id, hovered, now);
+            }
+            Message::NotificationToastOpen {
+                toast_id,
+                notification_id,
+                link,
+            } => {
+                self.shell.notifications.dismiss_toast(toast_id, now);
+                if !self.authenticated {
+                    return Task::none();
+                }
+                let mut tasks = Vec::new();
+                if !notification_id.is_empty() {
+                    self.shell.notifications.mark_read_local(&notification_id);
+                    let api = self.api.clone();
+                    tasks.push(Task::perform(
+                        async move {
+                            let _ = api.mark_notification_read(&notification_id).await;
+                        },
+                        |()| Message::Noop,
+                    ));
+                }
+                if !link.is_empty() {
+                    tasks.push(self.navigate_from_link(&link, now));
+                }
+                return Task::batch(tasks);
+            }
+
+            Message::ProfileCardHover(card, hovered) => {
+                self.shell.profile.set_card_hover(card, hovered, now);
+            }
+            Message::ProfileButtonHover(btn, hovered) => {
+                self.shell.profile.set_button_hover(btn, hovered, now);
+            }
+            Message::ProfileButtonPress(btn, pressed) => {
+                self.shell.profile.set_button_press(btn, pressed, now);
+            }
+            Message::ProfileAvatarLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+
+                match result {
+                    Ok(rgba) => {
+                        self.shell.session.has_avatar = rgba.is_some();
+                        self.shell.profile.set_loaded_avatar(rgba, now);
+                        if !self.shell.session.id.is_empty() {
+                            if let Some(handle) = self.shell.profile.avatar.clone() {
+                                self.shell
+                                    .tasks
+                                    .avatars
+                                    .insert(self.shell.session.id.clone(), handle);
+                            } else {
+                                self.shell.tasks.avatars.remove(&self.shell.session.id);
+                            }
+                        }
+                    }
+                    Err(error) => self.shell.profile.set_avatar_error(error),
+                }
+            }
+            Message::ProfilePickAvatar => {
+                self.shell
+                    .profile
+                    .set_button_press(ProfileButton::PickAvatar, false, now);
+
+                if !self.authenticated || self.shell.profile.avatar_busy {
+                    return Task::none();
+                }
+
+                self.shell.profile.avatar_message.clear();
+                return Task::perform(profile::pick_avatar_file(), Message::ProfileAvatarPicked);
+            }
+            Message::ProfileAvatarPicked(outcome) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+
+                if let Some(result) = outcome {
+                    match result {
+                        Ok(picked) => self.shell.profile.set_picked_avatar(picked, now),
+                        Err(error) => self.shell.profile.set_avatar_error(error),
+                    }
+                }
+            }
+            Message::ProfileUploadAvatar => {
+                self.shell
+                    .profile
+                    .set_button_press(ProfileButton::UploadAvatar, false, now);
+
+                if !self.authenticated || self.shell.profile.avatar_busy {
+                    return Task::none();
+                }
+
+                let Some(pending) = self.shell.profile.pending_avatar.clone() else {
+                    self.shell.profile.set_avatar_error("app.select_a_file_first");
+                    return Task::none();
+                };
+
+                self.shell.profile.avatar_busy = true;
+                self.shell.profile.avatar_message.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        api.upload_avatar(pending)
+                            .await
+                            .map_err(|error| error.to_string())
+                    },
+                    Message::ProfileAvatarUploaded,
+                );
+            }
+            Message::ProfileAvatarUploaded(result) => {
+                self.shell.profile.avatar_busy = false;
+
+                if !self.authenticated {
+                    return Task::none();
+                }
+
+                match result {
+                    Ok(()) => {
+                        self.shell.session.has_avatar = true;
+                        self.shell.profile.set_avatar_uploaded(now);
+                        if !self.shell.session.id.is_empty() {
+                            if let Some(handle) = self.shell.profile.avatar.clone() {
+                                self.shell
+                                    .tasks
+                                    .avatars
+                                    .insert(self.shell.session.id.clone(), handle);
+                            } else {
+                                self.shell.tasks.avatars.remove(&self.shell.session.id);
+                            }
+                        }
+                    }
+                    Err(error) => self.shell.profile.set_avatar_error(error),
+                }
+            }
+            Message::ProfileOpenDeleteModal => {
+                self.shell
+                    .profile
+                    .set_button_press(ProfileButton::DeleteAvatar, false, now);
+
+                if self.authenticated
+                    && !self.shell.profile.avatar_busy
+                    && self.shell.profile.has_avatar
+                {
+                    self.shell.profile.set_confirm_delete(true, now);
+                }
+            }
+            Message::ProfileCloseDeleteModal => {
+                self.shell.profile.set_confirm_delete(false, now);
+            }
+            Message::ProfileConfirmDeleteAvatar => {
+                self.shell.profile.set_confirm_delete(false, now);
+
+                if !self.authenticated || self.shell.profile.avatar_busy {
+                    return Task::none();
+                }
+
+                self.shell.profile.avatar_busy = true;
+                self.shell.profile.avatar_message.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { api.delete_avatar().await.map_err(|error| error.to_string()) },
+                    Message::ProfileAvatarDeleted,
+                );
+            }
+            Message::ProfileAvatarDeleted(result) => {
+                self.shell.profile.avatar_busy = false;
+
+                if !self.authenticated {
+                    return Task::none();
+                }
+
+                match result {
+                    Ok(()) => {
+                        self.shell.session.has_avatar = false;
+                        self.shell.profile.clear_avatar(now);
+                        self.shell.tasks.avatars.remove(&self.shell.session.id);
+                        self.shell.profile.avatar_success = true;
+                        self.shell.profile.avatar_message = crate::i18n::t("app.profile_photo_removed").to_string();
+                    }
+                    Err(error) => self.shell.profile.set_avatar_error(error),
+                }
+            }
+            Message::ProfileCurrentPasswordChanged(value) => {
+                self.shell.profile.current_password = value;
+            }
+            Message::ProfileNewPasswordChanged(value) => {
+                self.shell.profile.set_new_password(value, now);
+            }
+            Message::ProfileConfirmPasswordChanged(value) => {
+                self.shell.profile.confirm_password = value;
+            }
+            Message::ProfileChangePassword => {
+                self.shell
+                    .profile
+                    .set_button_press(ProfileButton::ChangePassword, false, now);
+
+                if !self.authenticated || self.shell.profile.password_busy {
+                    return Task::none();
+                }
+
+                if self.shell.profile.current_password.is_empty() {
+                    self.shell
+                        .profile
+                        .set_password_error("common.enter_current_password");
+                    return Task::none();
+                }
+
+                if self.shell.profile.new_password != self.shell.profile.confirm_password {
+                    self.shell
+                        .profile
+                        .set_password_error("app.new_passwords_do_not_match");
+                    return Task::none();
+                }
+
+                self.shell.profile.password_busy = true;
+                self.shell.profile.password_message.clear();
+
+                let api = self.api.clone();
+                let current = self.shell.profile.current_password.clone();
+                let new = self.shell.profile.new_password.clone();
+
+                return Task::perform(
+                    async move {
+                        api.change_password(&current, &new)
+                            .await
+                            .map_err(|error| error.to_string())
+                    },
+                    Message::ProfilePasswordChanged,
+                );
+            }
+            Message::ProfilePasswordChanged(result) => {
+                self.shell.profile.password_busy = false;
+
+                if !self.authenticated {
+                    return Task::none();
+                }
+
+                match result {
+                    Ok(()) => self.shell.profile.reset_passwords_success(now),
+                    Err(error) => self.shell.profile.set_password_error(error),
+                }
+            }
+
+            Message::UsersRefresh => {
+                if self.authenticated && self.shell.session.can_administer {
+                    return self.load_users_task();
+                }
+            }
+            Message::UsersLoaded(result) => {
+                self.shell.users.loading = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(users) => {
+                        self.sync_current_user_name(&users);
+                        self.shell.users.set_users(users);
+                    }
+                    Err(error) => self.shell.users.error_message = error,
+                }
+            }
+            Message::UsersSearchChanged(value) => self.shell.users.set_search(value),
+            Message::UsersToggleFieldDropdown => {
+                self.shell.users.field_dropdown_open = !self.shell.users.field_dropdown_open;
+            }
+            Message::UsersFieldSelected(field) => self.shell.users.set_search_field(field),
+            Message::UsersOpenCreate => self.shell.users.open_create(now),
+            Message::UsersOpenEdit(id) => self.shell.users.open_edit(&id, now),
+            Message::UsersOpenDelete(id) => self.shell.users.open_delete(&id, now),
+            Message::UsersCloseModal => self.shell.users.close_modal(now),
+            Message::UsersUsernameInput(v) => self.shell.users.username_input = v,
+            Message::UsersPasswordInput(v) => self.shell.users.password_input = v,
+            Message::UsersToggleRoleDropdown => {
+                self.shell.users.role_expanded = !self.shell.users.role_expanded;
+            }
+            Message::UsersRoleSelected(role) => {
+                self.shell.users.role_input = role;
+                self.shell.users.role_expanded = false;
+            }
+            Message::UsersFirstNameInput(v) => self.shell.users.first_name_input = v,
+            Message::UsersLastNameInput(v) => self.shell.users.last_name_input = v,
+            Message::UsersCategoriesInput(v) => self.shell.users.categories_input = v,
+            Message::UsersSubmitModal => {
+                let mode = self.shell.users.modal_mode;
+                self.shell.users.close_modal(now);
+                self.shell.users.loading = true;
+                self.shell.users.error_message.clear();
+                self.shell.users.success_message.clear();
+                let api = self.api.clone();
+
+                match mode {
+                    UsersModalMode::Create => {
+                        let username = self.shell.users.username_input.clone();
+                        let password = self.shell.users.password_input.clone();
+                        let role = self.shell.users.role_input.clone();
+
+                        return Task::perform(
+                            async move {
+                                api.create_user(&username, &password, &role)
+                                    .await
+                                    .map_err(|e| e.to_string())?;
+                                api.users().await.map_err(|e| {
+                                    format!("{}: {e}", i18n::t("app.changes_saved_but_list_failed_to_refresh"))
+                                })
+                            },
+                            |res| Message::UsersMutated("app.user_created", res),
+                        );
+                    }
+                    UsersModalMode::Edit => {
+                        let id = self.shell.users.selected_id.clone();
+                        let first = self.shell.users.first_name_input.clone();
+                        let last = self.shell.users.last_name_input.clone();
+                        let cats = parse_categories(&self.shell.users.categories_input);
+
+                        return Task::perform(
+                            async move {
+                                api.update_user(&id, &first, &last)
+                                    .await
+                                    .map_err(|e| e.to_string())?;
+                                api.update_user_categories(&id, &cats)
+                                    .await
+                                    .map_err(|e| e.to_string())?;
+                                api.users().await.map_err(|e| {
+                                    format!("{}: {e}", i18n::t("app.changes_saved_but_list_failed_to_refresh"))
+                                })
+                            },
+                            |res| Message::UsersMutated("app.user_updated", res),
+                        );
+                    }
+                    UsersModalMode::Delete => {}
+                }
+            }
+            Message::UsersConfirmDelete => {
+                let id = self.shell.users.selected_id.clone();
+                self.shell.users.close_modal(now);
+                self.shell.users.loading = true;
+                self.shell.users.error_message.clear();
+                self.shell.users.success_message.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        api.delete_user(&id).await.map_err(|e| e.to_string())?;
+                        api.users().await.map_err(|e| {
+                            format!("{}: {e}", i18n::t("app.changes_saved_but_list_failed_to_refresh"))
+                        })
+                    },
+                    |res| Message::UsersMutated("app.user_deleted", res),
+                );
+            }
+            Message::UsersMutated(success_text, result) => {
+                self.shell.users.loading = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(users) => {
+                        self.sync_current_user_name(&users);
+                        self.shell.users.set_users(users);
+                        self.shell.users.success_message = success_text.to_string();
+                    }
+                    Err(error) => self.shell.users.error_message = error,
+                }
+            }
+
+            Message::TasksRefresh => {
+                if self.authenticated {
+                    return self.load_tasks_task();
+                }
+            }
+            Message::TasksLoaded(result) => {
+                self.shell.tasks.loading = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(board) => self.shell.tasks.apply_board(board),
+                    Err(error) => self.shell.tasks.error_message = error,
+                }
+            }
+            Message::TasksSearchChanged(value) => self.shell.tasks.search_text = value,
+            Message::TasksToggleFieldDropdown => {
+                self.shell.tasks.field_dropdown_open = !self.shell.tasks.field_dropdown_open;
+            }
+            Message::TasksFieldSelected(field) => {
+                self.shell.tasks.search_field = field;
+                self.shell.tasks.field_dropdown_open = false;
+            }
+            Message::TaskClicked(id) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                let api = self.api.clone();
+                let my_id = self.shell.session.id.clone();
+                let is_admin = self.shell.session.can_administer;
+                return Task::perform(
+                    async move {
+                        api.get_task_detail(&id, &my_id, is_admin)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::TaskDetailLoaded,
+                );
+            }
+            Message::TaskDetailLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(detail) => {
+                        let task_id = detail.id.clone();
+                        self.shell.tasks.open_view(detail, now);
+                        return Task::batch([
+                            self.load_comments_task(task_id),
+                            self.load_people_task(),
+                        ]);
+                    }
+                    Err(error) => self.shell.tasks.error_message = error,
+                }
+            }
+            Message::TaskCommentsLoaded(task_id, result) => {
+                if !self.authenticated || self.shell.tasks.detail.id != task_id {
+                    return Task::none();
+                }
+                self.shell.tasks.comments_loading = false;
+                match result {
+                    Ok(comments) => self.shell.tasks.comments = comments,
+                    Err(_) => {
+                        self.shell.tasks.view_error =
+                            crate::i18n::t("app.failed_to_load_comments").to_string();
+                    }
+                }
+            }
+            Message::TaskPeopleLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                if let Ok(people) = result {
+                    let my_id = self.shell.session.id.clone();
+                    let all_ids: Vec<String> = people.iter().map(|p| p.id.clone()).collect();
+
+                    self.shell
+                        .tasks
+                        .avatars
+                        .retain(|id, _| all_ids.contains(id));
+                    self.shell.tasks.people = people;
+
+                    if !my_id.is_empty() {
+                        if self.shell.profile.has_avatar {
+                            if let Some(handle) = self.shell.profile.avatar.clone() {
+                                self.shell.tasks.avatars.insert(my_id.clone(), handle);
+                            }
+                        } else {
+                            self.shell.tasks.avatars.remove(&my_id);
+                        }
+                    }
+
+                    let mut avatar_tasks = Vec::new();
+                    for id in all_ids {
+                        if id == my_id && self.shell.tasks.avatars.contains_key(&id) {
+                            continue;
+                        }
+                        let api = self.api.clone();
+                        let key = id.clone();
+                        avatar_tasks.push(Task::perform(
+                            async move {
+                                let rgba = api.get_user_avatar_rgba(&id).await.ok().flatten();
+                                (key, rgba)
+                            },
+                            |(k, rgba)| Message::TaskPersonAvatarLoaded(k, rgba),
+                        ));
+                    }
+                    return Task::batch(avatar_tasks);
+                }
+            }
+            Message::TaskPersonAvatarLoaded(id, rgba) => match rgba {
+                Some(pixels) => self.shell.tasks.set_avatar(id, pixels),
+                None => {
+                    self.shell.tasks.avatars.remove(&id);
+                }
+            },
+            Message::TaskOrdersLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(orders) => self.shell.tasks.orders = orders,
+                    Err(error) => {
+                        self.shell.tasks.create_error =
+                            format!("{}: {error}", i18n::t("app.failed_to_load_deals"));
+                    }
+                }
+            }
+            Message::TaskTogglePicker(picker) => self.shell.tasks.toggle_picker(picker),
+            Message::TaskCloseView => self.shell.tasks.close_view(now),
+            Message::TaskPrioritySelected(priority) => {
+                self.shell.tasks.open_picker = None;
+                let id = self.shell.tasks.detail.id.clone();
+                if id.is_empty() {
+                    return Task::none();
+                }
+                let api = self.api.clone();
+                let my_id = self.shell.session.id.clone();
+                let is_admin = self.shell.session.can_administer;
+                return Task::perform(
+                    async move {
+                        api.change_task_priority(&id, &priority, &my_id, is_admin)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::TaskPriorityUpdated,
+                );
+            }
+            Message::TaskPriorityUpdated(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(detail) => {
+                        self.shell.tasks.detail = detail;
+                        self.shell.tasks.view_error.clear();
+                        return self.load_tasks_task();
+                    }
+                    Err(error) => self.shell.tasks.view_error = error,
+                }
+            }
+            Message::TaskCommentInput(v) => self.shell.tasks.comment_text = v,
+            Message::TaskAddComment => {
+                let text = self.shell.tasks.comment_text.trim().to_string();
+                let id = self.shell.tasks.detail.id.clone();
+                if text.is_empty() || id.is_empty() || self.shell.tasks.view_busy {
+                    return Task::none();
+                }
+                self.shell.tasks.view_busy = true;
+                self.shell.tasks.view_error.clear();
+                let api = self.api.clone();
+                let task_id = id.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = api
+                            .add_task_comment(&id, &text)
+                            .await
+                            .map_err(|e| e.to_string());
+                        (task_id, res)
+                    },
+                    |(tid, res)| Message::TaskCommentAdded(tid, res),
+                );
+            }
+            Message::TaskCommentAdded(task_id, result) => {
+                self.shell.tasks.view_busy = false;
+                if !self.authenticated || self.shell.tasks.detail.id != task_id {
+                    return Task::none();
+                }
+                match result {
+                    Ok(comments) => {
+                        self.shell.tasks.comments = comments;
+                        self.shell.tasks.comment_text.clear();
+                    }
+                    Err(error) => self.shell.tasks.view_error = error,
+                }
+            }
+            Message::TaskComplete => {
+                let id = self.shell.tasks.detail.id.clone();
+                if id.is_empty() || self.shell.tasks.view_busy {
+                    return Task::none();
+                }
+                self.shell.tasks.view_busy = true;
+                self.shell.tasks.view_error.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        api.change_task_status(&id, "COMPLETED")
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::TaskActionDone,
+                );
+            }
+            Message::TaskDelete => {
+                let id = self.shell.tasks.detail.id.clone();
+                if id.is_empty() || self.shell.tasks.view_busy {
+                    return Task::none();
+                }
+                self.shell.tasks.view_busy = true;
+                self.shell.tasks.view_error.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { api.delete_task(&id).await.map_err(|e| e.to_string()) },
+                    Message::TaskActionDone,
+                );
+            }
+            Message::TaskActionDone(result) => {
+                self.shell.tasks.view_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(()) => {
+                        self.shell.tasks.close_view(now);
+                        return self.load_tasks_task();
+                    }
+                    Err(error) => self.shell.tasks.view_error = error,
+                }
+            }
+            Message::TasksOpenCreate => {
+                self.shell.tasks.open_create(now);
+                return Task::batch([self.load_people_task(), self.load_orders_task()]);
+            }
+            Message::TasksCloseCreate => self.shell.tasks.close_create(now),
+            Message::TaskCreateTitle(v) => self.shell.tasks.create_title = v,
+            Message::TaskCreateDescription(v) => self.shell.tasks.create_description = v,
+            Message::TaskCreateSelectOrder(id, title) => {
+                self.shell.tasks.create_order_id = id;
+                self.shell.tasks.create_order_title = title;
+                self.shell.tasks.open_picker = None;
+            }
+            Message::TaskCreateSelectAssignee(id, title) => {
+                self.shell.tasks.create_assignee_id = id;
+                self.shell.tasks.create_assignee_title = title;
+                self.shell.tasks.open_picker = None;
+            }
+            Message::TaskCreateSelectPriority(id) => {
+                self.shell.tasks.create_priority_id = id;
+                self.shell.tasks.open_picker = None;
+            }
+            Message::TaskCalYear(d) => self.shell.tasks.cal_step_year(d),
+            Message::TaskCalMonth(d) => self.shell.tasks.cal_step_month(d),
+            Message::TaskCalDay(d) => self.shell.tasks.cal_day = d,
+            Message::TaskCalHour(d) => {
+                let h = (self.shell.tasks.cal_hour as i32 + d).rem_euclid(24);
+                self.shell.tasks.cal_hour = h as u32;
+            }
+            Message::TaskCalMinute(d) => {
+                let m = (self.shell.tasks.cal_minute as i32 + d).rem_euclid(60);
+                self.shell.tasks.cal_minute = m as u32;
+            }
+            Message::TaskCalConfirm => self.shell.tasks.cal_confirm(),
+            Message::TaskCreateSubmit => {
+                if self.shell.tasks.create_busy {
+                    return Task::none();
+                }
+                let input = self.shell.tasks.create_input();
+                self.shell.tasks.create_busy = true;
+                self.shell.tasks.create_error.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { api.create_task(&input).await.map_err(|e| e.to_string()) },
+                    Message::TaskCreated,
+                );
+            }
+            Message::TaskCreated(result) => {
+                self.shell.tasks.create_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(()) => {
+                        self.shell.tasks.close_create(now);
+                        return self.load_tasks_task();
+                    }
+                    Err(error) => self.shell.tasks.create_error = error,
+                }
+            }
+            Message::TaskOpenReassign => {
+                self.shell.tasks.open_reassign(now);
+                return self.load_people_task();
+            }
+            Message::TaskCloseReassign => self.shell.tasks.close_reassign(now),
+            Message::TaskReassignSelect(id, title) => {
+                self.shell.tasks.reassign_user_id = id;
+                self.shell.tasks.reassign_user_title = title;
+                self.shell.tasks.open_picker = None;
+            }
+            Message::TaskReassignSubmit => {
+                let task_id = self.shell.tasks.detail.id.clone();
+                let user_id = self.shell.tasks.reassign_user_id.clone();
+                if task_id.is_empty() || user_id.is_empty() || self.shell.tasks.reassign_busy {
+                    return Task::none();
+                }
+                self.shell.tasks.reassign_busy = true;
+                self.shell.tasks.reassign_error.clear();
+                let api = self.api.clone();
+                let my_id = self.shell.session.id.clone();
+                let is_admin = self.shell.session.can_administer;
+
+                return Task::perform(
+                    async move {
+                        api.reassign_task(&task_id, &user_id, &my_id, is_admin)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::TaskReassigned,
+                );
+            }
+            Message::TaskReassigned(result) => {
+                self.shell.tasks.reassign_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(detail) => {
+                        self.shell.tasks.close_reassign(now);
+                        self.shell.tasks.detail = detail;
+                        return self.load_tasks_task();
+                    }
+                    Err(error) => self.shell.tasks.reassign_error = error,
+                }
+            }
+
+            Message::ReportsToggleYearPicker => {
+                self.shell.reports.year_open = !self.shell.reports.year_open;
+            }
+            Message::ReportsYearSelected(year) => {
+                self.shell.reports.year = year;
+                self.shell.reports.year_open = false;
+                return self.load_report_task(year, now);
+            }
+            Message::ReportsLoaded(year, result) => {
+                if !self.authenticated || self.shell.reports.year != year {
+                    return Task::none();
+                }
+                match result {
+                    Ok(data) => self.shell.reports.apply_loaded(data, now),
+                    Err(error) => self.shell.reports.apply_error(error, now),
+                }
+            }
+            Message::ReportsGenerate => {
+                if self.shell.reports.generating {
+                    return Task::none();
+                }
+                let year = self.shell.reports.year;
+                self.shell.reports.generating = true;
+                self.shell.reports.set_status(
+                    format!("{} {year}...", i18n::t("app.generating_report_for")),
+                    ReportStatusKind::Loading,
+                );
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { (year, api.generate_annual_report(year, false).await) },
+                    |(yr, out)| Message::ReportsGenerated(yr, out),
+                );
+            }
+            Message::ReportsCancelConfirm => {
+                self.shell.reports.close_confirm(now);
+                self.shell.reports.generating = false;
+                self.shell.reports.set_status("", ReportStatusKind::None);
+            }
+            Message::ReportsConfirmRegenerate => {
+                self.shell.reports.close_confirm(now);
+                let year = self.shell.reports.year;
+                self.shell.reports.generating = true;
+                self.shell.reports.set_status(
+                    format!("{} {year}...", i18n::t("app.regenerating_report_for")),
+                    ReportStatusKind::Loading,
+                );
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { (year, api.generate_annual_report(year, true).await) },
+                    |(yr, out)| Message::ReportsGenerated(yr, out),
+                );
+            }
+            Message::ReportsGenerated(year, outcome) => {
+                self.shell.reports.generating = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match outcome {
+                    GenerateOutcome::Done(data) => {
+                        if self.shell.reports.year == year {
+                            self.shell.reports.apply_loaded(data, now);
+                        }
+                        self.shell.reports.set_status(
+                            format!("{} {year}", i18n::t("app.report_generated_for")),
+                            ReportStatusKind::Success,
+                        );
+                    }
+                    GenerateOutcome::Exists(message) => {
+                        self.shell.reports.open_confirm(message, now);
+                    }
+                    GenerateOutcome::Failed(message) => {
+                        self.shell
+                            .reports
+                            .set_status(message, ReportStatusKind::Error);
+                    }
+                }
+            }
+            Message::ReportsToggleLine(chart_id, idx) => {
+                self.shell.reports.toggle_line(chart_id, idx);
+            }
+            Message::ReportsToggleStatus(idx) => {
+                self.shell.reports.toggle_status(idx);
+            }
+            Message::ReportsChartHover(point) => {
+                self.shell.reports.hover_point = point;
+            }
+
+            Message::SchedulerLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(settings) => self.shell.scheduler.apply_loaded(settings, now),
+                    Err(error) => {
+                        self.shell.scheduler.apply_load_error(error.clone());
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_load_schedule_settings")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::SchedulerBackupTimeChanged(value) => {
+                self.shell.scheduler.backup_time = value
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || *c == ':')
+                    .take(5)
+                    .collect();
+                self.shell.scheduler.clear_status();
+            }
+            Message::SchedulerReminderTimeChanged(value) => {
+                self.shell.scheduler.reminder_time = value
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || *c == ':')
+                    .take(5)
+                    .collect();
+                self.shell.scheduler.clear_status();
+            }
+            Message::SchedulerEscalationTimeChanged(value) => {
+                self.shell.scheduler.escalation_time = value
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || *c == ':')
+                    .take(5)
+                    .collect();
+                self.shell.scheduler.clear_status();
+            }
+            Message::SchedulerStepTime(field, delta) => {
+                self.shell.scheduler.step_time(field, delta);
+            }
+            Message::SchedulerOutboxIntervalChanged(value) => {
+                self.shell.scheduler.outbox_interval = value
+                    .chars()
+                    .filter(char::is_ascii_digit)
+                    .take(4)
+                    .collect();
+                self.shell.scheduler.clear_status();
+            }
+            Message::SchedulerStepOutbox(delta) => {
+                self.shell.scheduler.step_outbox(delta);
+            }
+            Message::SchedulerCardHover(idx, hovered) => {
+                self.shell.scheduler.set_card_hover(idx, hovered, now);
+            }
+            Message::SchedulerReset => {
+                if self.shell.scheduler.reset_to_saved() {
+                    return self.show_notice(
+                        "app.settings_restored",
+                        NoticeKind::Success,
+                        Some(Duration::from_secs(4)),
+                        now,
+                    );
+                }
+            }
+            Message::SchedulerSave => {
+                if !self.authenticated || self.shell.scheduler.busy() {
+                    return Task::none();
+                }
+
+                let validated = match self.shell.scheduler.validate() {
+                    Ok(settings) => settings,
+                    Err(error) => {
+                        self.shell
+                            .scheduler
+                            .set_status(error.clone(), SchedulerStatusKind::Error);
+                        return self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                };
+
+                if self.shell.scheduler.saved.as_ref() == Some(&validated) {
+                    self.shell
+                        .scheduler
+                        .set_status("app.no_changes_to_save", SchedulerStatusKind::Info);
+                    return Task::none();
+                }
+
+                self.shell.scheduler.saving = true;
+                self.shell
+                    .scheduler
+                    .set_status("app.saving_settings", SchedulerStatusKind::Info);
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        api.update_task_settings(&validated)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::SchedulerSaved,
+                );
+            }
+            Message::SchedulerSaved(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(settings) => {
+                        self.shell.scheduler.apply_saved(settings);
+                        self.show_notice(
+                            "app.new_schedule_applied",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        )
+                    }
+                    Err(error) => {
+                        self.shell.scheduler.apply_save_error(error.clone());
+                        self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_update_schedule")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+
+            Message::DocumentsRefresh => {
+                if self.authenticated {
+                    return self.load_documents_task(now);
+                }
+            }
+            Message::DocumentsLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(list) => self.shell.documents.apply_loaded(list, now),
+                    Err(error) => {
+                        self.shell.documents.apply_error(error.clone());
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_load_documents")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::DocumentsFilterSelected(filter) => {
+                self.shell.documents.filter = filter;
+            }
+            Message::DocumentsSearchChanged(value) => {
+                self.shell.documents.search_text = value;
+            }
+            Message::DocumentsToggleFieldDropdown => {
+                self.shell.documents.field_dropdown_open =
+                    !self.shell.documents.field_dropdown_open;
+            }
+            Message::DocumentsFieldSelected(field) => {
+                self.shell.documents.search_field = field;
+                self.shell.documents.field_dropdown_open = false;
+            }
+            Message::DocumentDownload {
+                key,
+                url,
+                file_name,
+            } => {
+                if !self.authenticated || self.shell.documents.downloading.contains(&key) {
+                    return Task::none();
+                }
+                self.shell.documents.downloading.insert(key.clone());
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let outcome = match api.download_document(&url).await {
+                            Ok(bytes) => documents::save_downloaded_file(file_name, bytes).await,
+                            Err(error) => Err(error.to_string()),
+                        };
+                        (key, outcome)
+                    },
+                    |(k, res)| Message::DocumentDownloaded(k, res),
+                );
+            }
+            Message::DocumentDownloaded(key, result) => {
+                self.shell.documents.downloading.remove(&key);
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(Some(saved_name)) => {
+                        return self.show_notice(
+                            format!("{}: {saved_name}", i18n::t("app.document_saved")),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_download_document")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+
+            Message::PaymentsRefresh => {
+                if self.authenticated && self.shell.session.can_view_finance {
+                    return self.load_debtors_task(None, now);
+                }
+            }
+            Message::PaymentsLoaded(refresh_invoice_id, result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(list) => {
+                        self.shell.payments.apply_loaded(list, now);
+                        if let Some(inv_id) = refresh_invoice_id
+                            && self.shell.payments.detail_open {
+                                if let Some(updated) = self
+                                    .shell
+                                    .payments
+                                    .debtors
+                                    .iter()
+                                    .find(|d| d.invoice_id == inv_id)
+                                    .cloned()
+                                {
+                                    self.shell.payments.due_date_input = updated.due_date.clone();
+                                    self.shell.payments.selected_invoice = Some(updated.clone());
+                                    return self.load_invoice_extras_task(&updated);
+                                } else {
+                                    self.shell.payments.close_invoice(now);
+                                }
+                            }
+                    }
+                    Err(error) => {
+                        self.shell.payments.apply_error(error.clone());
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_load_receivables")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::PaymentsSearchChanged(value) => {
+                self.shell.payments.search_text = value;
+            }
+            Message::PaymentsToggleFieldDropdown => {
+                self.shell.payments.field_dropdown_open = !self.shell.payments.field_dropdown_open;
+            }
+            Message::PaymentsFieldSelected(field) => {
+                self.shell.payments.search_field = field;
+                self.shell.payments.field_dropdown_open = false;
+            }
+            Message::PaymentsFilterSelected(filter) => {
+                self.shell.payments.filter = filter;
+            }
+            Message::PaymentOpenInvoice(invoice_id) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                if let Some(debtor) = self
+                    .shell
+                    .payments
+                    .debtors
+                    .iter()
+                    .find(|d| d.invoice_id == invoice_id)
+                    .cloned()
+                {
+                    self.shell.payments.open_invoice(debtor.clone(), now);
+                    return self.load_invoice_extras_task(&debtor);
+                }
+            }
+            Message::PaymentCloseInvoice => {
+                self.shell.payments.close_invoice(now);
+            }
+            Message::PaymentAdvanceLoaded(invoice_id, result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                let matches_open = self
+                    .shell
+                    .payments
+                    .selected_invoice
+                    .as_ref()
+                    .is_some_and(|inv| inv.invoice_id == invoice_id);
+                if !matches_open {
+                    return Task::none();
+                }
+                self.shell.payments.selected_advance = result.unwrap_or(0.0);
+            }
+            Message::PaymentHistoryLoaded(invoice_id, result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                let matches_open = self
+                    .shell
+                    .payments
+                    .selected_invoice
+                    .as_ref()
+                    .is_some_and(|inv| inv.invoice_id == invoice_id);
+                if !matches_open {
+                    return Task::none();
+                }
+                self.shell.payments.history_loading = false;
+                match result {
+                    Ok(list) => {
+                        self.shell.payments.history = list;
+                        self.shell.payments.history_error.clear();
+                    }
+                    Err(error) => {
+                        self.shell.payments.history.clear();
+                        self.shell.payments.history_error = error;
+                    }
+                }
+            }
+            Message::PaymentDueDateInput(value) => {
+                self.shell.payments.due_date_input = value
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || *c == '-')
+                    .take(10)
+                    .collect();
+            }
+            Message::PaymentSaveDueDate => {
+                if !self.authenticated || self.shell.payments.due_busy {
+                    return Task::none();
+                }
+                let Some(inv) = self.shell.payments.selected_invoice.as_ref() else {
+                    return Task::none();
+                };
+                let invoice_id = inv.invoice_id.clone();
+                let invoice_date = inv.invoice_date.clone();
+                let raw = self.shell.payments.due_date_input.trim().to_string();
+
+                let validated = match validate_due_date(Some(&raw), &invoice_date) {
+                    Ok(v) => v,
+                    Err(error) => {
+                        return self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                };
+                let had_value = validated.is_some();
+
+                self.shell.payments.due_busy = true;
+                self.shell.payments.active_calendar = None;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = api
+                            .update_invoice_due_date(&invoice_id, validated.as_deref())
+                            .await
+                            .map_err(|e| e.to_string());
+                        (invoice_id, had_value, res)
+                    },
+                    |(id, had, res)| Message::PaymentDueDateSaved(id, had, res),
+                );
+            }
+            Message::PaymentClearDueDate => {
+                if !self.authenticated || self.shell.payments.due_busy {
+                    return Task::none();
+                }
+                let Some(inv) = self.shell.payments.selected_invoice.as_ref() else {
+                    return Task::none();
+                };
+                let invoice_id = inv.invoice_id.clone();
+
+                self.shell.payments.due_busy = true;
+                self.shell.payments.active_calendar = None;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = api
+                            .update_invoice_due_date(&invoice_id, None)
+                            .await
+                            .map_err(|e| e.to_string());
+                        (invoice_id, false, res)
+                    },
+                    |(id, had, res)| Message::PaymentDueDateSaved(id, had, res),
+                );
+            }
+            Message::PaymentDueDateSaved(invoice_id, had_value, result) => {
+                self.shell.payments.due_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(()) => {
+                        let msg = if had_value {
+                            "app.due_date_updated"
+                        } else {
+                            "app.due_date_cleared"
+                        };
+                        let notice =
+                            self.show_notice(msg, NoticeKind::Success, Some(Duration::from_secs(5)), now);
+                        let refresh = self.load_debtors_task(Some(invoice_id), now);
+                        Task::batch([notice, refresh])
+                    }
+                    Err(error) => {
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::PaymentOpenCreate => {
+                if self.authenticated && self.shell.session.can_view_finance {
+                    self.shell.payments.open_create(now);
+                }
+            }
+            Message::PaymentCloseCreate => {
+                self.shell.payments.close_create(now);
+            }
+            Message::PaymentCreateAmountChanged(value) => {
+                self.shell.payments.create_amount = value
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+                    .take(20)
+                    .collect();
+                self.shell.payments.create_error.clear();
+            }
+            Message::PaymentCreatePaidAtChanged(value) => {
+                self.shell.payments.create_paid_at = value
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || *c == '-')
+                    .take(10)
+                    .collect();
+                self.shell.payments.create_error.clear();
+            }
+            Message::PaymentCreateToggleMethod => {
+                self.shell.payments.create_method_open = !self.shell.payments.create_method_open;
+            }
+            Message::PaymentCreateMethodSelected(code) => {
+                self.shell.payments.create_method = code;
+                self.shell.payments.create_method_open = false;
+                self.shell.payments.create_error.clear();
+            }
+            Message::PaymentCreateReferenceChanged(value) => {
+                self.shell.payments.create_reference = value.chars().take(200).collect();
+            }
+            Message::PaymentCreateNoteChanged(value) => {
+                self.shell.payments.create_note = value.chars().take(4000).collect();
+            }
+            Message::PaymentCreateSubmit => {
+                if !self.authenticated || self.shell.payments.create_busy {
+                    return Task::none();
+                }
+                let Some(inv) = self.shell.payments.selected_invoice.as_ref() else {
+                    return Task::none();
+                };
+                let invoice_id = inv.invoice_id.clone();
+                let input = self.shell.payments.create_input();
+
+                self.shell.payments.create_busy = true;
+                self.shell.payments.create_error.clear();
+                self.shell.payments.create_method_open = false;
+                self.shell.payments.active_calendar = None;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = api
+                            .register_payment(&invoice_id, &input)
+                            .await
+                            .map_err(|e| e.to_string());
+                        (invoice_id, res)
+                    },
+                    |(id, res)| Message::PaymentCreated(id, res),
+                );
+            }
+            Message::PaymentCreated(invoice_id, result) => {
+                self.shell.payments.create_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(outcome) => {
+                        self.shell.payments.close_create(now);
+                        let msg = if outcome.advance_amount > 0.0 {
+                            format!(
+                                "{}: {}", i18n::t("app.payment_recorded_credited_to_client_advance"),
+                                format_price(outcome.advance_amount, &outcome.currency)
+                            )
+                        } else {
+                            crate::i18n::t("app.payment_recorded").to_string()
+                        };
+                        let notice = self.show_notice(
+                            msg,
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                        let refresh = self.load_debtors_task(Some(invoice_id), now);
+                        Task::batch([notice, refresh])
+                    }
+                    Err(error) => {
+                        self.shell.payments.create_error = error.clone();
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::PaymentOpenRedeem => {
+                if self.authenticated && self.shell.session.can_view_finance {
+                    self.shell.payments.open_redeem(now);
+                }
+            }
+            Message::PaymentCloseRedeem => {
+                self.shell.payments.close_redeem(now);
+            }
+            Message::PaymentConfirmRedeem => {
+                if !self.authenticated || self.shell.payments.redeem_busy {
+                    return Task::none();
+                }
+                let Some(inv) = self.shell.payments.selected_invoice.as_ref() else {
+                    return Task::none();
+                };
+                let invoice_id = inv.invoice_id.clone();
+
+                self.shell.payments.redeem_busy = true;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = api
+                            .redeem_advance(&invoice_id)
+                            .await
+                            .map_err(|e| e.to_string());
+                        (invoice_id, res)
+                    },
+                    |(id, res)| Message::PaymentRedeemed(id, res),
+                );
+            }
+            Message::PaymentRedeemed(invoice_id, result) => {
+                self.shell.payments.redeem_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(outcome) => {
+                        self.shell.payments.close_redeem(now);
+                        let notice = self.show_notice(
+                            format!(
+                                "{}: {}", i18n::t("app.applied_from_advance"),
+                                format_price(outcome.amount, &outcome.currency)
+                            ),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                        let refresh = self.load_debtors_task(Some(invoice_id), now);
+                        Task::batch([notice, refresh])
+                    }
+                    Err(error) => {
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::PaymentOpenVoid(payment_id) => {
+                if self.authenticated && self.shell.session.can_view_finance {
+                    self.shell.payments.open_void(&payment_id, now);
+                }
+            }
+            Message::PaymentCloseVoid => {
+                self.shell.payments.close_void(now);
+            }
+            Message::PaymentVoidReasonChanged(value) => {
+                self.shell.payments.void_reason = value.chars().take(4000).collect();
+            }
+            Message::PaymentConfirmVoid => {
+                if !self.authenticated || self.shell.payments.void_busy {
+                    return Task::none();
+                }
+                let payment_id = self.shell.payments.void_payment_id.clone();
+                if payment_id.is_empty() {
+                    return Task::none();
+                }
+                let invoice_id = self
+                    .shell
+                    .payments
+                    .selected_invoice
+                    .as_ref()
+                    .map(|inv| inv.invoice_id.clone())
+                    .unwrap_or_default();
+                let reason = self.shell.payments.void_reason.clone();
+
+                self.shell.payments.void_busy = true;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = api
+                            .void_payment(&payment_id, Some(&reason))
+                            .await
+                            .map_err(|e| e.to_string());
+                        (invoice_id, res)
+                    },
+                    |(id, res)| Message::PaymentVoided(id, res),
+                );
+            }
+            Message::PaymentVoided(invoice_id, result) => {
+                self.shell.payments.void_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(()) => {
+                        self.shell.payments.close_void(now);
+                        let notice = self.show_notice(
+                            "app.payment_voided",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                        let target = if invoice_id.is_empty() {
+                            None
+                        } else {
+                            Some(invoice_id)
+                        };
+                        let refresh = self.load_debtors_task(target, now);
+                        Task::batch([notice, refresh])
+                    }
+                    Err(error) => {
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::PaymentToggleCalendar(target) => {
+                self.shell.payments.toggle_calendar(target);
+            }
+            Message::PaymentCalYear(delta) => {
+                self.shell.payments.cal_step_year(delta);
+            }
+            Message::PaymentCalMonth(delta) => {
+                self.shell.payments.cal_step_month(delta);
+            }
+            Message::PaymentCalDay(day) => {
+                self.shell.payments.cal_pick_day(day);
+            }
+
+            Message::ProductsRefresh => {
+                if self.authenticated {
+                    return self.load_products_task(now);
+                }
+            }
+            Message::ProductsLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(list) => self.shell.products.apply_loaded(list, now),
+                    Err(error) => {
+                        self.shell.products.apply_error(error.clone());
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_load_products")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::ProductsSearchChanged(value) => {
+                self.shell.products.search_text = value;
+                self.shell.products.page = 0;
+            }
+            Message::ProductsToggleFieldDropdown => {
+                self.shell.products.field_dropdown_open = !self.shell.products.field_dropdown_open;
+                self.shell.products.sort_dropdown_open = false;
+            }
+            Message::ProductsFieldSelected(field) => {
+                self.shell.products.search_field = field;
+                self.shell.products.field_dropdown_open = false;
+                self.shell.products.page = 0;
+            }
+            Message::ProductsToggleSortDropdown => {
+                self.shell.products.sort_dropdown_open = !self.shell.products.sort_dropdown_open;
+                self.shell.products.field_dropdown_open = false;
+            }
+            Message::ProductsSortSelected(sort) => {
+                self.shell.products.sort = sort;
+                self.shell.products.sort_dropdown_open = false;
+                self.shell.products.page = 0;
+            }
+            Message::ProductsPageSelected(page) => {
+                self.shell.products.page = page;
+            }
+            Message::ProductOpenCreate => {
+                if self.authenticated && self.shell.session.can_view_finance {
+                    self.shell.products.open_create(now);
+                }
+            }
+            Message::ProductCloseCreate => {
+                self.shell.products.close_create(now);
+            }
+            Message::ProductCreateNameChanged(value) => {
+                self.shell.products.create_name = value.chars().take(255).collect();
+                self.shell.products.create_error.clear();
+            }
+            Message::ProductCreateSkuChanged(value) => {
+                self.shell.products.create_sku = value.chars().take(255).collect();
+                self.shell.products.create_error.clear();
+            }
+            Message::ProductCreatePriceChanged(value) => {
+                self.shell.products.create_price = value
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+                    .take(20)
+                    .collect();
+                self.shell.products.create_error.clear();
+            }
+            Message::ProductCreateCurrencyChanged(value) => {
+                self.shell.products.create_currency = value
+                    .chars()
+                    .filter(char::is_ascii_alphabetic)
+                    .take(3)
+                    .collect::<String>()
+                    .to_uppercase();
+                self.shell.products.create_error.clear();
+            }
+            Message::ProductCreateCategoryChanged(value) => {
+                self.shell.products.create_category = value.chars().take(100).collect();
+            }
+            Message::ProductCreateDescriptionChanged(value) => {
+                self.shell.products.create_description = value.chars().take(4000).collect();
+            }
+            Message::ProductCreateSubmit => {
+                if !self.authenticated
+                    || !self.shell.session.can_view_finance
+                    || self.shell.products.create_busy
+                {
+                    return Task::none();
+                }
+                let input = self.shell.products.create_input();
+                self.shell.products.create_busy = true;
+                self.shell.products.create_error.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { api.create_product(&input).await.map_err(|e| e.to_string()) },
+                    Message::ProductCreated,
+                );
+            }
+            Message::ProductCreated(result) => {
+                self.shell.products.create_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(product) => {
+                        self.shell.products.items.push(product);
+                        self.shell.products.bump_version();
+                        self.shell.products.close_create(now);
+                        self.show_notice(
+                            "app.product_created",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        )
+                    }
+                    Err(error) => {
+                        self.shell.products.create_error = error.clone();
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::ProductOpenDetail(id) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                if let Some(product) = self
+                    .shell
+                    .products
+                    .items
+                    .iter()
+                    .find(|p| p.id == id)
+                    .cloned()
+                {
+                    self.shell.products.open_detail(product, now);
+                }
+            }
+            Message::ProductCloseDetail => {
+                self.shell.products.close_detail(now);
+            }
+            Message::ProductStartEdit => {
+                if self.authenticated && self.shell.session.can_view_finance {
+                    self.shell.products.start_edit();
+                }
+            }
+            Message::ProductCancelEdit => {
+                self.shell.products.cancel_edit();
+            }
+            Message::ProductEditNameChanged(value) => {
+                self.shell.products.edit_name = value.chars().take(255).collect();
+                self.shell.products.edit_error.clear();
+            }
+            Message::ProductEditSkuChanged(value) => {
+                self.shell.products.edit_sku = value.chars().take(255).collect();
+                self.shell.products.edit_error.clear();
+            }
+            Message::ProductEditPriceChanged(value) => {
+                self.shell.products.edit_price = value
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+                    .take(20)
+                    .collect();
+                self.shell.products.edit_error.clear();
+            }
+            Message::ProductEditCurrencyChanged(value) => {
+                self.shell.products.edit_currency = value
+                    .chars()
+                    .filter(char::is_ascii_alphabetic)
+                    .take(3)
+                    .collect::<String>()
+                    .to_uppercase();
+                self.shell.products.edit_error.clear();
+            }
+            Message::ProductEditCategoryChanged(value) => {
+                self.shell.products.edit_category = value.chars().take(100).collect();
+            }
+            Message::ProductEditDescriptionChanged(value) => {
+                self.shell.products.edit_description = value.chars().take(4000).collect();
+            }
+            Message::ProductSaveEdit => {
+                if !self.authenticated
+                    || !self.shell.session.can_view_finance
+                    || self.shell.products.edit_busy
+                {
+                    return Task::none();
+                }
+                let Some(selected) = self.shell.products.selected.as_ref() else {
+                    return Task::none();
+                };
+                let id = selected.id.clone();
+                let input = self.shell.products.edit_input();
+                self.shell.products.edit_busy = true;
+                self.shell.products.edit_error.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        api.update_product(&id, &input)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::ProductSaved,
+                );
+            }
+            Message::ProductSaved(result) => {
+                self.shell.products.edit_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(updated) => {
+                        if let Some(slot) = self
+                            .shell
+                            .products
+                            .items
+                            .iter_mut()
+                            .find(|p| p.id == updated.id)
+                        {
+                            *slot = updated.clone();
+                        }
+                        self.shell.products.selected = Some(updated);
+                        self.shell.products.editing = false;
+                        self.shell.products.edit_error.clear();
+                        self.show_notice(
+                            "app.product_saved",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        )
+                    }
+                    Err(error) => {
+                        self.shell.products.edit_error = error.clone();
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::ProductOpenDelete => {
+                if self.authenticated && self.shell.session.can_administer {
+                    self.shell.products.open_delete(now);
+                }
+            }
+            Message::ProductCloseDelete => {
+                self.shell.products.close_delete(now);
+            }
+            Message::ProductConfirmDelete => {
+                if !self.authenticated
+                    || !self.shell.session.can_administer
+                    || self.shell.products.delete_busy
+                {
+                    return Task::none();
+                }
+                let Some(selected) = self.shell.products.selected.as_ref() else {
+                    return Task::none();
+                };
+                let id = selected.id.clone();
+                self.shell.products.delete_busy = true;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = api.delete_product(&id).await.map_err(|e| e.to_string());
+                        (id, res)
+                    },
+                    |(id, res)| Message::ProductDeleted(id, res),
+                );
+            }
+            Message::ProductDeleted(id, result) => {
+                self.shell.products.delete_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(()) => {
+                        self.shell.products.items.retain(|p| p.id != id);
+                        self.shell.products.bump_version();
+                        self.shell.products.close_detail(now);
+                        self.show_notice(
+                            "app.product_deleted",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        )
+                    }
+                    Err(error) => {
+                        self.shell.products.close_delete(now);
+                        self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_delete_product")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+
+            Message::CompaniesRefresh => {
+                if self.authenticated {
+                    return self.load_companies_task(now);
+                }
+            }
+            Message::CompaniesLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(list) => self.shell.companies.apply_loaded(list, now),
+                    Err(error) => {
+                        self.shell.companies.apply_error(error.clone());
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("common.failed_to_load_companies")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::CompaniesSearchChanged(value) => {
+                self.shell.companies.search_text = value;
+                self.shell.companies.page = 0;
+            }
+            Message::CompaniesToggleFieldDropdown => {
+                self.shell.companies.field_dropdown_open =
+                    !self.shell.companies.field_dropdown_open;
+                self.shell.companies.sort_dropdown_open = false;
+            }
+            Message::CompaniesFieldSelected(field) => {
+                self.shell.companies.search_field = field;
+                self.shell.companies.field_dropdown_open = false;
+                self.shell.companies.page = 0;
+            }
+            Message::CompaniesToggleSortDropdown => {
+                self.shell.companies.sort_dropdown_open =
+                    !self.shell.companies.sort_dropdown_open;
+                self.shell.companies.field_dropdown_open = false;
+            }
+            Message::CompaniesSortSelected(sort) => {
+                self.shell.companies.sort = sort;
+                self.shell.companies.sort_dropdown_open = false;
+                self.shell.companies.page = 0;
+            }
+            Message::CompaniesPageSelected(page) => {
+                self.shell.companies.page = page;
+            }
+            Message::CompanyOpenCreate => {
+                if self.authenticated && self.shell.session.can_administer {
+                    self.shell.companies.open_create(now);
+                }
+            }
+            Message::CompanyCloseCreate => {
+                self.shell.companies.close_create(now);
+            }
+            Message::CompanyCreateFieldChanged(field, value) => {
+                Companies::set_field(&mut self.shell.companies.create_form, field, value);
+                self.shell.companies.create_error.clear();
+            }
+            Message::CompanyCreateSubmit => {
+                if !self.authenticated
+                    || !self.shell.session.can_administer
+                    || self.shell.companies.create_busy
+                {
+                    return Task::none();
+                }
+                let input = self.shell.companies.create_form.clone();
+                self.shell.companies.create_busy = true;
+                self.shell.companies.create_error.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { api.create_company(&input).await.map_err(|e| e.to_string()) },
+                    Message::CompanyCreated,
+                );
+            }
+            Message::CompanyCreated(result) => {
+                self.shell.companies.create_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(company) => {
+                        let name = company.name.clone();
+                        self.shell.companies.items.push(company);
+                        self.shell.companies.bump_version();
+                        self.shell.companies.close_create(now);
+                        self.show_notice(
+                            format!("{}: {name}", i18n::t("app.company_created")),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        )
+                    }
+                    Err(error) => {
+                        self.shell.companies.create_error = error.clone();
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::CompanyOpenDetail(id) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                if let Some(company) = self
+                    .shell
+                    .companies
+                    .items
+                    .iter()
+                    .find(|c| c.id == id)
+                    .cloned()
+                {
+                    self.shell.companies.open_detail(company, now);
+                }
+            }
+            Message::CompanyCloseDetail => {
+                self.shell.companies.close_detail(now);
+            }
+            Message::CompanyStartEdit => {
+                if self.authenticated && self.shell.session.can_view_finance {
+                    self.shell.companies.start_edit();
+                }
+            }
+            Message::CompanyCancelEdit => {
+                self.shell.companies.cancel_edit();
+            }
+            Message::CompanyEditFieldChanged(field, value) => {
+                Companies::set_field(&mut self.shell.companies.edit_form, field, value);
+                self.shell.companies.edit_error.clear();
+            }
+            Message::CompanySaveEdit => {
+                if !self.authenticated
+                    || !self.shell.session.can_view_finance
+                    || self.shell.companies.edit_busy
+                {
+                    return Task::none();
+                }
+                let Some(selected) = self.shell.companies.selected.as_ref() else {
+                    return Task::none();
+                };
+                let id = selected.id.clone();
+                let input = self.shell.companies.edit_form.clone();
+                self.shell.companies.edit_busy = true;
+                self.shell.companies.edit_error.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        api.update_company(&id, &input)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::CompanySaved,
+                );
+            }
+            Message::CompanySaved(result) => {
+                self.shell.companies.edit_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(updated) => {
+                        if let Some(slot) = self
+                            .shell
+                            .companies
+                            .items
+                            .iter_mut()
+                            .find(|c| c.id == updated.id)
+                        {
+                            *slot = updated.clone();
+                        }
+                        self.shell.companies.selected = Some(updated);
+                        self.shell.companies.editing = false;
+                        self.shell.companies.edit_error.clear();
+                        self.show_notice(
+                            "app.company_details_saved",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        )
+                    }
+                    Err(error) => {
+                        self.shell.companies.edit_error = error.clone();
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::CompanyOpenDelete => {
+                if self.authenticated && self.shell.session.can_administer {
+                    self.shell.companies.open_delete(now);
+                }
+            }
+            Message::CompanyCloseDelete => {
+                self.shell.companies.close_delete(now);
+            }
+            Message::CompanyConfirmDelete => {
+                if !self.authenticated
+                    || !self.shell.session.can_administer
+                    || self.shell.companies.delete_busy
+                {
+                    return Task::none();
+                }
+                let Some(selected) = self.shell.companies.selected.as_ref() else {
+                    return Task::none();
+                };
+                let id = selected.id.clone();
+                self.shell.companies.delete_busy = true;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = api.delete_company(&id).await.map_err(|e| e.to_string());
+                        (id, res)
+                    },
+                    |(id, res)| Message::CompanyDeleted(id, res),
+                );
+            }
+            Message::CompanyDeleted(id, result) => {
+                self.shell.companies.delete_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(()) => {
+                        self.shell.companies.items.retain(|c| c.id != id);
+                        self.shell.companies.bump_version();
+                        self.shell.companies.close_detail(now);
+                        self.show_notice(
+                            "app.company_deleted",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        )
+                    }
+                    Err(error) => {
+                        self.shell.companies.close_delete(now);
+                        self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_delete_company")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+
+            Message::ClientsRefresh => {
+                if self.authenticated {
+                    return self.load_clients_task(now);
+                }
+            }
+            Message::ClientsLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(list) => self.shell.clients.apply_loaded(list, now),
+                    Err(error) => {
+                        self.shell.clients.apply_error(error.clone());
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_load_clients")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::ClientsSearchChanged(value) => {
+                self.shell.clients.search_text = value;
+                self.shell.clients.page = 0;
+            }
+            Message::ClientsToggleFieldDropdown => {
+                self.shell.clients.field_dropdown_open = !self.shell.clients.field_dropdown_open;
+                self.shell.clients.sort_dropdown_open = false;
+            }
+            Message::ClientsFieldSelected(field) => {
+                self.shell.clients.search_field = field;
+                self.shell.clients.field_dropdown_open = false;
+                self.shell.clients.page = 0;
+            }
+            Message::ClientsToggleSortDropdown => {
+                self.shell.clients.sort_dropdown_open = !self.shell.clients.sort_dropdown_open;
+                self.shell.clients.field_dropdown_open = false;
+            }
+            Message::ClientsSortSelected(sort) => {
+                self.shell.clients.sort = sort;
+                self.shell.clients.sort_dropdown_open = false;
+                self.shell.clients.page = 0;
+            }
+            Message::ClientsPageSelected(page) => {
+                self.shell.clients.page = page;
+            }
+            Message::ClientOpenCreate => {
+                if self.authenticated && self.shell.session.can_view_finance {
+                    self.shell.clients.open_create(now);
+                }
+            }
+            Message::ClientCloseCreate => {
+                self.shell.clients.close_create(now);
+            }
+            Message::ClientCreateFieldChanged(field, value) => {
+                Clients::set_client_field(&mut self.shell.clients.create_form, field, value);
+                self.shell.clients.create_error.clear();
+            }
+            Message::ClientCreateSubmit => {
+                if !self.authenticated
+                    || !self.shell.session.can_view_finance
+                    || self.shell.clients.create_busy
+                {
+                    return Task::none();
+                }
+                let input = self.shell.clients.create_form.clone();
+                self.shell.clients.create_busy = true;
+                self.shell.clients.create_error.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { api.create_client(&input).await.map_err(|e| e.to_string()) },
+                    Message::ClientCreated,
+                );
+            }
+            Message::ClientCreated(result) => {
+                self.shell.clients.create_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(client) => {
+                        let name = client.name.clone();
+                        self.shell.clients.items.push(client);
+                        self.shell.clients.bump_version();
+                        self.shell.clients.close_create(now);
+                        self.show_notice(
+                            format!("{}: {name}", i18n::t("app.client_created")),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        )
+                    }
+                    Err(error) => {
+                        self.shell.clients.create_error = error.clone();
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::ClientOpenDetail(id) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                if let Some(client) = self
+                    .shell
+                    .clients
+                    .items
+                    .iter()
+                    .find(|c| c.id == id)
+                    .cloned()
+                {
+                    let client_id = client.id.clone();
+                    self.shell.clients.open_detail(client, now);
+                    return self.load_client_details_tasks(client_id);
+                }
+            }
+            Message::ClientCloseDetail => {
+                self.shell.clients.close_detail(now);
+            }
+            Message::ClientAdvanceLoaded(client_id, result) => {
+                if !self.authenticated
+                    || self.shell.clients.selected.as_ref().map(|c| c.id.as_str())
+                        != Some(client_id.as_str())
+                {
+                    return Task::none();
+                }
+                self.shell.clients.advance_loading = false;
+                match result {
+                    Ok(amount) => {
+                        self.shell.clients.advance_amount = Some(amount);
+                        self.shell.clients.advance_error = false;
+                    }
+                    Err(_) => {
+                        self.shell.clients.advance_amount = None;
+                        self.shell.clients.advance_error = true;
+                    }
+                }
+            }
+            Message::ClientAgreementsLoaded(client_id, result) => {
+                if !self.authenticated
+                    || self.shell.clients.selected.as_ref().map(|c| c.id.as_str())
+                        != Some(client_id.as_str())
+                {
+                    return Task::none();
+                }
+                self.shell.clients.agreements_loading = false;
+                match result {
+                    Ok(list) => {
+                        self.shell.clients.agreements = list;
+                        self.shell.clients.agreements_error = false;
+                    }
+                    Err(error) => {
+                        self.shell.clients.agreements.clear();
+                        self.shell.clients.agreements_error = true;
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_load_client_agreements")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::ClientOrdersLoaded(client_id, result) => {
+                if !self.authenticated
+                    || self.shell.clients.selected.as_ref().map(|c| c.id.as_str())
+                        != Some(client_id.as_str())
+                {
+                    return Task::none();
+                }
+                self.shell.clients.orders_loading = false;
+                match result {
+                    Ok(list) => {
+                        self.shell.clients.orders = list;
+                        self.shell.clients.orders_error = false;
+                    }
+                    Err(_) => {
+                        self.shell.clients.orders.clear();
+                        self.shell.clients.orders_error = true;
+                    }
+                }
+            }
+            Message::ClientStartEdit => {
+                if self.authenticated && self.shell.session.can_view_finance {
+                    self.shell.clients.start_edit();
+                }
+            }
+            Message::ClientCancelEdit => {
+                self.shell.clients.cancel_edit();
+            }
+            Message::ClientEditFieldChanged(field, value) => {
+                Clients::set_client_field(&mut self.shell.clients.edit_form, field, value);
+                self.shell.clients.edit_error.clear();
+            }
+            Message::ClientSaveEdit => {
+                if !self.authenticated
+                    || !self.shell.session.can_view_finance
+                    || self.shell.clients.edit_busy
+                {
+                    return Task::none();
+                }
+                let Some(selected) = self.shell.clients.selected.as_ref() else {
+                    return Task::none();
+                };
+                let id = selected.id.clone();
+                let input = self.shell.clients.edit_form.clone();
+                self.shell.clients.edit_busy = true;
+                self.shell.clients.edit_error.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        api.update_client(&id, &input)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::ClientSaved,
+                );
+            }
+            Message::ClientSaved(result) => {
+                self.shell.clients.edit_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(updated) => {
+                        if let Some(slot) = self
+                            .shell
+                            .clients
+                            .items
+                            .iter_mut()
+                            .find(|c| c.id == updated.id)
+                        {
+                            *slot = updated.clone();
+                        }
+                        self.shell.clients.selected = Some(updated);
+                        self.shell.clients.editing = false;
+                        self.shell.clients.edit_error.clear();
+                        self.show_notice(
+                            "app.client_details_saved",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        )
+                    }
+                    Err(error) => {
+                        self.shell.clients.edit_error = error.clone();
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::ClientOpenDelete => {
+                if self.authenticated && self.shell.session.can_administer {
+                    self.shell.clients.open_delete(now);
+                }
+            }
+            Message::ClientCloseDelete => {
+                self.shell.clients.close_delete(now);
+            }
+            Message::ClientConfirmDelete => {
+                if !self.authenticated
+                    || !self.shell.session.can_administer
+                    || self.shell.clients.delete_busy
+                {
+                    return Task::none();
+                }
+                let Some(selected) = self.shell.clients.selected.as_ref() else {
+                    return Task::none();
+                };
+                let id = selected.id.clone();
+                self.shell.clients.delete_busy = true;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = api.delete_client(&id).await.map_err(|e| e.to_string());
+                        (id, res)
+                    },
+                    |(id, res)| Message::ClientDeleted(id, res),
+                );
+            }
+            Message::ClientDeleted(id, result) => {
+                self.shell.clients.delete_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(()) => {
+                        let name = self
+                            .shell
+                            .clients
+                            .selected
+                            .as_ref()
+                            .map(|c| c.name.clone())
+                            .unwrap_or_default();
+                        self.shell.clients.items.retain(|c| c.id != id);
+                        self.shell.clients.bump_version();
+                        self.shell.clients.close_detail(now);
+                        let msg = if name.is_empty() {
+                            crate::i18n::t("app.client_deleted").to_string()
+                        } else {
+                            format!("{}: {name}", i18n::t("app.client_deleted"))
+                        };
+                        self.show_notice(
+                            msg,
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        )
+                    }
+                    Err(error) => {
+                        self.shell.clients.close_delete(now);
+                        self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_delete_client")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::ClientOpenAgreement => {
+                if !self.authenticated || self.shell.clients.selected.is_none() {
+                    return Task::none();
+                }
+                self.shell.clients.open_agreement(now);
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { api.companies().await.map_err(|e| e.to_string()) },
+                    Message::ClientAgreementCompaniesLoaded,
+                );
+            }
+            Message::ClientCloseAgreement => {
+                self.shell.clients.close_agreement(now);
+            }
+            Message::ClientAgreementCompaniesLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                self.shell.clients.agreement_companies_loading = false;
+                match result {
+                    Ok(list) => {
+                        self.shell.clients.agreement_companies = list;
+                        self.shell.clients.agreement_companies_error = false;
+                    }
+                    Err(error) => {
+                        self.shell.clients.agreement_companies.clear();
+                        self.shell.clients.agreement_companies_error = true;
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("common.failed_to_load_companies")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::ClientAgreementToggleCompanyDropdown => {
+                self.shell.clients.agreement_company_dropdown_open =
+                    !self.shell.clients.agreement_company_dropdown_open;
+                self.shell.clients.agreement_cal_open = false;
+            }
+            Message::ClientAgreementCompanySelected(company_id) => {
+                self.shell.clients.select_agreement_company(&company_id);
+            }
+            Message::ClientAgreementFieldChanged(field, value) => {
+                self.shell.clients.set_agreement_field(field, value);
+            }
+            Message::ClientAgreementToggleCalendar => {
+                self.shell.clients.toggle_agreement_calendar();
+            }
+            Message::ClientAgreementCalYear(delta) => {
+                self.shell.clients.cal_step_year(delta);
+            }
+            Message::ClientAgreementCalMonth(delta) => {
+                self.shell.clients.cal_step_month(delta);
+            }
+            Message::ClientAgreementCalDay(day) => {
+                self.shell.clients.cal_pick_day(day);
+            }
+            Message::ClientAgreementSubmit => {
+                if !self.authenticated || self.shell.clients.agreement_busy {
+                    return Task::none();
+                }
+                let Some(selected) = self.shell.clients.selected.as_ref() else {
+                    return Task::none();
+                };
+                let client_id = selected.id.clone();
+                let input = self.shell.clients.agreement_form.clone();
+                self.shell.clients.agreement_busy = true;
+                self.shell.clients.agreement_error.clear();
+                self.shell.clients.agreement_company_dropdown_open = false;
+                self.shell.clients.agreement_cal_open = false;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = api
+                            .create_client_agreement(&client_id, &input)
+                            .await
+                            .map_err(|e| e.to_string());
+                        (client_id, res)
+                    },
+                    |(id, res)| Message::ClientAgreementCreated(id, res),
+                );
+            }
+            Message::ClientAgreementCreated(client_id, result) => {
+                self.shell.clients.agreement_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(created) => {
+                        let number = if created.agreement_number.trim().is_empty() {
+                            self.shell.clients.agreement_form.agreement_number.trim().to_string()
+                        } else {
+                            created.agreement_number.clone()
+                        };
+                        self.shell.clients.close_agreement(now);
+                        let notice = self.show_notice(
+                            format!("{}: {number}", i18n::t("app.agreement_created")),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                        if self.shell.clients.selected.as_ref().map(|c| c.id.as_str())
+                            == Some(client_id.as_str())
+                        {
+                            self.shell.clients.agreements_loading = true;
+                            return Task::batch([
+                                notice,
+                                self.load_client_agreements_task(client_id),
+                            ]);
+                        }
+                        notice
+                    }
+                    Err(error) => {
+                        self.shell.clients.agreement_error = error.clone();
+                        self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_create_agreement")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+
+            Message::OrdersRefresh => {
+                if self.authenticated {
+                    return self.load_orders_page_task(now);
+                }
+            }
+            Message::OrdersLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(list) => self.shell.orders.apply_loaded(list, now),
+                    Err(error) => {
+                        self.shell.orders.apply_error(error.clone());
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_load_deals")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::OrdersProductsLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                if let Ok(list) = result {
+                    self.shell.orders.products = list;
+                }
+            }
+            Message::OrdersSearchChanged(value) => {
+                self.shell.orders.search_text = value;
+                self.shell.orders.page = 0;
+            }
+            Message::OrdersToggleFieldDropdown => {
+                let next = !self.shell.orders.field_dropdown_open;
+                self.shell.orders.close_list_dropdowns();
+                self.shell.orders.field_dropdown_open = next;
+            }
+            Message::OrdersFieldSelected(field) => {
+                self.shell.orders.search_field = field;
+                self.shell.orders.field_dropdown_open = false;
+                self.shell.orders.page = 0;
+            }
+            Message::OrdersToggleStatusDropdown => {
+                let next = !self.shell.orders.status_dropdown_open;
+                self.shell.orders.close_list_dropdowns();
+                self.shell.orders.status_dropdown_open = next;
+            }
+            Message::OrdersStatusSelected(status) => {
+                self.shell.orders.status_filter = status;
+                self.shell.orders.status_dropdown_open = false;
+                self.shell.orders.page = 0;
+            }
+            Message::OrdersToggleSortDropdown => {
+                let next = !self.shell.orders.sort_dropdown_open;
+                self.shell.orders.close_list_dropdowns();
+                self.shell.orders.sort_dropdown_open = next;
+            }
+            Message::OrdersSortSelected(sort) => {
+                self.shell.orders.sort = sort;
+                self.shell.orders.sort_dropdown_open = false;
+                self.shell.orders.page = 0;
+            }
+            Message::OrdersPageSelected(page) => {
+                self.shell.orders.page = page;
+            }
+            Message::OrderOpenDetail(id) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                if let Some(order) = self
+                    .shell
+                    .orders
+                    .items
+                    .iter()
+                    .find(|o| o.id == id)
+                    .cloned()
+                {
+                    self.shell.orders.open_detail(order, now);
+                }
+            }
+            Message::OrderCloseDetail => {
+                self.shell.orders.close_detail(now);
+            }
+            Message::OrderDownloadDocument(faktura) => {
+                if !self.authenticated || self.shell.orders.doc_downloading.is_some() {
+                    return Task::none();
+                }
+                let Some(order) = self.shell.orders.selected.as_ref() else {
+                    return Task::none();
+                };
+                let order_id = order.id.clone();
+                let order_number = order.order_number.clone();
+                self.shell.orders.doc_downloading = Some(faktura);
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = match api
+                            .download_order_invoice(&order_id, &order_number, faktura)
+                            .await
+                        {
+                            Ok((file_name, bytes)) => {
+                                documents::save_downloaded_file(file_name, bytes).await
+                            }
+                            Err(e) => Err(e.to_string()),
+                        };
+                        (faktura, res)
+                    },
+                    |(f, res)| Message::OrderDocumentDownloaded(f, res),
+                );
+            }
+            Message::OrderDocumentDownloaded(faktura, result) => {
+                self.shell.orders.doc_downloading = None;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(Some(file_name)) => {
+                        let kind = if faktura {
+                            "common.final_invoice"
+                        } else {
+                            "common.proforma_invoice"
+                        };
+                        return self.show_notice(
+                            format!("{kind} {}: {file_name}", i18n::t("app.saved")),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_download_document")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::OrderOpenEdit => {
+                if self.authenticated && self.shell.session.can_view_finance {
+                    self.shell.orders.open_edit(now);
+                }
+            }
+            Message::OrderCloseEdit => {
+                self.shell.orders.close_edit(now);
+            }
+            Message::OrderEditToggleProductDropdown(idx) => {
+                self.shell.orders.edit_open_product_row =
+                    if self.shell.orders.edit_open_product_row == Some(idx) {
+                        None
+                    } else {
+                        Some(idx)
+                    };
+            }
+            Message::OrderEditItemProductSelected(idx, product_id) => {
+                let products = self.shell.orders.products.clone();
+                Orders::select_product_for_row(
+                    &mut self.shell.orders.edit_items,
+                    &products,
+                    idx,
+                    product_id,
+                );
+                self.shell.orders.edit_open_product_row = None;
+                self.shell.orders.edit_error.clear();
+            }
+            Message::OrderEditItemFieldChanged(idx, field, value) => {
+                Orders::set_row_field(&mut self.shell.orders.edit_items, idx, field, value);
+                self.shell.orders.edit_error.clear();
+            }
+            Message::OrderEditAddItem => {
+                self.shell.orders.edit_items.push(OrderItemDraft::new_for_edit());
+                self.shell.orders.edit_error.clear();
+            }
+            Message::OrderEditRemoveItem(idx) => {
+                if idx < self.shell.orders.edit_items.len() {
+                    self.shell.orders.edit_items.remove(idx);
+                    self.shell.orders.edit_open_product_row = None;
+                    self.shell.orders.edit_error.clear();
+                }
+            }
+            Message::OrderEditSubmit => {
+                if !self.authenticated
+                    || !self.shell.session.can_view_finance
+                    || self.shell.orders.edit_busy
+                {
+                    return Task::none();
+                }
+                let order_id = self.shell.orders.edit_order_id.clone();
+                let items = self.shell.orders.edit_items.clone();
+                self.shell.orders.edit_busy = true;
+                self.shell.orders.edit_error.clear();
+                self.shell.orders.edit_open_product_row = None;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        api.update_order(&order_id, &items)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::OrderEdited,
+                );
+            }
+            Message::OrderEdited(result) => {
+                self.shell.orders.edit_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(updated) => {
+                        self.shell.orders.close_edit(now);
+                        self.shell.orders.selected = Some(updated);
+                        let notice = self.show_notice(
+                            "app.deal_changes_saved",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                        Task::batch([notice, self.load_orders_page_task(now)])
+                    }
+                    Err(error) => {
+                        self.shell.orders.edit_error = error.clone();
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::OrderOpenConfirm(kind) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                let allowed = match kind {
+                    OrderConfirmKind::CreateFaktura => true,
+                    OrderConfirmKind::Close | OrderConfirmKind::Cancel => {
+                        self.shell.session.can_view_finance
+                    }
+                    OrderConfirmKind::Delete => self.shell.session.can_administer,
+                };
+                if allowed {
+                    self.shell.orders.open_confirm(kind, now);
+                }
+            }
+            Message::OrderCloseConfirm => {
+                self.shell.orders.close_confirm(now);
+            }
+            Message::OrderConfirmAction => {
+                if !self.authenticated || self.shell.orders.confirm_busy {
+                    return Task::none();
+                }
+                let (Some(kind), Some(order)) = (
+                    self.shell.orders.confirm_kind,
+                    self.shell.orders.selected.as_ref(),
+                ) else {
+                    return Task::none();
+                };
+                let order_id = order.id.clone();
+                self.shell.orders.confirm_busy = true;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        let res = match kind {
+                            OrderConfirmKind::CreateFaktura => {
+                                api.create_faktura(&order_id).await.map_err(|e| e.to_string())
+                            }
+                            OrderConfirmKind::Close => api
+                                .close_order(&order_id)
+                                .await
+                                .map(|_| ())
+                                .map_err(|e| e.to_string()),
+                            OrderConfirmKind::Cancel => api
+                                .cancel_order(&order_id)
+                                .await
+                                .map(|_| ())
+                                .map_err(|e| e.to_string()),
+                            OrderConfirmKind::Delete => {
+                                api.delete_order(&order_id).await.map_err(|e| e.to_string())
+                            }
+                        };
+                        (kind, res)
+                    },
+                    |(k, res)| Message::OrderActionDone(k, res),
+                );
+            }
+            Message::OrderActionDone(kind, result) => {
+                self.shell.orders.confirm_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(()) => {
+                        self.shell.orders.close_confirm(now);
+                        if kind == OrderConfirmKind::Delete {
+                            self.shell.orders.close_detail(now);
+                        }
+                        let msg = match kind {
+                            OrderConfirmKind::CreateFaktura => "app.final_invoice_created",
+                            OrderConfirmKind::Close => "app.deal_closed",
+                            OrderConfirmKind::Cancel => "app.deal_cancelled",
+                            OrderConfirmKind::Delete => "app.deal_deleted",
+                        };
+                        let notice = self.show_notice(
+                            msg,
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                        Task::batch([notice, self.load_orders_page_task(now)])
+                    }
+                    Err(error) => {
+                        self.shell.orders.close_confirm(now);
+                        self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+            Message::OrdersOpenCreateView => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                self.shell.orders.open_create_view(now);
+                return self.load_create_order_refs_task();
+            }
+            Message::OrdersBackToList => {
+                self.shell.orders.back_to_list(now);
+            }
+            Message::OrderCreateCompaniesLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                self.shell.orders.create_refs_loading = false;
+                match result {
+                    Ok(list) => self.shell.orders.create_companies = list,
+                    Err(error) => {
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("common.failed_to_load_companies")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::OrderCreateClientsLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                self.shell.orders.create_refs_loading = false;
+                match result {
+                    Ok(list) => self.shell.orders.create_clients = list,
+                    Err(error) => {
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_load_clients")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::OrderCreateManagersLoaded(result) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                if let Ok(list) = result {
+                    let avatar_ids: Vec<String> = list
+                        .iter()
+                        .filter(|m| m.has_avatar && !self.shell.orders.manager_avatars.contains_key(&m.id))
+                        .map(|m| m.id.clone())
+                        .collect();
+                    self.shell.orders.create_managers = list;
+                    let tasks: Vec<Task<Message>> = avatar_ids
+                        .into_iter()
+                        .map(|id| {
+                            let api = self.api.clone();
+                            let key = id.clone();
+                            Task::perform(
+                                async move {
+                                    let rgba = api.get_user_avatar_rgba(&id).await.ok().flatten();
+                                    (key, rgba)
+                                },
+                                |(k, data)| Message::OrderManagerAvatarLoaded(k, data),
+                            )
+                        })
+                        .collect();
+                    if !tasks.is_empty() {
+                        return Task::batch(tasks);
+                    }
+                }
+            }
+            Message::OrderManagerAvatarLoaded(id, data) => {
+                if let Some(rgba) = data {
+                    self.shell.orders.manager_avatars.insert(
+                        id,
+                        iced::widget::image::Handle::from_rgba(
+                            AVATAR_PIXEL_SIZE,
+                            AVATAR_PIXEL_SIZE,
+                            rgba,
+                        ),
+                    );
+                }
+            }
+            Message::OrderCreateToggleCompanyDropdown => {
+                let next = !self.shell.orders.create_company_open;
+                self.shell.orders.close_create_dropdowns();
+                self.shell.orders.create_company_open = next;
+            }
+            Message::OrderCreateCompanySelected(id) => {
+                self.shell.orders.create_company_id = id;
+                self.shell.orders.create_company_open = false;
+                self.shell.orders.create_error.clear();
+            }
+            Message::OrderCreateToggleClientDropdown => {
+                let next = !self.shell.orders.create_client_open;
+                self.shell.orders.close_create_dropdowns();
+                self.shell.orders.create_client_open = next;
+            }
+            Message::OrderCreateClientSelected(id) => {
+                self.shell.orders.create_client_id = id;
+                self.shell.orders.create_client_open = false;
+                self.shell.orders.create_error.clear();
+            }
+            Message::OrderCreateToggleManagerDropdown => {
+                let next = !self.shell.orders.create_manager_open;
+                self.shell.orders.close_create_dropdowns();
+                self.shell.orders.create_manager_open = next;
+            }
+            Message::OrderCreateManagerSelected(id) => {
+                self.shell.orders.create_manager_id = id;
+                self.shell.orders.create_manager_open = false;
+            }
+            Message::OrderCreateOpenPreview(kind) => {
+                self.shell.orders.open_preview(kind, now);
+            }
+            Message::OrderCreateClosePreview => {
+                self.shell.orders.close_preview(now);
+            }
+            Message::OrderCreateAddItem => {
+                self.shell
+                    .orders
+                    .create_items
+                    .push(OrderItemDraft::new_for_create());
+                self.shell.orders.create_error.clear();
+            }
+            Message::OrderCreateRemoveItem(idx) => {
+                if idx < self.shell.orders.create_items.len() {
+                    self.shell.orders.create_items.remove(idx);
+                    self.shell.orders.create_open_product_row = None;
+                    self.shell.orders.create_error.clear();
+                }
+            }
+            Message::OrderCreateToggleProductDropdown(idx) => {
+                let next = if self.shell.orders.create_open_product_row == Some(idx) {
+                    None
+                } else {
+                    Some(idx)
+                };
+                self.shell.orders.close_create_dropdowns();
+                self.shell.orders.create_open_product_row = next;
+            }
+            Message::OrderCreateItemProductSelected(idx, product_id) => {
+                let products = self.shell.orders.products.clone();
+                Orders::select_product_for_row(
+                    &mut self.shell.orders.create_items,
+                    &products,
+                    idx,
+                    product_id,
+                );
+                self.shell.orders.create_open_product_row = None;
+                self.shell.orders.create_error.clear();
+            }
+            Message::OrderCreateItemFieldChanged(idx, field, value) => {
+                Orders::set_row_field(&mut self.shell.orders.create_items, idx, field, value);
+                self.shell.orders.create_error.clear();
+            }
+            Message::OrderCreateSubmit => {
+                if !self.authenticated || self.shell.orders.create_busy {
+                    return Task::none();
+                }
+                let input = self.shell.orders.create_input();
+                self.shell.orders.create_busy = true;
+                self.shell.orders.create_error.clear();
+                self.shell.orders.close_create_dropdowns();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move {
+                        api.create_order_with_invoice(&input)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::OrderCreated,
+                );
+            }
+            Message::OrderCreated(result) => {
+                self.shell.orders.create_busy = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return match result {
+                    Ok(order) => {
+                        let num = order.order_number.clone();
+                        self.shell.orders.back_to_list(now);
+                        let notice = self.show_notice(
+                            format!("{}: {num}", i18n::t("app.deal_created")),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                        Task::batch([notice, self.load_orders_page_task(now)])
+                    }
+                    Err(error) => {
+                        self.shell.orders.create_error = error.clone();
+                        self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_create_deal")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        )
+                    }
+                }
+            }
+
+            Message::SetupCheckStatus => {
+                if !self.authenticated {
+                    return self.check_setup_status_task();
+                }
+            }
+            Message::SetupStatusLoaded(result) => {
+                self.setup.checking = false;
+                if self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(SetupStatus::Required(step)) => {
+                        self.setup.mark_required(step, now);
+                    }
+                    Ok(SetupStatus::Completed) => {
+                        let was_required = self.setup.required;
+                        self.setup.mark_completed(now);
+                        if was_required {
+                            return self.show_notice(
+                                "app.crm_is_already_configured_you_can_sign_in",
+                                NoticeKind::Success,
+                                Some(Duration::from_secs(5)),
+                                now,
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        if self.setup.notice_open || self.setup.wizard_open {
+                            return self.show_notice(
+                                error,
+                                NoticeKind::Error,
+                                Some(Duration::from_secs(6)),
+                                now,
+                            );
+                        }
+                    }
+                }
+            }
+            Message::SetupStartWizard => {
+                if !self.authenticated {
+                    self.setup.enter_wizard(now);
+                }
+            }
+            Message::SetupBackToNotice => {
+                if !self.authenticated && !self.setup.admin_busy && !self.setup.schedule_busy {
+                    self.setup.exit_wizard_to_notice(now);
+                }
+            }
+            Message::SetupGoToLogin => {
+                if !self.authenticated {
+                    self.setup.dismiss_to_login(now);
+                    return operation::focus(login::USERNAME_ID);
+                }
+            }
+            Message::SetupToggleShowPasswords => {
+                self.setup.show_passwords = !self.setup.show_passwords;
+            }
+            Message::SetupAdminFieldChanged(field, value) => {
+                self.setup.set_admin_field(field, value);
+            }
+            Message::SetupSubmitAdministrator => {
+                if self.authenticated || self.setup.admin_busy {
+                    return Task::none();
+                }
+                let input = self.setup.admin_form.clone();
+                self.setup.admin_busy = true;
+                self.setup.admin_error.clear();
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { api.setup_create_administrator(&input).await },
+                    Message::SetupAdministratorCreated,
+                );
+            }
+            Message::SetupAdministratorCreated(result) => {
+                self.setup.admin_busy = false;
+                if self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(username) => {
+                        self.setup.advance_to_schedules();
+                        return self.show_notice(
+                            format!("{}: {username}", i18n::t("app.superuser_created")),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                    }
+                    Err(err) => {
+                        if err.code == "ADMINISTRATOR_ALREADY_CREATED" {
+                            self.setup.advance_to_schedules();
+                            return self.show_notice(
+                                err.message,
+                                NoticeKind::Warning,
+                                Some(Duration::from_secs(5)),
+                                now,
+                            );
+                        }
+                        if err.code == "SETUP_ALREADY_COMPLETED" {
+                            self.setup.mark_completed(now);
+                            return self.show_notice(
+                                err.message,
+                                NoticeKind::Success,
+                                Some(Duration::from_secs(5)),
+                                now,
+                            );
+                        }
+                        self.setup.admin_error = err.message;
+                    }
+                }
+            }
+            Message::SetupScheduleFieldChanged(field, value) => {
+                self.setup.set_schedule_field(field, value);
+            }
+            Message::SetupScheduleStep(field, delta) => {
+                self.setup.step_schedule_time(field, delta);
+            }
+            Message::SetupSubmitSchedules => {
+                if self.authenticated || self.setup.schedule_busy {
+                    return Task::none();
+                }
+                let input = self.setup.schedule_form.clone();
+                self.setup.schedule_busy = true;
+                self.setup.schedule_error.clear();
+                self.setup.session_expired = false;
+                let api = self.api.clone();
+
+                return Task::perform(
+                    async move { api.setup_complete_schedules(&input).await },
+                    Message::SetupSchedulesCompleted,
+                );
+            }
+            Message::SetupSchedulesCompleted(result) => {
+                self.setup.schedule_busy = false;
+                if self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(session) => {
+                        let enter_task = self.enter_authenticated_session(session, now);
+                        let notice = self.show_notice(
+                            "app.initial_corevia_setup_completed",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                        return Task::batch([enter_task, notice]);
+                    }
+                    Err(err) => {
+                        if err.code == "SETUP_ALREADY_COMPLETED" {
+                            self.setup.mark_completed(now);
+                            return self.show_notice(
+                                err.message,
+                                NoticeKind::Success,
+                                Some(Duration::from_secs(5)),
+                                now,
+                            );
+                        }
+                        if err.code == "SETUP_SESSION_EXPIRED" {
+                            self.setup.session_expired = true;
+                        }
+                        self.setup.schedule_error = err.message;
+                    }
+                }
+            }
+
+            Message::AiInputChanged(value) => {
+                self.shell.ai.input = value;
+            }
+            Message::AiQuickPrompt(prompt) => {
+                if !self.shell.ai.busy && self.shell.ai.status.configured {
+                    let history = self.shell.ai.history_for_api();
+                    let session_id = self.shell.ai.active_session_id.clone();
+                    self.shell.ai.push_user_message(prompt.clone());
+                    return spawn_ai_stream(self.api.clone(), prompt, history, session_id);
+                }
+            }
+            Message::AiOpenHistory => {
+                if self.authenticated && self.shell.ai.status.configured {
+                    self.shell.ai.open_history(now);
+                    if !self.shell.ai.sessions_loading {
+                        self.shell.ai.sessions_loading = true;
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move { api.ai_list_sessions().await.map_err(|e| e.to_string()) },
+                            Message::AiSessionsLoaded,
+                        );
+                    }
+                }
+            }
+            Message::AiCloseHistory => {
+                self.shell.ai.close_history(now);
+            }
+            Message::AiToggleSection(key) => {
+                self.shell.ai.toggle_section(key);
+            }
+            Message::AiLinkClicked(target) => {
+                if let Some(order_num) = target.strip_prefix("order:") {
+                    let needle = order_num.trim().trim_start_matches('#').to_string();
+                    self.shell.navigate(Page::Deals, now);
+                    self.shell.orders.back_to_list(now);
+                    if let Some(found) = self
+                        .shell
+                        .orders
+                        .items
+                        .iter()
+                        .find(|o| o.order_number.eq_ignore_ascii_case(&needle))
+                        .cloned()
+                    {
+                        self.shell.orders.open_detail(found, now);
+                    } else {
+                        self.shell.orders.search_text = needle;
+                        self.shell.orders.page = 0;
+                        return self.load_orders_page_task(now);
+                    }
+                } else if let Some(inv_num) = target.strip_prefix("invoice:") {
+                    self.shell.navigate(Page::Documents, now);
+                    self.shell.documents.search_text = inv_num.trim().to_string();
+                    return self.load_documents_task(now);
+                }
+            }
+            Message::AiNewChat => {
+                if !self.shell.ai.busy {
+                    self.shell.ai.close_history(now);
+                    self.shell.ai.start_new_chat(now);
+                    return operation::scroll_to(
+                        Page::Assistant.scroll_id(),
+                        operation::AbsoluteOffset { x: 0.0, y: 0.0 },
+                    );
+                }
+            }
+            Message::AiRetry => {
+                if !self.shell.ai.busy && self.shell.ai.status.configured {
+                    let history = self.shell.ai.history_for_retry();
+                    let session_id = self.shell.ai.active_session_id.clone();
+                    if let Some(prompt) = self.shell.ai.prepare_retry() {
+                        return spawn_ai_stream(self.api.clone(), prompt, history, session_id);
+                    }
+                }
+            }
+            Message::AiStatusLoaded(result) => match result {
+                Ok(status) => self.shell.ai.apply_status(status),
+                Err(_) => self.shell.ai.apply_status_error(),
+            },
+            Message::AiSessionsLoaded(result) => match result {
+                Ok(sessions) => self.shell.ai.apply_sessions(sessions),
+                Err(error) => self.shell.ai.apply_sessions_error(error),
+            },
+            Message::AiSelectSession(session_id) => {
+                self.shell.ai.close_history(now);
+                if !self.shell.ai.busy
+                    && self.shell.ai.active_session_id.as_deref() != Some(session_id.as_str())
+                {
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.ai_get_session(&session_id)
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        Message::AiSessionLoaded,
+                    );
+                }
+            }
+            Message::AiSessionLoaded(result) => {
+                return match result {
+                    Ok(detail) => {
+                        self.shell.ai.apply_session_detail(detail, now);
+                        operation::scroll_to(
+                            Page::Assistant.scroll_id(),
+                            operation::AbsoluteOffset { x: 0.0, y: 0.0 },
+                        )
+                    }
+                    Err(error) => self.show_notice(
+                        corevia_core::ai::localize_ai_error(&error),
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(5)),
+                        now,
+                    ),
+                };
+            }
+            Message::AiDeleteSession(session_id) => {
+                if !self.shell.ai.busy {
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            let res = api
+                                .ai_delete_session(&session_id)
+                                .await
+                                .map_err(|e| e.to_string());
+                            (session_id, res)
+                        },
+                        |(id, res)| Message::AiSessionDeleted(id, res),
+                    );
+                }
+            }
+            Message::AiSessionDeleted(session_id, result) => match result {
+                Ok(()) => {
+                    self.shell.ai.remove_session(&session_id, now);
+                }
+                Err(error) => {
+                    return self.show_notice(
+                        corevia_core::ai::localize_ai_error(&error),
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(5)),
+                        now,
+                    );
+                }
+            },
+            Message::AiOpenOversight => {
+                if self.authenticated && self.shell.session.can_manage_ai() {
+                    self.shell.ai.open_oversight(now);
+                    return self.load_oversight_sessions_task();
+                }
+            }
+            Message::AiCloseOversight => {
+                self.shell.ai.close_oversight(now);
+            }
+            Message::AiOversightSearchChanged(value) => {
+                self.shell.ai.oversight_search = value;
+            }
+            Message::AiOversightToggleFlagged => {
+                self.shell.ai.oversight_flagged_only = !self.shell.ai.oversight_flagged_only;
+                return self.load_oversight_sessions_task();
+            }
+            Message::AiOversightRefresh => {
+                return self.load_oversight_sessions_task();
+            }
+            Message::AiOversightSessionsLoaded(result) => {
+                self.shell.ai.oversight_loading = false;
+                match result {
+                    Ok(list) => {
+                        self.shell.ai.oversight_sessions = list;
+                        self.shell.ai.oversight_error.clear();
+                    }
+                    Err(err) => {
+                        self.shell.ai.oversight_error =
+                            corevia_core::ai::localize_ai_error(&err);
+                    }
+                }
+            }
+            Message::AiOversightSelectSession(session_id) => {
+                if self.authenticated && self.shell.session.can_manage_ai() {
+                    self.shell.ai.oversight_detail_loading = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.ai_admin_get_session(&session_id)
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        Message::AiOversightDetailLoaded,
+                    );
+                }
+            }
+            Message::AiOversightDetailLoaded(result) => {
+                self.shell.ai.oversight_detail_loading = false;
+                match result {
+                    Ok(detail) => {
+                        self.shell.ai.oversight_selected = Some(detail);
+                        self.shell.ai.oversight_error.clear();
+                    }
+                    Err(err) => {
+                        self.shell.ai.oversight_error =
+                            corevia_core::ai::localize_ai_error(&err);
+                    }
+                }
+            }
+            Message::AiOversightBackToList => {
+                self.shell.ai.oversight_selected = None;
+            }
+            Message::ChatTogglePeers => {
+                self.shell.chats.show_peers = !self.shell.chats.show_peers;
+                if self.shell.chats.show_peers && self.shell.chats.peers.is_empty() {
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move { api.chat_peers().await.map_err(|e| e.to_string()) },
+                        Message::ChatPeersLoaded,
+                    );
+                }
+            }
+            Message::ChatSearchChanged(value) => {
+                self.shell.chats.search = value;
+            }
+            Message::ChatInputChanged(value) => {
+                self.shell.chats.input = value;
+                if let Some(cid) = self.shell.chats.active_chat_id.as_deref() {
+                    let should_send = self
+                        .shell
+                        .chats
+                        .last_typing_sent
+                        .map(|t| now.duration_since(t) >= Duration::from_secs(2))
+                        .unwrap_or(true);
+                    if should_send {
+                        self.shell.chats.last_typing_sent = Some(now);
+                        if let Ok(guard) = self.ws_page_tx.lock()
+                            && let Some(tx) = guard.as_ref()
+                        {
+                            tx.send_typing(cid);
+                        }
+                    }
+                }
+            }
+            Message::ChatOpenDirect(peer_id) => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.chat_open_direct(peer_id)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::ChatOpened,
+                );
+            }
+            Message::ChatOpened(result) => return match result {
+                Ok(summary) => {
+                    let cid = summary.id.clone();
+                    self.shell.chats.apply_opened_chat(summary, now);
+                    let api = self.api.clone();
+                    Task::perform(
+                        async move {
+                            let res = api.chat_messages(&cid).await.map_err(|e| e.to_string());
+                            let _ = api.chat_mark_read(&cid).await;
+                            (cid, res)
+                        },
+                        |(id, res)| Message::ChatMessagesLoaded(id, res),
+                    )
+                }
+                Err(err) => {
+                    self.show_notice(
+                        err,
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(5)),
+                        now,
+                    )
+                }
+            },
+            Message::ChatListLoaded(result) => match result {
+                Ok(list) => self.shell.chats.apply_list(list),
+                Err(err) => {
+                    self.shell.chats.loading_list = false;
+                    self.shell.chats.error = err;
+                }
+            },
+            Message::ChatPeersLoaded(result) => {
+                if let Ok(peers) = result {
+                    self.shell.chats.apply_peers(peers);
+                }
+            }
+            Message::ChatSelect(chat_id) => {
+                self.shell.chats.active_chat_id = Some(chat_id.clone());
+                self.shell.chats.loading_messages = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let res = api
+                            .chat_messages(&chat_id)
+                            .await
+                            .map_err(|e| e.to_string());
+                        let _ = api.chat_mark_read(&chat_id).await;
+                        (chat_id, res)
+                    },
+                    |(id, res)| Message::ChatMessagesLoaded(id, res),
+                );
+            }
+            Message::ChatMessagesLoaded(chat_id, result) => match result {
+                Ok(messages) => {
+                    self.shell.chats.apply_messages(&chat_id, messages);
+                    self.shell.start_scroll_bottom(Page::Chats, true, now);
+                }
+                Err(err) => {
+                    self.shell.chats.loading_messages = false;
+                    self.shell.chats.error = err;
+                }
+            },
+            Message::ChatSend => {
+                if !self.shell.chats.sending
+                    && let Some(cid) = self.shell.chats.active_chat_id.clone()
+                {
+                    let content = self.shell.chats.input.trim().to_string();
+                    if !content.is_empty() {
+                        let reply_id = self
+                            .shell
+                            .chats
+                            .reply_to
+                            .take()
+                            .map(|r| r.message_id);
+                        self.shell.chats.input.clear();
+                        self.shell.chats.sending = true;
+                        self.shell.start_scroll_bottom(Page::Chats, true, now);
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move {
+                                api.chat_send_message(&cid, &content, reply_id.as_deref(), None)
+                                    .await
+                                    .map_err(|e| e.to_string())
+                            },
+                            Message::ChatSent,
+                        );
+                    }
+                }
+            }
+            Message::ChatSent(result) => {
+                self.shell.chats.sending = false;
+                match result {
+                    Ok(msg) => {
+                        self.shell.chats.apply_incoming_message(msg, true);
+                        self.shell.start_scroll_bottom(Page::Chats, true, now);
+                    }
+                    Err(err) => {
+                        return self.show_notice(
+                            err,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::ChatContextMenu(msg_id) => {
+                self.shell.chats.context_menu_msg_id = msg_id;
+            }
+            Message::ChatDismissContextMenu => {
+                self.shell.chats.context_menu_msg_id = None;
+                if !self.authenticated {
+                    return operation::is_focused(login::PASSWORD_ID)
+                        .map(Message::LoginPasswordFocus);
+                }
+            }
+            Message::ChatStartReply(msg_id) => {
+                self.shell.chats.context_menu_msg_id = None;
+                if let Some(msg) = self.shell.chats.find_message(&msg_id).cloned() {
+                    let preview: String = msg.content.chars().take(72).collect();
+                    self.shell.chats.reply_to = Some(views::chats::ReplyTarget {
+                        message_id: msg.id,
+                        sender_name: msg.sender_display_name,
+                        preview,
+                    });
+                }
+            }
+            Message::ChatCancelReply => {
+                self.shell.chats.reply_to = None;
+            }
+            Message::ChatCopyMessage(content) => {
+                self.shell.chats.context_menu_msg_id = None;
+                return Task::batch([
+                    iced::clipboard::write(content),
+                    self.show_notice(
+                        "app.message_copied",
+                        NoticeKind::Success,
+                        Some(Duration::from_secs(2)),
+                        now,
+                    ),
+                ]);
+            }
+            Message::ChatOpenForward(msg_id) => {
+                if let Some(msg) = self.shell.chats.find_message(&msg_id).cloned() {
+                    self.shell.chats.open_forward(&msg, now);
+                    if self.shell.chats.peers.is_empty() {
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move { api.chat_peers().await.map_err(|e| e.to_string()) },
+                            Message::ChatPeersLoaded,
+                        );
+                    }
+                }
+            }
+            Message::ChatForwardSearchChanged(value) => {
+                self.shell.chats.forward_search = value;
+            }
+            Message::ChatForwardToChat(target_chat_id) => {
+                if let Some(target) = self.shell.chats.forward_target.clone() {
+                    self.shell.chats.close_forward(now);
+                    let api = self.api.clone();
+                    return Task::batch([
+                        Task::perform(
+                            async move {
+                                api.chat_send_message(
+                                    &target_chat_id,
+                                    &target.content,
+                                    None,
+                                    Some(&target.sender_name),
+                                )
+                                .await
+                                .map_err(|e| e.to_string())
+                            },
+                            Message::ChatSent,
+                        ),
+                        self.show_notice(
+                            "app.message_forwarded",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        ),
+                    ]);
+                }
+            }
+            Message::ChatForwardToPeer(peer_id) => {
+                if let Some(target) = self.shell.chats.forward_target.clone() {
+                    self.shell.chats.close_forward(now);
+                    let api = self.api.clone();
+                    return Task::batch([
+                        Task::perform(
+                            async move {
+                                let summary = api
+                                    .chat_open_direct(peer_id)
+                                    .await
+                                    .map_err(|e| e.to_string())?;
+                                api.chat_send_message(
+                                    &summary.id,
+                                    &target.content,
+                                    None,
+                                    Some(&target.sender_name),
+                                )
+                                .await
+                                .map_err(|e| e.to_string())
+                            },
+                            Message::ChatSent,
+                        ),
+                        self.show_notice(
+                            "app.message_forwarded",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        ),
+                    ]);
+                }
+            }
+            Message::ChatCloseForward => {
+                self.shell.chats.close_forward(now);
+            }
+            Message::ChatOpenDeleteConfirm(msg_id) => {
+                if let Some(msg) = self.shell.chats.find_message(&msg_id).cloned() {
+                    self.shell.chats.open_delete_confirm(&msg, now);
+                }
+            }
+            Message::ChatToggleDeleteForEveryone => {
+                if let Some(target) = &mut self.shell.chats.delete_target
+                    && target.own
+                {
+                    target.for_everyone = !target.for_everyone;
+                }
+            }
+            Message::ChatConfirmDelete => {
+                if let Some(target) = self.shell.chats.delete_target.clone() {
+                    self.shell.chats.close_delete_confirm(now);
+                    let api = self.api.clone();
+                    let for_everyone = target.own && target.for_everyone;
+                    return Task::perform(
+                        async move {
+                            api.chat_delete_message(
+                                &target.chat_id,
+                                &target.message_id,
+                                for_everyone,
+                            )
+                            .await
+                            .map_err(|e| e.to_string())
+                        },
+                        Message::ChatMessageDeleted,
+                    );
+                }
+            }
+            Message::ChatCloseDeleteConfirm => {
+                self.shell.chats.close_delete_confirm(now);
+            }
+            Message::ChatMessageDeleted(_) => {}
+            Message::AiSend => {
+                if !self.shell.ai.busy && self.shell.ai.status.configured {
+                    let prompt = self.shell.ai.input.trim().to_string();
+                    if !prompt.is_empty() {
+                        let history = self.shell.ai.history_for_api();
+                        let session_id = self.shell.ai.active_session_id.clone();
+                        self.shell.ai.input.clear();
+                        self.shell.ai.push_user_message(prompt.clone());
+                        self.shell.start_scroll_bottom(Page::Assistant, true, now);
+                        return spawn_ai_stream(self.api.clone(), prompt, history, session_id);
+                    }
+                }
+            }
+            Message::AiStreamEvent(event) => match event {
+                corevia_core::ai::AiStreamEvent::Chunk(delta) => {
+                    self.shell.ai.append_stream_chunk(&delta);
+                    self.shell.start_scroll_bottom(Page::Assistant, false, now);
+                }
+                corevia_core::ai::AiStreamEvent::Done(reply) => {
+                    let preview = corevia_core::ai::strip_markdown_preview(&reply.reply, 110);
+                    self.shell.ai.apply_reply(reply);
+                    self.shell.start_scroll_bottom(Page::Assistant, false, now);
+
+                    let api = self.api.clone();
+                    let refresh_sessions = Task::perform(
+                        async move { api.ai_list_sessions().await.map_err(|e| e.to_string()) },
+                        Message::AiSessionsLoaded,
+                    );
+
+                    let is_active =
+                        self.main_focused && native_window::is_window_active(self.main_hwnd);
+                    if !is_active {
+                        desktop_notify::play_notification_sound();
+                        desktop_notify::show_desktop_notification(
+                            self.main_hwnd,
+                            "app.ai_assistant_replied",
+                            &preview,
+                        );
+                        let notice_task = self.show_notice(
+                            format!("{}: «{preview}»", i18n::t("app.ai_replied")),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                        return Task::batch([notice_task, refresh_sessions]);
+                    }
+
+                    return refresh_sessions;
+                }
+                corevia_core::ai::AiStreamEvent::Error(error) => {
+                    self.shell.ai.apply_chat_error(error);
+                }
+            },
+            Message::AuditLoaded(result) => match result {
+                Ok(items) => self.shell.audit.apply_loaded(items),
+                Err(error) => self.shell.audit.apply_error(error),
+            },
+            Message::AuditFilterChanged(filter) => {
+                self.shell.audit.entity_filter = filter;
+            }
+            Message::AuditSearchChanged(query) => {
+                self.shell.audit.search_text = query;
+            }
+            Message::AuditRefresh => {
+                if self.authenticated
+                    && self.shell.session.can_administer
+                    && !self.shell.audit.loading
+                {
+                    self.shell.audit.loading = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.list_audit_events(None, None)
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        Message::AuditLoaded,
+                    );
+                }
+            }
+            Message::SettingsOpenAi => {
+                if self.authenticated && self.shell.session.can_manage_ai() {
+                    self.settings.open_ai_modal(now);
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move { api.ai_get_settings().await.map_err(|e| e.to_string()) },
+                        Message::SettingsAiLoaded,
+                    );
+                }
+            }
+            Message::SettingsCloseAi => {
+                self.settings.close_ai_modal(now);
+            }
+            Message::SettingsAiFieldChanged(field, value) => match field {
+                settings::AiSettingsField::BaseUrl => self.settings.ai_base_url = value,
+                settings::AiSettingsField::ApiKey => self.settings.ai_api_key = value,
+                settings::AiSettingsField::Model => self.settings.ai_model = value,
+            },
+            Message::SettingsAiLoaded(result) => match result {
+                Ok(loaded) => self.settings.apply_ai_settings(loaded, false),
+                Err(error) => self.settings.apply_ai_error(error),
+            },
+            Message::SettingsAiSave => {
+                if self.authenticated
+                    && self.shell.session.can_manage_ai()
+                    && !self.settings.ai_saving
+                {
+                    self.settings.ai_saving = true;
+                    self.settings.ai_status_text.clear();
+                    let api = self.api.clone();
+                    let base_url = self.settings.ai_base_url.clone();
+                    let api_key = self.settings.ai_api_key.clone();
+                    let model = self.settings.ai_model.clone();
+                    return Task::perform(
+                        async move {
+                            api.ai_save_settings(&base_url, &api_key, &model, false)
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        Message::SettingsAiSaved,
+                    );
+                }
+            }
+            Message::SettingsAiSaved(result) => match result {
+                Ok(saved) => {
+                    self.settings.apply_ai_settings(saved, true);
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move { api.ai_status().await.map_err(|e| e.to_string()) },
+                        Message::AiStatusLoaded,
+                    );
+                }
+                Err(error) => self.settings.apply_ai_error(error),
+            },
+            Message::SettingsAiCheck => {
+                if self.authenticated
+                    && self.shell.session.can_manage_ai()
+                    && !self.settings.ai_checking
+                {
+                    self.settings.ai_checking = true;
+                    self.settings.ai_status_text.clear();
+                    let api = self.api.clone();
+                    let base_url = self.settings.ai_base_url.clone();
+                    let api_key = self.settings.ai_api_key.clone();
+                    let model = self.settings.ai_model.clone();
+                    return Task::perform(
+                        async move {
+                            api.ai_check_connection(&base_url, &api_key, &model)
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        Message::SettingsAiChecked,
+                    );
+                }
+            }
+            Message::SettingsAiChecked(result) => match result {
+                Ok(check) => self.settings.apply_ai_check(check),
+                Err(error) => self.settings.apply_ai_error(error),
+            },
+
+            Message::UpdateChecked(Some(info)) => {
+                logging::info(
+                    "updater",
+                    &format!("Update available: {} ({})", info.version, info.html_url),
+                );
+                return self.show_notice(
+                    format!(
+                        "Corevia {} · {}",
+                        info.version,
+                        i18n::t("app.new_corevia_version_available_download_on_github")
+                    ),
+                    NoticeKind::Success,
+                    Some(Duration::from_secs(10)),
+                    now,
+                );
+            }
+            Message::UpdateChecked(None) => {}
+
+            Message::GlobalSearchOpen => {
+                if self.authenticated {
+                    self.shell.palette.open_search(now);
+                    let focus = operation::focus(views::command_palette::SEARCH_INPUT_ID);
+                    if self.shell.palette.pins.is_empty() {
+                        let api = self.api.clone();
+                        return Task::batch([
+                            focus,
+                            Task::perform(
+                                async move { api.list_pins().await.map_err(|e| e.to_string()) },
+                                Message::PinsLoaded,
+                            ),
+                        ]);
+                    }
+                    return focus;
+                }
+            }
+            Message::GlobalSearchClose => {
+                self.shell.palette.close_search(now);
+            }
+            Message::GlobalSearchChanged(query) => {
+                self.shell.palette.query = query.clone();
+                if query.trim().len() < 2 {
+                    self.shell.palette.results.clear();
+                    self.shell.palette.loading = false;
+                } else {
+                    self.shell.palette.loading = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move { api.global_search(&query).await.map_err(|e| e.to_string()) },
+                        Message::GlobalSearchLoaded,
+                    );
+                }
+            }
+            Message::GlobalSearchLoaded(res) => {
+                self.shell.palette.loading = false;
+                if let Ok(items) = res {
+                    self.shell.palette.results = items;
+                }
+            }
+            Message::GlobalSearchSelect(item) => {
+                self.shell.palette.push_recent(item.clone());
+                self.shell.palette.close_search(now);
+                if item.category == "common.client"
+                    && let Ok(cid) = item.id.parse::<i64>()
+                {
+                    return self.update(Message::ClientOpenTimeline(cid, item.title));
+                }
+                let target_page = match item.category.as_str() {
+                    "CLIENT" => Page::Clients,
+                    "ORDER" => Page::Deals,
+                    "TASK" => Page::Tasks,
+                    "PRODUCT" => Page::Products,
+                    "COMPANY" => Page::Companies,
+                    _ => Page::Dashboard,
+                };
+                return self.update(Message::Navigate(target_page));
+            }
+
+            Message::ClientOpenTimeline(client_id, client_name) => {
+                if self.authenticated {
+                    self.shell.clients.close_detail(now);
+                    self.shell
+                        .palette
+                        .open_timeline(client_id, client_name, now);
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.client_timeline(client_id)
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        Message::ClientTimelineLoaded,
+                    );
+                }
+            }
+            Message::ClientTimelineLoaded(res) => {
+                self.shell.palette.timeline_loading = false;
+                if let Ok(entries) = res {
+                    self.shell.palette.timeline_entries = entries;
+                }
+            }
+            Message::ClientNoteInputChanged(v) => {
+                self.shell.palette.note_input = v;
+            }
+            Message::ClientNoteSubmit => {
+                if let Some(cid) = self.shell.palette.timeline_client_id {
+                    let content = self.shell.palette.note_input.trim().to_string();
+                    if !content.is_empty() && !self.shell.palette.note_saving {
+                        self.shell.palette.note_saving = true;
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move {
+                                api.add_client_note(cid, &content)
+                                    .await
+                                    .map_err(|e| e.to_string())
+                            },
+                            Message::ClientNoteSaved,
+                        );
+                    }
+                }
+            }
+            Message::ClientNoteSaved(res) => {
+                self.shell.palette.note_saving = false;
+                match res {
+                    Ok(()) => {
+                        self.shell.palette.note_input.clear();
+                        if let Some(cid) = self.shell.palette.timeline_client_id {
+                            let api = self.api.clone();
+                            return Task::perform(
+                                async move {
+                                    api.client_timeline(cid).await.map_err(|e| e.to_string())
+                                },
+                                Message::ClientTimelineLoaded,
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        return self.show_notice(
+                            err,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::ClientTimelineClose => {
+                self.shell.palette.close_timeline(now);
+            }
+
+            Message::ChatPickAttachment => {
+                if !self.shell.chats.sending && self.shell.chats.active_chat_id.is_some() {
+                    return Task::perform(
+                        async move {
+                            let handle = rfd::AsyncFileDialog::new()
+                                .set_title("app.choose_a_file_to_send_up_to_15_mb")
+                                .pick_file()
+                                .await?;
+                            let name = handle.file_name();
+                            let bytes = handle.read().await;
+                            Some((name, bytes))
+                        },
+                        Message::ChatAttachmentPicked,
+                    );
+                }
+            }
+            Message::ChatAttachmentPicked(picked) => {
+                if let (Some((file_name, bytes)), Some(cid)) =
+                    (picked, self.shell.chats.active_chat_id.clone())
+                {
+                    if bytes.len() > 15 * 1024 * 1024 {
+                        return self.show_notice(
+                            "app.file_exceeds_the_15_mb_limit",
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
+                    let caption = self.shell.chats.input.trim().to_string();
+                    self.shell.chats.input.clear();
+                    self.shell.chats.sending = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.chat_upload_attachment(&cid, file_name, bytes, &caption)
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        Message::ChatSent,
+                    );
+                }
+            }
+            Message::ChatDownloadAttachment(chat_id, msg_id, file_name) => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let bytes = api
+                            .chat_download_attachment(&chat_id, &msg_id)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        let save = rfd::AsyncFileDialog::new()
+                            .set_title("app.save_attachment")
+                            .set_file_name(&file_name)
+                            .save_file()
+                            .await;
+                        match save {
+                            Some(handle) => {
+                                std::fs::write(handle.path(), &bytes)
+                                    .map_err(|e| format!("{}: {e}", i18n::t("common.failed_to_save_file")))?;
+                                Ok(format!("{}: {file_name}", i18n::t("app.file_saved")))
+                            }
+                            None => Ok(String::new()),
+                        }
+                    },
+                    Message::ChatAttachmentDownloaded,
+                );
+            }
+            Message::ChatAttachmentDownloaded(res) => match res {
+                Ok(msg) if !msg.is_empty() => {
+                    return self.show_notice(
+                        msg,
+                        NoticeKind::Success,
+                        Some(Duration::from_secs(4)),
+                        now,
+                    );
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    return self.show_notice(
+                        err,
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(5)),
+                        now,
+                    );
+                }
+            },
+
+            Message::ExportExcel(kind) => {
+                if self.authenticated {
+                    let api = self.api.clone();
+                    let default_name = format!("corevia-{kind}.xlsx");
+                    return Task::perform(
+                        async move {
+                            let bytes = api.export_excel(&kind).await.map_err(|e| e.to_string())?;
+                            let save = rfd::AsyncFileDialog::new()
+                                .set_title("app.export_to_excel_xlsx")
+                                .set_file_name(&default_name)
+                                .add_filter("Excel", &["xlsx"])
+                                .save_file()
+                                .await;
+                            match save {
+                                Some(handle) => {
+                                    std::fs::write(handle.path(), &bytes)
+                                        .map_err(|e| format!("{}: {e}", i18n::t("common.failed_to_save_file")))?;
+                                    Ok(format!("{}: {default_name}", i18n::t("app.export_saved")))
+                                }
+                                None => Ok(String::new()),
+                            }
+                        },
+                        Message::ExportFinished,
+                    );
+                }
+            }
+            Message::ExportFinished(res) => match res {
+                Ok(msg) if !msg.is_empty() => {
+                    return self.show_notice(
+                        msg,
+                        NoticeKind::Success,
+                        Some(Duration::from_secs(4)),
+                        now,
+                    );
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    return self.show_notice(
+                        err,
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(5)),
+                        now,
+                    );
+                }
+            },
+
+            Message::ProfileSessionsLoaded(res) => {
+                self.shell.profile.sessions_loading = false;
+                if let Ok(list) = res {
+                    self.shell.profile.sessions = list;
+                }
+            }
+            Message::ProfileRevokeSession(session_id) => {
+                self.shell.profile.sessions_loading = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.revoke_session(&session_id)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::ProfileSessionRevoked,
+                );
+            }
+            Message::ProfileRevokeOtherSessions => {
+                self.shell.profile.sessions_loading = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.revoke_other_sessions()
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::ProfileSessionRevoked,
+                );
+            }
+            Message::ProfileSessionRevoked(res) => {
+                let api = self.api.clone();
+                let reload = Task::perform(
+                    async move { api.account_sessions().await.map_err(|e| e.to_string()) },
+                    Message::ProfileSessionsLoaded,
+                );
+                return match res {
+                    Ok(()) => {
+                        Task::batch([
+                            reload,
+                            self.show_notice(
+                                "app.session_revoked",
+                                NoticeKind::Success,
+                                Some(Duration::from_secs(3)),
+                                now,
+                            ),
+                        ])
+                    }
+                    Err(err) => {
+                        Task::batch([
+                            reload,
+                            self.show_notice(
+                                err,
+                                NoticeKind::Error,
+                                Some(Duration::from_secs(5)),
+                                now,
+                            ),
+                        ])
+                    }
+                }
+            }
+
+            Message::TasksToggleKanban => {
+                self.shell.tasks.kanban_mode = !self.shell.tasks.kanban_mode;
+            }
+            Message::TaskQuickStatus(task_id, status) => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.change_task_status(&task_id, &status)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::TaskActionDone,
+                );
+            }
+
+            Message::ChatOpenGroupModal => {
+                self.shell.chats.open_group_modal(now);
+                if self.shell.chats.peers.is_empty() {
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move { api.chat_peers().await.map_err(|e| e.to_string()) },
+                        Message::ChatPeersLoaded,
+                    );
+                }
+            }
+            Message::ChatCloseGroupModal => {
+                self.shell.chats.close_group_modal(now);
+            }
+            Message::ChatGroupTitleChanged(v) => {
+                self.shell.chats.group_title = v;
+            }
+            Message::ChatGroupToggleMember(peer_id) => {
+                self.shell.chats.toggle_group_member(peer_id);
+            }
+            Message::ChatCreateGroupSubmit => {
+                if !self.shell.chats.group_creating {
+                    let title = self.shell.chats.group_title.trim().to_string();
+                    let members = self.shell.chats.group_member_ids.clone();
+                    if !title.is_empty() && !members.is_empty() {
+                        self.shell.chats.group_creating = true;
+                        self.shell.chats.close_group_modal(now);
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move {
+                                api.chat_create_group(&title, &members)
+                                    .await
+                                    .map_err(|e| e.to_string())
+                            },
+                            Message::ChatOpened,
+                        );
+                    }
+                }
+            }
+
+            Message::PinsLoaded(res) => {
+                if let Ok(pins) = res {
+                    self.shell.palette.pins = pins;
+                }
+            }
+            Message::PinToggle {
+                entity_type,
+                entity_id,
+                title,
+                subtitle,
+            } => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.toggle_pin(&entity_type, &entity_id, &title, &subtitle)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::PinsLoaded,
+                );
+            }
+            Message::PinOpen(pin) => {
+                self.shell.palette.close_search(now);
+                let item = corevia_core::platform::GlobalSearchResult {
+                    category: pin.entity_type,
+                    id: pin.entity_id,
+                    title: pin.title,
+                    subtitle: pin.subtitle,
+                    link: String::new(),
+                };
+                return self.update(Message::GlobalSearchSelect(item));
+            }
+
+            // ── Leads & Pipeline ──
+            Message::LeadsRefresh => return self.load_leads_task(),
+            Message::LeadsLoaded(res) => {
+                self.shell.leads.loading = false;
+                match res {
+                    Ok((items, pipe)) => {
+                        self.shell.leads.items = items;
+                        self.shell.leads.pipeline = pipe;
+                    }
+                    Err(e) => self.shell.leads.error = e,
+                }
+            }
+            Message::LeadFilterStage(stage) => self.shell.leads.stage_filter = stage,
+            Message::LeadSearchChanged(v) => self.shell.leads.search = v,
+            Message::LeadOpenCreate => self.shell.leads.open_create(now),
+            Message::LeadCloseCreate => self.shell.leads.close_create(now),
+            Message::LeadFormTitle(v) => self.shell.leads.form_title = v,
+            Message::LeadFormContact(v) => self.shell.leads.form_contact = v,
+            Message::LeadFormCompany(v) => self.shell.leads.form_company = v,
+            Message::LeadFormEmail(v) => self.shell.leads.form_email = v,
+            Message::LeadFormPhone(v) => self.shell.leads.form_phone = v,
+            Message::LeadFormSource(v) => self.shell.leads.form_source = v,
+            Message::LeadFormValue(v) => self.shell.leads.form_value = v,
+            Message::LeadFormNotes(v) => self.shell.leads.form_notes = v,
+            Message::LeadSubmitCreate => {
+                let title = self.shell.leads.form_title.trim().to_string();
+                if title.is_empty() {
+                    self.shell.leads.form_error = i18n::t("common.required").to_string();
+                    return Task::none();
+                }
+                let expected_value = self
+                    .shell
+                    .leads
+                    .form_value
+                    .trim()
+                    .replace(',', ".")
+                    .parse::<f64>()
+                    .unwrap_or(0.0)
+                    .max(0.0);
+                let opt = |s: &str| {
+                    let t = s.trim();
+                    (!t.is_empty()).then(|| t.to_string())
+                };
+                let input = corevia_core::growth::CreateLeadInput {
+                    title,
+                    contact_name: opt(&self.shell.leads.form_contact),
+                    company_name: opt(&self.shell.leads.form_company),
+                    email: opt(&self.shell.leads.form_email),
+                    phone: opt(&self.shell.leads.form_phone),
+                    source: opt(&self.shell.leads.form_source),
+                    stage: "NEW".to_string(),
+                    expected_value,
+                    currency: self.shell.leads.form_currency.clone(),
+                    notes: opt(&self.shell.leads.form_notes),
+                };
+                self.shell.leads.busy = true;
+                self.shell.leads.form_error.clear();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.create_lead(&input)
+                            .await
+                            .map(|_| "leads.created")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::LeadMutated,
+                );
+            }
+            Message::LeadAdvanceStage(id, stage) => {
+                self.shell.leads.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.update_lead_stage(id, stage)
+                            .await
+                            .map(|_| "common.saved")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::LeadMutated,
+                );
+            }
+            Message::LeadConvert(id) => {
+                self.shell.leads.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.convert_lead_to_client(id)
+                            .await
+                            .map(|_| "leads.converted")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::LeadMutated,
+                );
+            }
+            Message::LeadDelete(id) => {
+                self.shell.leads.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.delete_lead(id)
+                            .await
+                            .map(|_| "leads.deleted")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::LeadMutated,
+                );
+            }
+            Message::LeadMutated(res) => {
+                self.shell.leads.busy = false;
+                match res {
+                    Ok(key) => {
+                        self.shell.leads.close_create(now);
+                        let notice = self.show_notice(key, NoticeKind::Success, Some(Duration::from_secs(4)), now);
+                        return Task::batch([notice, self.load_leads_task()]);
+                    }
+                    Err(e) => {
+                        self.shell.leads.form_error = e.clone();
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                }
+            }
+
+            // ── Commercial Quotes ──
+            Message::QuotesRefresh => return self.load_quotes_task(),
+            Message::QuotesLoaded(res) => {
+                self.shell.quotes.loading = false;
+                match res {
+                    Ok(items) => self.shell.quotes.items = items,
+                    Err(e) => self.shell.quotes.error = e,
+                }
+            }
+            Message::QuoteFilterStatus(st) => self.shell.quotes.status_filter = st,
+            Message::QuoteOpenCreate => {
+                self.shell.quotes.open_create(now);
+                let mut tasks = Vec::new();
+                if self.shell.companies.items.is_empty() {
+                    tasks.push(self.load_companies_task(now));
+                }
+                if self.shell.clients.items.is_empty() {
+                    tasks.push(self.load_clients_task(now));
+                }
+                if self.shell.products.items.is_empty() {
+                    tasks.push(self.load_products_task(now));
+                }
+                if !tasks.is_empty() {
+                    return Task::batch(tasks);
+                }
+            }
+            Message::QuoteCloseCreate => self.shell.quotes.close_create(now),
+            Message::QuoteCycleCompany => {
+                let len = self.shell.companies.items.len();
+                if len > 0 {
+                    self.shell.quotes.selected_company_idx = (self.shell.quotes.selected_company_idx + 1) % len;
+                }
+            }
+            Message::QuoteCycleClient => {
+                let len = self.shell.clients.items.len();
+                if len > 0 {
+                    self.shell.quotes.selected_client_idx = (self.shell.quotes.selected_client_idx + 1) % len;
+                }
+            }
+            Message::QuoteCycleProduct => {
+                let len = self.shell.products.items.len();
+                if len > 0 {
+                    self.shell.quotes.selected_product_idx = (self.shell.quotes.selected_product_idx + 1) % len;
+                }
+            }
+            Message::QuoteFormQty(v) => self.shell.quotes.form_qty = v,
+            Message::QuoteFormVat(v) => self.shell.quotes.form_vat = v,
+            Message::QuoteFormDiscount(v) => self.shell.quotes.form_discount = v,
+            Message::QuoteFormNotes(v) => self.shell.quotes.form_notes = v,
+            Message::QuoteSubmitCreate => {
+                let company_id = self
+                    .shell
+                    .companies
+                    .items
+                    .get(self.shell.quotes.selected_company_idx)
+                    .and_then(|c| c.id.parse::<i64>().ok());
+                let client_id = self
+                    .shell
+                    .clients
+                    .items
+                    .get(self.shell.quotes.selected_client_idx)
+                    .and_then(|c| c.id.parse::<i64>().ok());
+                let product_id = self
+                    .shell
+                    .products
+                    .items
+                    .get(self.shell.quotes.selected_product_idx)
+                    .and_then(|p| p.id.parse::<i64>().ok());
+                let (Some(company_id), Some(client_id), Some(product_id)) = (company_id, client_id, product_id) else {
+                    self.shell.quotes.form_error = i18n::t("orders.check_selected_products_quantity_and_vat_rate").to_string();
+                    return Task::none();
+                };
+                let quantity = self.shell.quotes.form_qty.trim().replace(',', ".").parse::<f64>().unwrap_or(1.0).max(0.01);
+                let vat_rate = self.shell.quotes.form_vat.trim().replace(',', ".").parse::<f64>().unwrap_or(0.0).clamp(0.0, 100.0);
+                let discount_percent = self.shell.quotes.form_discount.trim().replace(',', ".").parse::<f64>().unwrap_or(0.0).clamp(0.0, 100.0);
+                let notes = {
+                    let t = self.shell.quotes.form_notes.trim();
+                    (!t.is_empty()).then(|| t.to_string())
+                };
+                let input = corevia_core::growth::CreateQuoteInput {
+                    company_id,
+                    client_id,
+                    currency: "EUR".to_string(),
+                    discount_percent,
+                    notes,
+                    items: vec![corevia_core::growth::CreateQuoteItemInput {
+                        product_id,
+                        quantity,
+                        vat_rate,
+                    }],
+                };
+                self.shell.quotes.busy = true;
+                self.shell.quotes.form_error.clear();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.create_quote(&input)
+                            .await
+                            .map(|_| "quotes.created")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::QuoteMutated,
+                );
+            }
+            Message::QuoteSetStatus(id, st) => {
+                self.shell.quotes.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.update_quote_status(id, st)
+                            .await
+                            .map(|_| "common.saved")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::QuoteMutated,
+                );
+            }
+            Message::QuoteConvertToOrder(id) => {
+                self.shell.quotes.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.convert_quote_to_order(id)
+                            .await
+                            .map(|_| "quotes.converted")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::QuoteMutated,
+                );
+            }
+            Message::QuoteDelete(id) => {
+                self.shell.quotes.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.delete_quote(id)
+                            .await
+                            .map(|_| "quotes.deleted")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::QuoteMutated,
+                );
+            }
+            Message::QuoteMutated(res) => {
+                self.shell.quotes.busy = false;
+                match res {
+                    Ok(key) => {
+                        self.shell.quotes.close_create(now);
+                        let notice = self.show_notice(key, NoticeKind::Success, Some(Duration::from_secs(4)), now);
+                        return Task::batch([notice, self.load_quotes_task()]);
+                    }
+                    Err(e) => {
+                        self.shell.quotes.form_error = e.clone();
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                }
+            }
+
+            // ── Webhooks & API Keys ──
+            Message::WebhooksRefresh => return self.load_webhooks_task(),
+            Message::WebhooksLoaded(res) => {
+                self.shell.webhooks.loading = false;
+                match res {
+                    Ok((keys, subs)) => {
+                        self.shell.webhooks.api_keys = keys;
+                        self.shell.webhooks.subscriptions = subs;
+                    }
+                    Err(e) => self.shell.webhooks.error = e,
+                }
+            }
+            Message::WebhookKeyNameChanged(v) => self.shell.webhooks.new_key_name = v,
+            Message::WebhookCreateKey => {
+                let name = self.shell.webhooks.new_key_name.trim().to_string();
+                if !name.is_empty() {
+                    self.shell.webhooks.busy = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move { api.create_api_key(&name).await.map_err(|e| e.to_string()) },
+                        Message::WebhookKeyCreated,
+                    );
+                }
+            }
+            Message::WebhookKeyCreated(res) => {
+                self.shell.webhooks.busy = false;
+                match res {
+                    Ok(created) => {
+                        self.shell.webhooks.new_key_name.clear();
+                        self.shell.webhooks.revealed_secret = Some(created.raw_key);
+                        let notice = self.show_notice("webhooks.key_created", NoticeKind::Success, Some(Duration::from_secs(4)), now);
+                        return Task::batch([notice, self.load_webhooks_task()]);
+                    }
+                    Err(e) => return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now),
+                }
+            }
+            Message::WebhookRevokeKey(id) => {
+                self.shell.webhooks.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.revoke_api_key(id)
+                            .await
+                            .map(|_| "webhooks.key_revoked")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::WebhookMutated,
+                );
+            }
+            Message::WebhookSubNameChanged(v) => self.shell.webhooks.new_sub_name = v,
+            Message::WebhookSubUrlChanged(v) => self.shell.webhooks.new_sub_url = v,
+            Message::WebhookSubEventsChanged(v) => self.shell.webhooks.new_sub_events = v,
+            Message::WebhookCreateSub => {
+                let name = self.shell.webhooks.new_sub_name.trim().to_string();
+                let url = self.shell.webhooks.new_sub_url.trim().to_string();
+                let events = self.shell.webhooks.new_sub_events.trim().to_string();
+                if !name.is_empty() && !url.is_empty() {
+                    self.shell.webhooks.busy = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.create_webhook_subscription(&name, &url, &events)
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        Message::WebhookSubCreated,
+                    );
+                }
+            }
+            Message::WebhookSubCreated(res) => {
+                self.shell.webhooks.busy = false;
+                match res {
+                    Ok(created) => {
+                        self.shell.webhooks.new_sub_name.clear();
+                        self.shell.webhooks.new_sub_url.clear();
+                        self.shell.webhooks.revealed_secret = Some(created.signing_secret);
+                        let notice = self.show_notice("webhooks.sub_created", NoticeKind::Success, Some(Duration::from_secs(4)), now);
+                        return Task::batch([notice, self.load_webhooks_task()]);
+                    }
+                    Err(e) => return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now),
+                }
+            }
+            Message::WebhookDeleteSub(id) => {
+                self.shell.webhooks.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.delete_webhook_subscription(id)
+                            .await
+                            .map(|_| "webhooks.sub_deleted")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::WebhookMutated,
+                );
+            }
+            Message::WebhookCopySecret(secret) => {
+                return iced::clipboard::write(secret);
+            }
+            Message::WebhookMutated(res) => {
+                self.shell.webhooks.busy = false;
+                match res {
+                    Ok(key) => {
+                        let notice = self.show_notice(key, NoticeKind::Success, Some(Duration::from_secs(4)), now);
+                        return Task::batch([notice, self.load_webhooks_task()]);
+                    }
+                    Err(e) => return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now),
+                }
+            }
+
+            // ── CSV / Excel Bulk Import ──
+            Message::ImportClientsPick => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let handle = rfd::AsyncFileDialog::new()
+                            .add_filter("CSV / Excel", &["csv", "xlsx"])
+                            .pick_file()
+                            .await;
+                        let Some(file) = handle else {
+                            return Err(String::new());
+                        };
+                        let name = file.file_name();
+                        let bytes = file.read().await;
+                        api.import_clients_file(name, bytes)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::ImportClientsDone,
+                );
+            }
+            Message::ImportClientsDone(res) => match res {
+                Ok(report) => {
+                    let msg = i18n::tf(
+                        "import.clients_done",
+                        &[&report.created.to_string(), &report.skipped.to_string()],
+                    );
+                    let notice = self.show_notice(msg, NoticeKind::Success, Some(Duration::from_secs(6)), now);
+                    return Task::batch([notice, self.load_clients_task(now)]);
+                }
+                Err(e) if !e.is_empty() => {
+                    return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(6)), now);
+                }
+                Err(_) => {}
+            },
+            Message::ImportProductsPick => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let handle = rfd::AsyncFileDialog::new()
+                            .add_filter("CSV / Excel", &["csv", "xlsx"])
+                            .pick_file()
+                            .await;
+                        let Some(file) = handle else {
+                            return Err(String::new());
+                        };
+                        let name = file.file_name();
+                        let bytes = file.read().await;
+                        api.import_products_file(name, bytes)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::ImportProductsDone,
+                );
+            }
+            Message::ImportProductsDone(res) => match res {
+                Ok(report) => {
+                    let msg = i18n::tf(
+                        "import.products_done",
+                        &[
+                            &report.created.to_string(),
+                            &report.updated.to_string(),
+                            &report.skipped.to_string(),
+                        ],
+                    );
+                    let notice = self.show_notice(msg, NoticeKind::Success, Some(Duration::from_secs(6)), now);
+                    return Task::batch([notice, self.load_products_task(now)]);
+                }
+                Err(e) if !e.is_empty() => {
+                    return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(6)), now);
+                }
+                Err(_) => {}
+            },
+
+            Message::Noop => {}
+        }
+
+        Task::none()
+    }
+
+    fn view(&self, id: window::Id) -> Element<'_, Message> {
+        let now = self.now;
+        theme::set_blend(self.theme_anim.interpolate(0.0, 1.0, now));
+
+        if self.splash_window == Some(id) {
+            return splash::view(&self.splash, now);
+        }
+
+        let auth = self.auth_progress.interpolate(0.0, 1.0, now);
+
+        let content: Element<'_, Message> = responsive(move |size: Size| {
+            let mut layers: Vec<Element<'_, Message>> = Vec::new();
+
+            if auth < 0.999 {
+                let login_alpha = (1.0 - auth * 1.8).clamp(0.0, 1.0);
+
+                if login_alpha > 0.001 {
+                    layers.push(login::view(
+                        &self.login,
+                        size,
+                        now,
+                        -auth * 40.0,
+                        login_alpha,
+                    ));
+                }
+            }
+
+            if auth > 0.001 {
+                let shell_alpha = ((auth - 0.3) / 0.7).clamp(0.0, 1.0);
+
+                if shell_alpha > 0.001 {
+                    layers.push(shell::view(&self.shell, size, now, auth, shell_alpha));
+                }
+            }
+
+            stack(layers).width(Length::Fill).height(Length::Fill).into()
+        })
+        .into();
+
+        let shell_alpha = ((auth - 0.3) / 0.7).clamp(0.0, 1.0);
+
+        let mut root_layers: Vec<Element<'_, Message>> = vec![
+            backdrop::view(),
+            container(content)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding(Padding {
+                    top: title_bar::HEIGHT,
+                    ..Padding::ZERO
+                })
+                .into(),
+        ];
+
+        if auth > 0.001 && shell_alpha > 0.001 && self.shell.has_modal(now) {
+            root_layers.push(
+                responsive(move |size: Size| {
+                    shell::modals_view(&self.shell, size, now, shell_alpha)
+                })
+                .into(),
+            );
+        }
+
+        if !self.authenticated && self.setup.active(now) {
+            root_layers.push(
+                responsive(move |size: Size| setup::overlay_view(&self.setup, size, now)).into(),
+            );
+        }
+
+        if auth > 0.001
+            && shell_alpha > 0.001
+            && self.shell.notifications.panel_visible(now)
+        {
+            root_layers.push(
+                responsive(move |size: Size| {
+                    shell::notifications_panel_view(&self.shell, size, now, shell_alpha)
+                })
+                .into(),
+            );
+        }
+
+        if self.settings.panel_visible(now) {
+            if self.authenticated {
+                root_layers.push(
+                    responsive(move |size: Size| {
+                        settings::account_panel_view(
+                            &self.settings,
+                            &self.shell.session,
+                            self.shell.profile.avatar.as_ref(),
+                            self.shell.logout_busy,
+                            size,
+                            now,
+                            shell_alpha.max(0.01),
+                        )
+                    })
+                    .into(),
+                );
+            } else {
+                root_layers.push(
+                    responsive(move |size: Size| settings::panel_view(&self.settings, size, now))
+                        .into(),
+                );
+            }
+        }
+
+        if self.settings.about_visible(now) {
+            let base_url = self.api.base_url();
+            root_layers.push(
+                responsive(move |size: Size| {
+                    settings::about_modal_view(&self.settings, base_url, size, now)
+                })
+                .into(),
+            );
+        }
+
+        if self.authenticated && self.settings.ai_modal_visible(now) {
+            root_layers.push(
+                responsive(move |size: Size| settings::ai_modal_view(&self.settings, size, now))
+                    .into(),
+            );
+        }
+
+        let user_initials = settings::user_initials(
+            &self.shell.session.display_name,
+            &self.shell.session.username,
+        );
+        root_layers.push(
+            container(title_bar::view(
+                self.maximized,
+                self.authenticated,
+                self.shell.notifications.unread_count,
+                self.shell.notifications.panel_open,
+                self.settings.panel_open,
+                self.shell.profile.avatar.as_ref(),
+                &user_initials,
+            ))
+            .width(Length::Fill)
+            .height(title_bar::HEIGHT)
+            .into(),
+        );
+
+        if self.shell.notice_visible() {
+            root_layers.push(
+                responsive(move |size: Size| shell::notice_view(&self.shell, size, now)).into(),
+            );
+        }
+
+        stack(root_layers)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        let mut subscriptions = vec![
+            event::listen_with(on_event),
+            window::resize_events().map(|(id, _)| Message::Resized(id)),
+            window::close_requests().map(Message::CloseRequested),
+            window::close_events().map(Message::WindowClosed),
+            Subscription::run_with(
+                SessionWatcher {
+                    api: self.api.clone(),
+                },
+                watch_session,
+            ),
+        ];
+
+        if self.authenticated {
+            subscriptions.push(Subscription::run_with(
+                RealtimeWatcher {
+                    api: self.api.clone(),
+                    epoch: self.ws_session_epoch,
+                    subscribe_security: self.shell.session.can_manage_ai(),
+                    page_tx_slot: self.ws_page_tx.clone(),
+                },
+                watch_realtime,
+            ));
+        }
+
+        let now = Instant::now();
+        let splash_active = self.splash_window.is_some();
+        let waiting_main = self.main_window.is_some() && !self.main_revealed;
+        let login_mascot_live =
+            !self.authenticated && self.main_revealed && self.main_focused && !self.setup.active(now);
+
+        if splash_active
+            || waiting_main
+            || login_mascot_live
+            || self.login.animating(now)
+            || self.setup.animating(now)
+            || self.settings.animating(now)
+            || self.auth_progress.is_animating(now)
+            || self.theme_anim.is_animating(now)
+            || self.shell.animating(now)
+        {
+            subscriptions.push(window::frames().map(Message::Tick));
+        }
+
+        if self.settings.theme_mode == ThemeMode::System {
+            subscriptions.push(Subscription::run(watch_system_theme));
+        }
+
+        if self.login.locked_until.is_some() {
+            subscriptions
+                .push(iced::time::every(Duration::from_secs(1)).map(|_| Message::LoginLockTick));
+        }
+
+        if self.splash_window.is_some() && !self.splash_revealed {
+            subscriptions.push(
+                iced::time::every(Duration::from_millis(450)).map(|_| Message::RevealSplash),
+            );
+        }
+
+        if waiting_main {
+            subscriptions
+                .push(iced::time::every(Duration::from_millis(600)).map(|_| Message::RevealMain));
+        }
+
+        Subscription::batch(subscriptions)
+    }
+}
+
+fn watch_system_theme() -> impl Stream<Item = Message> {
+    stream::channel(8, |mut output: mpsc::Sender<Message>| async move {
+        let (tx, mut rx) = mpsc::channel::<bool>(8);
+        std::thread::spawn(move || {
+            native_window::watch_system_theme_blocking(move |light| {
+                let mut tx_clone = tx.clone();
+                let _ = tx_clone.try_send(light);
+            });
+        });
+
+        while let Some(light) = iced::futures::StreamExt::next(&mut rx).await {
+            let _ = output.send(Message::SystemThemeChanged(light)).await;
+        }
+    })
+}
+
+fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> Option<Message> {
+    match event {
+        iced::Event::Window(window::Event::Focused) => Some(Message::MainFocused(true)),
+        iced::Event::Window(window::Event::Unfocused) => Some(Message::MainFocused(false)),
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+            Some(Message::ChatDismissContextMenu)
+        }
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Right))
+            if status == event::Status::Ignored =>
+        {
+            Some(Message::ChatDismissContextMenu)
+        }
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Tab),
+            modifiers,
+            ..
+        }) => Some(Message::Tab(modifiers.shift())),
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Character(ref ch),
+            modifiers,
+            ..
+        }) if modifiers.command()
+            && matches!(ch.as_str(), "k" | "K" | "л" | "Л") =>
+        {
+            Some(Message::GlobalSearchOpen)
+        }
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            ..
+        }) => Some(Message::Escape),
+        _ => None,
+    }
+}
+
+fn main() -> iced::Result {
+    let Some(_instance_guard) = single_instance::acquire() else {
+        return Ok(());
+    };
+    logging::init(env!("CARGO_PKG_VERSION"));
+    i18n::set_expected_sha256(option_env!("COREVIA_I18N_SHA256"));
+
+    #[cfg(windows)]
+    {
+        if std::env::var_os("WGPU_BACKEND").is_none() {
+            unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
+        }
+        if std::env::var_os("ICED_PRESENT_MODE").is_none() {
+            unsafe { std::env::set_var("ICED_PRESENT_MODE", "mailbox") };
+        }
+    }
+
+    iced::daemon(App::new, App::update, App::view)
+        .title(App::title)
+        .subscription(App::subscription)
+        .style(|app, _| iced::theme::Style {
+            background_color: if cfg!(target_os = "linux") && app.splash.is_fading_out() {
+                iced::Color::TRANSPARENT
+            } else {
+                rgb(0x111315)
+            },
+            text_color: rgb(0xf0ece8),
+        })
+        .font(FONT_LIGHT_BYTES)
+        .font(FONT_REGULAR_BYTES)
+        .font(FONT_MEDIUM_BYTES)
+        .font(FONT_SEMIBOLD_BYTES)
+        .font(FONT_BOLD_BYTES)
+        .font(FONT_DISPLAY_LIGHT_BYTES)
+        .font(FONT_DISPLAY_BOLD_BYTES)
+        .default_font(FONT)
+        .run()?;
+
+    logging::flush();
+    Ok(())
+}

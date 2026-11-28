@@ -1,0 +1,16 @@
+### Rust ###
+/target/
+/dist/
+
+### IntelliJ IDEA ###
+.idea/
+
+### Environment variables ###
+.env
+.env.*
+
+### Runtime & Logs ###
+*.log
+settings.json
+*.dat
+crash-reports/
