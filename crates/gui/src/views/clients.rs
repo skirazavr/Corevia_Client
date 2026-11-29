@@ -1288,10 +1288,11 @@ fn detail_modal<'a>(
             alpha: f32,
             render: impl Fn(&'a T, f32) -> Element<'a, Message>,
         ) -> Vec<Element<'a, Message>> {
+            let translated_title = crate::i18n::t_str(title);
             let heading = if items.is_empty() {
-                title.to_string()
+                translated_title.to_string()
             } else {
-                format!("{title} ({})", items.len())
+                format!("{translated_title} ({})", items.len())
             };
             let mut col: Vec<Element<'a, Message>> = vec![text(spaced(&heading, 0.6, 10.0))
                 .font(FONT_SEMIBOLD)

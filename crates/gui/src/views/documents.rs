@@ -150,7 +150,7 @@ pub async fn save_downloaded_file(
     suggested_name: String,
     bytes: Vec<u8>,
 ) -> Result<Option<String>, String> {
-    let mut dialog = rfd::AsyncFileDialog::new().set_title("documents.save_document");
+    let mut dialog = rfd::AsyncFileDialog::new().set_title(crate::i18n::t("documents.save_document"));
     if !suggested_name.is_empty() {
         dialog = dialog.set_file_name(&suggested_name);
     }

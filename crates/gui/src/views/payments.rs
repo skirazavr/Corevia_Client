@@ -526,7 +526,7 @@ fn debtor_card<'a>(
     search_field: PaymentSearchField,
     alpha: f32,
 ) -> Element<'a, Message> {
-    let overdue = debtor.status == "common.overdue";
+    let overdue = debtor.status == "OVERDUE";
     let hl_invoice = matches!(
         search_field,
         PaymentSearchField::All | PaymentSearchField::Invoice
@@ -1053,7 +1053,7 @@ fn payment_history_row<'a>(
     }
 
     if voided {
-        let mut void_info = String::from("payments.voided");
+        let mut void_info = crate::i18n::t("payments.voided").to_string();
         if !payment.voided_by_username.is_empty() {
             void_info.push_str(&format!(" ({})", payment.voided_by_username));
         }
@@ -1145,7 +1145,7 @@ fn invoice_modal<'a>(
         return space().into();
     };
 
-    let overdue = inv.status == "common.overdue";
+    let overdue = inv.status == "OVERDUE";
 
     let mut balance_rows: Vec<Element<'a, Message>> = vec![
         row![

@@ -227,15 +227,15 @@ fn user_card<'a>(
     let hl_role = matches!(search_field, UserSearchField::All | UserSearchField::Role);
 
     let full_name = format!("{} {}", user.first_name, user.last_name).trim().to_string();
-    let role_line = format!(
-        "{}{}",
-        role_title(&user.role),
-        if user.protected_user {
-            "users.protected_account"
-        } else {
-            ""
-        }
-    );
+    let role_line = if user.protected_user {
+        format!(
+            "{} · {}",
+            role_title(&user.role),
+            crate::i18n::t("users.protected_account")
+        )
+    } else {
+        role_title(&user.role).to_string()
+    };
 
     let info = column![
         highlighted_text(
@@ -643,7 +643,7 @@ fn role_field(selected: &str, expanded: bool, alpha: f32) -> Element<'_, Message
         trigger,
         expanded,
         || {
-            ["USER", "common.manager", "ADMIN"]
+            ["USER", "MANAGER", "ADMIN"]
                 .into_iter()
                 .map(|role| {
                     dropdown_option(

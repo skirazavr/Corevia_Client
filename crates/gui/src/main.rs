@@ -2304,7 +2304,7 @@ impl App {
                             Page::Deals => matches!(entity, "ORDER" | "PAYMENT" | "INVOICE"),
                             Page::Payments => matches!(entity, "PAYMENT" | "INVOICE" | "ORDER"),
                             Page::Documents => matches!(entity, "INVOICE" | "ORDER" | "DOCUMENT"),
-                            Page::Clients => entity == "common.client",
+                            Page::Clients => entity == "CLIENT",
                             Page::Tasks => entity == "TASK",
                             Page::Products => entity == "PRODUCT",
                             Page::Companies => entity == "COMPANY",
@@ -6518,7 +6518,7 @@ impl App {
             Message::GlobalSearchSelect(item) => {
                 self.shell.palette.push_recent(item.clone());
                 self.shell.palette.close_search(now);
-                if item.category == "common.client"
+                if item.category == "CLIENT"
                     && let Ok(cid) = item.id.parse::<i64>()
                 {
                     return self.update(Message::ClientOpenTimeline(cid, item.title));
@@ -6611,7 +6611,7 @@ impl App {
                     return Task::perform(
                         async move {
                             let handle = rfd::AsyncFileDialog::new()
-                                .set_title("app.choose_a_file_to_send_up_to_15_mb")
+                                .set_title(i18n::t("app.choose_a_file_to_send_up_to_15_mb"))
                                 .pick_file()
                                 .await?;
                             let name = handle.file_name();
@@ -6657,7 +6657,7 @@ impl App {
                             .await
                             .map_err(|e| e.to_string())?;
                         let save = rfd::AsyncFileDialog::new()
-                            .set_title("app.save_attachment")
+                            .set_title(i18n::t("app.save_attachment"))
                             .set_file_name(&file_name)
                             .save_file()
                             .await;
@@ -6701,7 +6701,7 @@ impl App {
                         async move {
                             let bytes = api.export_excel(&kind).await.map_err(|e| e.to_string())?;
                             let save = rfd::AsyncFileDialog::new()
-                                .set_title("app.export_to_excel_xlsx")
+                                .set_title(i18n::t("app.export_to_excel_xlsx"))
                                 .set_file_name(&default_name)
                                 .add_filter("Excel", &["xlsx"])
                                 .save_file()

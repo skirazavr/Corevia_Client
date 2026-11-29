@@ -106,8 +106,8 @@ use crate::components::animation::anim_in_out;
 /// image decoding or validation fails.
 pub async fn pick_avatar_file() -> Option<Result<PreparedAvatar, String>> {
     let file = rfd::AsyncFileDialog::new()
-        .set_title("profile.choose_image")
-        .add_filter("profile.images_jpeg_png", &["jpg", "jpeg", "png"])
+        .set_title(crate::i18n::t("profile.choose_image"))
+        .add_filter(crate::i18n::t("profile.images_jpeg_png"), &["jpg", "jpeg", "png"])
         .pick_file()
         .await?;
 

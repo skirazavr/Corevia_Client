@@ -464,7 +464,7 @@ pub fn render_markdown<'a, M: Clone + 'a>(
         }
 
         if trimmed.to_ascii_lowercase().starts_with("<details") {
-            let mut summary_title = String::from("markdown.view_products");
+            let mut summary_title = crate::i18n::t("markdown.view_products").to_string();
             let mut inner_lines: Vec<&str> = Vec::new();
             i += 1;
             while i < lines.len() {
