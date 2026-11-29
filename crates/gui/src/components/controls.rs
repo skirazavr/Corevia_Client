@@ -2117,7 +2117,7 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
 
     if let Some(err) = error_text.filter(|s| !s.is_empty()) {
         modal_rows.push(
-            text(err)
+            text(crate::i18n::t_str(err))
                 .font(FONT_MEDIUM)
                 .size(10.0)
                 .color(faded(rgb(0xe18b79), alpha))
