@@ -12,8 +12,12 @@ use crate::components::controls::{
     dropdown_option, dropdown_trigger, field_caption, form_field, highlighted_chip,
     highlighted_text, interactive_card, modal_dialog, search_box, ButtonKind,
 };
-use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::components::styles::{bordered_surface_style, form_input_style};
+use crate::theme::{at, faded, label, raw_rgb, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::Message;
+use corevia_core::flexibility::{
+    parse_hex_color, ClientAiSummary, CustomFieldValueEntry, TagEntry,
+};
 use corevia_core::clients::{
     filter_and_sort_clients, format_advance, format_date_ru, format_order_amount,
     order_status_label, AgreementFormInput, ClientAgreementEntry, ClientEntry, ClientFormInput,
@@ -24,8 +28,8 @@ use corevia_core::payments::{parse_iso_date, today_iso};
 use corevia_core::tasks::current_year_month;
 use iced::alignment::Vertical;
 use crate::i18n::text;
-use iced::widget::{column, container, row, space};
-use iced::{Animation, Color, Element, Length, Padding, Size};
+use iced::widget::{button, column, container, row, space, text_input};
+use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
 use std::time::Instant;
 
 const PAGE_SIZE: usize = 12;
@@ -129,6 +133,21 @@ pub struct Clients {
     /// Whether loading orders failed.
     pub orders_error: bool,
 
+    /// All workspace tags available for assignment in the client detail modal.
+    pub all_tags: Vec<TagEntry>,
+    /// Tags currently assigned to `Self::selected`.
+    pub assigned_tags: Vec<TagEntry>,
+    /// Merged custom field definitions and editable values for `Self::selected`.
+    pub custom_fields: Vec<CustomFieldValueEntry>,
+    /// `true` while saving custom field values for `Self::selected`.
+    pub custom_fields_busy: bool,
+    /// `true` while generating an AI 360-degree brief for `Self::selected`.
+    pub ai_summary_loading: bool,
+    /// Latest generated AI 360-degree brief for `Self::selected`.
+    pub ai_summary: Option<ClientAiSummary>,
+    /// Error text from the last failed AI summary request.
+    pub ai_summary_error: String,
+
     /// Whether the delete-confirmation modal is open.
     pub delete_open: bool,
     delete_anim: Animation<bool>,
@@ -230,6 +249,14 @@ impl Clients {
             orders: Vec::new(),
             orders_error: false,
 
+            all_tags: Vec::new(),
+            assigned_tags: Vec::new(),
+            custom_fields: Vec::new(),
+            custom_fields_busy: false,
+            ai_summary_loading: false,
+            ai_summary: None,
+            ai_summary_error: String::new(),
+
             delete_open: false,
             delete_anim: modal_anim(),
             delete_busy: false,
@@ -286,6 +313,13 @@ impl Clients {
         self.orders_loading = true;
         self.orders.clear();
         self.orders_error = false;
+
+        self.assigned_tags.clear();
+        self.custom_fields.clear();
+        self.custom_fields_busy = false;
+        self.ai_summary_loading = false;
+        self.ai_summary = None;
+        self.ai_summary_error.clear();
 
         self.detail_open = true;
         self.detail_anim.go_mut(true, now);
@@ -1367,6 +1401,15 @@ fn detail_modal<'a>(
                         ))
                         .width(Length::Fill),
                         container(action_button(
+                            "clients.ai_summary",
+                            ButtonKind::Default,
+                            38.0,
+                            c.ai_summary_loading,
+                            Message::ClientRequestAiSummary(cid),
+                            alpha,
+                        ))
+                        .width(154.0),
+                        container(action_button(
                             "clients.favorite",
                             ButtonKind::Default,
                             38.0,
@@ -1379,7 +1422,7 @@ fn detail_modal<'a>(
                             },
                             alpha,
                         ))
-                        .width(148.0),
+                        .width(136.0),
                     ]
                     .spacing(8.0)
                     .width(Length::Fill),
@@ -1387,6 +1430,9 @@ fn detail_modal<'a>(
             } else {
                 space().height(0.0).into()
             }),
+            client_ai_summary_section(c, alpha),
+            client_tags_section(c, client.id.parse::<i64>().ok(), alpha),
+            client_custom_fields_section(c, client.id.parse::<i64>().ok(), alpha),
             divider(rgba(0xffffff16), alpha),
             column(agreements_col).spacing(8.0).width(Length::Fill),
             divider(rgba(0xffffff16), alpha),
@@ -1757,4 +1803,226 @@ pub fn modal_view<'a>(
     }
 
     crate::components::crud_modal::modal_layers(layers)
+}
+
+/// Renders the optional AI 360-degree executive summary card inside the client detail modal.
+fn client_ai_summary_section<'a>(c: &'a Clients, alpha: f32) -> Element<'a, Message> {
+    if c.ai_summary_loading {
+        return container(
+            text("clients.ai_summary_loading")
+                .size(11.0)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xf2dcd3), alpha)),
+        )
+        .padding([10, 14])
+        .width(Length::Fill)
+        .style(bordered_surface_style(rgb(0x1f2226), rgb(0x35393d), 10.0, alpha))
+        .into();
+    }
+    if !c.ai_summary_error.is_empty() {
+        return container(
+            text(&c.ai_summary_error)
+                .size(10.5)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xe18b79), alpha)),
+        )
+        .padding([8, 12])
+        .width(Length::Fill)
+        .style(bordered_surface_style(rgb(0x292322), rgb(0x75443d), 10.0, alpha))
+        .into();
+    }
+    let Some(summary) = c.ai_summary.as_ref() else {
+        return space().height(0.0).into();
+    };
+    let badge_key = if summary.ai_generated {
+        "clients.ai_summary_badge_ai"
+    } else {
+        "clients.ai_summary_badge_local"
+    };
+    container(
+        column![
+            row![
+                text("clients.ai_summary")
+                    .size(11.5)
+                    .font(FONT_BOLD)
+                    .color(faded(rgb(0xf0ece8), alpha))
+                    .width(Length::Fill),
+                chip(
+                    crate::i18n::t(badge_key),
+                    if summary.ai_generated {
+                        rgb(0xd97757)
+                    } else {
+                        rgb(0x7fa8d1)
+                    },
+                    alpha,
+                ),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
+            text(&summary.summary)
+                .size(11.0)
+                .font(FONT)
+                .color(faded(rgb(0xd8d4cf), alpha))
+                .width(Length::Fill),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill),
+    )
+    .padding([12, 14])
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x1f2226), rgb(0x76503f), 10.0, alpha))
+    .into()
+}
+
+/// Renders assigned colored tags (clickable to unassign) and available tags (clickable to assign).
+fn client_tags_section<'a>(
+    c: &'a Clients,
+    client_id: Option<i64>,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let Some(cid) = client_id else {
+        return space().height(0.0).into();
+    };
+    if c.all_tags.is_empty() && c.assigned_tags.is_empty() {
+        return space().height(0.0).into();
+    }
+
+    let mut assigned_row = row![].spacing(6.0).align_y(Vertical::Center);
+    for tag in &c.assigned_tags {
+        let col = raw_rgb(parse_hex_color(&tag.color_hex));
+        let tag_btn = button(
+            text(format!("{} ×", tag.name))
+                .size(10.0)
+                .font(FONT_SEMIBOLD)
+                .color(Color { a: alpha, ..col }),
+        )
+        .padding([4, 9])
+        .on_press(Message::ClientUnassignTag(cid, tag.id))
+        .style(move |_, _| button::Style {
+            background: Some(Background::Color(Color { a: 0.16 * alpha, ..col })),
+            border: Border {
+                color: Color { a: 0.55 * alpha, ..col },
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..button::Style::default()
+        });
+        assigned_row = assigned_row.push(tag_btn);
+    }
+
+    let mut avail_row = row![].spacing(6.0).align_y(Vertical::Center);
+    let mut has_avail = false;
+    for tag in &c.all_tags {
+        if c.assigned_tags.iter().any(|t| t.id == tag.id) {
+            continue;
+        }
+        has_avail = true;
+        let col = raw_rgb(parse_hex_color(&tag.color_hex));
+        let add_btn = button(
+            text(format!("+ {}", tag.name))
+                .size(9.5)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xb8b4af), alpha)),
+        )
+        .padding([3, 8])
+        .on_press(Message::ClientAssignTag(cid, tag.id))
+        .style(move |_, _| button::Style {
+            background: Some(Background::Color(faded(rgb(0x212428), alpha))),
+            border: Border {
+                color: Color { a: 0.35 * alpha, ..col },
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..button::Style::default()
+        });
+        avail_row = avail_row.push(add_btn);
+    }
+
+    let mut content = column![
+        text("clients.tags")
+            .size(10.5)
+            .font(FONT_SEMIBOLD)
+            .color(faded(rgb(0x9a9ea2), alpha)),
+    ]
+    .spacing(6.0)
+    .width(Length::Fill);
+
+    if !c.assigned_tags.is_empty() {
+        content = content.push(assigned_row);
+    }
+    if has_avail {
+        content = content.push(avail_row);
+    }
+
+    container(content)
+        .padding([10, 12])
+        .width(Length::Fill)
+        .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha))
+        .into()
+}
+
+/// Renders dynamic administrator-defined custom fields for the inspected client.
+fn client_custom_fields_section<'a>(
+    c: &'a Clients,
+    client_id: Option<i64>,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let Some(cid) = client_id else {
+        return space().height(0.0).into();
+    };
+    if c.custom_fields.is_empty() {
+        return space().height(0.0).into();
+    }
+
+    let mut rows = column![
+        row![
+            text("clients.custom_fields")
+                .size(10.5)
+                .font(FONT_SEMIBOLD)
+                .color(faded(rgb(0x9a9ea2), alpha))
+                .width(Length::Fill),
+            container(action_button(
+                "clients.save_custom_fields",
+                ButtonKind::Primary,
+                28.0,
+                c.custom_fields_busy,
+                Message::ClientSaveCustomFields(cid),
+                alpha,
+            ))
+            .width(120.0),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
+    ]
+    .spacing(8.0)
+    .width(Length::Fill);
+
+    for field in &c.custom_fields {
+        let def_id = field.definition_id;
+        let placeholder = field.options.as_deref().unwrap_or(&field.label);
+        rows = rows.push(
+            row![
+                text(&field.label)
+                    .size(11.0)
+                    .font(FONT_MEDIUM)
+                    .color(faded(rgb(0xc8c4bf), alpha))
+                    .width(Length::FillPortion(2)),
+                text_input(placeholder, &field.value)
+                    .on_input(move |v| Message::ClientCustomFieldChanged(def_id, v))
+                    .font(FONT)
+                    .size(11.5)
+                    .padding([6, 10])
+                    .width(Length::FillPortion(3))
+                    .style(form_input_style(alpha)),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center),
+        );
+    }
+
+    container(rows)
+        .padding([10, 12])
+        .width(Length::Fill)
+        .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha))
+        .into()
 }

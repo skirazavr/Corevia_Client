@@ -26,6 +26,7 @@ use crate::views::chats::{self, Chats};
 use crate::views::clients::{self, Clients};
 use crate::views::command_palette::{self, CommandPalette};
 use crate::views::companies::{self, Companies};
+use crate::views::customization::{self, Customization};
 use crate::views::documents::{self, Documents};
 use crate::views::leads::{self, Leads};
 use crate::views::notifications::{self, Notifications};
@@ -56,7 +57,7 @@ use iced::{
 use std::time::{Duration, Instant};
 
 /// Total number of `Page` variants tracked in fixed-size scroll and animation arrays.
-const PAGE_COUNT: usize = 18;
+const PAGE_COUNT: usize = 19;
 
 /// Top-level application route inside the authenticated `Shell`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -95,6 +96,8 @@ pub enum Page {
     Audit,
     /// API keys and outgoing webhook subscriptions (admin role).
     Webhooks,
+    /// Colored tags, dynamic custom fields, and 30-day recycle bin (admin role).
+    Customization,
     /// Current user profile, avatar, password, and active sessions.
     Profile,
 }
@@ -118,7 +121,13 @@ impl Page {
     ];
 
     /// Ordered list of administration pages shown only when `can_administer` is `true`.
-    pub const ADMIN: &'static [Page] = &[Page::Users, Page::Scheduler, Page::Audit, Page::Webhooks];
+    pub const ADMIN: &'static [Page] = &[
+        Page::Users,
+        Page::Scheduler,
+        Page::Audit,
+        Page::Webhooks,
+        Page::Customization,
+    ];
 
     /// Maps each `Page` to its unique `0..PAGE_COUNT` slot in shell state arrays.
     pub fn index(self) -> usize {
@@ -141,6 +150,7 @@ impl Page {
             Page::Leads => 15,
             Page::Quotes => 16,
             Page::Webhooks => 17,
+            Page::Customization => 18,
         }
     }
 
@@ -164,6 +174,7 @@ impl Page {
             Page::Scheduler => "scheduler",
             Page::Audit => "audit",
             Page::Webhooks => "webhooks",
+            Page::Customization => "customization",
             Page::Profile => "dashboard",
         }
     }
@@ -188,6 +199,7 @@ impl Page {
             Page::Scheduler => crate::i18n::t("shell.scheduler"),
             Page::Audit => crate::i18n::t("shell.audit"),
             Page::Webhooks => crate::i18n::t("shell.webhooks"),
+            Page::Customization => crate::i18n::t("shell.customization"),
             Page::Profile => crate::i18n::t("common.profile"),
         }
     }
@@ -212,6 +224,7 @@ impl Page {
             Page::Scheduler => "scroll-scheduler",
             Page::Audit => "scroll-audit",
             Page::Webhooks => "scroll-webhooks",
+            Page::Customization => "scroll-customization",
             Page::Profile => "scroll-profile",
         }
     }
@@ -220,7 +233,9 @@ impl Page {
     pub fn is_visible(self, can_view_finance: bool, can_administer: bool) -> bool {
         match self {
             Page::Payments | Page::Reports => can_view_finance,
-            Page::Users | Page::Scheduler | Page::Audit | Page::Webhooks => can_administer,
+            Page::Users | Page::Scheduler | Page::Audit | Page::Webhooks | Page::Customization => {
+                can_administer
+            }
             _ => true,
         }
     }
@@ -298,6 +313,8 @@ pub struct Shell {
     pub leads: Leads,
     pub quotes: Quotes,
     pub webhooks: Webhooks,
+    pub customization: Customization,
+    pub drop_hovered: bool,
     pub palette: CommandPalette,
     pub audit: Audit,
     pub notifications: Notifications,
@@ -341,6 +358,8 @@ impl Shell {
             leads: Leads::new(),
             quotes: Quotes::new(),
             webhooks: Webhooks::new(),
+            customization: Customization::new(),
+            drop_hovered: false,
             palette: CommandPalette::new(),
             audit: Audit::new(),
             notifications: Notifications::new(),
@@ -602,6 +621,7 @@ impl Shell {
             || self.leads.is_animating(now)
             || self.quotes.is_animating(now)
             || self.webhooks.is_animating(now)
+            || self.customization.is_animating(now)
             || self.chats.animating(now)
             || self.palette.animating(now)
             || self.audit.animating(now)
@@ -2051,6 +2071,9 @@ fn page_layer(
             Page::Webhooks if s.session.can_administer => {
                 webhooks::view(&s.webhooks, wx, wy, ww, ph, page_alpha, now)
             }
+            Page::Customization if s.session.can_administer => {
+                customization::view(&s.customization, wx, wy, ww, ph, page_alpha, now)
+            }
             _ => dashboard_layer(s, wx, wy, ww, ph, page_alpha),
         }
     }
@@ -2112,6 +2135,51 @@ pub fn view<'a>(
     let top_btn_t = s.scroll_top_anim.interpolate(0.0, 1.0, now);
     if s.current_page != Page::Assistant && top_btn_t > 0.01 {
         layers.push(back_to_top_overlay(wx, ww, h, pad, top_btn_t, alpha));
+    }
+
+    if s.drop_hovered {
+        let hint_key = match s.current_page {
+            Page::Clients => "drop.clients_hint",
+            Page::Products => "drop.products_hint",
+            Page::Chats => "drop.chat_hint",
+            Page::Profile => "drop.profile_hint",
+            _ => "drop.unsupported_hint",
+        };
+        let drop_card = container(
+            column![
+                text("drop.title")
+                    .size(20.0)
+                    .font(FONT_BOLD)
+                    .color(faded(rgb(0xf5f2ee), alpha)),
+                text(hint_key)
+                    .size(13.0)
+                    .font(FONT_MEDIUM)
+                    .color(faded(rgb(0xf2dcd3), alpha)),
+            ]
+            .spacing(10.0)
+            .align_x(Horizontal::Center),
+        )
+        .padding([28, 40])
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgb(0x1b1e21), alpha * 0.96))),
+            border: Border {
+                color: faded(rgb(0xd97757), alpha * 0.9),
+                width: 2.0,
+                radius: 16.0.into(),
+            },
+            shadow: card_shadow(alpha),
+            ..container::Style::default()
+        });
+        let overlay = container(drop_card)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.52 * alpha))),
+                ..container::Style::default()
+            });
+        layers.push(overlay.into());
     }
 
     stack(layers).width(Length::Fill).height(Length::Fill).into()

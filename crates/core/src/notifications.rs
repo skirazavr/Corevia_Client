@@ -482,6 +482,7 @@ pub fn localize_presence_page(page: &str) -> &'static str {
         "leads" => crate::i18n::t("shell.leads"),
         "quotes" => crate::i18n::t("shell.quotes"),
         "webhooks" => crate::i18n::t("shell.webhooks"),
+        "customization" => crate::i18n::t("shell.customization"),
         "scheduler" => crate::i18n::t("shell.scheduler"),
         _ => "Corevia",
     }

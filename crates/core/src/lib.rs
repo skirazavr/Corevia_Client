@@ -26,6 +26,8 @@ pub mod companies;
 pub mod credentials;
 /// CRM document registry models, timestamp formatting, and filtering helpers.
 pub mod documents;
+/// Flexibility domain models: colored tags, custom fields, 30-day recycle bin, and AI client summary.
+pub mod flexibility;
 /// Growth CRM domain models for leads, commercial quotes, API keys, webhooks, and imports.
 pub mod growth;
 /// Runtime localization loader (`EN` / `RU` / `BE`), integrity verification, and pluralization.

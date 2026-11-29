@@ -469,8 +469,9 @@ pub fn panel_card_surface<'a, M: 'a>(
 
 /// Lock-free per-page vertical scroll offset cache (bit-packed `f32` per `Page::index()`).
 ///
-/// Array length (`18`) must match `PAGE_COUNT` in `crate::views::shell`.
-static PAGE_SCROLL_Y: [AtomicU32; 18] = [
+/// Array length (`19`) must match `PAGE_COUNT` in `crate::views::shell`.
+static PAGE_SCROLL_Y: [AtomicU32; 19] = [
+    AtomicU32::new(0),
     AtomicU32::new(0),
     AtomicU32::new(0),
     AtomicU32::new(0),

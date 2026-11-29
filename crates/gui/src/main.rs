@@ -95,6 +95,20 @@ const FONT_DISPLAY_BOLD_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweat
 /// Unified message enum driving all Iced `App::update` transitions across windows,
 /// authentication, CRM CRUD modules, AI streaming, team chat, realtime WebSocket events,
 /// and settings/notification popovers.
+/// Aggregated payload loaded for the Customization & Recycle Bin administration page.
+type CustomizationLoadBundle = (
+    Vec<corevia_core::flexibility::TagEntry>,
+    Vec<corevia_core::flexibility::CustomFieldDefinitionEntry>,
+    Vec<corevia_core::flexibility::TrashItemEntry>,
+);
+
+/// Aggregated tag and custom-field payload loaded for an opened client detail modal.
+type ClientFlexibilityBundle = (
+    Vec<corevia_core::flexibility::TagEntry>,
+    Vec<corevia_core::flexibility::TagEntry>,
+    Vec<corevia_core::flexibility::CustomFieldValueEntry>,
+);
+
 #[derive(Debug, Clone)]
 pub enum Message {
     SplashOpened(window::Id),
@@ -659,6 +673,46 @@ pub enum Message {
     ImportProductsPick,
     ImportProductsDone(Result<corevia_core::growth::ImportResult, String>),
 
+    // Customization (Colored Tags, Custom Fields, 30-day Recycle Bin)
+    CustomRefresh,
+    CustomLoaded(Result<CustomizationLoadBundle, String>),
+    CustomSelectTab(views::customization::CustomizationTab),
+    CustomTagNameChanged(String),
+    CustomTagColorChanged(String),
+    CustomCreateTag,
+    CustomDeleteTag(i64),
+    CustomFieldEntityChanged(String),
+    CustomFieldKeyChanged(String),
+    CustomFieldLabelChanged(String),
+    CustomFieldTypeChanged(String),
+    CustomFieldOptionsChanged(String),
+    CustomCreateField,
+    CustomDeleteField(i64),
+    CustomRestoreTrash(i64),
+    CustomTrashRestored(Result<String, String>),
+    CustomDeleteTrash(i64),
+    CustomPurgeTrash,
+    CustomMutated(Result<&'static str, String>),
+
+    // Client Flexibility (Tags, Custom Fields) & AI 360° Brief
+    ClientFlexibilityLoaded(String, Result<ClientFlexibilityBundle, String>),
+    ClientAssignTag(i64, i64),
+    ClientUnassignTag(i64, i64),
+    ClientTagsUpdated(i64, Result<Vec<corevia_core::flexibility::TagEntry>, String>),
+    ClientCustomFieldChanged(i64, String),
+    ClientSaveCustomFields(i64),
+    ClientCustomFieldsSaved(
+        i64,
+        Result<Vec<corevia_core::flexibility::CustomFieldValueEntry>, String>,
+    ),
+    ClientRequestAiSummary(i64),
+    ClientAiSummaryLoaded(i64, Result<corevia_core::flexibility::ClientAiSummary, String>),
+
+    // Native Window Drag & Drop
+    WindowFileHovered,
+    WindowFilesHoveredLeft,
+    WindowFileDropped(std::path::PathBuf),
+
     /// Placeholder no-op message used by modal backdrop capture areas and fire-and-forget tasks.
     Noop,
 }
@@ -1138,6 +1192,8 @@ impl App {
         self.shell.leads.clear();
         self.shell.quotes.clear();
         self.shell.webhooks.clear();
+        self.shell.customization.clear();
+        self.shell.drop_hovered = false;
         self.shell.notifications.clear();
         self.authenticated = false;
         self.focus_login_pending = true;
@@ -1179,6 +1235,21 @@ impl App {
                 Ok((keys, subs))
             },
             Message::WebhooksLoaded,
+        )
+    }
+
+    fn load_customization_task(&mut self) -> Task<Message> {
+        self.shell.customization.loading = true;
+        self.shell.customization.error.clear();
+        let api = self.api.clone();
+        Task::perform(
+            async move {
+                let tags = api.list_tags().await?;
+                let defs = api.list_custom_field_definitions(None).await?;
+                let trash = api.list_trash().await?;
+                Ok((tags, defs, trash))
+            },
+            Message::CustomLoaded,
         )
     }
 
@@ -1413,7 +1484,7 @@ impl App {
         let agreements_task = self.load_client_agreements_task(client_id.clone());
 
         let api_ord = self.api.clone();
-        let id_ord = client_id;
+        let id_ord = client_id.clone();
         let orders_task = Task::perform(
             async move {
                 let res = api_ord
@@ -1425,7 +1496,31 @@ impl App {
             |(id, res)| Message::ClientOrdersLoaded(id, res),
         );
 
-        Task::batch([advance_task, agreements_task, orders_task])
+        let api_flex = self.api.clone();
+        let id_flex = client_id;
+        let flex_task = Task::perform(
+            async move {
+                let res = match id_flex.parse::<i64>() {
+                    Ok(cid) => {
+                        let all_tags = api_flex.list_tags().await.unwrap_or_default();
+                        let assigned = api_flex
+                            .list_entity_tags("CLIENT", cid)
+                            .await
+                            .unwrap_or_default();
+                        let values = api_flex
+                            .list_custom_field_values("CLIENT", cid)
+                            .await
+                            .unwrap_or_default();
+                        Ok((all_tags, assigned, values))
+                    }
+                    Err(_) => Err("Invalid client id".to_string()),
+                };
+                (id_flex, res)
+            },
+            |(id, res)| Message::ClientFlexibilityLoaded(id, res),
+        );
+
+        Task::batch([advance_task, agreements_task, orders_task, flex_task])
     }
 
     fn load_orders_page_task(&mut self, now: Instant) -> Task<Message> {
@@ -1979,6 +2074,11 @@ impl App {
                     if page == Page::Webhooks && self.shell.session.can_administer {
                         self.shell.webhooks.restart_anim(now);
                         return self.load_webhooks_task();
+                    }
+
+                    if page == Page::Customization && self.shell.session.can_administer {
+                        self.shell.customization.restart_anim(now);
+                        return self.load_customization_task();
                     }
 
                     if page == Page::Chats {
@@ -7251,6 +7351,407 @@ impl App {
                 Err(_) => {}
             },
 
+            // ── Customization & Recycle Bin ──
+            Message::CustomRefresh => return self.load_customization_task(),
+            Message::CustomLoaded(res) => {
+                self.shell.customization.loading = false;
+                match res {
+                    Ok((tags, defs, trash)) => {
+                        self.shell.customization.tags = tags;
+                        self.shell.customization.definitions = defs;
+                        self.shell.customization.trash = trash;
+                    }
+                    Err(e) => self.shell.customization.error = e,
+                }
+            }
+            Message::CustomSelectTab(tab) => {
+                self.shell.customization.tab = tab;
+            }
+            Message::CustomTagNameChanged(v) => self.shell.customization.new_tag_name = v,
+            Message::CustomTagColorChanged(v) => self.shell.customization.new_tag_color = v,
+            Message::CustomCreateTag => {
+                let name = self.shell.customization.new_tag_name.trim().to_string();
+                let color = self.shell.customization.new_tag_color.clone();
+                if !name.is_empty() {
+                    self.shell.customization.busy = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.create_tag(&name, &color)
+                                .await
+                                .map(|_| "custom.tag_created")
+                        },
+                        Message::CustomMutated,
+                    );
+                }
+            }
+            Message::CustomDeleteTag(id) => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.delete_tag(id).await.map(|_| "custom.tag_deleted") },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomFieldEntityChanged(v) => self.shell.customization.new_field_entity = v,
+            Message::CustomFieldKeyChanged(v) => self.shell.customization.new_field_key = v,
+            Message::CustomFieldLabelChanged(v) => self.shell.customization.new_field_label = v,
+            Message::CustomFieldTypeChanged(v) => self.shell.customization.new_field_type = v,
+            Message::CustomFieldOptionsChanged(v) => self.shell.customization.new_field_options = v,
+            Message::CustomCreateField => {
+                let entity = self.shell.customization.new_field_entity.clone();
+                let key = self.shell.customization.new_field_key.trim().to_string();
+                let label = self.shell.customization.new_field_label.trim().to_string();
+                let field_type = self.shell.customization.new_field_type.clone();
+                let options = self.shell.customization.new_field_options.trim().to_string();
+                if !key.is_empty() && !label.is_empty() {
+                    self.shell.customization.busy = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            let opt = if options.is_empty() {
+                                None
+                            } else {
+                                Some(options.as_str())
+                            };
+                            api.create_custom_field_definition(
+                                &entity,
+                                &key,
+                                &label,
+                                &field_type,
+                                opt,
+                                false,
+                            )
+                            .await
+                            .map(|_| "custom.field_created")
+                        },
+                        Message::CustomMutated,
+                    );
+                }
+            }
+            Message::CustomDeleteField(id) => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.delete_custom_field_definition(id)
+                            .await
+                            .map(|_| "custom.field_deleted")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomRestoreTrash(id) => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.restore_trash_item(id).await },
+                    Message::CustomTrashRestored,
+                );
+            }
+            Message::CustomTrashRestored(res) => {
+                self.shell.customization.busy = false;
+                match res {
+                    Ok(name) => {
+                        let msg = i18n::tf("custom.trash_restored", &[&name]);
+                        let notice = self.show_notice(
+                            msg,
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                        return Task::batch([notice, self.load_customization_task()]);
+                    }
+                    Err(e) => {
+                        return self.show_notice(
+                            e,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::CustomDeleteTrash(id) => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.delete_trash_item(id)
+                            .await
+                            .map(|_| "custom.trash_deleted")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomPurgeTrash => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.purge_trash().await.map(|_| "custom.trash_purged") },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomMutated(res) => {
+                self.shell.customization.busy = false;
+                match res {
+                    Ok(key) => {
+                        if key == "custom.tag_created" {
+                            self.shell.customization.new_tag_name.clear();
+                        } else if key == "custom.field_created" {
+                            self.shell.customization.new_field_key.clear();
+                            self.shell.customization.new_field_label.clear();
+                            self.shell.customization.new_field_options.clear();
+                        }
+                        let notice = self.show_notice(
+                            key,
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                        return Task::batch([notice, self.load_customization_task()]);
+                    }
+                    Err(e) => {
+                        return self.show_notice(
+                            e,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
+                }
+            }
+
+            // ── Client Tags, Custom Fields & AI 360° Brief ──
+            Message::ClientFlexibilityLoaded(client_id, res) => {
+                if self.authenticated
+                    && self.shell.clients.selected.as_ref().map(|c| c.id.as_str())
+                        == Some(client_id.as_str())
+                    && let Ok((all_tags, assigned, values)) = res
+                {
+                    self.shell.clients.all_tags = all_tags;
+                    self.shell.clients.assigned_tags = assigned;
+                    self.shell.clients.custom_fields = values;
+                }
+            }
+            Message::ClientAssignTag(client_id, tag_id) => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let res = api.assign_tag(tag_id, "CLIENT", client_id).await;
+                        (client_id, res)
+                    },
+                    |(cid, res)| Message::ClientTagsUpdated(cid, res),
+                );
+            }
+            Message::ClientUnassignTag(client_id, tag_id) => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let res = api.unassign_tag(tag_id, "CLIENT", client_id).await;
+                        (client_id, res)
+                    },
+                    |(cid, res)| Message::ClientTagsUpdated(cid, res),
+                );
+            }
+            Message::ClientTagsUpdated(client_id, res) => {
+                if self.shell.clients.selected.as_ref().and_then(|c| c.id.parse::<i64>().ok())
+                    == Some(client_id)
+                {
+                    match res {
+                        Ok(tags) => self.shell.clients.assigned_tags = tags,
+                        Err(e) => {
+                            return self.show_notice(
+                                e,
+                                NoticeKind::Error,
+                                Some(Duration::from_secs(4)),
+                                now,
+                            );
+                        }
+                    }
+                }
+            }
+            Message::ClientCustomFieldChanged(def_id, value) => {
+                if let Some(f) = self
+                    .shell
+                    .clients
+                    .custom_fields
+                    .iter_mut()
+                    .find(|f| f.definition_id == def_id)
+                {
+                    f.value = value;
+                }
+            }
+            Message::ClientSaveCustomFields(client_id) => {
+                self.shell.clients.custom_fields_busy = true;
+                let map: std::collections::HashMap<i64, String> = self
+                    .shell
+                    .clients
+                    .custom_fields
+                    .iter()
+                    .map(|f| (f.definition_id, f.value.clone()))
+                    .collect();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let res = api.save_custom_field_values("CLIENT", client_id, &map).await;
+                        (client_id, res)
+                    },
+                    |(cid, res)| Message::ClientCustomFieldsSaved(cid, res),
+                );
+            }
+            Message::ClientCustomFieldsSaved(client_id, res) => {
+                self.shell.clients.custom_fields_busy = false;
+                match res {
+                    Ok(vals) => {
+                        if self
+                            .shell
+                            .clients
+                            .selected
+                            .as_ref()
+                            .and_then(|c| c.id.parse::<i64>().ok())
+                            == Some(client_id)
+                        {
+                            self.shell.clients.custom_fields = vals;
+                        }
+                        return self.show_notice(
+                            "clients.custom_fields_saved",
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                    }
+                    Err(e) => {
+                        return self.show_notice(
+                            e,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::ClientRequestAiSummary(client_id) => {
+                self.shell.clients.ai_summary_loading = true;
+                self.shell.clients.ai_summary_error.clear();
+                let lang = corevia_core::i18n::current().as_str().to_string();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let res = api.summarize_client(client_id, &lang).await;
+                        (client_id, res)
+                    },
+                    |(cid, res)| Message::ClientAiSummaryLoaded(cid, res),
+                );
+            }
+            Message::ClientAiSummaryLoaded(client_id, res) => {
+                self.shell.clients.ai_summary_loading = false;
+                if self.shell.clients.selected.as_ref().and_then(|c| c.id.parse::<i64>().ok())
+                    == Some(client_id)
+                {
+                    match res {
+                        Ok(summary) => {
+                            self.shell.clients.ai_summary = Some(summary);
+                            self.shell.clients.ai_summary_error.clear();
+                        }
+                        Err(e) => self.shell.clients.ai_summary_error = e,
+                    }
+                }
+            }
+
+            // ── Native Window Drag & Drop ──
+            Message::WindowFileHovered => {
+                if self.authenticated {
+                    self.shell.drop_hovered = true;
+                }
+            }
+            Message::WindowFilesHoveredLeft => {
+                self.shell.drop_hovered = false;
+            }
+            Message::WindowFileDropped(path) => {
+                self.shell.drop_hovered = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                let file_name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "file".to_string());
+                let ext = path
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                    .unwrap_or_default();
+                let Ok(bytes) = std::fs::read(&path) else {
+                    return self.show_notice(
+                        "Failed to read dropped file",
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(4)),
+                        now,
+                    );
+                };
+
+                match self.shell.current_page {
+                    Page::Clients if ext == "csv" || ext == "xlsx" => {
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move {
+                                api.import_clients_file(file_name, bytes)
+                                    .await
+                                    .map_err(|e| e.to_string())
+                            },
+                            Message::ImportClientsDone,
+                        );
+                    }
+                    Page::Products if ext == "csv" || ext == "xlsx" => {
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move {
+                                api.import_products_file(file_name, bytes)
+                                    .await
+                                    .map_err(|e| e.to_string())
+                            },
+                            Message::ImportProductsDone,
+                        );
+                    }
+                    Page::Chats => {
+                        if let Some(cid) = self.shell.chats.active_chat_id.clone() {
+                            let api = self.api.clone();
+                            self.shell.chats.sending = true;
+                            return Task::perform(
+                                async move {
+                                    api.chat_upload_attachment(&cid, file_name, bytes, "")
+                                        .await
+                                        .map_err(|e| e.to_string())
+                                },
+                                Message::ChatSent,
+                            );
+                        }
+                    }
+                    Page::Profile if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") => {
+                        if let Ok(prepared) = corevia_core::avatar::prepare_picked_avatar(bytes) {
+                            self.shell.profile.avatar_busy = true;
+                            let api = self.api.clone();
+                            return Task::perform(
+                                async move {
+                                    api.upload_avatar(prepared.pending)
+                                        .await
+                                        .map_err(|e| e.to_string())
+                                },
+                                Message::ProfileAvatarUploaded,
+                            );
+                        }
+                    }
+                    _ => {
+                        return self.show_notice(
+                            "drop.unsupported_hint",
+                            NoticeKind::Warning,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                    }
+                }
+            }
+
             Message::Noop => {}
         }
 
@@ -7505,6 +8006,13 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
     match event {
         iced::Event::Window(window::Event::Focused) => Some(Message::MainFocused(true)),
         iced::Event::Window(window::Event::Unfocused) => Some(Message::MainFocused(false)),
+        iced::Event::Window(window::Event::FileHovered(_)) => Some(Message::WindowFileHovered),
+        iced::Event::Window(window::Event::FilesHoveredLeft) => {
+            Some(Message::WindowFilesHoveredLeft)
+        }
+        iced::Event::Window(window::Event::FileDropped(path)) => {
+            Some(Message::WindowFileDropped(path))
+        }
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
             Some(Message::ChatDismissContextMenu)
         }

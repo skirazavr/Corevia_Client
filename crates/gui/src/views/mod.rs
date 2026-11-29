@@ -17,6 +17,8 @@ pub mod clients;
 pub mod command_palette;
 /// Legal entities and banking details directory view.
 pub mod companies;
+/// Colored tags, dynamic custom fields, and 30-day recycle bin administration view.
+pub mod customization;
 /// Central archive of client agreements, proforma invoices, and final invoices.
 pub mod documents;
 /// Sales leads pipeline KPIs, filtering, and conversion view.

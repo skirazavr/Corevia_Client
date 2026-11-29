@@ -1,0 +1,435 @@
+//! HTTP client methods for CRM flexibility features: universal colored tags,
+//! custom fields, 30-day recycle bin (trash), and AI 360-degree client summaries.
+//!
+//! All requests route through `ApiClient::dispatch` so session expiry events are handled
+//! consistently, and mutating requests automatically attach the Spring Security CSRF header
+//! returned by `ApiClient::csrf_header`.
+
+use crate::client::ApiClient;
+use corevia_core::flexibility::{
+    ClientAiSummary, CustomFieldDefinitionEntry, CustomFieldValueEntry, TagEntry, TrashItemEntry,
+};
+use reqwest::header::ACCEPT;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+impl ApiClient {
+    /// Lists all available colored tags (`GET /api/tags`).
+    pub async fn list_tags(&self) -> Result<Vec<TagEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/tags", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load tags: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load tags (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<TagEntry>>()
+            .await
+            .map_err(|e| format!("Invalid tags response: {e}"))
+    }
+
+    /// Creates a new colored tag (`POST /api/tags`).
+    pub async fn create_tag(&self, name: &str, color_hex: &str) -> Result<TagEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/tags", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({ "name": name.trim(), "colorHex": color_hex.trim() })),
+            )
+            .await
+            .map_err(|e| format!("Failed to create tag: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to create tag (HTTP {status}): {text}"));
+        }
+        resp.json::<TagEntry>()
+            .await
+            .map_err(|e| format!("Invalid tag response: {e}"))
+    }
+
+    /// Deletes a tag permanently (`DELETE /api/tags/{id}`).
+    pub async fn delete_tag(&self, tag_id: i64) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!("{}/api/tags/{tag_id}", self.base_url))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to delete tag: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to delete tag (HTTP {})", resp.status()));
+        }
+        Ok(())
+    }
+
+    /// Lists tags attached to a specific entity (`GET /api/tags/entity`).
+    pub async fn list_entity_tags(
+        &self,
+        entity_type: &str,
+        entity_id: i64,
+    ) -> Result<Vec<TagEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!(
+                        "{}/api/tags/entity?entityType={entity_type}&entityId={entity_id}",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load entity tags: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load entity tags (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<TagEntry>>()
+            .await
+            .map_err(|e| format!("Invalid entity tags response: {e}"))
+    }
+
+    /// Assigns a tag to an entity (`POST /api/tags/assign`).
+    pub async fn assign_tag(
+        &self,
+        tag_id: i64,
+        entity_type: &str,
+        entity_id: i64,
+    ) -> Result<Vec<TagEntry>, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/tags/assign", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "tagId": tag_id,
+                        "entityType": entity_type,
+                        "entityId": entity_id,
+                    })),
+            )
+            .await
+            .map_err(|e| format!("Failed to assign tag: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to assign tag (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<TagEntry>>()
+            .await
+            .map_err(|e| format!("Invalid assign tag response: {e}"))
+    }
+
+    /// Removes a tag from an entity (`DELETE /api/tags/assign`).
+    pub async fn unassign_tag(
+        &self,
+        tag_id: i64,
+        entity_type: &str,
+        entity_id: i64,
+    ) -> Result<Vec<TagEntry>, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!(
+                        "{}/api/tags/assign?tagId={tag_id}&entityType={entity_type}&entityId={entity_id}",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to remove tag: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to remove tag (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<TagEntry>>()
+            .await
+            .map_err(|e| format!("Invalid remove tag response: {e}"))
+    }
+
+    /// Lists custom field definitions, optionally filtered by `entity_type`.
+    pub async fn list_custom_field_definitions(
+        &self,
+        entity_type: Option<&str>,
+    ) -> Result<Vec<CustomFieldDefinitionEntry>, String> {
+        let path = match entity_type {
+            Some(et) if !et.trim().is_empty() => {
+                format!("{}/api/custom-fields/definitions?entityType={}", self.base_url, et.trim())
+            }
+            _ => format!("{}/api/custom-fields/definitions", self.base_url),
+        };
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(client.get(path).header(ACCEPT, "application/json"))
+            .await
+            .map_err(|e| format!("Failed to load custom field definitions: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!(
+                "Failed to load custom field definitions (HTTP {})",
+                resp.status()
+            ));
+        }
+        resp.json::<Vec<CustomFieldDefinitionEntry>>()
+            .await
+            .map_err(|e| format!("Invalid custom field definitions response: {e}"))
+    }
+
+    /// Creates a new custom field definition (`POST /api/custom-fields/definitions`).
+    pub async fn create_custom_field_definition(
+        &self,
+        entity_type: &str,
+        field_key: &str,
+        label: &str,
+        field_type: &str,
+        options: Option<&str>,
+        required: bool,
+    ) -> Result<CustomFieldDefinitionEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/custom-fields/definitions", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "entityType": entity_type,
+                        "fieldKey": field_key.trim(),
+                        "label": label.trim(),
+                        "fieldType": field_type,
+                        "options": options.map(str::trim).filter(|s| !s.is_empty()),
+                        "required": required,
+                        "sortOrder": 0,
+                    })),
+            )
+            .await
+            .map_err(|e| format!("Failed to create custom field: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to create custom field (HTTP {status}): {text}"));
+        }
+        resp.json::<CustomFieldDefinitionEntry>()
+            .await
+            .map_err(|e| format!("Invalid custom field definition response: {e}"))
+    }
+
+    /// Deletes a custom field definition (`DELETE /api/custom-fields/definitions/{id}`).
+    pub async fn delete_custom_field_definition(&self, id: i64) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!(
+                        "{}/api/custom-fields/definitions/{id}",
+                        self.base_url
+                    ))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to delete custom field: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!(
+                "Failed to delete custom field (HTTP {})",
+                resp.status()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Loads merged custom field values for a specific entity (`GET /api/custom-fields/values`).
+    pub async fn list_custom_field_values(
+        &self,
+        entity_type: &str,
+        entity_id: i64,
+    ) -> Result<Vec<CustomFieldValueEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!(
+                        "{}/api/custom-fields/values?entityType={entity_type}&entityId={entity_id}",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load custom field values: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!(
+                "Failed to load custom field values (HTTP {})",
+                resp.status()
+            ));
+        }
+        resp.json::<Vec<CustomFieldValueEntry>>()
+            .await
+            .map_err(|e| format!("Invalid custom field values response: {e}"))
+    }
+
+    /// Saves custom field values for an entity (`PUT /api/custom-fields/values`).
+    pub async fn save_custom_field_values(
+        &self,
+        entity_type: &str,
+        entity_id: i64,
+        values: &HashMap<i64, String>,
+    ) -> Result<Vec<CustomFieldValueEntry>, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .put(format!("{}/api/custom-fields/values", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "entityType": entity_type,
+                        "entityId": entity_id,
+                        "values": values,
+                    })),
+            )
+            .await
+            .map_err(|e| format!("Failed to save custom field values: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!(
+                "Failed to save custom field values (HTTP {})",
+                resp.status()
+            ));
+        }
+        resp.json::<Vec<CustomFieldValueEntry>>()
+            .await
+            .map_err(|e| format!("Invalid save custom field values response: {e}"))
+    }
+
+    /// Lists all items currently in the administrator recycle bin (`GET /api/trash`).
+    pub async fn list_trash(&self) -> Result<Vec<TrashItemEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/trash", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load recycle bin: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load recycle bin (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<TrashItemEntry>>()
+            .await
+            .map_err(|e| format!("Invalid recycle bin response: {e}"))
+    }
+
+    /// Restores a deleted item from the recycle bin (`POST /api/trash/{id}/restore`).
+    pub async fn restore_trash_item(&self, trash_id: i64) -> Result<String, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/trash/{trash_id}/restore", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to restore item: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to restore item (HTTP {status}): {text}"));
+        }
+        let body: Value = resp.json().await.unwrap_or(Value::Null);
+        let name = body
+            .get("displayName")
+            .and_then(Value::as_str)
+            .unwrap_or("Record");
+        Ok(name.to_string())
+    }
+
+    /// Permanently deletes a single entry from the recycle bin (`DELETE /api/trash/{id}`).
+    pub async fn delete_trash_item(&self, trash_id: i64) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!("{}/api/trash/{trash_id}", self.base_url))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to delete trash item: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!(
+                "Failed to delete trash item (HTTP {})",
+                resp.status()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Permanently purges all entries from the recycle bin (`DELETE /api/trash/purge`).
+    pub async fn purge_trash(&self) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!("{}/api/trash/purge", self.base_url))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to purge recycle bin: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!(
+                "Failed to purge recycle bin (HTTP {})",
+                resp.status()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Requests a concise 360-degree AI executive summary for a client
+    /// (`POST /api/ai/clients/{id}/summary?lang=...`).
+    pub async fn summarize_client(
+        &self,
+        client_id: i64,
+        lang: &str,
+    ) -> Result<ClientAiSummary, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!(
+                        "{}/api/ai/clients/{client_id}/summary?lang={lang}",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to generate client summary: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to generate client summary (HTTP {status}): {text}"));
+        }
+        resp.json::<ClientAiSummary>()
+            .await
+            .map_err(|e| format!("Invalid client summary response: {e}"))
+    }
+}

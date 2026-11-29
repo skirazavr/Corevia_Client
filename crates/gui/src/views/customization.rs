@@ -1,0 +1,665 @@
+//! Customization & Recycle Bin administration view (admin-only).
+//!
+//! Provides three tabbed management sections backed by `Customization`:
+//! - **Colored Tags** — create reusable hex-colored tags (`#22b8a6`, `#38bdf8`, `#fbbf24`,
+//!   `#fb7185`, `#34d399`, `#a78bfa`) and delete unused tags.
+//! - **Custom Fields** — define dynamic custom fields (`TEXT`, `NUMBER`, `DATE`, `BOOLEAN`,
+//!   `SELECT`) for `CLIENT`, `LEAD`, `ORDER`, `PRODUCT`, `COMPANY`, or `QUOTE` entities.
+//! - **Recycle Bin (30d)** — inspect soft-deleted Clients, Leads, and Products, restore them
+//!   in one click, delete individual snapshots permanently, or purge the entire bin.
+
+use crate::components::animation::{content_anim, restart_content_anim};
+use crate::components::controls::{action_button, chip, divider, page_scroll, ButtonKind};
+use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
+use crate::i18n::text;
+use crate::theme::{
+    at, faded, label, raw_rgb, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
+};
+use crate::views::shell::Page;
+use crate::Message;
+use corevia_core::flexibility::{
+    parse_hex_color, CustomFieldDefinitionEntry, TagEntry, TrashItemEntry,
+};
+use iced::alignment::Vertical;
+use iced::widget::{button, column, container, row, text_input};
+use iced::{Animation, Background, Border, Color, Element, Length, Padding};
+use std::time::Instant;
+
+/// Active tab inside the `Customization` administration page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CustomizationTab {
+    /// Universal colored tags management.
+    Tags,
+    /// Dynamic custom field schema definitions.
+    Fields,
+    /// 30-day soft-delete recycle bin.
+    Trash,
+}
+
+/// Curated preset colors offered when creating a new tag.
+const TAG_COLOR_PRESETS: &[&str] = &[
+    "#22b8a6", "#38bdf8", "#34d399", "#fbbf24", "#fb7185", "#a78bfa",
+];
+
+/// Supported CRM entity types for custom field definitions.
+const ENTITY_TYPE_PRESETS: &[&str] = &["CLIENT", "LEAD", "ORDER", "PRODUCT", "COMPANY", "QUOTE"];
+
+/// Supported custom field data types.
+const FIELD_TYPE_PRESETS: &[&str] = &["TEXT", "NUMBER", "DATE", "BOOLEAN", "SELECT"];
+
+/// State container for the Customization & Recycle Bin administration page.
+pub struct Customization {
+    /// Currently selected sub-tab (`Tags`, `Fields`, or `Trash`).
+    pub tab: CustomizationTab,
+    /// All tags loaded from `GET /api/tags`.
+    pub tags: Vec<TagEntry>,
+    /// All custom field definitions loaded from `GET /api/custom-fields/definitions`.
+    pub definitions: Vec<CustomFieldDefinitionEntry>,
+    /// All recycle bin items loaded from `GET /api/trash`.
+    pub trash: Vec<TrashItemEntry>,
+    /// `true` while an initial or manual refresh request is in flight.
+    pub loading: bool,
+    /// `true` while a create/delete/restore mutation is in flight.
+    pub busy: bool,
+    /// Last user-visible error message, if any.
+    pub error: String,
+    /// Draft tag name input.
+    pub new_tag_name: String,
+    /// Selected tag hex color preset.
+    pub new_tag_color: String,
+    /// Target entity type for a new custom field definition.
+    pub new_field_entity: String,
+    /// Draft machine key for a new custom field definition.
+    pub new_field_key: String,
+    /// Draft display label for a new custom field definition.
+    pub new_field_label: String,
+    /// Selected value type for a new custom field definition.
+    pub new_field_type: String,
+    /// Optional comma-separated options for `SELECT` fields.
+    pub new_field_options: String,
+    content_anim: Animation<bool>,
+}
+
+impl Customization {
+    /// Creates an empty `Customization` state defaulting to the `Tags` tab.
+    pub fn new() -> Self {
+        Self {
+            tab: CustomizationTab::Tags,
+            tags: Vec::new(),
+            definitions: Vec::new(),
+            trash: Vec::new(),
+            loading: false,
+            busy: false,
+            error: String::new(),
+            new_tag_name: String::new(),
+            new_tag_color: "#22b8a6".to_string(),
+            new_field_entity: "CLIENT".to_string(),
+            new_field_key: String::new(),
+            new_field_label: String::new(),
+            new_field_type: "TEXT".to_string(),
+            new_field_options: String::new(),
+            content_anim: content_anim(),
+        }
+    }
+
+    /// Resets all loaded customization data and form inputs.
+    pub fn clear(&mut self) {
+        *self = Self::new();
+    }
+
+    /// Restarts the page content fade-in animation over 260 ms.
+    pub fn restart_anim(&mut self, now: Instant) {
+        restart_content_anim(&mut self.content_anim, 260, now);
+    }
+
+    /// Returns `true` while the page content fade-in animation is running.
+    pub fn is_animating(&self, now: Instant) -> bool {
+        self.content_anim.is_animating(now)
+    }
+}
+
+/// Renders the Customization & Recycle Bin workspace page.
+pub fn view<'a>(
+    c: &'a Customization,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let pad = (ww * 0.035).clamp(16.0, 34.0);
+    let title_size = (ww * 0.025).clamp(20.0, 28.0);
+    let body_alpha = alpha * c.content_anim.interpolate(0.0, 1.0, now);
+
+    let header = row![
+        column![
+            container(
+                label("custom.title", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD)
+            )
+            .width(Length::Fill)
+            .height(38.0),
+            container(
+                label("custom.subtitle", 10.0, faded(rgb(0x898d91), alpha)).font(FONT_LIGHT)
+            )
+            .width(Length::Fill)
+            .height(22.0),
+        ]
+        .width(Length::Fill),
+        container(action_button(
+            "common.refresh",
+            ButtonKind::Default,
+            36.0,
+            c.loading,
+            Message::CustomRefresh,
+            alpha,
+        ))
+        .width(104.0),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center);
+
+    let tabs = row![
+        tab_button(
+            "custom.tab_tags",
+            c.tab == CustomizationTab::Tags,
+            Message::CustomSelectTab(CustomizationTab::Tags),
+            body_alpha,
+        ),
+        tab_button(
+            "custom.tab_fields",
+            c.tab == CustomizationTab::Fields,
+            Message::CustomSelectTab(CustomizationTab::Fields),
+            body_alpha,
+        ),
+        tab_button(
+            "custom.tab_trash",
+            c.tab == CustomizationTab::Trash,
+            Message::CustomSelectTab(CustomizationTab::Trash),
+            body_alpha,
+        ),
+    ]
+    .spacing(8.0);
+
+    let mut body = column![tabs].spacing(16.0).width(Length::Fill);
+
+    if !c.error.is_empty() {
+        let err_banner = container(
+            text(&c.error)
+                .size(11.0)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xe18b79), body_alpha)),
+        )
+        .padding([10, 14])
+        .width(Length::Fill)
+        .style(bordered_surface_style(
+            rgb(0x292322),
+            rgb(0x75443d),
+            10.0,
+            body_alpha,
+        ));
+        body = body.push(err_banner);
+    }
+
+    match c.tab {
+        CustomizationTab::Tags => body = body.push(tags_section(c, body_alpha)),
+        CustomizationTab::Fields => body = body.push(fields_section(c, body_alpha)),
+        CustomizationTab::Trash => body = body.push(trash_section(c, body_alpha)),
+    }
+
+    let scroll = page_scroll(
+        Page::Customization,
+        column![divider(rgba(0xffffff16), alpha), body]
+            .spacing(16.0)
+            .width(Length::Fill),
+        4.0,
+        11.0_f32.min(pad),
+        8.0,
+        alpha,
+    );
+
+    let layout = column![
+        container(header)
+            .padding(Padding {
+                top: 22.0,
+                bottom: 14.0,
+                left: pad,
+                right: pad,
+            })
+            .width(Length::Fill),
+        container(scroll)
+            .padding(Padding {
+                top: 0.0,
+                bottom: 16.0,
+                left: pad,
+                right: pad - 11.0_f32.min(pad),
+            })
+            .width(Length::Fill)
+            .height(Length::Fill),
+    ]
+    .width(ww)
+    .height(ph);
+
+    at(wx, wy, ww, ph, layout)
+}
+
+fn tab_button<'a>(
+    key: &'static str,
+    active: bool,
+    on_press: Message,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let kind = if active {
+        ButtonKind::Primary
+    } else {
+        ButtonKind::Default
+    };
+    container(action_button(key, kind, 34.0, false, on_press, alpha))
+        .width(Length::Shrink)
+        .into()
+}
+
+fn tags_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> {
+    let mut color_row = row![].spacing(6.0).align_y(Vertical::Center);
+    for &hex in TAG_COLOR_PRESETS {
+        let swatch_color = raw_rgb(parse_hex_color(hex));
+        let selected = c.new_tag_color.eq_ignore_ascii_case(hex);
+        let swatch = button(container(text("")).width(18.0).height(18.0))
+            .padding(2)
+            .on_press(Message::CustomTagColorChanged(hex.to_string()))
+            .style(move |_, _| button::Style {
+                background: Some(Background::Color(Color { a: alpha, ..swatch_color })),
+                border: Border {
+                    color: if selected {
+                        faded(rgb(0xf5f2ee), alpha)
+                    } else {
+                        faded(rgba(0xffffff22), alpha)
+                    },
+                    width: if selected { 2.0 } else { 1.0 },
+                    radius: 9.0.into(),
+                },
+                ..button::Style::default()
+            });
+        color_row = color_row.push(swatch);
+    }
+
+    let create_row = row![
+        text_input(crate::i18n::t("custom.tag_name"), &c.new_tag_name)
+            .on_input(Message::CustomTagNameChanged)
+            .on_submit(Message::CustomCreateTag)
+            .font(FONT)
+            .size(12.0)
+            .padding([8, 12])
+            .width(Length::Fill)
+            .style(form_input_style(alpha)),
+        color_row,
+        container(action_button(
+            "custom.create_tag",
+            ButtonKind::Primary,
+            34.0,
+            c.busy || c.new_tag_name.trim().is_empty(),
+            Message::CustomCreateTag,
+            alpha,
+        ))
+        .width(128.0),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center);
+
+    let mut list = column![].spacing(8.0).width(Length::Fill);
+    if c.tags.is_empty() {
+        list = list.push(
+            text("custom.no_tags")
+                .size(11.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for tag in &c.tags {
+            let dot_color = raw_rgb(parse_hex_color(&tag.color_hex));
+            let dot = container(text(""))
+                .width(12.0)
+                .height(12.0)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(Color { a: alpha, ..dot_color })),
+                    border: Border {
+                        radius: 6.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                });
+            let tag_row = container(
+                row![
+                    dot,
+                    text(&tag.name)
+                        .size(12.5)
+                        .font(FONT_SEMIBOLD)
+                        .color(faded(rgb(0xf0ece8), alpha))
+                        .width(Length::Fill),
+                    text(&tag.color_hex)
+                        .size(10.5)
+                        .font(FONT_LIGHT)
+                        .color(faded(rgb(0x898d91), alpha)),
+                    container(action_button(
+                        "common.delete",
+                        ButtonKind::Danger,
+                        30.0,
+                        c.busy,
+                        Message::CustomDeleteTag(tag.id),
+                        alpha,
+                    ))
+                    .width(96.0),
+                ]
+                .spacing(10.0)
+                .align_y(Vertical::Center),
+            )
+            .padding([10, 14])
+            .width(Length::Fill)
+            .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha));
+            list = list.push(tag_row);
+        }
+    }
+
+    container(
+        column![
+            text("custom.tab_tags")
+                .size(14.0)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            create_row,
+            list,
+        ]
+        .spacing(12.0)
+        .width(Length::Fill),
+    )
+    .padding([16, 18])
+    .width(Length::Fill)
+    .style(surface_card_style(alpha))
+    .into()
+}
+
+fn fields_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> {
+    let mut entity_pills = row![].spacing(6.0);
+    for &et in ENTITY_TYPE_PRESETS {
+        let active = c.new_field_entity.eq_ignore_ascii_case(et);
+        entity_pills = entity_pills.push(
+            button(
+                text(et)
+                    .size(10.0)
+                    .font(FONT_SEMIBOLD)
+                    .color(if active {
+                        faded(rgb(0x111315), alpha)
+                    } else {
+                        faded(rgb(0xc8c4bf), alpha)
+                    }),
+            )
+            .padding([5, 10])
+            .on_press(Message::CustomFieldEntityChanged(et.to_string()))
+            .style(move |_, _| button::Style {
+                background: Some(Background::Color(if active {
+                    faded(rgb(0xd97757), alpha)
+                } else {
+                    faded(rgb(0x24272b), alpha)
+                })),
+                border: Border {
+                    radius: 8.0.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            }),
+        );
+    }
+
+    let mut type_pills = row![].spacing(6.0);
+    for &ft in FIELD_TYPE_PRESETS {
+        let active = c.new_field_type.eq_ignore_ascii_case(ft);
+        type_pills = type_pills.push(
+            button(
+                text(ft)
+                    .size(10.0)
+                    .font(FONT_SEMIBOLD)
+                    .color(if active {
+                        faded(rgb(0x111315), alpha)
+                    } else {
+                        faded(rgb(0xc8c4bf), alpha)
+                    }),
+            )
+            .padding([5, 10])
+            .on_press(Message::CustomFieldTypeChanged(ft.to_string()))
+            .style(move |_, _| button::Style {
+                background: Some(Background::Color(if active {
+                    faded(rgb(0xd97757), alpha)
+                } else {
+                    faded(rgb(0x24272b), alpha)
+                })),
+                border: Border {
+                    radius: 8.0.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            }),
+        );
+    }
+
+    let form_row = row![
+        text_input(crate::i18n::t("custom.field_key"), &c.new_field_key)
+            .on_input(Message::CustomFieldKeyChanged)
+            .font(FONT)
+            .size(12.0)
+            .padding([8, 12])
+            .width(Length::FillPortion(2))
+            .style(form_input_style(alpha)),
+        text_input(crate::i18n::t("custom.field_label"), &c.new_field_label)
+            .on_input(Message::CustomFieldLabelChanged)
+            .on_submit(Message::CustomCreateField)
+            .font(FONT)
+            .size(12.0)
+            .padding([8, 12])
+            .width(Length::FillPortion(3))
+            .style(form_input_style(alpha)),
+        container(action_button(
+            "custom.create_field",
+            ButtonKind::Primary,
+            34.0,
+            c.busy || c.new_field_key.trim().is_empty() || c.new_field_label.trim().is_empty(),
+            Message::CustomCreateField,
+            alpha,
+        ))
+        .width(120.0),
+    ]
+    .spacing(8.0)
+    .align_y(Vertical::Center);
+
+    let mut form_col = column![
+        row![
+            text("custom.field_entity")
+                .size(10.5)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0x898d91), alpha)),
+            entity_pills,
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center),
+        row![
+            text("custom.field_type")
+                .size(10.5)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0x898d91), alpha)),
+            type_pills,
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center),
+        form_row,
+    ]
+    .spacing(8.0)
+    .width(Length::Fill);
+
+    if c.new_field_type == "SELECT" {
+        form_col = form_col.push(
+            text_input(
+                crate::i18n::t("custom.field_options"),
+                &c.new_field_options,
+            )
+            .on_input(Message::CustomFieldOptionsChanged)
+            .font(FONT)
+            .size(11.5)
+            .padding([7, 12])
+            .width(Length::Fill)
+            .style(form_input_style(alpha)),
+        );
+    }
+
+    let mut list = column![].spacing(8.0).width(Length::Fill);
+    if c.definitions.is_empty() {
+        list = list.push(
+            text("custom.no_fields")
+                .size(11.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for def in &c.definitions {
+            let def_row = container(
+                row![
+                    chip(&def.entity_type, rgb(0xd97757), alpha),
+                    chip(&def.field_type, rgb(0x7fa8d1), alpha),
+                    column![
+                        text(&def.label)
+                            .size(12.5)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        text(&def.field_key)
+                            .size(10.0)
+                            .font(FONT_LIGHT)
+                            .color(faded(rgb(0x898d91), alpha)),
+                    ]
+                    .spacing(2.0)
+                    .width(Length::Fill),
+                    container(action_button(
+                        "common.delete",
+                        ButtonKind::Danger,
+                        30.0,
+                        c.busy,
+                        Message::CustomDeleteField(def.id),
+                        alpha,
+                    ))
+                    .width(96.0),
+                ]
+                .spacing(10.0)
+                .align_y(Vertical::Center),
+            )
+            .padding([10, 14])
+            .width(Length::Fill)
+            .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha));
+            list = list.push(def_row);
+        }
+    }
+
+    container(
+        column![
+            text("custom.tab_fields")
+                .size(14.0)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            form_col,
+            list,
+        ]
+        .spacing(12.0)
+        .width(Length::Fill),
+    )
+    .padding([16, 18])
+    .width(Length::Fill)
+    .style(surface_card_style(alpha))
+    .into()
+}
+
+fn trash_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> {
+    let header_row = row![
+        text("custom.tab_trash")
+            .size(14.0)
+            .font(FONT_BOLD)
+            .color(faded(rgb(0xf0ece8), alpha))
+            .width(Length::Fill),
+        container(action_button(
+            "custom.trash_purge",
+            ButtonKind::Danger,
+            32.0,
+            c.busy || c.trash.is_empty(),
+            Message::CustomPurgeTrash,
+            alpha,
+        ))
+        .width(164.0),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center);
+
+    let mut list = column![].spacing(8.0).width(Length::Fill);
+    if c.trash.is_empty() {
+        list = list.push(
+            text("custom.trash_empty")
+                .size(11.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for item in &c.trash {
+            let actor = item.deleted_by.as_deref().unwrap_or("system");
+            let meta = format!(
+                "{} · {}",
+                crate::i18n::tf("custom.deleted_by", &[actor]),
+                item.deleted_at.get(..16).unwrap_or(&item.deleted_at)
+            );
+            let row_card = container(
+                row![
+                    chip(&item.entity_type, rgb(0xe18b79), alpha),
+                    column![
+                        text(&item.display_name)
+                            .size(12.5)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        text(meta)
+                            .size(10.0)
+                            .font(FONT_LIGHT)
+                            .color(faded(rgb(0x898d91), alpha)),
+                    ]
+                    .spacing(2.0)
+                    .width(Length::Fill),
+                    container(action_button(
+                        "custom.trash_restore",
+                        ButtonKind::Primary,
+                        30.0,
+                        c.busy,
+                        Message::CustomRestoreTrash(item.id),
+                        alpha,
+                    ))
+                    .width(116.0),
+                    container(action_button(
+                        "custom.trash_delete",
+                        ButtonKind::Danger,
+                        30.0,
+                        c.busy,
+                        Message::CustomDeleteTrash(item.id),
+                        alpha,
+                    ))
+                    .width(128.0),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+            )
+            .padding([10, 14])
+            .width(Length::Fill)
+            .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha));
+            list = list.push(row_card);
+        }
+    }
+
+    container(
+        column![header_row, list]
+            .spacing(12.0)
+            .width(Length::Fill),
+    )
+    .padding([16, 18])
+    .width(Length::Fill)
+    .style(surface_card_style(alpha))
+    .into()
+}

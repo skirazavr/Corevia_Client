@@ -14,6 +14,7 @@ mod client;
 mod clients;
 mod companies;
 mod documents;
+mod flexibility;
 mod growth;
 mod notifications;
 mod orders;
