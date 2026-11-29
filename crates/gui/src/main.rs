@@ -7683,7 +7683,7 @@ impl App {
                     .unwrap_or_default();
                 let Ok(bytes) = std::fs::read(&path) else {
                     return self.show_notice(
-                        "Failed to read dropped file",
+                        "drop.read_failed",
                         NoticeKind::Error,
                         Some(Duration::from_secs(4)),
                         now,

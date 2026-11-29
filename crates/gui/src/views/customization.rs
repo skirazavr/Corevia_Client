@@ -47,6 +47,31 @@ const ENTITY_TYPE_PRESETS: &[&str] = &["CLIENT", "LEAD", "ORDER", "PRODUCT", "CO
 /// Supported custom field data types.
 const FIELD_TYPE_PRESETS: &[&str] = &["TEXT", "NUMBER", "DATE", "BOOLEAN", "SELECT"];
 
+/// Maps a canonical entity type code to its localized display label.
+fn entity_type_label(code: &str) -> &'static str {
+    match code {
+        "CLIENT" => crate::i18n::t("custom.entity.client"),
+        "LEAD" => crate::i18n::t("custom.entity.lead"),
+        "ORDER" => crate::i18n::t("custom.entity.order"),
+        "PRODUCT" => crate::i18n::t("custom.entity.product"),
+        "COMPANY" => crate::i18n::t("custom.entity.company"),
+        "QUOTE" => crate::i18n::t("custom.entity.quote"),
+        _ => crate::i18n::t("custom.entity.client"),
+    }
+}
+
+/// Maps a canonical custom field type code to its localized display label.
+fn field_type_label(code: &str) -> &'static str {
+    match code {
+        "TEXT" => crate::i18n::t("custom.type.text"),
+        "NUMBER" => crate::i18n::t("custom.type.number"),
+        "DATE" => crate::i18n::t("custom.type.date"),
+        "BOOLEAN" => crate::i18n::t("custom.type.boolean"),
+        "SELECT" => crate::i18n::t("custom.type.select"),
+        _ => crate::i18n::t("custom.type.text"),
+    }
+}
+
 /// State container for the Customization & Recycle Bin administration page.
 pub struct Customization {
     /// Currently selected sub-tab (`Tags`, `Fields`, or `Trash`).
@@ -384,8 +409,8 @@ fn fields_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> 
         let active = c.new_field_entity.eq_ignore_ascii_case(et);
         entity_pills = entity_pills.push(
             button(
-                text(et)
-                    .size(10.0)
+                text(entity_type_label(et))
+                    .size(10.5)
                     .font(FONT_SEMIBOLD)
                     .color(if active {
                         faded(rgb(0x111315), alpha)
@@ -415,8 +440,8 @@ fn fields_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> 
         let active = c.new_field_type.eq_ignore_ascii_case(ft);
         type_pills = type_pills.push(
             button(
-                text(ft)
-                    .size(10.0)
+                text(field_type_label(ft))
+                    .size(10.5)
                     .font(FONT_SEMIBOLD)
                     .color(if active {
                         faded(rgb(0x111315), alpha)
@@ -521,8 +546,8 @@ fn fields_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> 
         for def in &c.definitions {
             let def_row = container(
                 row![
-                    chip(&def.entity_type, rgb(0xd97757), alpha),
-                    chip(&def.field_type, rgb(0x7fa8d1), alpha),
+                    chip(entity_type_label(&def.entity_type), rgb(0xd97757), alpha),
+                    chip(field_type_label(&def.field_type), rgb(0x7fa8d1), alpha),
                     column![
                         text(&def.label)
                             .size(12.5)
@@ -611,7 +636,7 @@ fn trash_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> {
             );
             let row_card = container(
                 row![
-                    chip(&item.entity_type, rgb(0xe18b79), alpha),
+                    chip(entity_type_label(&item.entity_type), rgb(0xe18b79), alpha),
                     column![
                         text(&item.display_name)
                             .size(12.5)
