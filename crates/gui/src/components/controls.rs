@@ -105,16 +105,16 @@ pub fn action_button<'a, M: Clone + 'a>(
                 (ButtonKind::Primary, _) => rgb(0xd97757),
                 (ButtonKind::Danger, button::Status::Pressed) => {
                     if is_light() {
-                        raw_rgb(0x9f1239)
+                        raw_rgb(0x8e2b31)
                     } else {
-                        raw_rgb(0xbe123c)
+                        raw_rgb(0xa83b41)
                     }
                 }
                 (ButtonKind::Danger, button::Status::Hovered) => {
                     if is_light() {
-                        raw_rgb(0xbe123c)
+                        raw_rgb(0xa3333a)
                     } else {
-                        raw_rgb(0xf43f5e)
+                        raw_rgb(0xd45c62)
                     }
                 }
                 (ButtonKind::Danger, _) => rgb(0xa35b50),
@@ -143,9 +143,9 @@ pub fn action_button<'a, M: Clone + 'a>(
                 (ButtonKind::Primary, false) => rgb(0xd97757),
                 (ButtonKind::Danger, true) => {
                     if is_light() {
-                        raw_rgb(0xbe123c)
+                        raw_rgb(0xa3333a)
                     } else {
-                        raw_rgb(0xf43f5e)
+                        raw_rgb(0xd45c62)
                     }
                 }
                 (ButtonKind::Danger, false) => rgb(0xa35b50),

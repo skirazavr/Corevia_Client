@@ -1289,10 +1289,10 @@ fn action_btn<'a>(
             (BtnKind::Primary, button::Status::Disabled) => (BG_ELEVATED, BORDER_SUBTLE),
             (BtnKind::Primary, _) => (TEAL, TEAL),
 
-            (BtnKind::Danger, button::Status::Hovered) => (hex_rgb(0xf43f5e), hex_rgb(0xf43f5e)),
-            (BtnKind::Danger, button::Status::Pressed) => (hex_rgb(0xbe123c), hex_rgb(0xbe123c)),
+            (BtnKind::Danger, button::Status::Hovered) => (hex_rgb(0xd45c62), hex_rgb(0xd45c62)),
+            (BtnKind::Danger, button::Status::Pressed) => (hex_rgb(0xa83b41), hex_rgb(0xa83b41)),
             (BtnKind::Danger, button::Status::Disabled) => (BG_ELEVATED, BORDER_SUBTLE),
-            (BtnKind::Danger, _) => (hex_rgb(0xe11d48), hex_rgb(0xe11d48)),
+            (BtnKind::Danger, _) => (hex_rgb(0xc4494f), hex_rgb(0xc4494f)),
 
             (BtnKind::Secondary, button::Status::Hovered) => (BG_ELEVATED, BORDER_STRONG),
             (BtnKind::Secondary, button::Status::Disabled) => (BG_INPUT, BORDER_DIVIDER),
