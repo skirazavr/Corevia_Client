@@ -105,6 +105,7 @@ type CustomizationLoadBundle = (
     Vec<corevia_core::flexibility::CustomRoleEntry>,
     Vec<corevia_core::flexibility::PermissionDescriptor>,
     Vec<corevia_core::flexibility::DocumentTemplateEntry>,
+    Vec<corevia_core::flexibility::AutomationRuleEntry>,
 );
 
 /// Aggregated payload loaded for the Webhooks, Deliveries & RabbitMQ administration page.
@@ -762,6 +763,14 @@ pub enum Message {
     CustomCreateRole,
     CustomDeleteRole(i64),
     CustomResetTemplateBinary(String),
+    CustomAutoNameChanged(String),
+    CustomAutoTriggerChanged(String),
+    CustomAutoConditionChanged(String),
+    CustomAutoActionChanged(String),
+    CustomCreateAutoRule,
+    CustomToggleAutoRule(i64, bool),
+    CustomTestAutoRule(i64),
+    CustomDeleteAutoRule(i64),
     CustomTagNameChanged(String),
     CustomTagColorChanged(String),
     CustomCreateTag,
@@ -1370,7 +1379,8 @@ impl App {
                 let roles = api.list_rbac_roles().await.unwrap_or_default();
                 let perms = api.list_rbac_permissions().await.unwrap_or_default();
                 let templates = api.list_templates().await.unwrap_or_default();
-                Ok((tags, defs, trash, modules, roles, perms, templates))
+                let auto_rules = api.list_automation_rules().await.unwrap_or_default();
+                Ok((tags, defs, trash, modules, roles, perms, templates, auto_rules))
             },
             Message::CustomLoaded,
         )
@@ -8085,7 +8095,7 @@ impl App {
             Message::CustomLoaded(res) => {
                 self.shell.customization.loading = false;
                 match res {
-                    Ok((tags, defs, trash, modules, roles, perms, templates)) => {
+                    Ok((tags, defs, trash, modules, roles, perms, templates, auto_rules)) => {
                         for m in &modules {
                             self.shell
                                 .enabled_features
@@ -8098,6 +8108,7 @@ impl App {
                         self.shell.customization.roles = roles;
                         self.shell.customization.available_permissions = perms;
                         self.shell.customization.templates = templates;
+                        self.shell.customization.automation_rules = auto_rules;
                     }
                     Err(e) => self.shell.customization.error = e,
                 }
@@ -8199,6 +8210,75 @@ impl App {
                         api.reset_template_binary(&code)
                             .await
                             .map(|_| "custom.tpl_reset_done")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomAutoNameChanged(v) => self.shell.customization.new_auto_name = v,
+            Message::CustomAutoTriggerChanged(v) => self.shell.customization.new_auto_trigger = v,
+            Message::CustomAutoConditionChanged(v) => {
+                self.shell.customization.new_auto_condition = v
+            }
+            Message::CustomAutoActionChanged(v) => self.shell.customization.new_auto_action = v,
+            Message::CustomCreateAutoRule => {
+                let name = self.shell.customization.new_auto_name.trim().to_string();
+                let trigger = self.shell.customization.new_auto_trigger.trim().to_string();
+                let cond = self.shell.customization.new_auto_condition.trim().to_string();
+                let action = self.shell.customization.new_auto_action.clone();
+                if !name.is_empty() && !trigger.is_empty() {
+                    self.shell.customization.busy = true;
+                    self.shell.customization.error.clear();
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            let cond_opt = if cond.is_empty() {
+                                None
+                            } else {
+                                Some(cond.as_str())
+                            };
+                            api.create_automation_rule(&name, &trigger, cond_opt, &action)
+                                .await
+                                .map(|_| "custom.auto_created")
+                        },
+                        Message::CustomMutated,
+                    );
+                }
+            }
+            Message::CustomToggleAutoRule(id, enabled) => {
+                self.shell.customization.busy = true;
+                self.shell.customization.error.clear();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.toggle_automation_rule(id, enabled)
+                            .await
+                            .map(|_| "custom.auto_toggled")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomTestAutoRule(id) => {
+                self.shell.customization.busy = true;
+                self.shell.customization.error.clear();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.test_automation_rule(id)
+                            .await
+                            .map(|_| "custom.auto_tested")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomDeleteAutoRule(id) => {
+                self.shell.customization.busy = true;
+                self.shell.customization.error.clear();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.delete_automation_rule(id)
+                            .await
+                            .map(|_| "custom.auto_deleted")
                     },
                     Message::CustomMutated,
                 );

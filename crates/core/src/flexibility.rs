@@ -197,6 +197,92 @@ pub struct DocumentTemplateEntry {
     pub updated_at: String,
 }
 
+/// File attachment metadata returned by `GET /api/attachments`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentEntry {
+    pub id: i64,
+    pub entity_type: String,
+    pub entity_id: i64,
+    pub file_name: String,
+    #[serde(default)]
+    pub content_type: String,
+    #[serde(default)]
+    pub size_bytes: i64,
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub storage_backend: String,
+    #[serde(default)]
+    pub uploaded_by: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+/// Per-user TOTP 2FA status returned by `GET /api/account/mfa`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaStatus {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub remaining_recovery_codes: i64,
+    #[serde(default)]
+    pub enabled_at: Option<String>,
+}
+
+/// TOTP setup secret and `otpauth://` URI returned by `POST /api/account/mfa/setup`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaSetupResponse {
+    pub secret: String,
+    pub otpauth_uri: String,
+}
+
+/// Confirmation response with one-time recovery codes returned by `POST /api/account/mfa/confirm`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfaConfirmResponse {
+    pub enabled: bool,
+    #[serde(default)]
+    pub recovery_codes: Vec<String>,
+}
+
+/// Public OIDC/SSO provider descriptor returned by `GET /api/auth/oidc/providers`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OidcProviderEntry {
+    pub code: String,
+    pub display_name: String,
+    pub issuer_uri: String,
+}
+
+/// Event-driven automation rule returned by `GET /api/admin/automation/rules`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRuleEntry {
+    pub id: i64,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub trigger_event: String,
+    #[serde(default)]
+    pub condition_contains: Option<String>,
+    pub action_type: String,
+    #[serde(default)]
+    pub action_config: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub execution_count: i64,
+    #[serde(default)]
+    pub last_triggered_at: Option<String>,
+    #[serde(default)]
+    pub created_by: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+}
+
 /// Parses a CSS hex color string (such as `"#22b8a6"`) into a `u32` `0xRRGGBB` value.
 ///
 /// Falls back to emerald teal (`0x22b8a6`) when the input is malformed.

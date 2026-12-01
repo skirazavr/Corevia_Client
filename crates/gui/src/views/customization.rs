@@ -20,8 +20,8 @@ use crate::theme::{
 use crate::views::shell::Page;
 use crate::Message;
 use corevia_core::flexibility::{
-    parse_hex_color, CustomFieldDefinitionEntry, CustomRoleEntry, DocumentTemplateEntry,
-    ModuleFlagEntry, PermissionDescriptor, TagEntry, TrashItemEntry,
+    parse_hex_color, AutomationRuleEntry, CustomFieldDefinitionEntry, CustomRoleEntry,
+    DocumentTemplateEntry, ModuleFlagEntry, PermissionDescriptor, TagEntry, TrashItemEntry,
 };
 use iced::alignment::Vertical;
 use iced::widget::{button, column, container, row, text_input};
@@ -43,6 +43,8 @@ pub enum CustomizationTab {
     Roles,
     /// Document (DOCX/XLSX) and email template manager.
     Templates,
+    /// Event-condition-action automation rules.
+    Automation,
 }
 
 /// Curated preset colors offered when creating a new tag.
@@ -99,6 +101,12 @@ pub struct Customization {
     pub available_permissions: Vec<PermissionDescriptor>,
     /// All customizable document & email templates.
     pub templates: Vec<DocumentTemplateEntry>,
+    /// All event-driven automation rules.
+    pub automation_rules: Vec<AutomationRuleEntry>,
+    pub new_auto_name: String,
+    pub new_auto_trigger: String,
+    pub new_auto_condition: String,
+    pub new_auto_action: String,
     /// Draft custom role inputs.
     pub new_role_code: String,
     pub new_role_name: String,
@@ -139,6 +147,11 @@ impl Customization {
             roles: Vec::new(),
             available_permissions: Vec::new(),
             templates: Vec::new(),
+            automation_rules: Vec::new(),
+            new_auto_name: String::new(),
+            new_auto_trigger: "crm.payment.*".to_string(),
+            new_auto_condition: String::new(),
+            new_auto_action: "NOTIFY_ADMINS".to_string(),
             new_role_code: String::new(),
             new_role_name: String::new(),
             new_role_desc: String::new(),
@@ -251,6 +264,12 @@ pub fn view(
             Message::CustomSelectTab(CustomizationTab::Templates),
             body_alpha,
         ),
+        tab_button(
+            "custom.tab_automation",
+            c.tab == CustomizationTab::Automation,
+            Message::CustomSelectTab(CustomizationTab::Automation),
+            body_alpha,
+        ),
     ]
     .spacing(8.0);
 
@@ -281,6 +300,7 @@ pub fn view(
         CustomizationTab::Modules => body = body.push(modules_section(c, body_alpha)),
         CustomizationTab::Roles => body = body.push(roles_section(c, body_alpha)),
         CustomizationTab::Templates => body = body.push(templates_section(c, body_alpha)),
+        CustomizationTab::Automation => body = body.push(automation_section(c, body_alpha)),
     }
 
     let scroll = page_scroll(
@@ -717,6 +737,84 @@ fn module_label(key: &str) -> &str {
     }
 }
 
+fn module_description<'a>(key: &str, fallback: &'a str) -> &'a str {
+    match key {
+        "ai" => crate::i18n::t("custom.mod_desc.ai"),
+        "portal" => crate::i18n::t("custom.mod_desc.portal"),
+        "leads" => crate::i18n::t("custom.mod_desc.leads"),
+        "quotes" => crate::i18n::t("custom.mod_desc.quotes"),
+        "webhooks" => crate::i18n::t("custom.mod_desc.webhooks"),
+        "chats" => crate::i18n::t("custom.mod_desc.chats"),
+        "reports" => crate::i18n::t("custom.mod_desc.reports"),
+        _ => fallback,
+    }
+}
+
+fn permission_label(code: &str) -> &str {
+    match code {
+        "CLIENTS_READ" => crate::i18n::t("custom.perm.clients_read"),
+        "CLIENTS_WRITE" => crate::i18n::t("custom.perm.clients_write"),
+        "CLIENTS_DELETE" => crate::i18n::t("custom.perm.clients_delete"),
+        "ORDERS_READ" => crate::i18n::t("custom.perm.orders_read"),
+        "ORDERS_WRITE" => crate::i18n::t("custom.perm.orders_write"),
+        "ORDERS_DELETE" => crate::i18n::t("custom.perm.orders_delete"),
+        "LEADS_MANAGE" => crate::i18n::t("custom.perm.leads_manage"),
+        "QUOTES_MANAGE" => crate::i18n::t("custom.perm.quotes_manage"),
+        "PRODUCTS_MANAGE" => crate::i18n::t("custom.perm.products_manage"),
+        "FINANCE_READ" => crate::i18n::t("custom.perm.finance_read"),
+        "FINANCE_WRITE" => crate::i18n::t("custom.perm.finance_write"),
+        "REPORTS_VIEW" => crate::i18n::t("custom.perm.reports_view"),
+        "REPORTS_GENERATE" => crate::i18n::t("custom.perm.reports_generate"),
+        "TASKS_MANAGE" => crate::i18n::t("custom.perm.tasks_manage"),
+        "DOCUMENTS_MANAGE" => crate::i18n::t("custom.perm.documents_manage"),
+        "AI_USE" => crate::i18n::t("custom.perm.ai_use"),
+        "WEBHOOKS_MANAGE" => crate::i18n::t("custom.perm.webhooks_manage"),
+        "AUDIT_VIEW" => crate::i18n::t("custom.perm.audit_view"),
+        "USERS_MANAGE" => crate::i18n::t("custom.perm.users_manage"),
+        "SETTINGS_MANAGE" => crate::i18n::t("custom.perm.settings_manage"),
+        other => other,
+    }
+}
+
+fn role_display_name<'a>(code: &str, fallback: &'a str) -> &'a str {
+    match code {
+        "ADMIN" => crate::i18n::t("custom.role_preset.admin"),
+        "MANAGER" => crate::i18n::t("custom.role_preset.manager"),
+        "USER" => crate::i18n::t("custom.role_preset.user"),
+        "ACCOUNTANT" => crate::i18n::t("custom.role_preset.accountant"),
+        "SUPPORT" => crate::i18n::t("custom.role_preset.support"),
+        _ => fallback,
+    }
+}
+
+fn template_kind_label(kind: &str) -> &str {
+    match kind {
+        "EMAIL_HTML" => crate::i18n::t("custom.tpl_kind.email_html"),
+        "EMAIL_TEXT" => crate::i18n::t("custom.tpl_kind.email_text"),
+        other => other,
+    }
+}
+
+fn template_display_name<'a>(code: &str, fallback: &'a str) -> &'a str {
+    match code {
+        "PROFORMA_INVOICE" => crate::i18n::t("custom.tpl_name.proforma_invoice"),
+        "CLIENT_CONTRACT" => crate::i18n::t("custom.tpl_name.client_contract"),
+        "EMAIL_INVOICE_REMINDER" => crate::i18n::t("custom.tpl_name.email_invoice_reminder"),
+        "EMAIL_QUOTE_SENT" => crate::i18n::t("custom.tpl_name.email_quote_sent"),
+        "EMAIL_PORTAL_LINK" => crate::i18n::t("custom.tpl_name.email_portal_link"),
+        _ => fallback,
+    }
+}
+
+fn auto_action_label(act: &str) -> &str {
+    match act {
+        "NOTIFY_ADMINS" => crate::i18n::t("custom.auto.act.notify_admins"),
+        "EMIT_WEBHOOK" => crate::i18n::t("custom.auto.act.emit_webhook"),
+        "LOG_ONLY" => crate::i18n::t("custom.auto.act.log_only"),
+        other => other,
+    }
+}
+
 fn modules_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     let mut list = column![
         text("custom.modules_title")
@@ -757,7 +855,7 @@ fn modules_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
                     ]
                     .spacing(8.0)
                     .align_y(Vertical::Center),
-                    text(&flag.description)
+                    text(module_description(&flag.module_key, &flag.description))
                         .size(10.0)
                         .font(FONT_LIGHT)
                         .color(faded(rgb(0x898d91), alpha)),
@@ -801,7 +899,7 @@ fn roles_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
             let fg = if active { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
             let code = perm.code.clone();
             let pill = button(
-                text(&perm.code)
+                text(permission_label(&perm.code))
                     .size(10.0)
                     .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
                     .color(faded(fg, alpha)),
@@ -885,12 +983,16 @@ fn roles_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         let perms_preview = if role.permissions.is_empty() {
             "—".to_string()
         } else {
-            role.permissions.join(", ")
+            role.permissions
+                .iter()
+                .map(|p| permission_label(p))
+                .collect::<Vec<_>>()
+                .join(", ")
         };
         let mut r = row![
             column![
                 row![
-                    text(&role.name)
+                    text(role_display_name(&role.code, &role.name))
                         .size(12.5)
                         .font(FONT_SEMIBOLD)
                         .color(faded(rgb(0xf0ece8), alpha)),
@@ -967,7 +1069,7 @@ fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     .width(Length::Fill);
 
     for tpl in &c.templates {
-        let kind_chip = chip(&tpl.kind, rgb(0xd97757), alpha);
+        let kind_chip = chip(template_kind_label(&tpl.kind), rgb(0xd97757), alpha);
         let source_chip = if tpl.kind == "DOCX" || tpl.kind == "XLSX" {
             if tpl.has_custom_binary {
                 Some(chip("custom.tpl_custom", rgb(0x8faf9a), alpha))
@@ -979,7 +1081,7 @@ fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         };
 
         let mut title_row = row![
-            text(&tpl.name)
+            text(template_display_name(&tpl.code, &tpl.name))
                 .size(12.5)
                 .font(FONT_SEMIBOLD)
                 .color(faded(rgb(0xf0ece8), alpha)),
@@ -1044,4 +1146,184 @@ fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         .width(Length::Fill)
         .style(surface_card_style(alpha))
         .into()
+}
+
+const AUTO_ACTIONS: &[&str] = &["NOTIFY_ADMINS", "EMIT_WEBHOOK", "LOG_ONLY"];
+
+fn automation_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
+    let mut action_row = row![].spacing(6.0).align_y(Vertical::Center);
+    for &act in AUTO_ACTIONS {
+        let active = c.new_auto_action == act;
+        let bg = if active { rgb(0x30231f) } else { rgb(0x212428) };
+        let bd = if active { rgb(0xd97757) } else { rgba(0xffffff16) };
+        let fg = if active { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
+        let pill = button(
+            text(auto_action_label(act))
+                .size(10.0)
+                .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+                .color(faded(fg, alpha)),
+        )
+        .padding([5, 10])
+        .style(move |_, _| button::Style {
+            background: Some(Background::Color(faded(bg, alpha))),
+            border: Border {
+                color: faded(bd, alpha),
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..Default::default()
+        })
+        .on_press(Message::CustomAutoActionChanged(act.to_string()));
+        action_row = action_row.push(pill);
+    }
+
+    let create_card = container(
+        column![
+            text("custom.auto_title")
+                .size(13.5)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            text("custom.auto_hint")
+                .size(10.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+            row![
+                text_input(crate::i18n::t("custom.auto_name"), &c.new_auto_name)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::CustomAutoNameChanged)
+                    .style(form_input_style(alpha)),
+                text_input(crate::i18n::t("custom.auto_trigger"), &c.new_auto_trigger)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::CustomAutoTriggerChanged)
+                    .style(form_input_style(alpha)),
+                text_input(crate::i18n::t("custom.auto_condition"), &c.new_auto_condition)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::CustomAutoConditionChanged)
+                    .style(form_input_style(alpha)),
+            ]
+            .spacing(8.0),
+            row![
+                action_row,
+                container(action_button(
+                    "custom.auto_create",
+                    ButtonKind::Primary,
+                    32.0,
+                    c.busy
+                        || c.new_auto_name.trim().is_empty()
+                        || c.new_auto_trigger.trim().is_empty(),
+                    Message::CustomCreateAutoRule,
+                    alpha,
+                ))
+                .width(148.0),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding([16, 18])
+    .width(Length::Fill)
+    .style(surface_card_style(alpha));
+
+    let mut rules_list = column![].spacing(8.0).width(Length::Fill);
+    if c.automation_rules.is_empty() {
+        rules_list = rules_list.push(
+            text("custom.auto_empty")
+                .size(11.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for rule in &c.automation_rules {
+            let status_chip = if rule.enabled {
+                chip("custom.module_enabled", rgb(0x8faf9a), alpha)
+            } else {
+                chip("custom.module_disabled", rgb(0x898d91), alpha)
+            };
+            let meta = format!(
+                "{}  ->  {}  ·  {} {}",
+                rule.trigger_event,
+                auto_action_label(&rule.action_type),
+                rule.execution_count,
+                crate::i18n::t("custom.auto_runs")
+            );
+            let r = row![
+                column![
+                    row![
+                        text(&rule.name)
+                            .size(12.5)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        status_chip,
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center),
+                    text(meta)
+                        .size(10.0)
+                        .font(FONT_LIGHT)
+                        .color(faded(rgb(0x898d91), alpha)),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+                container(action_button(
+                    "webhooks.test",
+                    ButtonKind::Default,
+                    28.0,
+                    c.busy,
+                    Message::CustomTestAutoRule(rule.id),
+                    alpha,
+                ))
+                .width(76.0),
+                container(action_button(
+                    if rule.enabled {
+                        "custom.module_disable"
+                    } else {
+                        "custom.module_enable"
+                    },
+                    ButtonKind::Default,
+                    28.0,
+                    c.busy,
+                    Message::CustomToggleAutoRule(rule.id, !rule.enabled),
+                    alpha,
+                ))
+                .width(104.0),
+                container(action_button(
+                    "common.delete",
+                    ButtonKind::Danger,
+                    28.0,
+                    c.busy,
+                    Message::CustomDeleteAutoRule(rule.id),
+                    alpha,
+                ))
+                .width(88.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center);
+
+            rules_list = rules_list.push(
+                container(r)
+                    .padding([10, 14])
+                    .width(Length::Fill)
+                    .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha)),
+            );
+        }
+    }
+
+    column![
+        create_card,
+        container(rules_list)
+            .padding([16, 18])
+            .width(Length::Fill)
+            .style(surface_card_style(alpha)),
+    ]
+    .spacing(14.0)
+    .width(Length::Fill)
+    .into()
 }

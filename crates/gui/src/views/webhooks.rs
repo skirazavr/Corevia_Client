@@ -422,6 +422,22 @@ pub fn view<'a>(
         ];
 
         for ev in &catalog.events {
+            let cat_label = match ev.category.as_str() {
+                "payment" => crate::i18n::t("webhooks.cat.payment"),
+                "invoice" => crate::i18n::t("webhooks.cat.invoice"),
+                "security" => crate::i18n::t("webhooks.cat.security"),
+                "system" => crate::i18n::t("webhooks.cat.system"),
+                other => other,
+            };
+            let desc_label = match ev.event_type.as_str() {
+                "crm.payment.payment_registered" => crate::i18n::t("webhooks.ev.payment_registered"),
+                "crm.payment.advance_redeemed" => crate::i18n::t("webhooks.ev.advance_redeemed"),
+                "crm.payment.payment_voided" => crate::i18n::t("webhooks.ev.payment_voided"),
+                "crm.invoice.due_date_updated" => crate::i18n::t("webhooks.ev.due_date_updated"),
+                "crm.ai_security.prompt_injection" => crate::i18n::t("webhooks.ev.prompt_injection"),
+                "crm.webhook.test" => crate::i18n::t("webhooks.ev.webhook_test"),
+                _ => ev.description.as_str(),
+            };
             catalog_items.push(
                 container(
                     row![
@@ -431,11 +447,11 @@ pub fn view<'a>(
                                     .font(FONT_SEMIBOLD)
                                     .size(11.5)
                                     .color(faded(rgb(0xf0ece8), body_alpha)),
-                                chip(&ev.category, rgb(0xd97757), body_alpha),
+                                chip(cat_label, rgb(0xd97757), body_alpha),
                             ]
                             .spacing(8.0)
                             .align_y(Vertical::Center),
-                            text(&ev.description)
+                            text(desc_label)
                                 .font(FONT_LIGHT)
                                 .size(10.0)
                                 .color(faded(rgb(0x898d91), body_alpha)),

@@ -637,4 +637,181 @@ impl ApiClient {
         }
         Ok(())
     }
+
+    /// Lists file attachments for an entity (`GET /api/attachments`).
+    pub async fn list_attachments(
+        &self,
+        entity_type: &str,
+        entity_id: i64,
+    ) -> Result<Vec<corevia_core::flexibility::AttachmentEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!(
+                        "{}/api/attachments?entityType={entity_type}&entityId={entity_id}",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load attachments: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load attachments (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::AttachmentEntry>>()
+            .await
+            .map_err(|e| format!("Invalid attachments response: {e}"))
+    }
+
+    /// Deletes an attachment (`DELETE /api/attachments/{id}`).
+    pub async fn delete_attachment(&self, id: i64) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!("{}/api/attachments/{id}", self.base_url))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to delete attachment: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to delete attachment (HTTP {})", resp.status()));
+        }
+        Ok(())
+    }
+
+    /// Loads the current user's TOTP 2FA status (`GET /api/account/mfa`).
+    pub async fn get_mfa_status(&self) -> Result<corevia_core::flexibility::MfaStatus, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/account/mfa", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load 2FA status: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load 2FA status (HTTP {})", resp.status()));
+        }
+        resp.json::<corevia_core::flexibility::MfaStatus>()
+            .await
+            .map_err(|e| format!("Invalid 2FA status response: {e}"))
+    }
+
+    /// Lists all event-driven automation rules (`GET /api/admin/automation/rules`).
+    pub async fn list_automation_rules(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::AutomationRuleEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/admin/automation/rules", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load automation rules: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load automation rules (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::AutomationRuleEntry>>()
+            .await
+            .map_err(|e| format!("Invalid automation rules response: {e}"))
+    }
+
+    /// Creates a new automation rule (`POST /api/admin/automation/rules`).
+    pub async fn create_automation_rule(
+        &self,
+        name: &str,
+        trigger_event: &str,
+        condition_contains: Option<&str>,
+        action_type: &str,
+    ) -> Result<corevia_core::flexibility::AutomationRuleEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/admin/automation/rules", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "name": name,
+                        "description": "",
+                        "triggerEvent": trigger_event,
+                        "conditionContains": condition_contains,
+                        "actionType": action_type,
+                        "actionConfig": "{}",
+                    })),
+            )
+            .await
+            .map_err(|e| format!("Failed to create automation rule: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to create automation rule (HTTP {status}): {text}"));
+        }
+        resp.json::<corevia_core::flexibility::AutomationRuleEntry>()
+            .await
+            .map_err(|e| format!("Invalid automation rule response: {e}"))
+    }
+
+    /// Enables or disables an automation rule (`PUT /api/admin/automation/rules/{id}/toggle`).
+    pub async fn toggle_automation_rule(&self, id: i64, enabled: bool) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .put(format!("{}/api/admin/automation/rules/{id}/toggle", self.base_url))
+                    .header(h_name, h_val)
+                    .json(&json!({ "enabled": enabled })),
+            )
+            .await
+            .map_err(|e| format!("Failed to toggle automation rule: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to toggle automation rule (HTTP {})", resp.status()));
+        }
+        Ok(())
+    }
+
+    /// Triggers a manual test run for an automation rule (`POST /api/admin/automation/rules/{id}/test`).
+    pub async fn test_automation_rule(&self, id: i64) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/admin/automation/rules/{id}/test", self.base_url))
+                    .header(h_name, h_val)
+                    .json(&json!({})),
+            )
+            .await
+            .map_err(|e| format!("Failed to test automation rule: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to test automation rule (HTTP {})", resp.status()));
+        }
+        Ok(())
+    }
+
+    /// Deletes an automation rule (`DELETE /api/admin/automation/rules/{id}`).
+    pub async fn delete_automation_rule(&self, id: i64) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!("{}/api/admin/automation/rules/{id}", self.base_url))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to delete automation rule: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to delete automation rule (HTTP {})", resp.status()));
+        }
+        Ok(())
+    }
 }
