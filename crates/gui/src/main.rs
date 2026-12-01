@@ -164,7 +164,9 @@ pub enum Message {
     LoggedOut(Result<(), String>),
     SessionEvent(SessionEvent),
 
-    NotificationsLoaded(Result<corevia_core::pagination::PageResult<NotificationEntry>, String>),
+    NotificationsLoaded(
+        Result<(corevia_core::pagination::PageResult<NotificationEntry>, usize), String>,
+    ),
     NotificationsPageSelected(usize),
     WsRealtime(corevia_core::notifications::WsRealtimeEvent),
     PresenceToggle,
@@ -2347,8 +2349,10 @@ impl App {
                 if !self.authenticated {
                     return Task::none();
                 }
-                if let Ok(page_res) = result {
-                    self.shell.notifications.apply_page(page_res, now);
+                if let Ok((page_res, total_unread)) = result {
+                    self.shell
+                        .notifications
+                        .apply_page(page_res, total_unread, now);
                 }
             }
             Message::NotificationsPageSelected(page) => {

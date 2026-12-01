@@ -38,8 +38,8 @@ use tokio_rustls::TlsConnector;
 
 /// GraphQL query retrieving all active (undismissed) notifications for the signed-in user.
 const ACTIVE_NOTIFICATIONS_QUERY: &str = "query { activeNotifications { id type title message link read params { key value } createdAt } }";
-/// GraphQL query retrieving a server-paginated slice of active notifications.
-const NOTIFICATION_PAGE_QUERY: &str = "query($unreadOnly: Boolean, $page: Int, $size: Int) { notificationPage(unreadOnly: $unreadOnly, page: $page, size: $size) { content { id type title message link read params { key value } createdAt } totalElements totalPages currentPage size } }";
+/// GraphQL query retrieving a server-paginated slice of active notifications plus total unread count.
+const NOTIFICATION_PAGE_QUERY: &str = "query($unreadOnly: Boolean, $page: Int, $size: Int) { unreadNotificationCount notificationPage(unreadOnly: $unreadOnly, page: $page, size: $size) { content { id type title message link read params { key value } createdAt } totalElements totalPages currentPage size } }";
 
 /// Transport abstraction over an unencrypted TCP socket or a `rustls`-encrypted TLS stream.
 enum WsStream {
@@ -324,13 +324,14 @@ impl ApiClient {
         Ok(parse_active_notifications(&data))
     }
 
-    /// Executes `NOTIFICATION_PAGE_QUERY` and parses a server-paginated `PageResult<NotificationEntry>`.
+    /// Executes `NOTIFICATION_PAGE_QUERY` and parses a server-paginated `PageResult<NotificationEntry>`
+    /// along with the global unread notification count across all pages.
     pub async fn notification_page(
         &self,
         unread_only: bool,
         page: usize,
         size: usize,
-    ) -> Result<PageResult<NotificationEntry>> {
+    ) -> Result<(PageResult<NotificationEntry>, usize)> {
         let data = self
             .graphql(
                 NOTIFICATION_PAGE_QUERY,
@@ -341,12 +342,17 @@ impl ApiClient {
                 }),
             )
             .await?;
+        let unread_total = data
+            .get("unreadNotificationCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize;
         let page_val = data.get("notificationPage").unwrap_or(&Value::Null);
-        Ok(parse_page(page_val, |arr| {
+        let page_res = parse_page(page_val, |arr| {
             arr.as_array()
                 .map(|list| list.iter().map(parse_notification).collect())
                 .unwrap_or_default()
-        }))
+        });
+        Ok((page_res, unread_total))
     }
 
     /// Marks a single notification identified by `id` as read (`PATCH /api/notifications/{id}/read`).

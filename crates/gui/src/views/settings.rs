@@ -495,6 +495,7 @@ enum MenuGlyphKind {
     ThemeLight,
     Language,
     Notifications,
+    Mail,
     Update,
     Ai,
     About,
@@ -524,7 +525,7 @@ impl canvas::Program<Message> for MenuGlyph {
         let oy = (bounds.height - side) * 0.5;
         let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
 
-        let stroke_w = (1.8 * s).max(1.3);
+        let stroke_w = (1.6 * s).max(1.25);
         let stroke = Stroke::default()
             .with_width(stroke_w)
             .with_color(self.color)
@@ -612,56 +613,74 @@ impl canvas::Program<Message> for MenuGlyph {
                 frame.stroke(&right_arc, stroke);
             }
             MenuGlyphKind::Notifications => {
-                let speaker = Path::new(|b| {
-                    b.move_to(p(5.0, 10.0));
-                    b.line_to(p(8.5, 10.0));
-                    b.line_to(p(13.0, 6.2));
-                    b.line_to(p(13.0, 17.8));
-                    b.line_to(p(8.5, 14.0));
-                    b.line_to(p(5.0, 14.0));
+                // Minimalist bell (Lucide-style)
+                let dome = Path::new(|b| {
+                    b.move_to(p(6.4, 15.2));
+                    b.line_to(p(6.4, 10.6));
+                    b.bezier_curve_to(p(6.4, 6.9), p(8.9, 4.6), p(12.0, 4.6));
+                    b.bezier_curve_to(p(15.1, 4.6), p(17.6, 6.9), p(17.6, 10.6));
+                    b.line_to(p(17.6, 15.2));
+                    b.line_to(p(19.2, 17.0));
+                    b.line_to(p(4.8, 17.0));
                     b.close();
                 });
-                frame.stroke(&speaker, stroke);
-                let wave1 = Path::new(|b| {
-                    b.move_to(p(16.2, 9.2));
-                    b.bezier_curve_to(p(17.7, 10.7), p(17.7, 13.3), p(16.2, 14.8));
+                frame.stroke(&dome, stroke);
+                let clapper = Path::new(|b| {
+                    b.move_to(p(10.2, 19.2));
+                    b.bezier_curve_to(p(11.1, 20.3), p(12.9, 20.3), p(13.8, 19.2));
                 });
-                let wave2 = Path::new(|b| {
-                    b.move_to(p(18.5, 7.0));
-                    b.bezier_curve_to(p(20.9, 9.6), p(20.9, 14.4), p(18.5, 17.0));
+                frame.stroke(&clapper, stroke);
+            }
+            MenuGlyphKind::Mail => {
+                // Minimalist rounded envelope with crisp V-flap
+                let box_path = Path::new(|b| {
+                    b.move_to(p(5.8, 6.2));
+                    b.line_to(p(18.2, 6.2));
+                    b.bezier_curve_to(p(19.4, 6.2), p(20.0, 6.8), p(20.0, 8.0));
+                    b.line_to(p(20.0, 16.0));
+                    b.bezier_curve_to(p(20.0, 17.2), p(19.4, 17.8), p(18.2, 17.8));
+                    b.line_to(p(5.8, 17.8));
+                    b.bezier_curve_to(p(4.6, 17.8), p(4.0, 17.2), p(4.0, 16.0));
+                    b.line_to(p(4.0, 8.0));
+                    b.bezier_curve_to(p(4.0, 6.8), p(4.6, 6.2), p(5.8, 6.2));
+                    b.close();
                 });
-                frame.stroke(&wave1, stroke);
-                frame.stroke(&wave2, stroke);
+                frame.stroke(&box_path, stroke);
+                let flap = Path::new(|b| {
+                    b.move_to(p(4.8, 7.4));
+                    b.line_to(p(12.0, 12.6));
+                    b.line_to(p(19.2, 7.4));
+                });
+                frame.stroke(&flap, stroke);
             }
             MenuGlyphKind::Update => {
                 let arc = Path::new(|b| {
-                    b.move_to(p(19.0, 11.5));
-                    b.bezier_curve_to(p(18.7, 7.4), p(15.6, 4.5), p(11.6, 4.5));
-                    b.bezier_curve_to(p(7.4, 4.5), p(4.5, 7.8), p(4.5, 12.0));
-                    b.bezier_curve_to(p(4.5, 16.2), p(7.6, 19.5), p(12.0, 19.5));
-                    b.bezier_curve_to(p(14.9, 19.5), p(17.3, 18.0), p(18.5, 15.8));
+                    b.move_to(p(18.8, 11.4));
+                    b.bezier_curve_to(p(18.4, 7.5), p(15.5, 4.8), p(11.8, 4.8));
+                    b.bezier_curve_to(p(7.8, 4.8), p(4.8, 7.9), p(4.8, 12.0));
+                    b.bezier_curve_to(p(4.8, 16.1), p(7.9, 19.2), p(12.0, 19.2));
+                    b.bezier_curve_to(p(14.8, 19.2), p(17.1, 17.8), p(18.3, 15.6));
                 });
                 frame.stroke(&arc, stroke);
                 let arrow = Path::new(|b| {
-                    b.move_to(p(15.8, 11.5));
-                    b.line_to(p(19.0, 11.5));
-                    b.line_to(p(19.0, 8.2));
+                    b.move_to(p(15.8, 11.4));
+                    b.line_to(p(18.8, 11.4));
+                    b.line_to(p(18.8, 8.4));
                 });
                 frame.stroke(&arrow, stroke);
             }
             MenuGlyphKind::Ai => {
+                // Smooth minimalist 4-point sparkle + micro accent star
                 let star = Path::new(|b| {
-                    b.move_to(p(12.0, 4.2));
-                    b.line_to(p(14.1, 9.9));
-                    b.line_to(p(19.8, 12.0));
-                    b.line_to(p(14.1, 14.1));
-                    b.line_to(p(12.0, 19.8));
-                    b.line_to(p(9.9, 14.1));
-                    b.line_to(p(4.2, 12.0));
-                    b.line_to(p(9.9, 9.9));
+                    b.move_to(p(11.4, 4.4));
+                    b.bezier_curve_to(p(12.1, 9.2), p(13.6, 10.7), p(18.4, 11.4));
+                    b.bezier_curve_to(p(13.6, 12.1), p(12.1, 13.6), p(11.4, 18.4));
+                    b.bezier_curve_to(p(10.7, 13.6), p(9.2, 12.1), p(4.4, 11.4));
+                    b.bezier_curve_to(p(9.2, 10.7), p(10.7, 9.2), p(11.4, 4.4));
                     b.close();
                 });
                 frame.stroke(&star, stroke);
+                frame.fill(&Path::circle(p(18.2, 5.8), (1.15 * s).max(1.0)), self.color);
             }
             MenuGlyphKind::About => {
                 frame.stroke(&Path::circle(p(12.0, 12.0), 8.2 * s), stroke);
@@ -1037,7 +1056,7 @@ fn language_selector_card<'a>(current: Language, alpha: f32) -> Element<'a, Mess
     container(
         column![
             row![
-                glyph_badge(MenuGlyphKind::Language, rgb(0x8faf9a), alpha),
+                glyph_badge(MenuGlyphKind::Language, rgb(0xd97757), alpha),
                 column![
                     text(crate::i18n::t("settings.interface_language"))
                         .font(FONT_SEMIBOLD)
@@ -1168,7 +1187,7 @@ fn settings_card_body<'a>(
             alpha,
         ));
         item_list.push(settings_menu_item(
-            MenuGlyphKind::Notifications,
+            MenuGlyphKind::Mail,
             rgb(0xd97757),
             crate::i18n::t("mail.smtp_and_portal"),
             crate::i18n::t("mail.smtp_and_portal_desc").to_string(),
@@ -1180,7 +1199,7 @@ fn settings_card_body<'a>(
 
     item_list.push(settings_menu_item(
         MenuGlyphKind::Notifications,
-        rgb(0xd9a857),
+        rgb(0xd97757),
         crate::i18n::t("settings.notifications_sound"),
         crate::i18n::t("settings.sound_alerts_and_desktop_popups")
         .to_string(),
@@ -1190,7 +1209,7 @@ fn settings_card_body<'a>(
     ));
     item_list.push(settings_menu_item(
         MenuGlyphKind::Update,
-        rgb(0xa395c4),
+        rgb(0xd97757),
         crate::i18n::t("settings.updates"),
         crate::i18n::t("settings.check_for_new_application_releases")
         .to_string(),
@@ -1337,7 +1356,7 @@ fn account_card_body<'a>(
         ),
         settings_menu_item(
             MenuGlyphKind::Gear,
-            rgb(0x7fa8d1),
+            rgb(0xd97757),
             crate::i18n::t("settings.settings"),
             crate::i18n::t("settings.theme_language_notifications_and_about")
             .to_string(),

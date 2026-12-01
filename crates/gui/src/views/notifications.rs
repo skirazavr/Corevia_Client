@@ -158,24 +158,38 @@ impl Notifications {
         match sync.action.as_str() {
             "READ" => {
                 if let Some(id) = sync.notification_id.as_deref() {
-                    if let Some(item) = self.items.iter_mut().find(|n| n.id == id) {
+                    if let Some(item) = self.items.iter_mut().find(|n| n.id == id)
+                        && !item.read
+                    {
                         item.read = true;
+                        self.unread_count = self.unread_count.saturating_sub(1);
                     }
-                    self.recount_unread();
                 }
             }
             "READ_ALL" => {
                 for item in &mut self.items {
                     item.read = true;
                 }
-                self.recount_unread();
+                self.unread_count = 0;
             }
             "DISMISS" => {
                 if let Some(id) = sync.notification_id.as_deref() {
+                    let was_unread = self
+                        .items
+                        .iter()
+                        .find(|n| n.id == id)
+                        .is_some_and(|n| !n.read);
+                    let prev_len = self.items.len();
                     self.items.retain(|n| n.id != id);
                     self.item_anims.remove(id);
                     self.dismissing_ids.remove(id);
-                    self.recount_unread();
+                    if self.items.len() < prev_len {
+                        self.total_elements = self.total_elements.saturating_sub(1);
+                        self.total_pages = self.total_elements.div_ceil(15).max(1);
+                        if was_unread {
+                            self.unread_count = self.unread_count.saturating_sub(1);
+                        }
+                    }
                     self.sync_empty_anim(now, false);
                 }
             }
@@ -183,19 +197,28 @@ impl Notifications {
                 self.items.clear();
                 self.item_anims.clear();
                 self.dismissing_ids.clear();
-                self.recount_unread();
+                self.page = 0;
+                self.total_elements = 0;
+                self.total_pages = 1;
+                self.unread_count = 0;
                 self.sync_empty_anim(now, false);
             }
             _ => {}
         }
     }
 
-    /// Applies a server-paginated notification page and updates pagination metadata.
-    pub fn apply_page(&mut self, page_res: PageResult<NotificationEntry>, now: Instant) {
+    /// Applies a server-paginated notification page and updates pagination metadata & global unread count.
+    pub fn apply_page(
+        &mut self,
+        page_res: PageResult<NotificationEntry>,
+        total_unread: usize,
+        now: Instant,
+    ) {
         self.page = page_res.zero_based_page();
         self.total_elements = page_res.total_elements;
         self.total_pages = page_res.total_pages.max(1);
         self.apply_loaded(page_res.content, now);
+        self.unread_count = total_unread;
     }
 
     /// Clears persistent notification items and resets the popover state on logout.
@@ -298,6 +321,7 @@ impl Notifications {
         }
         let panel_vis = self.panel_visible(now);
         self.dismissing_ids.remove(&entry.id);
+        let is_unread = !entry.read;
         if let Some(existing) = self.items.iter_mut().find(|n| n.id == entry.id) {
             *existing = entry;
         } else {
@@ -309,18 +333,24 @@ impl Notifications {
                 self.item_anims.insert(entry.id.clone(), anim);
             }
             self.items.insert(0, entry);
+            self.total_elements = self.total_elements.saturating_add(1);
+            self.total_pages = self.total_elements.div_ceil(15).max(1);
+            if is_unread {
+                self.unread_count = self.unread_count.saturating_add(1);
+            }
         }
-        self.recount_unread();
         self.sync_empty_anim(now, panel_vis);
         true
     }
 
     /// Optimistically marks a single notification `id` as read locally.
     pub fn mark_read_local(&mut self, id: &str) {
-        if let Some(item) = self.items.iter_mut().find(|n| n.id == id) {
+        if let Some(item) = self.items.iter_mut().find(|n| n.id == id)
+            && !item.read
+        {
             item.read = true;
+            self.unread_count = self.unread_count.saturating_sub(1);
         }
-        self.recount_unread();
     }
 
     /// Optimistically marks all loaded notifications as read locally.
@@ -333,9 +363,11 @@ impl Notifications {
 
     /// Starts a collapse animation if the panel is visible, or immediately removes `id`.
     pub fn dismiss_local(&mut self, id: &str, now: Instant) {
-        if !self.items.iter().any(|n| n.id == id) {
+        let Some(pos) = self.items.iter().position(|n| n.id == id) else {
             return;
-        }
+        };
+        let was_unread = !self.items[pos].read && !self.dismissing_ids.contains(id);
+        let already_dismissing = self.dismissing_ids.contains(id);
         if self.panel_visible(now) {
             if self.dismissing_ids.insert(id.to_string()) {
                 let anim = self.item_anims.entry(id.to_string()).or_insert_with(|| {
@@ -345,19 +377,33 @@ impl Notifications {
                 });
                 anim.go_mut(false, now);
             }
-            self.recount_unread();
+            if !already_dismissing {
+                self.total_elements = self.total_elements.saturating_sub(1);
+                self.total_pages = self.total_elements.div_ceil(15).max(1);
+                if was_unread {
+                    self.unread_count = self.unread_count.saturating_sub(1);
+                }
+            }
             self.sync_empty_anim(now, true);
         } else {
             self.items.retain(|n| n.id != id);
             self.item_anims.remove(id);
             self.dismissing_ids.remove(id);
-            self.recount_unread();
+            self.total_elements = self.total_elements.saturating_sub(1);
+            self.total_pages = self.total_elements.div_ceil(15).max(1);
+            if was_unread {
+                self.unread_count = self.unread_count.saturating_sub(1);
+            }
             self.sync_empty_anim(now, false);
         }
     }
 
     /// Dismisses all active notifications, animating them out if the panel is open.
     pub fn dismiss_all_local(&mut self, now: Instant) {
+        self.page = 0;
+        self.total_elements = 0;
+        self.total_pages = 1;
+        self.unread_count = 0;
         if self.panel_visible(now) && !self.items.is_empty() {
             for item in &self.items {
                 if self.dismissing_ids.insert(item.id.clone()) {
@@ -372,7 +418,6 @@ impl Notifications {
                     anim.go_mut(false, now);
                 }
             }
-            self.unread_count = 0;
             self.sync_empty_anim(now, true);
         } else {
             self.items.clear();
@@ -1493,7 +1538,7 @@ pub fn panel_view<'a>(
         .spacing(12.0)
         .width(Length::Fill);
 
-    if n.total_pages > 1 {
+    if n.has_active_items() && n.total_pages > 1 {
         let can_prev = n.page > 0;
         let can_next = n.page + 1 < n.total_pages;
         let prev_btn = button(

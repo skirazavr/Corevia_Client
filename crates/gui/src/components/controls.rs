@@ -139,7 +139,7 @@ pub fn action_button<'a, M: Clone + 'a>(
 
         let shadow = if is_light() && !disabled && matches!(kind, ButtonKind::Default) {
             Shadow {
-                color: Color::from_rgba8(0x0f, 0x17, 0x2a, 0.05 * alpha),
+                color: Color::from_rgba8(0x28, 0x18, 0x12, 0.05 * alpha),
                 offset: Vector::new(0.0, 1.0),
                 blur_radius: 3.0,
             }
@@ -588,8 +588,8 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
         }
 
         let blend = light_blend();
-        let hairline = mix(raw_rgb(0xffffff), raw_rgb(0x0f172a), blend);
-        let shadow_tint = mix(raw_rgb(0x050607), raw_rgb(0x0f172a), blend);
+        let hairline = mix(raw_rgb(0xffffff), raw_rgb(0x281812), blend);
+        let shadow_tint = mix(raw_rgb(0x050607), raw_rgb(0x281812), blend);
         let line_alpha = 0.10 + 0.02 * blend;
         let shadow_alpha = 0.24 - 0.14 * blend;
         let depth_h = 10.0_f32;

@@ -10,20 +10,20 @@ use iced::{gradient, Background, Color, ContentFit, Element, Gradient, Length, R
 use std::f32::consts::FRAC_PI_2;
 use std::sync::LazyLock;
 
-/// Dark theme radial gradient color stops `(offset, 0xRRGGBB)`.
+/// Dark theme radial gradient color stops `(offset, 0xRRGGBB)` — warm charcoal with subtle terracotta glow.
 const DARK_STOPS: [(f32, u32); 4] = [
-    (0.00, 0x102a2e),
-    (0.30, 0x0f1d24),
-    (0.65, 0x0d151c),
-    (1.00, 0x0a0f15),
+    (0.00, 0x261713),
+    (0.30, 0x1c1412),
+    (0.65, 0x151110),
+    (1.00, 0x0f0d0c),
 ];
 
-/// Light theme radial gradient color stops `(offset, 0xRRGGBB)`.
+/// Light theme radial gradient color stops `(offset, 0xRRGGBB)` — warm alabaster with soft terracotta tint.
 const LIGHT_STOPS: [(f32, u32); 4] = [
-    (0.00, 0xedf8f6),
-    (0.32, 0xf2f7f8),
-    (0.68, 0xebf1f5),
-    (1.00, 0xe2eaf0),
+    (0.00, 0xfdf4ef),
+    (0.32, 0xfaf3ee),
+    (0.68, 0xf4eae3),
+    (1.00, 0xede0d7),
 ];
 
 /// Square pixel dimension of the cached radial gradient texture.
@@ -100,9 +100,9 @@ static RADIAL_TEX_LIGHT: LazyLock<image::Handle> = LazyLock::new(|| build_radial
 pub fn view<'a, Message: 'a>() -> Element<'a, Message> {
     let blend = light_blend();
 
-    let stop0 = mix(raw_rgba(0x0a0f1500), raw_rgba(0xe2eaf000), blend);
-    let stop1 = mix(raw_rgba(0x0a0f1518), raw_rgba(0xe2eaf00c), blend);
-    let stop2 = mix(raw_rgba(0x0a0f1566), raw_rgba(0xdce5ee2c), blend);
+    let stop0 = mix(raw_rgba(0x0f0d0c00), raw_rgba(0xede0d700), blend);
+    let stop1 = mix(raw_rgba(0x0f0d0c18), raw_rgba(0xede0d70c), blend);
+    let stop2 = mix(raw_rgba(0x0f0d0c66), raw_rgba(0xe5d6cb2c), blend);
 
     let veil = container(space())
         .width(Length::Fill)

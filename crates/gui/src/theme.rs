@@ -131,7 +131,7 @@ pub fn card_shadow(alpha: f32) -> Shadow {
     let k = light_blend() * alpha.clamp(0.0, 1.0);
     if k > 0.001 {
         Shadow {
-            color: Color::from_rgba8(0x0f, 0x17, 0x2a, 0.085 * k),
+            color: Color::from_rgba8(0x28, 0x18, 0x12, 0.085 * k),
             offset: Vector::new(0.0, 6.0),
             blur_radius: 22.0,
         }
@@ -145,7 +145,7 @@ pub fn modal_shadow(alpha: f32) -> Shadow {
     let k = light_blend() * alpha.clamp(0.0, 1.0);
     if k > 0.001 {
         Shadow {
-            color: Color::from_rgba8(0x0f, 0x17, 0x2a, 0.16 * k),
+            color: Color::from_rgba8(0x28, 0x18, 0x12, 0.16 * k),
             offset: Vector::new(0.0, 16.0),
             blur_radius: 40.0,
         }
@@ -496,11 +496,11 @@ fn light_rgba(hex: u32) -> Color {
             } else {
                 (alpha * 0.55).min(0.32)
             };
-            Color::from_rgba8(0x0f, 0x17, 0x2a, adjusted_alpha)
+            Color::from_rgba8(0x28, 0x18, 0x12, adjusted_alpha)
         }
-        0x000000 => Color::from_rgba8(0x0f, 0x17, 0x2a, (alpha * 0.16).min(0.20)),
-        0x090a0b => Color::from_rgba8(0x0f, 0x17, 0x2a, (alpha * 0.42).min(0.36)),
-        0x111315 => Color::from_rgba8(0xe3, 0xea, 0xf0, alpha),
+        0x000000 => Color::from_rgba8(0x28, 0x18, 0x12, (alpha * 0.16).min(0.20)),
+        0x090a0b => Color::from_rgba8(0x28, 0x18, 0x12, (alpha * 0.42).min(0.36)),
+        0x111315 => Color::from_rgba8(0xf2, 0xea, 0xe4, alpha),
         other => {
             let mapped = map_light_rgb(other);
             Color::from_rgba8(
