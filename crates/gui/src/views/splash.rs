@@ -259,14 +259,6 @@ pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
             right: 8.0,
         });
 
-    let vertical_sep = container(space())
-        .width(1.0)
-        .height(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(faded(rgba(0xffffff14), intro))),
-            ..container::Style::default()
-        });
-
     let version_pill = container(
         text(crate::version_text())
             .font(FONT_SEMIBOLD)
@@ -401,20 +393,9 @@ pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
         right: 26.0,
     });
 
-    let layout = row![
-        mascot_panel,
-        container(vertical_sep)
-            .padding(Padding {
-                top: 24.0,
-                bottom: 24.0,
-                left: 0.0,
-                right: 0.0,
-            })
-            .height(Length::Fill),
-        right_col,
-    ]
-    .width(Length::Fill)
-    .height(Length::Fill);
+    let layout = row![mascot_panel, right_col]
+        .width(Length::Fill)
+        .height(Length::Fill);
 
     let bg_layer: Element<'a, Message> = if cfg!(target_os = "linux") && splash.is_fading_out() {
         container(space())
