@@ -406,15 +406,16 @@ pub fn view<'a>(
         );
     } else {
         for d in w.deliveries.iter().take(15) {
-            let status_color = match d.status.as_str() {
-                "DELIVERED" => rgb(0x8faf9a),
-                "RETRYING" | "PENDING" => rgb(0xd97757),
-                _ => rgb(0xe18b79),
+            let (status_key, status_color) = match d.status.as_str() {
+                "DELIVERED" => ("webhooks.status.delivered", rgb(0x8faf9a)),
+                "RETRYING" => ("webhooks.status.retrying", rgb(0xd97757)),
+                "PENDING" => ("webhooks.status.pending", rgb(0xd97757)),
+                _ => ("webhooks.status.failed", rgb(0xe18b79)),
             };
             let http_label = d
                 .http_status
                 .map(|s| format!("HTTP {s}"))
-                .unwrap_or_else(|| d.status.clone());
+                .unwrap_or_else(|| crate::i18n::t(status_key).to_string());
             let mut detail_line = format!("{}  ·  #{}  ·  {}", d.target_url, d.attempt, http_label);
             if let Some(err) = &d.last_error
                 && !err.is_empty()
@@ -429,7 +430,7 @@ pub fn view<'a>(
                             .font(FONT_SEMIBOLD)
                             .size(11.5)
                             .color(faded(rgb(0xf0ece8), body_alpha)),
-                        chip(&d.status, status_color, body_alpha),
+                        chip(status_key, status_color, body_alpha),
                     ]
                     .spacing(8.0)
                     .align_y(Vertical::Center),
@@ -561,13 +562,22 @@ pub fn view<'a>(
                 rgb(0x8faf9a)
             };
 
+            let queue_title = queue_display_name(&q.name);
+            let msg_str = q.message_count.to_string();
+            let cons_str = q.consumer_count.to_string();
+            let stats_line = format!(
+                "{}  ·  {}",
+                q.name,
+                crate::i18n::tf("rabbitmq.queue_stats", &[&msg_str, &cons_str]),
+            );
+
             let mut r = row![
                 column![
-                    text(&q.name)
+                    text(queue_title)
                         .font(FONT_SEMIBOLD)
                         .size(11.5)
                         .color(faded(rgb(0xf0ece8), body_alpha)),
-                    text(format!("messages: {}  ·  consumers: {}", q.message_count, q.consumer_count))
+                    text(stats_line)
                         .font(FONT_LIGHT)
                         .size(9.5)
                         .color(faded(count_color, body_alpha)),
@@ -644,4 +654,26 @@ pub fn view<'a>(
     .height(ph);
 
     at(wx, wy, ww, ph, layout)
+}
+
+/// Resolves a localized human-readable display name for a known Corevia RabbitMQ queue.
+fn queue_display_name(queue_name: &str) -> &str {
+    match queue_name {
+        "corevia.notification.dispatch" => crate::i18n::t("rabbitmq.queue.notification_dispatch"),
+        "corevia.notification.dispatch.dlq" => crate::i18n::t("rabbitmq.queue.notification_dispatch_dlq"),
+        "corevia.audit.record" => crate::i18n::t("rabbitmq.queue.audit_record"),
+        "corevia.audit.record.dlq" => crate::i18n::t("rabbitmq.queue.audit_record_dlq"),
+        "corevia.webhook.deliver" => crate::i18n::t("rabbitmq.queue.webhook_deliver"),
+        "corevia.webhook.retry.10s" => crate::i18n::t("rabbitmq.queue.webhook_retry_10s"),
+        "corevia.webhook.retry.60s" => crate::i18n::t("rabbitmq.queue.webhook_retry_60s"),
+        "corevia.webhook.retry.600s" => crate::i18n::t("rabbitmq.queue.webhook_retry_600s"),
+        "corevia.webhook.deliver.dlq" => crate::i18n::t("rabbitmq.queue.webhook_deliver_dlq"),
+        "corevia.events.webhook.fanout" => crate::i18n::t("rabbitmq.queue.events_webhook_fanout"),
+        "corevia.events.webhook.fanout.dlq" => crate::i18n::t("rabbitmq.queue.events_webhook_fanout_dlq"),
+        "corevia.events.report.rebuild" => crate::i18n::t("rabbitmq.queue.events_report_rebuild"),
+        "corevia.events.report.rebuild.dlq" => crate::i18n::t("rabbitmq.queue.events_report_rebuild_dlq"),
+        "corevia.jobs.background" => crate::i18n::t("rabbitmq.queue.jobs_background"),
+        "corevia.jobs.background.dlq" => crate::i18n::t("rabbitmq.queue.jobs_background_dlq"),
+        other => other,
+    }
 }
