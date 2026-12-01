@@ -6,10 +6,13 @@
 
 use crate::client::ApiClient;
 use anyhow::{anyhow, Result};
+use corevia_core::json_util::json_text;
+use corevia_core::pagination::{parse_page, PageResult};
 use corevia_core::session::User;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// JSON request payload for `POST /api/users`.
 #[derive(Serialize)]
@@ -103,6 +106,76 @@ impl ApiClient {
             .data
             .map(|data| data.users)
             .ok_or_else(|| anyhow!("{}", corevia_core::i18n::t("users.graphql_returned_no_user_list")))
+    }
+
+    /// Fetches a server-paginated slice of users via `GET /api/users/page`.
+    pub async fn users_page(
+        &self,
+        q: Option<&str>,
+        field: Option<&str>,
+        page: usize,
+        size: usize,
+    ) -> Result<PageResult<User>> {
+        let mut params = vec![
+            format!("page={}", page.max(1)),
+            format!("size={}", size.clamp(1, 100)),
+        ];
+        if let Some(query) = q.map(str::trim).filter(|s| !s.is_empty()) {
+            let encoded: String = query
+                .bytes()
+                .map(|b| {
+                    if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                        (b as char).to_string()
+                    } else {
+                        format!("%{b:02X}")
+                    }
+                })
+                .collect();
+            params.push(format!("q={encoded}"));
+        }
+        if let Some(f) = field.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(format!("field={f}"));
+        }
+        let path = format!("/api/users/page?{}", params.join("&"));
+        let value = self.send_authenticated(Method::GET, &path, None).await?;
+        Ok(parse_page(&value, |arr| {
+            arr.as_array()
+                .map(|list| {
+                    list.iter()
+                        .map(|item| {
+                            let first = json_text(item, "firstName");
+                            let last = json_text(item, "lastName");
+                            let categories = item
+                                .get("categories")
+                                .and_then(Value::as_array)
+                                .map(|cats| {
+                                    cats.iter()
+                                        .filter_map(Value::as_str)
+                                        .map(str::to_string)
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            User {
+                                id: json_text(item, "id"),
+                                username: json_text(item, "username"),
+                                first_name: (!first.is_empty()).then_some(first),
+                                last_name: (!last.is_empty()).then_some(last),
+                                role: json_text(item, "role"),
+                                protected_user: item
+                                    .get("protectedUser")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false),
+                                categories,
+                                has_avatar: item
+                                    .get("hasAvatar")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false),
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        }))
     }
 
     /// Validates user credentials and role locally, then creates a user via `POST /api/users`.

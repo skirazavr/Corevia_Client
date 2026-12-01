@@ -13,6 +13,7 @@ use crate::components::controls::{
 };
 use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::Message;
+use corevia_core::pagination::PageResult;
 use corevia_core::session::User;
 use corevia_core::users::{filter_users, role_title, UserRow, UserSearchField};
 use iced::alignment::{Horizontal, Vertical};
@@ -37,6 +38,9 @@ pub enum UsersModalMode {
 pub struct Users {
     pub raw: Vec<User>,
     pub filtered: Vec<UserRow>,
+    pub page: usize,
+    pub total_elements: usize,
+    pub total_pages: usize,
     pub loading: bool,
     pub search_text: String,
     pub search_field: UserSearchField,
@@ -65,6 +69,9 @@ impl Users {
         Self {
             raw: Vec::new(),
             filtered: Vec::new(),
+            page: 0,
+            total_elements: 0,
+            total_pages: 1,
             loading: false,
             search_text: String::new(),
             search_field: UserSearchField::All,
@@ -94,6 +101,9 @@ impl Users {
     pub fn clear(&mut self) {
         self.raw.clear();
         self.filtered.clear();
+        self.page = 0;
+        self.total_elements = 0;
+        self.total_pages = 1;
         self.loading = false;
         self.search_text.clear();
         self.search_field = UserSearchField::All;
@@ -111,6 +121,14 @@ impl Users {
     pub fn set_users(&mut self, list: Vec<User>) {
         self.raw = list;
         self.filtered = filter_users(&self.raw, &self.search_text, self.search_field);
+    }
+
+    /// Applies a server-paginated `PageResult<User>` and updates pagination metadata.
+    pub fn set_users_page(&mut self, page_res: PageResult<User>) {
+        self.page = page_res.zero_based_page();
+        self.total_elements = page_res.total_elements;
+        self.total_pages = page_res.total_pages.max(1);
+        self.set_users(page_res.content);
     }
 
     /// Updates `search_text` and refreshes the `filtered` user rows.
@@ -514,6 +532,17 @@ pub fn view<'a>(
             })
             .into(),
         );
+    }
+
+    if u.total_pages > 1 {
+        list_items.push(crate::components::list_view::pagination_bar(
+            u.page,
+            u.total_pages,
+            u.total_elements,
+            18,
+            Message::UsersPageSelected,
+            alpha,
+        ));
     }
 
     if u.loading {

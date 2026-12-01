@@ -23,6 +23,7 @@ use corevia_core::notifications::{
     parse_notification_sync, parse_presence_list, parse_security_alert, NotificationEntry,
     OnlineUserPresence, WsRealtimeEvent,
 };
+use corevia_core::pagination::{parse_page, PageResult};
 use reqwest::{Method, Url};
 use rustls::{ClientConfig, RootCertStore};
 use rustls_pki_types::ServerName;
@@ -37,6 +38,8 @@ use tokio_rustls::TlsConnector;
 
 /// GraphQL query retrieving all active (undismissed) notifications for the signed-in user.
 const ACTIVE_NOTIFICATIONS_QUERY: &str = "query { activeNotifications { id type title message link read params { key value } createdAt } }";
+/// GraphQL query retrieving a server-paginated slice of active notifications.
+const NOTIFICATION_PAGE_QUERY: &str = "query($unreadOnly: Boolean, $page: Int, $size: Int) { notificationPage(unreadOnly: $unreadOnly, page: $page, size: $size) { content { id type title message link read params { key value } createdAt } totalElements totalPages currentPage size } }";
 
 /// Transport abstraction over an unencrypted TCP socket or a `rustls`-encrypted TLS stream.
 enum WsStream {
@@ -319,6 +322,31 @@ impl ApiClient {
     pub async fn active_notifications(&self) -> Result<Vec<NotificationEntry>> {
         let data = self.graphql(ACTIVE_NOTIFICATIONS_QUERY, json!({})).await?;
         Ok(parse_active_notifications(&data))
+    }
+
+    /// Executes `NOTIFICATION_PAGE_QUERY` and parses a server-paginated `PageResult<NotificationEntry>`.
+    pub async fn notification_page(
+        &self,
+        unread_only: bool,
+        page: usize,
+        size: usize,
+    ) -> Result<PageResult<NotificationEntry>> {
+        let data = self
+            .graphql(
+                NOTIFICATION_PAGE_QUERY,
+                json!({
+                    "unreadOnly": unread_only,
+                    "page": page.max(1),
+                    "size": size.clamp(1, 50),
+                }),
+            )
+            .await?;
+        let page_val = data.get("notificationPage").unwrap_or(&Value::Null);
+        Ok(parse_page(page_val, |arr| {
+            arr.as_array()
+                .map(|list| list.iter().map(parse_notification).collect())
+                .unwrap_or_default()
+        }))
     }
 
     /// Marks a single notification identified by `id` as read (`PATCH /api/notifications/{id}/read`).

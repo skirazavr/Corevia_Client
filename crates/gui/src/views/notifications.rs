@@ -13,6 +13,7 @@ use crate::theme::{faded, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, F
 use crate::views::shell::NoticeKind;
 use crate::Message;
 use corevia_core::notifications::{badge_text, unread_subtitle, NotificationEntry};
+use corevia_core::pagination::PageResult;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::overlay;
 use iced::advanced::renderer;
@@ -106,6 +107,9 @@ pub struct ToastItem {
 pub struct Notifications {
     /// Active (non-dismissed) persistent notification entries.
     pub items: Vec<NotificationEntry>,
+    pub page: usize,
+    pub total_elements: usize,
+    pub total_pages: usize,
     /// Count of unread items excluding rows currently animating out.
     pub unread_count: usize,
     /// Whether the notification popover panel is open.
@@ -125,6 +129,9 @@ impl Notifications {
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
+            page: 0,
+            total_elements: 0,
+            total_pages: 1,
             unread_count: 0,
             panel_open: false,
             panel_anim: Animation::new(false)
@@ -183,9 +190,20 @@ impl Notifications {
         }
     }
 
+    /// Applies a server-paginated notification page and updates pagination metadata.
+    pub fn apply_page(&mut self, page_res: PageResult<NotificationEntry>, now: Instant) {
+        self.page = page_res.zero_based_page();
+        self.total_elements = page_res.total_elements;
+        self.total_pages = page_res.total_pages.max(1);
+        self.apply_loaded(page_res.content, now);
+    }
+
     /// Clears persistent notification items and resets the popover state on logout.
     pub fn clear(&mut self) {
         self.items.clear();
+        self.page = 0;
+        self.total_elements = 0;
+        self.total_pages = 1;
         self.unread_count = 0;
         self.panel_open = false;
         self.panel_anim = Animation::new(false)
@@ -1471,11 +1489,86 @@ pub fn panel_view<'a>(
         }
     };
 
+    let mut content_col = column![header, divider(rgba(0xffffff16), alpha), body]
+        .spacing(12.0)
+        .width(Length::Fill);
+
+    if n.total_pages > 1 {
+        let can_prev = n.page > 0;
+        let can_next = n.page + 1 < n.total_pages;
+        let prev_btn = button(
+            text("←")
+                .font(FONT_SEMIBOLD)
+                .size(12.0)
+                .color(faded(
+                    if can_prev { rgb(0xf0ece8) } else { rgb(0x63676c) },
+                    alpha,
+                )),
+        )
+        .padding([4.0, 10.0])
+        .style(move |_, _| button::Style {
+            background: Some(Background::Color(faded(rgb(0x23272c), alpha))),
+            border: Border {
+                color: faded(rgba(0xffffff16), alpha),
+                width: 1.0,
+                radius: 6.0.into(),
+            },
+            ..button::Style::default()
+        });
+        let prev_el: Element<'a, Message> = if can_prev {
+            prev_btn
+                .on_press(Message::NotificationsPageSelected(n.page - 1))
+                .into()
+        } else {
+            prev_btn.into()
+        };
+        let next_btn = button(
+            text("→")
+                .font(FONT_SEMIBOLD)
+                .size(12.0)
+                .color(faded(
+                    if can_next { rgb(0xf0ece8) } else { rgb(0x63676c) },
+                    alpha,
+                )),
+        )
+        .padding([4.0, 10.0])
+        .style(move |_, _| button::Style {
+            background: Some(Background::Color(faded(rgb(0x23272c), alpha))),
+            border: Border {
+                color: faded(rgba(0xffffff16), alpha),
+                width: 1.0,
+                radius: 6.0.into(),
+            },
+            ..button::Style::default()
+        });
+        let next_el: Element<'a, Message> = if can_next {
+            next_btn
+                .on_press(Message::NotificationsPageSelected(n.page + 1))
+                .into()
+        } else {
+            next_btn.into()
+        };
+
+        let pager = row![
+            prev_el,
+            space().width(Length::Fill),
+            text(format!("{} / {}", n.page + 1, n.total_pages))
+                .font(FONT_MEDIUM)
+                .size(10.5)
+                .color(faded(rgb(0xa5a19d), alpha)),
+            space().width(Length::Fill),
+            next_el,
+        ]
+        .align_y(Vertical::Center)
+        .width(Length::Fill);
+
+        content_col = content_col
+            .push(divider(rgba(0xffffff16), alpha))
+            .push(pager);
+    }
+
     popover_overlay(
-        column![header, divider(rgba(0xffffff16), alpha), body]
-            .spacing(12.0)
-            .width(Length::Fill)
-            .into(),
+        content_col.into(),
         panel_w,
         panel_x,
         panel_y,

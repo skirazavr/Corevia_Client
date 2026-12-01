@@ -164,7 +164,8 @@ pub enum Message {
     LoggedOut(Result<(), String>),
     SessionEvent(SessionEvent),
 
-    NotificationsLoaded(Result<Vec<NotificationEntry>, String>),
+    NotificationsLoaded(Result<corevia_core::pagination::PageResult<NotificationEntry>, String>),
+    NotificationsPageSelected(usize),
     WsRealtime(corevia_core::notifications::WsRealtimeEvent),
     PresenceToggle,
     PresenceLoaded(Result<Vec<corevia_core::notifications::OnlineUserPresence>, String>),
@@ -216,7 +217,8 @@ pub enum Message {
     ProfilePasswordChanged(Result<(), String>),
 
     UsersRefresh,
-    UsersLoaded(Result<Vec<User>, String>),
+    UsersPageSelected(usize),
+    UsersLoaded(Result<corevia_core::pagination::PageResult<User>, String>),
     UsersSearchChanged(String),
     UsersToggleFieldDropdown,
     UsersFieldSelected(UserSearchField),
@@ -1158,8 +1160,13 @@ impl App {
 
     fn load_notifications_task(&self) -> Task<Message> {
         let api = self.api.clone();
+        let page = self.shell.notifications.page + 1;
         Task::perform(
-            async move { api.active_notifications().await.map_err(|e| e.to_string()) },
+            async move {
+                api.notification_page(false, page, 15)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
             Message::NotificationsLoaded,
         )
     }
@@ -1347,9 +1354,21 @@ impl App {
         self.shell.users.error_message.clear();
         self.shell.users.success_message.clear();
         let api = self.api.clone();
+        let q = self.shell.users.search_text.clone();
+        let field = match self.shell.users.search_field {
+            UserSearchField::All => "all",
+            UserSearchField::Username => "username",
+            UserSearchField::Name => "name",
+            UserSearchField::Role => "role",
+        };
+        let page = self.shell.users.page + 1;
 
         Task::perform(
-            async move { api.users().await.map_err(|e| e.to_string()) },
+            async move {
+                api.users_page(Some(&q), Some(field), page, 18)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
             Message::UsersLoaded,
         )
     }
@@ -2328,8 +2347,14 @@ impl App {
                 if !self.authenticated {
                     return Task::none();
                 }
-                if let Ok(list) = result {
-                    self.shell.notifications.apply_loaded(list, now);
+                if let Ok(page_res) = result {
+                    self.shell.notifications.apply_page(page_res, now);
+                }
+            }
+            Message::NotificationsPageSelected(page) => {
+                self.shell.notifications.page = page;
+                if self.authenticated {
+                    return self.load_notifications_task();
                 }
             }
             Message::PresenceToggle => {
@@ -2362,16 +2387,7 @@ impl App {
                         )];
 
                         if was_disconnected {
-                            let api_n = self.api.clone();
-                            tasks.push(Task::perform(
-                                async move {
-                                    api_n
-                                        .active_notifications()
-                                        .await
-                                        .map_err(|e| e.to_string())
-                                },
-                                Message::NotificationsLoaded,
-                            ));
+                            tasks.push(self.load_notifications_task());
                             tasks.push(self.refresh_active_page_task(now));
                         }
                         return Task::batch(tasks);
@@ -2944,24 +2960,42 @@ impl App {
                     return self.load_users_task();
                 }
             }
+            Message::UsersPageSelected(page) => {
+                self.shell.users.page = page;
+                if self.authenticated && self.shell.session.can_administer {
+                    return self.load_users_task();
+                }
+            }
             Message::UsersLoaded(result) => {
                 self.shell.users.loading = false;
                 if !self.authenticated {
                     return Task::none();
                 }
                 match result {
-                    Ok(users) => {
-                        self.sync_current_user_name(&users);
-                        self.shell.users.set_users(users);
+                    Ok(page_res) => {
+                        self.sync_current_user_name(&page_res.content);
+                        self.shell.users.set_users_page(page_res);
                     }
                     Err(error) => self.shell.users.error_message = error,
                 }
             }
-            Message::UsersSearchChanged(value) => self.shell.users.set_search(value),
+            Message::UsersSearchChanged(value) => {
+                self.shell.users.set_search(value);
+                self.shell.users.page = 0;
+                if self.authenticated && self.shell.session.can_administer {
+                    return self.load_users_task();
+                }
+            }
             Message::UsersToggleFieldDropdown => {
                 self.shell.users.field_dropdown_open = !self.shell.users.field_dropdown_open;
             }
-            Message::UsersFieldSelected(field) => self.shell.users.set_search_field(field),
+            Message::UsersFieldSelected(field) => {
+                self.shell.users.set_search_field(field);
+                self.shell.users.page = 0;
+                if self.authenticated && self.shell.session.can_administer {
+                    return self.load_users_task();
+                }
+            }
             Message::UsersOpenCreate => self.shell.users.open_create(now),
             Message::UsersOpenEdit(id) => self.shell.users.open_edit(&id, now),
             Message::UsersOpenDelete(id) => self.shell.users.open_delete(&id, now),
