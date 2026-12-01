@@ -730,19 +730,40 @@ fn setting_card<'a>(
     subtitle: &'a str,
     field_label: &'a str,
     field_desc: &'a str,
+    badge_value: String,
     control: Element<'a, Message>,
     hint: Option<&'a str>,
-    compact: bool,
     card_padding: f32,
     alpha: f32,
     now: Instant,
 ) -> Element<'a, Message> {
+    let value_pill = container(
+        iced::widget::text(badge_value)
+            .font(FONT_SEMIBOLD)
+            .size(11.0)
+            .color(faded(rgb(0xf2dcd3), alpha)),
+    )
+    .padding(Padding {
+        top: 4.0,
+        bottom: 4.0,
+        left: 10.0,
+        right: 10.0,
+    })
+    .style(crate::components::styles::bordered_surface_style(
+        rgb(0x30231f),
+        rgba(0xd9775748),
+        999.0,
+        alpha,
+    ));
+
     let heading = row![
         icon_badge(icon, accent, alpha),
         column![
-            container(label(title, 16.0, faded(rgb(0xf5f2ee), alpha)).font(FONT_BOLD))
-                .width(Length::Fill)
-                .height(24.0),
+            text(title)
+                .font(FONT_BOLD)
+                .size(14.5)
+                .color(faded(rgb(0xf5f2ee), alpha))
+                .width(Length::Fill),
             text(subtitle)
                 .font(FONT_LIGHT)
                 .size(10.0)
@@ -751,43 +772,37 @@ fn setting_card<'a>(
         ]
         .spacing(2.0)
         .width(Length::Fill),
+        value_pill,
+    ]
+    .spacing(12.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let field_row = row![
+        column![
+            text(field_label)
+                .font(FONT_MEDIUM)
+                .size(11.5)
+                .color(faded(rgb(0xe8e4df), alpha))
+                .width(Length::Fill),
+            text(field_desc)
+                .font(FONT_LIGHT)
+                .size(9.8)
+                .color(faded(rgb(0x898d91), alpha))
+                .width(Length::Fill),
+        ]
+        .spacing(2.0)
+        .width(Length::Fill),
+        control,
     ]
     .spacing(14.0)
     .align_y(Vertical::Center)
     .width(Length::Fill);
 
-    let info_block = column![
-        text(field_label)
-            .font(FONT)
-            .size(12.0)
-            .color(faded(rgb(0xf0ece8), alpha))
-            .width(Length::Fill),
-        text(field_desc)
-            .font(FONT_LIGHT)
-            .size(10.0)
-            .color(faded(rgb(0x898d91), alpha))
-            .width(Length::Fill),
-    ]
-    .spacing(4.0)
-    .width(Length::Fill);
-
-    let setting_row: Element<'a, Message> = if compact {
-        column![info_block, control]
-            .spacing(12.0)
-            .width(Length::Fill)
-            .into()
-    } else {
-        row![info_block, control]
-            .spacing(18.0)
-            .align_y(Vertical::Center)
-            .width(Length::Fill)
-            .into()
-    };
-
     let mut items: Vec<Element<'a, Message>> = vec![
         heading.into(),
-        divider(rgba(0xffffff1c), alpha),
-        setting_row,
+        divider(rgba(0xffffff14), alpha),
+        field_row.into(),
     ];
 
     if let Some(hint_text) = hint {
@@ -800,12 +815,12 @@ fn setting_card<'a>(
         card_padding,
         alpha,
         now,
-        column(items).spacing(16.0).width(Length::Fill).into(),
+        column(items).spacing(12.0).width(Length::Fill).into(),
     )
 }
 
-/// Renders the Scheduler workspace page with four schedule configuration cards
-/// and a save/reset action card.
+/// Renders the redesigned Scheduler workspace page with a top action header,
+/// a 2×2 bento grid of schedule cards, and a streamlined Database Backups panel.
 pub fn view<'a>(
     s: &'a Scheduler,
     wx: f32,
@@ -818,104 +833,13 @@ pub fn view<'a>(
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
     let content_w = (ww - page_padding * 2.0).max(0.0);
     let content_h = (ph - page_padding * 2.0).max(0.0);
-    let compact = content_w < 700.0;
+    let two_col = content_w >= 860.0;
+    let compact = content_w < 680.0;
     let narrow = ww < 480.0;
-    let card_padding = if narrow { 18.0 } else { 24.0 };
-    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let card_padding = if narrow { 16.0 } else { 20.0 };
+    let title_size = (ww * 0.030).clamp(20.0, 26.0);
     let body_alpha = alpha * s.content_anim.interpolate(0.0, 1.0, now);
     let disabled = s.busy();
-
-    let header = container(
-        label("scheduler.schedule_settings", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD),
-    )
-    .width(Length::Fill)
-    .height(38.0);
-
-    let backup_card = setting_card(
-        s,
-        0,
-        CardIcon::Backup,
-        rgb(0xd97757),
-        "scheduler.database_backup",
-        "scheduler.configure_automated_daily_backup_schedule",
-        "scheduler.run_time",
-        "scheduler.daily_time_to_run_automated_database_backups",
-        time_control(
-            &s.backup_time,
-            SchedulerTimeField::Backup,
-            disabled,
-            Message::SchedulerBackupTimeChanged,
-            body_alpha,
-        ),
-        None,
-        compact,
-        card_padding,
-        body_alpha,
-        now,
-    );
-
-    let reminder_card = setting_card(
-        s,
-        1,
-        CardIcon::Reminder,
-        rgb(0x7fa8d1),
-        "scheduler.payment_reminders",
-        "scheduler.configure_automated_payment_reminder_schedule",
-        "scheduler.reminder_time",
-        "scheduler.daily_time_to_check_and_send_upcoming_payment_re",
-        time_control(
-            &s.reminder_time,
-            SchedulerTimeField::Reminder,
-            disabled,
-            Message::SchedulerReminderTimeChanged,
-            body_alpha,
-        ),
-        None,
-        compact,
-        card_padding,
-        body_alpha,
-        now,
-    );
-
-    let escalation_card = setting_card(
-        s,
-        2,
-        CardIcon::Escalation,
-        rgb(0xd9a857),
-        "scheduler.payment_escalation",
-        "scheduler.configure_overdue_payment_escalation_schedule",
-        "scheduler.escalation_time",
-        "scheduler.daily_time_to_escalate_overdue_payments",
-        time_control(
-            &s.escalation_time,
-            SchedulerTimeField::Escalation,
-            disabled,
-            Message::SchedulerEscalationTimeChanged,
-            body_alpha,
-        ),
-        Some("scheduler.escalation_time_must_be_later_than_payment_remin"),
-        compact,
-        card_padding,
-        body_alpha,
-        now,
-    );
-
-    let outbox_card = setting_card(
-        s,
-        3,
-        CardIcon::Outbox,
-        rgb(0x8faf9a),
-        "Outbox Publisher",
-        "scheduler.configure_event_outbox_polling_frequency",
-        "scheduler.polling_interval",
-        "scheduler.interval_between_consecutive_outbox_event_pollin",
-        number_control(&s.outbox_interval, disabled, body_alpha),
-        Some("scheduler.minimum_polling_interval_is_1_second"),
-        compact,
-        card_padding,
-        body_alpha,
-        now,
-    );
 
     let save_caption = if s.busy() {
         "scheduler.processing"
@@ -926,7 +850,7 @@ pub fn view<'a>(
     let reset_btn = action_button(
         "scheduler.reset_changes",
         ButtonKind::Default,
-        44.0,
+        38.0,
         disabled || s.saved.is_none() || !s.has_changes(),
         Message::SchedulerReset,
         body_alpha,
@@ -935,80 +859,165 @@ pub fn view<'a>(
     let save_btn = action_button(
         save_caption,
         ButtonKind::Primary,
-        44.0,
+        38.0,
         disabled,
         Message::SchedulerSave,
         body_alpha,
     );
 
-    let footer_info = row![
-        icon_badge(CardIcon::Shield, rgb(0xd97757), body_alpha),
-        column![
-            text("scheduler.applying_settings")
-                .font(FONT_SEMIBOLD)
-                .size(14.0)
-                .color(faded(rgb(0xf5f2ee), body_alpha))
-                .width(Length::Fill),
-            text("scheduler.after_saving_the_new_schedule_is_applied_automat")
-                .font(FONT_LIGHT)
-                .size(10.0)
-                .color(faded(rgb(0x898d91), body_alpha))
-                .width(Length::Fill),
-        ]
-        .spacing(3.0)
-        .width(Length::Fill),
+    let title_col = column![
+        container(
+            label("scheduler.schedule_settings", title_size, faded(rgb(0xf0ece8), alpha))
+                .font(FONT_BOLD),
+        )
+        .width(Length::Fill)
+        .height(34.0),
+        text("scheduler.automated_system_jobs_and_execution_schedules")
+            .font(FONT_LIGHT)
+            .size(10.5)
+            .color(faded(rgb(0x898d91), alpha)),
     ]
-    .spacing(14.0)
-    .align_y(Vertical::Center)
+    .spacing(3.0)
     .width(Length::Fill);
 
-    let footer_actions: Element<'a, Message> = if compact {
-        column![save_btn, reset_btn]
+    let header_bar: Element<'a, Message> = if compact {
+        column![
+            title_col,
+            row![
+                container(reset_btn).width(Length::Fill),
+                container(save_btn).width(Length::Fill),
+            ]
             .spacing(10.0)
-            .width(Length::Fill)
-            .into()
-    } else {
-        row![
-            space().width(Length::Fill),
-            container(reset_btn).width(190.0),
-            container(save_btn).width(210.0),
+            .height(38.0)
+            .width(Length::Fill),
         ]
         .spacing(12.0)
-        .height(44.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        row![
+            title_col,
+            container(reset_btn).width(168.0),
+            container(save_btn).width(184.0),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
         .width(Length::Fill)
         .into()
     };
 
-    let mut footer_items: Vec<Element<'a, Message>> = vec![
-        footer_info.into(),
-        divider(rgba(0xffffff1c), body_alpha),
-        footer_actions,
-    ];
+    let accent = rgb(0xd97757);
 
-    if !s.status_text.is_empty() {
-        let status_color = match s.status_kind {
-            SchedulerStatusKind::Success => rgb(0xa4c7a6),
-            SchedulerStatusKind::Error => rgb(0xe18b79),
-            _ => rgb(0xa8a39e),
-        };
-        footer_items.push(
-            text(s.status_text.as_str())
-                .font(FONT_MEDIUM)
-                .size(10.0)
-                .color(faded(status_color, body_alpha))
-                .width(Length::Fill)
-                .into(),
-        );
-    }
-
-    let footer_card = scheduler_card(
+    let backup_card = setting_card(
         s,
-        4,
+        0,
+        CardIcon::Backup,
+        accent,
+        "scheduler.database_backup",
+        "scheduler.configure_automated_daily_backup_schedule",
+        "scheduler.run_time",
+        "scheduler.daily_time_to_run_automated_database_backups",
+        s.backup_time.clone(),
+        time_control(
+            &s.backup_time,
+            SchedulerTimeField::Backup,
+            disabled,
+            Message::SchedulerBackupTimeChanged,
+            body_alpha,
+        ),
+        None,
         card_padding,
         body_alpha,
         now,
-        column(footer_items).spacing(16.0).width(Length::Fill).into(),
     );
+
+    let reminder_card = setting_card(
+        s,
+        1,
+        CardIcon::Reminder,
+        accent,
+        "scheduler.payment_reminders",
+        "scheduler.configure_automated_payment_reminder_schedule",
+        "scheduler.reminder_time",
+        "scheduler.daily_time_to_check_and_send_upcoming_payment_re",
+        s.reminder_time.clone(),
+        time_control(
+            &s.reminder_time,
+            SchedulerTimeField::Reminder,
+            disabled,
+            Message::SchedulerReminderTimeChanged,
+            body_alpha,
+        ),
+        None,
+        card_padding,
+        body_alpha,
+        now,
+    );
+
+    let escalation_card = setting_card(
+        s,
+        2,
+        CardIcon::Escalation,
+        accent,
+        "scheduler.payment_escalation",
+        "scheduler.configure_overdue_payment_escalation_schedule",
+        "scheduler.escalation_time",
+        "scheduler.daily_time_to_escalate_overdue_payments",
+        s.escalation_time.clone(),
+        time_control(
+            &s.escalation_time,
+            SchedulerTimeField::Escalation,
+            disabled,
+            Message::SchedulerEscalationTimeChanged,
+            body_alpha,
+        ),
+        Some("scheduler.escalation_time_must_be_later_than_payment_remin"),
+        card_padding,
+        body_alpha,
+        now,
+    );
+
+    let outbox_card = setting_card(
+        s,
+        3,
+        CardIcon::Outbox,
+        accent,
+        "Outbox Publisher",
+        "scheduler.configure_event_outbox_polling_frequency",
+        "scheduler.polling_interval",
+        "scheduler.interval_between_consecutive_outbox_event_pollin",
+        format!("{}s", s.outbox_interval.trim()),
+        number_control(&s.outbox_interval, disabled, body_alpha),
+        Some("scheduler.minimum_polling_interval_is_1_second"),
+        card_padding,
+        body_alpha,
+        now,
+    );
+
+    let schedule_grid: Element<'a, Message> = if two_col {
+        column![
+            row![
+                container(backup_card).width(Length::Fill),
+                container(reminder_card).width(Length::Fill),
+            ]
+            .spacing(14.0)
+            .width(Length::Fill),
+            row![
+                container(escalation_card).width(Length::Fill),
+                container(outbox_card).width(Length::Fill),
+            ]
+            .spacing(14.0)
+            .width(Length::Fill),
+        ]
+        .spacing(14.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        column![backup_card, reminder_card, escalation_card, outbox_card]
+            .spacing(14.0)
+            .width(Length::Fill)
+            .into()
+    };
 
     let backups_busy = s.backup_creating || s.backup_restoring;
     let create_backup_label = if s.backup_creating {
@@ -1019,7 +1028,7 @@ pub fn view<'a>(
     let create_backup_btn = action_button(
         create_backup_label,
         ButtonKind::Primary,
-        38.0,
+        36.0,
         backups_busy,
         Message::SchedulerBackupCreate,
         body_alpha,
@@ -1027,7 +1036,7 @@ pub fn view<'a>(
     let upload_restore_btn = action_button(
         "scheduler.backup_upload_restore",
         ButtonKind::Default,
-        38.0,
+        36.0,
         backups_busy,
         Message::SchedulerBackupPickFile,
         body_alpha,
@@ -1035,18 +1044,18 @@ pub fn view<'a>(
     let refresh_backups_btn = action_button(
         "common.refresh",
         ButtonKind::Default,
-        38.0,
+        36.0,
         s.backups_loading || s.backup_restoring,
         Message::SchedulerBackupsRefresh,
         body_alpha,
     );
 
-    let backups_header = row![
-        icon_badge(CardIcon::Backup, rgb(0xd97757), body_alpha),
+    let backups_title = row![
+        icon_badge(CardIcon::Backup, accent, body_alpha),
         column![
             text("scheduler.backups_title")
-                .font(FONT_SEMIBOLD)
-                .size(14.0)
+                .font(FONT_BOLD)
+                .size(14.5)
                 .color(faded(rgb(0xf5f2ee), body_alpha))
                 .width(Length::Fill),
             text("scheduler.backups_subtitle")
@@ -1055,35 +1064,39 @@ pub fn view<'a>(
                 .color(faded(rgb(0x898d91), body_alpha))
                 .width(Length::Fill),
         ]
-        .spacing(3.0)
+        .spacing(2.0)
         .width(Length::Fill),
     ]
-    .spacing(14.0)
+    .spacing(12.0)
     .align_y(Vertical::Center)
     .width(Length::Fill);
 
-    let backups_actions: Element<'a, Message> = if compact {
-        column![create_backup_btn, upload_restore_btn, refresh_backups_btn]
-            .spacing(8.0)
-            .width(Length::Fill)
-            .into()
+    let backups_header_bar: Element<'a, Message> = if compact {
+        column![
+            backups_title,
+            column![create_backup_btn, upload_restore_btn, refresh_backups_btn]
+                .spacing(8.0)
+                .width(Length::Fill),
+        ]
+        .spacing(12.0)
+        .width(Length::Fill)
+        .into()
     } else {
         row![
-            container(create_backup_btn).width(170.0),
-            container(upload_restore_btn).width(190.0),
-            space().width(Length::Fill),
-            container(refresh_backups_btn).width(120.0),
+            backups_title,
+            container(create_backup_btn).width(164.0),
+            container(upload_restore_btn).width(184.0),
+            container(refresh_backups_btn).width(108.0),
         ]
-        .spacing(10.0)
-        .height(38.0)
+        .spacing(8.0)
+        .align_y(Vertical::Center)
         .width(Length::Fill)
         .into()
     };
 
     let mut backups_items: Vec<Element<'a, Message>> = vec![
-        backups_header.into(),
-        backups_actions,
-        divider(rgba(0xffffff1c), body_alpha),
+        backups_header_bar,
+        divider(rgba(0xffffff14), body_alpha),
     ];
 
     if let Some(pending) = s.pending_restore.as_ref() {
@@ -1205,10 +1218,10 @@ pub fn view<'a>(
                 .width(Length::Fill),
             )
             .padding(Padding {
-                top: 8.0,
-                bottom: 8.0,
-                left: 12.0,
-                right: 12.0,
+                top: 9.0,
+                bottom: 9.0,
+                left: 13.0,
+                right: 13.0,
             })
             .width(Length::Fill)
             .style(crate::components::styles::bordered_surface_style(
@@ -1230,18 +1243,43 @@ pub fn view<'a>(
         column(backups_items).spacing(12.0).width(Length::Fill).into(),
     );
 
+    let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
+    if !s.status_text.is_empty() {
+        let (bg, border, status_color) = match s.status_kind {
+            SchedulerStatusKind::Success => (rgb(0x1b241f), rgb(0x466d57), rgb(0xa4c7a6)),
+            SchedulerStatusKind::Error => (rgb(0x241c1b), rgb(0x654039), rgb(0xe18b79)),
+            _ => (rgb(0x212428), rgba(0xffffff16), rgb(0xc8c4bf)),
+        };
+        scroll_items.push(
+            container(
+                row![
+                    icon_badge(CardIcon::Shield, accent, body_alpha),
+                    text(s.status_text.as_str())
+                        .font(FONT_MEDIUM)
+                        .size(11.0)
+                        .color(faded(status_color, body_alpha))
+                        .width(Length::Fill),
+                ]
+                .spacing(12.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill),
+            )
+            .padding(12.0)
+            .width(Length::Fill)
+            .style(crate::components::styles::bordered_surface_style(
+                bg, border, 12.0, body_alpha,
+            ))
+            .into(),
+        );
+    }
+
+    scroll_items.push(schedule_grid);
+    scroll_items.push(backups_mgmt_card);
+
     let scroll_extra = 11.0_f32.min(page_padding);
-    let scroll_body = page_scroll(Page::Scheduler, 
-        column![
-            backup_card,
-            reminder_card,
-            escalation_card,
-            outbox_card,
-            footer_card,
-            backups_mgmt_card,
-        ]
-        .spacing(16.0)
-        .width(Length::Fill),
+    let scroll_body = page_scroll(
+        Page::Scheduler,
+        column(scroll_items).spacing(16.0).width(Length::Fill),
         4.0,
         scroll_extra,
         8.0,
@@ -1250,24 +1288,8 @@ pub fn view<'a>(
 
     let body = container(
         column![
-            container(
-                column![
-                    header,
-                    container(
-                        label(
-                            "scheduler.automated_system_jobs_and_execution_schedules",
-                            10.0,
-                            faded(rgb(0x898d91), alpha),
-                        )
-                        .font(FONT_LIGHT),
-                    )
-                    .width(Length::Fill)
-                    .height(25.0),
-                    space().height(16.0),
-                ]
-                .width(Length::Fill),
-            )
-            .width(content_w),
+            container(column![header_bar, space().height(16.0)].width(Length::Fill))
+                .width(content_w),
             container(scroll_body)
                 .width(Length::Fill)
                 .height(Length::Fill),
