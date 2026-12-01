@@ -1169,7 +1169,7 @@ fn settings_card_body<'a>(
         ));
         item_list.push(settings_menu_item(
             MenuGlyphKind::Notifications,
-            rgb(0x22b8a6),
+            rgb(0xd97757),
             crate::i18n::t("mail.smtp_and_portal"),
             crate::i18n::t("mail.smtp_and_portal_desc").to_string(),
             None,
@@ -1714,14 +1714,14 @@ pub fn ai_modal_view<'a>(
             .style(move |_, status| {
                 let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 let bg = if active {
-                    rgb(0x283635)
+                    rgb(0x30231f)
                 } else if hovered {
-                    rgb(0x252a30)
+                    rgb(0x282b30)
                 } else {
-                    rgb(0x1b1e23)
+                    rgb(0x1b1e21)
                 };
                 let border_c = if active {
-                    rgb(0x22b8a6)
+                    rgb(0xd97757)
                 } else {
                     rgba(0xffffff1a)
                 };
@@ -1906,14 +1906,14 @@ fn mail_toggle_pill<'a>(
     .style(move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         let bg = if active {
-            rgb(0x1b2b27)
+            rgb(0x30231f)
         } else if hovered {
-            rgb(0x252a30)
+            rgb(0x282b30)
         } else {
-            rgb(0x1b1e23)
+            rgb(0x1b1e21)
         };
         let border_c = if active {
-            rgb(0x22b8a6)
+            rgb(0xd97757)
         } else {
             rgba(0xffffff1a)
         };

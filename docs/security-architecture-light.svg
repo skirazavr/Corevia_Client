@@ -8,65 +8,65 @@
     </style>
     <linearGradient id="sbg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#e6edf2"/>
-      <stop offset="100%" stop-color="#e6f7f4"/>
+      <stop offset="100%" stop-color="#fceee8"/>
     </linearGradient>
     <filter id="secShadow" x="-4%" y="-4%" width="108%" height="114%">
-      <feDropShadow dx="0" dy="5" stdDeviation="10" flood-color="#0f172a" flood-opacity="0.09"/>
+      <feDropShadow dx="0" dy="5" stdDeviation="10" flood-color="#1c1614" flood-opacity="0.09"/>
     </filter>
   </defs>
 
-  <rect width="1200" height="320" rx="16" fill="url(#sbg)" stroke="#0f172a" stroke-opacity="0.10" stroke-width="1.5"/>
+  <rect width="1200" height="320" rx="16" fill="url(#sbg)" stroke="#1c1614" stroke-opacity="0.10" stroke-width="1.5"/>
 
-  <text x="36" y="42" fill="#0f766e" class="serif" font-size="10.5" font-weight="700" letter-spacing="1.8">BUILD &amp; SECURITY ARCHITECTURE</text>
-  <text x="36" y="70" fill="#0f172a" class="display" font-size="20" font-weight="700">Dev vs. Release Packaging &amp; Runtime Integrity</text>
+  <text x="36" y="42" fill="#c25937" class="serif" font-size="10.5" font-weight="700" letter-spacing="1.8">BUILD &amp; SECURITY ARCHITECTURE</text>
+  <text x="36" y="70" fill="#1c1614" class="display" font-size="20" font-weight="700">Dev vs. Release Packaging &amp; Runtime Integrity</text>
 
   <!-- Step 1 -->
   <g filter="url(#secShadow)">
-    <rect x="36" y="96" width="256" height="190" rx="12" fill="#ffffff" stroke="#0284c7" stroke-opacity="0.38"/>
+    <rect x="36" y="96" width="256" height="190" rx="12" fill="#ffffff" stroke="#c26a42" stroke-opacity="0.38"/>
   </g>
   <rect x="52" y="112" width="76" height="22" rx="11" fill="#ebf6fa"/>
-  <text x="90" y="126" text-anchor="middle" fill="#0369a1" class="serif" font-size="9" font-weight="700">DEV MODE</text>
-  <text x="52" y="156" fill="#0f172a" class="serif" font-size="13" font-weight="700">Single Debug Binary</text>
-  <text x="52" y="178" fill="#475569" class="serif" font-size="10.2">• Embedded i18n (EN/RU/BE)</text>
-  <text x="52" y="198" fill="#475569" class="serif" font-size="10.2">• Live ANSI debug console</text>
-  <text x="52" y="218" fill="#475569" class="serif" font-size="10.2">• Zero external DLL setup</text>
-  <rect x="52" y="242" width="224" height="28" rx="7" fill="#eaf1f5" stroke="#0f172a" stroke-opacity="0.10"/>
-  <text x="164" y="260" text-anchor="middle" fill="#0369a1" class="mono" font-size="10.5">cargo run / cargo test</text>
+  <text x="90" y="126" text-anchor="middle" fill="#a85532" class="serif" font-size="9" font-weight="700">DEV MODE</text>
+  <text x="52" y="156" fill="#1c1614" class="serif" font-size="13" font-weight="700">Single Debug Binary</text>
+  <text x="52" y="178" fill="#594b45" class="serif" font-size="10.2">• Embedded i18n (EN/RU/BE)</text>
+  <text x="52" y="198" fill="#594b45" class="serif" font-size="10.2">• Live ANSI debug console</text>
+  <text x="52" y="218" fill="#594b45" class="serif" font-size="10.2">• Zero external DLL setup</text>
+  <rect x="52" y="242" width="224" height="28" rx="7" fill="#eaf1f5" stroke="#1c1614" stroke-opacity="0.10"/>
+  <text x="164" y="260" text-anchor="middle" fill="#a85532" class="mono" font-size="10.5">cargo run / cargo test</text>
 
-  <line x1="296" y1="191" x2="328" y2="191" stroke="#0d9488" stroke-width="2" stroke-dasharray="4 3"/>
-  <polygon points="328,186 338,191 328,196" fill="#0d9488"/>
+  <line x1="296" y1="191" x2="328" y2="191" stroke="#c25937" stroke-width="2" stroke-dasharray="4 3"/>
+  <polygon points="328,186 338,191 328,196" fill="#c25937"/>
 
   <!-- Step 2 -->
   <g filter="url(#secShadow)">
-    <rect x="342" y="96" width="268" height="190" rx="12" fill="#ffffff" stroke="#0d9488" stroke-opacity="0.45"/>
+    <rect x="342" y="96" width="268" height="190" rx="12" fill="#ffffff" stroke="#c25937" stroke-opacity="0.45"/>
   </g>
-  <rect x="358" y="112" width="106" height="22" rx="11" fill="#e6f7f4"/>
-  <text x="411" y="126" text-anchor="middle" fill="#0f766e" class="serif" font-size="9" font-weight="700">RELEASE / DIST</text>
-  <text x="358" y="156" fill="#0f172a" class="serif" font-size="13" font-weight="700">Signed External i18n</text>
-  <text x="358" y="178" fill="#475569" class="serif" font-size="10.2">• build.rs builds i18n via rustc</text>
-  <text x="358" y="198" fill="#475569" class="serif" font-size="10.2">• Embeds COREVIA_I18N_SHA256</text>
-  <text x="358" y="218" fill="#475569" class="serif" font-size="10.2">• Strips PDB/EXP/LIB sidecars</text>
-  <rect x="358" y="242" width="236" height="28" rx="7" fill="#eaf1f5" stroke="#0f172a" stroke-opacity="0.10"/>
-  <text x="476" y="260" text-anchor="middle" fill="#0f766e" class="mono" font-size="10.5">corevia.exe + i18n.{dll,so,dylib}</text>
+  <rect x="358" y="112" width="106" height="22" rx="11" fill="#fceee8"/>
+  <text x="411" y="126" text-anchor="middle" fill="#c25937" class="serif" font-size="9" font-weight="700">RELEASE / DIST</text>
+  <text x="358" y="156" fill="#1c1614" class="serif" font-size="13" font-weight="700">Signed External i18n</text>
+  <text x="358" y="178" fill="#594b45" class="serif" font-size="10.2">• build.rs builds i18n via rustc</text>
+  <text x="358" y="198" fill="#594b45" class="serif" font-size="10.2">• Embeds COREVIA_I18N_SHA256</text>
+  <text x="358" y="218" fill="#594b45" class="serif" font-size="10.2">• Strips PDB/EXP/LIB sidecars</text>
+  <rect x="358" y="242" width="236" height="28" rx="7" fill="#eaf1f5" stroke="#1c1614" stroke-opacity="0.10"/>
+  <text x="476" y="260" text-anchor="middle" fill="#c25937" class="mono" font-size="10.5">corevia.exe + i18n.{dll,so,dylib}</text>
 
-  <line x1="614" y1="191" x2="646" y2="191" stroke="#0d9488" stroke-width="2" stroke-dasharray="4 3"/>
-  <polygon points="646,186 656,191 646,196" fill="#0d9488"/>
+  <line x1="614" y1="191" x2="646" y2="191" stroke="#c25937" stroke-width="2" stroke-dasharray="4 3"/>
+  <polygon points="646,186 656,191 646,196" fill="#c25937"/>
 
   <!-- Step 3 -->
   <g filter="url(#secShadow)">
     <rect x="660" y="96" width="246" height="190" rx="12" fill="#ffffff" stroke="#059669" stroke-opacity="0.42"/>
   </g>
-  <rect x="676" y="112" width="112" height="22" rx="11" fill="#ecfdf5"/>
-  <text x="732" y="126" text-anchor="middle" fill="#15803d" class="serif" font-size="9" font-weight="700">SPLASH VERIFY</text>
-  <text x="676" y="156" fill="#0f172a" class="serif" font-size="13" font-weight="700">Pre-Load SHA-256</text>
-  <text x="676" y="178" fill="#475569" class="serif" font-size="10.2">• Constant-time digest check</text>
-  <text x="676" y="198" fill="#475569" class="serif" font-size="10.2">• Blocks DLL hijacking</text>
-  <text x="676" y="218" fill="#475569" class="serif" font-size="10.2">• Halts launch if tampered</text>
-  <rect x="676" y="242" width="214" height="28" rx="7" fill="#eaf1f5" stroke="#0f172a" stroke-opacity="0.10"/>
-  <text x="783" y="260" text-anchor="middle" fill="#15803d" class="mono" font-size="10.5">ct_eq(sha256, embedded)</text>
+  <rect x="676" y="112" width="112" height="22" rx="11" fill="#f2f7f3"/>
+  <text x="732" y="126" text-anchor="middle" fill="#2e6b4a" class="serif" font-size="9" font-weight="700">SPLASH VERIFY</text>
+  <text x="676" y="156" fill="#1c1614" class="serif" font-size="13" font-weight="700">Pre-Load SHA-256</text>
+  <text x="676" y="178" fill="#594b45" class="serif" font-size="10.2">• Constant-time digest check</text>
+  <text x="676" y="198" fill="#594b45" class="serif" font-size="10.2">• Blocks DLL hijacking</text>
+  <text x="676" y="218" fill="#594b45" class="serif" font-size="10.2">• Halts launch if tampered</text>
+  <rect x="676" y="242" width="214" height="28" rx="7" fill="#eaf1f5" stroke="#1c1614" stroke-opacity="0.10"/>
+  <text x="783" y="260" text-anchor="middle" fill="#2e6b4a" class="mono" font-size="10.5">ct_eq(sha256, embedded)</text>
 
-  <line x1="910" y1="191" x2="942" y2="191" stroke="#0d9488" stroke-width="2" stroke-dasharray="4 3"/>
-  <polygon points="942,186 952,191 942,196" fill="#0d9488"/>
+  <line x1="910" y1="191" x2="942" y2="191" stroke="#c25937" stroke-width="2" stroke-dasharray="4 3"/>
+  <polygon points="942,186 952,191 942,196" fill="#c25937"/>
 
   <!-- Step 4 -->
   <g filter="url(#secShadow)">
@@ -74,10 +74,10 @@
   </g>
   <rect x="972" y="112" width="108" height="22" rx="11" fill="#fff1f2"/>
   <text x="1026" y="126" text-anchor="middle" fill="#be123c" class="serif" font-size="9" font-weight="700">OS CREDENTIALS</text>
-  <text x="972" y="156" fill="#0f172a" class="serif" font-size="13" font-weight="700">Zero Plaintext</text>
-  <text x="972" y="178" fill="#475569" class="serif" font-size="10.2">• Win: Native DPAPI</text>
-  <text x="972" y="198" fill="#475569" class="serif" font-size="10.2">• macOS: Keychain</text>
-  <text x="972" y="218" fill="#475569" class="serif" font-size="10.2">• Linux: Secret Service</text>
-  <rect x="972" y="242" width="176" height="28" rx="7" fill="#eaf1f5" stroke="#0f172a" stroke-opacity="0.10"/>
+  <text x="972" y="156" fill="#1c1614" class="serif" font-size="13" font-weight="700">Zero Plaintext</text>
+  <text x="972" y="178" fill="#594b45" class="serif" font-size="10.2">• Win: Native DPAPI</text>
+  <text x="972" y="198" fill="#594b45" class="serif" font-size="10.2">• macOS: Keychain</text>
+  <text x="972" y="218" fill="#594b45" class="serif" font-size="10.2">• Linux: Secret Service</text>
+  <rect x="972" y="242" width="176" height="28" rx="7" fill="#eaf1f5" stroke="#1c1614" stroke-opacity="0.10"/>
   <text x="1060" y="260" text-anchor="middle" fill="#be123c" class="mono" font-size="10">Machine + User Bound</text>
 </svg>

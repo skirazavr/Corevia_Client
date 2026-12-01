@@ -8,28 +8,28 @@
     </style>
     <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#e6edf2"/>
-      <stop offset="55%" stop-color="#f0f5f8"/>
+      <stop offset="55%" stop-color="#f7f1ec"/>
       <stop offset="100%" stop-color="#dcf4ef"/>
     </linearGradient>
     <radialGradient id="glow" cx="78%" cy="35%" r="52%">
-      <stop offset="0%" stop-color="#0d9488" stop-opacity="0.18"/>
-      <stop offset="55%" stop-color="#0284c7" stop-opacity="0.08"/>
-      <stop offset="100%" stop-color="#0d9488" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#c25937" stop-opacity="0.18"/>
+      <stop offset="55%" stop-color="#c26a42" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#c25937" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#0d9488"/>
-      <stop offset="100%" stop-color="#0f766e"/>
+      <stop offset="0%" stop-color="#c25937"/>
+      <stop offset="100%" stop-color="#c25937"/>
     </linearGradient>
     <filter id="winShadow" x="-5%" y="-5%" width="110%" height="114%">
-      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#0f172a" flood-opacity="0.09"/>
+      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#1c1614" flood-opacity="0.09"/>
     </filter>
   </defs>
 
   <rect width="1200" height="320" rx="22" fill="url(#bg)"/>
   <rect width="1200" height="320" rx="22" fill="url(#glow)"/>
-  <rect x="1" y="1" width="1198" height="318" rx="21" fill="none" stroke="#0f172a" stroke-opacity="0.10" stroke-width="1.5"/>
+  <rect x="1" y="1" width="1198" height="318" rx="21" fill="none" stroke="#1c1614" stroke-opacity="0.10" stroke-width="1.5"/>
 
-  <g opacity="0.07" stroke="#0f172a" stroke-width="1">
+  <g opacity="0.07" stroke="#1c1614" stroke-width="1">
     <line x1="720" y1="0" x2="720" y2="320"/>
     <line x1="880" y1="0" x2="880" y2="320"/>
     <line x1="1040" y1="0" x2="1040" y2="320"/>
@@ -38,47 +38,47 @@
     <line x1="680" y1="270" x2="1200" y2="270"/>
   </g>
 
-  <rect x="64" y="50" width="166" height="28" rx="14" fill="#e6f7f4" stroke="#0d9488" stroke-opacity="0.48"/>
-  <circle cx="82" cy="64" r="4" fill="#0f766e"/>
-  <text x="95" y="68" fill="#0f766e" class="serif" font-size="11" font-weight="700" letter-spacing="1.1">RUST · ICED 0.14</text>
+  <rect x="64" y="50" width="166" height="28" rx="14" fill="#fceee8" stroke="#c25937" stroke-opacity="0.48"/>
+  <circle cx="82" cy="64" r="4" fill="#c25937"/>
+  <text x="95" y="68" fill="#c25937" class="serif" font-size="11" font-weight="700" letter-spacing="1.1">RUST · ICED</text>
 
-  <text x="64" y="144" fill="#0f172a" class="display" font-size="56" font-weight="700" letter-spacing="1.5">Corevia</text>
+  <text x="64" y="144" fill="#1c1614" class="display" font-size="56" font-weight="700" letter-spacing="1.5">Corevia</text>
   <rect x="64" y="162" width="104" height="4" rx="2" fill="url(#accent)"/>
 
-  <text x="64" y="202" fill="#1e293b" class="serif" font-size="16.5">Native cross-platform desktop client for Corevia CRM</text>
-  <text x="64" y="230" fill="#64748b" class="serif" font-size="12.5">Leads · Quotes · Deals · AI Assistant · Encrypted Chats · Webhooks · Win · macOS · Linux</text>
+  <text x="64" y="202" fill="#322824" class="serif" font-size="16.5">Native cross-platform desktop client for Corevia CRM</text>
+  <text x="64" y="230" fill="#7d6e67" class="serif" font-size="12.5">Leads · Quotes · Deals · Multi-Provider AI · SMTP Mail · Client Portal · Encrypted Chats</text>
 
   <g transform="translate(756, 48)" filter="url(#winShadow)">
-    <rect width="380" height="224" rx="16" fill="#ffffff" stroke="#0f172a" stroke-opacity="0.10" stroke-width="1.2"/>
+    <rect width="380" height="224" rx="16" fill="#ffffff" stroke="#1c1614" stroke-opacity="0.10" stroke-width="1.2"/>
     <rect x="0" y="0" width="380" height="32" rx="16" fill="#edf3f7"/>
     <rect x="0" y="16" width="380" height="16" fill="#edf3f7"/>
     <circle cx="20" cy="16" r="5" fill="#fb7185"/>
     <circle cx="38" cy="16" r="5" fill="#fbbf24"/>
-    <circle cx="56" cy="16" r="5" fill="#34d399"/>
-    <text x="190" y="20" text-anchor="middle" fill="#64748b" class="serif" font-size="10.5">Corevia Desktop</text>
+    <circle cx="56" cy="16" r="5" fill="#6f997e"/>
+    <text x="190" y="20" text-anchor="middle" fill="#7d6e67" class="serif" font-size="10.5">Corevia Desktop</text>
 
-    <rect x="14" y="46" width="84" height="162" rx="10" fill="#f5f8fa" stroke="#0f172a" stroke-opacity="0.10"/>
-    <rect x="24" y="58" width="64" height="14" rx="5" fill="#0d9488" fill-opacity="0.28"/>
-    <rect x="24" y="80" width="54" height="10" rx="4" fill="#0f172a" fill-opacity="0.14"/>
-    <rect x="24" y="98" width="60" height="10" rx="4" fill="#0f172a" fill-opacity="0.10"/>
-    <rect x="24" y="116" width="48" height="10" rx="4" fill="#0f172a" fill-opacity="0.10"/>
-    <rect x="24" y="134" width="56" height="10" rx="4" fill="#0f172a" fill-opacity="0.10"/>
+    <rect x="14" y="46" width="84" height="162" rx="10" fill="#f5f8fa" stroke="#1c1614" stroke-opacity="0.10"/>
+    <rect x="24" y="58" width="64" height="14" rx="5" fill="#c25937" fill-opacity="0.28"/>
+    <rect x="24" y="80" width="54" height="10" rx="4" fill="#1c1614" fill-opacity="0.14"/>
+    <rect x="24" y="98" width="60" height="10" rx="4" fill="#1c1614" fill-opacity="0.10"/>
+    <rect x="24" y="116" width="48" height="10" rx="4" fill="#1c1614" fill-opacity="0.10"/>
+    <rect x="24" y="134" width="56" height="10" rx="4" fill="#1c1614" fill-opacity="0.10"/>
     <circle cx="30" cy="192" r="4" fill="#059669"/>
     <rect x="40" y="188" width="46" height="8" rx="4" fill="#059669" fill-opacity="0.35"/>
 
-    <rect x="110" y="46" width="122" height="52" rx="10" fill="#f5f8fa" stroke="#0f172a" stroke-opacity="0.10"/>
-    <rect x="110" y="46" width="4" height="52" rx="2" fill="#0d9488"/>
-    <text x="124" y="66" fill="#64748b" class="serif" font-size="9.5">DEALS</text>
-    <text x="124" y="86" fill="#0f172a" class="display" font-size="16" font-weight="700">128</text>
+    <rect x="110" y="46" width="122" height="52" rx="10" fill="#f5f8fa" stroke="#1c1614" stroke-opacity="0.10"/>
+    <rect x="110" y="46" width="4" height="52" rx="2" fill="#c25937"/>
+    <text x="124" y="66" fill="#7d6e67" class="serif" font-size="9.5">DEALS</text>
+    <text x="124" y="86" fill="#1c1614" class="display" font-size="16" font-weight="700">128</text>
 
-    <rect x="242" y="46" width="124" height="52" rx="10" fill="#f5f8fa" stroke="#0f172a" stroke-opacity="0.10"/>
-    <rect x="242" y="46" width="4" height="52" rx="2" fill="#0284c7"/>
-    <text x="256" y="66" fill="#64748b" class="serif" font-size="9.5">ONLINE</text>
-    <text x="256" y="86" fill="#0f172a" class="display" font-size="16" font-weight="700">Live WS</text>
+    <rect x="242" y="46" width="124" height="52" rx="10" fill="#f5f8fa" stroke="#1c1614" stroke-opacity="0.10"/>
+    <rect x="242" y="46" width="4" height="52" rx="2" fill="#c26a42"/>
+    <text x="256" y="66" fill="#7d6e67" class="serif" font-size="9.5">ONLINE</text>
+    <text x="256" y="86" fill="#1c1614" class="display" font-size="16" font-weight="700">Live WS</text>
 
-    <rect x="110" y="108" width="256" height="100" rx="10" fill="#f5f8fa" stroke="#0f172a" stroke-opacity="0.10"/>
-    <rect x="124" y="122" width="150" height="22" rx="8" fill="#0f172a" fill-opacity="0.08"/>
-    <rect x="196" y="152" width="156" height="24" rx="8" fill="#e6f7f4" stroke="#0d9488" stroke-opacity="0.48"/>
-    <rect x="124" y="184" width="228" height="14" rx="6" fill="#0f172a" fill-opacity="0.06"/>
+    <rect x="110" y="108" width="256" height="100" rx="10" fill="#f5f8fa" stroke="#1c1614" stroke-opacity="0.10"/>
+    <rect x="124" y="122" width="150" height="22" rx="8" fill="#1c1614" fill-opacity="0.08"/>
+    <rect x="196" y="152" width="156" height="24" rx="8" fill="#fceee8" stroke="#c25937" stroke-opacity="0.48"/>
+    <rect x="124" y="184" width="228" height="14" rx="6" fill="#1c1614" fill-opacity="0.06"/>
   </g>
 </svg>

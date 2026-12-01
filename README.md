@@ -8,13 +8,13 @@
 
 # Corevia Client
 
-**Native cross-platform desktop client for Corevia CRM built with Rust 2024 and Iced 0.14**
+**Native cross-platform desktop client for Corevia CRM built with Rust and Iced**
 
-[![Rust](https://img.shields.io/badge/Rust-2024%20Edition-22b8a6?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Iced](https://img.shields.io/badge/UI-Iced%200.14%20(wgpu)-38bdf8?style=for-the-badge)](https://iced.rs/)
-[![Platforms](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-34d399?style=for-the-badge)](#installation)
-[![Arch](https://img.shields.io/badge/Arch-x64%20%7C%20arm64-fbbf24?style=for-the-badge)](#installation)
-[![License](https://img.shields.io/badge/License-MIT-475569?style=for-the-badge)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-Native%20Desktop-d97757?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Iced](https://img.shields.io/badge/UI-Iced%20(wgpu)-c25937?style=for-the-badge)](https://iced.rs/)
+[![Platforms](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-a84828?style=for-the-badge)](#installation)
+[![Themes](https://img.shields.io/badge/Theme-Terracotta%20Dark%20%26%20Light-8f4f3b?style=for-the-badge)](#appearance--localization)
+[![License](https://img.shields.io/badge/License-MIT-594b45?style=for-the-badge)](LICENSE)
 
 <br/>
 
@@ -28,7 +28,13 @@
 
 ---
 
-## Features
+## What Is Corevia Client?
+
+**Corevia Client** is the fast, native desktop application for **[Corevia Server](https://github.com/Skirazavr/Corevia)**. Instead of running inside a heavy web browser, it renders directly on your GPU via Rust + Iced, integrates with your operating system's native notifications and credential vault, stays synchronized in real time over WebSocket, and works identically on **Windows**, **macOS**, and **Linux**.
+
+---
+
+## What Every Screen & Feature Does
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/features-overview.svg">
@@ -36,45 +42,54 @@
   <img src="docs/features-overview.svg" alt="Corevia Features Overview" width="100%"/>
 </picture>
 
-### Core CRM & Growth Modules
-- **Dashboard** — live KPIs, upcoming tasks, active deals, recent notifications, and overdue balances.
-- **Global Search (`Ctrl+K` / `Cmd+K`)** — instant command palette across clients, companies, leads, quotes, deals, tasks, products, and pages, plus sidebar **Favorites / Pins** and **Recents**.
-- **Leads & Pipeline** — capture inbound and manual leads (`NEW → CONTACTED → QUALIFIED → CONVERTED / LOST`), track sources, estimated values, and convert qualified leads into clients & deals in one click.
-- **Commercial Quotes** — create multi-line proposals with quantities, prices, and validity dates, track statuses (`DRAFT`, `SENT`, `ACCEPTED`, `REJECTED`, `EXPIRED`), copy **Public Portal Links** in one click, send HTML quote emails (`mail/quote-offer`), view recorded **Client Feedback** from the web portal, and convert accepted quotes directly into orders.
-- **Deals, Clients, Companies & Products** — full-featured server-paginated tables with search, filters, detail views, 1-click **Order Portal Link** copy, **Client 360° Timeline & Notes**, **Excel (`.xlsx`) export**, and **CSV / XLSX Bulk Import** directly from Clients & Products views.
-- **Payments & Documents** — server-paginated receivables & debtors ledger (`GET /api/payments/debtors/page` with status/field/search filtering), overdue alerts, 1-click **Send Payment Reminder** HTML emails, payment registration, advance redemption, voids, agreements, and invoices.
-- **Tasks & Reports** — switchable **Table / Kanban Board**, statuses, priorities, comments, and monthly/annual analytics.
-- **SMTP Mail & Client Portal** *(Admin)* — dedicated Settings modal to configure SMTP host/port/auth, `STARTTLS`/`SSL` toggles, encrypted password storage, public portal base URL, send live **Test SMTP** emails, and inspect recent **Email Delivery Logs**.
-- **Webhooks & API Keys** *(Admin)* — generate `crv_*` inbound webhook keys with one-time secret reveal, copy ready-to-use `POST /api/webhooks/leads` endpoints for external websites, manage outbound event subscriptions, and inspect delivery logs.
-- **Profile & Administration** — **Active Sessions** management across devices, password changes, avatars, user management, dynamic task scheduler, database backups & restore, and full audit logs.
+### Daily CRM Workflow
+- **Dashboard** — your home overview: active KPIs, upcoming tasks, open deals, recent notifications, and overdue balances.
+- **Global Search (`Ctrl+K` / `Cmd+K`)** — instant command palette that jumps directly to any client, company, lead, quote, deal, task, product, or page. Supports sidebar **Favorites (Pins)** and **Recents**.
+- **Leads & Pipeline** — capture inbound or manual leads, move them through pipeline stages (`NEW → QUALIFIED → PROPOSAL → NEGOTIATION → WON / LOST`), and convert qualified leads into Clients & Deals in one click.
+- **Commercial Quotes** — build multi-line proposals with discounts, VAT, and validity dates. From each quote row you can:
+  - Copy the **Public Client Portal Link** to send in any messenger.
+  - Click **Send Email** to dispatch a styled HTML commercial offer directly to the client.
+  - Read **Client Feedback** left by the customer on the web portal after they accept or decline.
+  - Convert accepted quotes into active Deals with one click.
+- **Deals (Orders)** — manage order line items, close/cancel deals, generate proforma invoices & VAT fakturas (`.xlsx`), attach documents, and copy the **Public Order Tracker Link** for your customer.
+- **Clients, Companies & Products** — server-paginated directories with search, sorting, **Client 360° Timeline & Notes**, **Excel (`.xlsx`) export**, and **Bulk CSV / XLSX Import** right inside Clients and Products.
+- **Payments & Debtors** — server-paginated receivables ledger with status filters (`Overdue`, `Partially Paid`, `Unpaid`), payment history, due-date calendar picker, cash/bank payment registration, client advance credit redemption, payment voiding, and 1-click **Send Payment Reminder** HTML emails.
+- **Documents** — unified server-paginated registry of contracts (`.docx`), proforma invoices, and VAT fakturas with instant download.
+- **Tasks & Reports** — switchable **Table / Kanban Board** with priorities, assignees, and comments, plus monthly and annual financial reports.
 
-### AI Assistant & Oversight
-- **Multi-Provider AI Setup** *(Admin)* — switch seamlessly between **OpenAI-Compatible**, **Anthropic (Claude)**, **Google Gemini**, **Ollama (local, no API key required)**, **Mistral**, and **DeepSeek** with automatic default Base URL and model placeholders plus live connectivity diagnostics.
-- **Real-time SSE streaming** with Markdown rendering, structured tables, and expandable product lists (`<details>`).
-- **Clickable deep links** to orders (`#ORD-...`) and invoices directly inside assistant replies.
-- **UUID chat history** with session switching and deletion.
-- **AI Oversight** *(restricted to `ADMIN + protectedUser`)* — audit employee AI conversations, automatic risk detection (deletions, voids, bulk export attempts, secret leaks), and real-time security alerts.
+### AI Assistant & Security Oversight
+- **Multi-Provider AI Setup** *(Protected Admin)* — open **Account Menu → Settings → AI Assistant** to choose your provider (**OpenAI-Compatible**, **Anthropic**, **Google Gemini**, **Ollama**, **Mistral**, or **DeepSeek**). Switching providers automatically fills the default Base URL and model placeholder; **Ollama** works locally with no API key required. Includes a live **Test Connection** button with latency measurement.
+- **Streaming AI Chat** — real-time SSE responses with Markdown formatting, tables, collapsible lists, clickable links to CRM orders/invoices, and saved conversation history.
+- **AI Oversight** *(Protected Admin)* — review employee AI conversations with automatic security risk flags (credential probes, bulk export attempts, unauthorized deletion/void requests).
 
-### Telegram-Style Encrypted Private & Group Chats
-- **Isolated AES-256-GCM encryption** with per-chat keys for both direct and **group chats**, including **encrypted file & image attachments**.
-- **Live presence indicators** — `online` status, `last seen` timestamps, and real-time `typing...` indicators.
-- **Right-click context menu** on any message: **Reply** (quote), **Forward**, **Copy**, and **Delete** (*Delete for everyone* / *Delete for me*).
-- **Telegram-style notifications** — unread badges, custom notification sound (`chat_message.mp3`), in-app toasts, and native OS notifications when minimized.
+### SMTP Mail & Client Portal Settings *(Admin)*
+Open **Account Menu → Settings → Mail & Client Portal** to configure outbound email without editing server config files:
+- Toggle **Enabled**, **STARTTLS**, and **SSL/TLS**.
+- Enter **SMTP Host**, **Port**, **Username**, **Password** (stored encrypted on the server), **From Address**, **From Name**, and **Public Portal Base URL**.
+- Enter any recipient email and click **Send Test** to verify delivery immediately.
+- View the live list of **Recent Email Deliveries** (`SENT` / `FAILED`) right inside the modal.
 
-### Live WebSocket, Localization & Native OS Integration
-- **Live CRM synchronization** (`/topic/crm/events`) — open views refresh automatically without manual reloads.
-- **Team online presence** (`/topic/presence`) — live sidebar indicator showing active teammates and their current page.
-- **Multi-device notification sync** (`/user/queue/notifications-sync`) with automatic resync after reconnection.
-- **3-Language Dynamic Localization (`crates/i18n`)** — instant live switcher between **English (`en`, default)**, **Russian (`ru`)**, and **Belarusian (`be`)** with 1,300+ verified keys stored in a single external shared library (`i18n.dll` / `libi18n.so` / `libi18n.dylib`).
-- **Themes** — **Nordic Obsidian & Emerald Teal** (dark), **Alabaster Mint & Deep Pine Teal** (light), and automatic OS theme sync.
-- **Native OS Integration**:
-  - **Windows** (`x64`, `arm64`) — `DX12`, DWM dark/light title bar, `Shell_NotifyIconW`, `winmm`, registry system theme watcher, embedded Win32 PerMonitorV2 manifest.
-  - **macOS** (`x64`, `arm64`) — `Metal`, native traffic lights, `osascript` notifications, `afplay`, `AppleInterfaceStyle` sync, embedded `Info.plist`, `.pkg` installer.
-  - **Linux** (`x64`, `arm64`) — `Vulkan`/`GL` (`X11` + `Wayland`), `notify-send`, `paplay`/`pw-play`/`ffplay`, XDG Portal/GNOME/KDE theme sync, `.deb` and `.tar.gz` packages.
+### Encrypted Team Chats & Live Sync
+- **Direct & Group Chats** — isolated **AES-256-GCM** encrypted rooms with encrypted file and image attachments, right-click menu (**Reply**, **Forward**, **Copy**, **Delete**), online/last-seen status, and `typing...` indicators.
+- **Live WebSocket Sync** — open pages refresh automatically when teammates update records; sidebar shows online teammates; notification bell supports **server-side pagination** (`← 1 / N →`) and syncs read/dismiss state across all open sessions.
+
+### Administration Views *(Admin)*
+- **Users** — server-paginated user directory to create accounts, assign roles (`ADMIN`, `MANAGER`, `USER`), edit names/categories, and delete non-protected users.
+- **Webhooks & API Keys** — create `crv_*` inbound webhook keys (shown once), configure outbound webhook subscriptions, test/retry deliveries, and inspect server-paginated delivery logs.
+- **Scheduler & Backups** — manage dynamic cron jobs, trigger PostgreSQL backups, and restore from saved snapshots.
+- **Audit Log** — server-paginated chronological log of every system change.
+- **Profile & Active Sessions** — upload avatars, change password, and revoke active login sessions on other devices.
 
 ---
 
-## Security, Localization & Packaging
+## Appearance & Localization
+
+- **Themes** — **Warm Charcoal & Terracotta** (dark), **Warm Alabaster & Deep Terracotta** (light), or **System** (automatically follows Windows, macOS, or Linux OS theme).
+- **Languages** — instant live switching between **English**, **Russian**, and **Belarusian** with zero restart required. All translations live in `crates/i18n` and are compiled into a standalone verified shared library (`i18n.dll` / `libi18n.so` / `libi18n.dylib`) in release builds.
+
+---
+
+## Security & Packaging
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/security-architecture.svg">
@@ -82,96 +97,64 @@
   <img src="docs/security-architecture.svg" alt="Corevia Client Security & Packaging Architecture" width="100%"/>
 </picture>
 
-- **Dev vs. Release Builds**:
-  - **`dev` (`cargo run` / `cargo test`)** builds a single self-contained binary with embedded `i18n` and an ANSI-colored live debug console.
-  - **`release` / `dist` (`cargo dist`)** compiles `corevia` without a console window (`windows_subsystem = "windows"`) alongside a stripped external `i18n.{dll,so,dylib}` built directly by `rustc` in `build.rs` (zero `.pdb`/`.lib`/`.exp` sidecars).
-- **DLL Hijacking Protection (SHA-256 Gate)**:
-  - At compile time, `crates/gui/build.rs` hashes the built `i18n` library and embeds `COREVIA_I18N_SHA256`.
-  - At startup, `crates/core/src/i18n.rs` verifies the on-disk file's SHA-256 in **constant time** before calling `LoadLibraryW` / `dlopen`. If missing or modified, the library is refused and the splash screen halts safely.
 - **OS-Native Encrypted "Remember Me"**:
-  - **Windows**: Native DPAPI (`CryptProtectData` / `CryptUnprotectData` with host+user entropy) + zero-overwrite on clear.
-  - **macOS**: Native System Keychain (`/usr/bin/security`).
-  - **Linux**: Native Secret Service (`secret-tool`), with an authenticated fallback (`16-byte nonce + SHA-256-CTR + HMAC-SHA256`, `0600`) bound to `/etc/machine-id`.
-  - Plaintext passwords are **never** written to `settings.json` or logs.
-- **Structured Leveled Logging**:
-  - Controlled via `COREVIA_LOG=trace|debug|info|warn|error|off`.
-  - Buffered file logging (`corevia.log`) with 5 MB rotation (5 backups) and automatic crash report pruning (keeps last 10).
+  - **Windows**: Native Windows DPAPI (`CryptProtectData` / `CryptUnprotectData`) with zero-overwrite on clear.
+  - **macOS**: Native macOS Keychain (`/usr/bin/security`).
+  - **Linux**: Native Secret Service (`secret-tool`) with an authenticated encrypted fallback bound to `/etc/machine-id`.
+  - Passwords are **never** written in plaintext to `settings.json` or log files.
+- **DLL Hijacking Protection (Release Builds)**:
+  - During release compilation, `crates/gui/build.rs` computes the SHA-256 digest of the external `i18n` shared library and embeds it into the main binary.
+  - At startup, `corevia` verifies the on-disk file's hash in constant time before loading it; if tampered or missing, launch halts safely.
 
 ---
 
-## Workspace Architecture
+## Installation & First Launch
 
-```mermaid
-flowchart LR
-    GUI["crates/gui\n(Iced 0.14, wgpu, Views, OS Integration)"]
-    API["crates/api\n(REST, GraphQL, SSE, STOMP/WS, Multipart)"]
-    CORE["crates/core\n(Models, DPAPI/Keychain Vault, Logging, i18n Loader)"]
-    I18N["crates/i18n\n(EN / RU / BE cdylib + rlib, SHA-256 Verified)"]
-    XTASK["xtask\n(cargo dist, check, bump, doctor)"]
-    SRV[("Corevia Server\nJava 27 · Spring Boot 4.2 · PostgreSQL · RabbitMQ")]
+### Option A: Pre-Built Packages (Easiest)
+Download the package for your OS from **[Releases](../../releases)**:
+- **Windows**: unzip `corevia-windows-*.zip` (keep `corevia.exe` and `i18n.dll` in the same folder) and run `corevia.exe`.
+- **macOS**: open `corevia-macos-*.pkg` to install `Corevia.app` into `/Applications`.
+- **Linux (Debian/Ubuntu)**: install with `sudo apt install ./corevia-linux-*.deb`, or extract the `.tar.gz` archive and run `./corevia`.
 
-    GUI --> API
-    GUI --> CORE
-    API --> CORE
-    CORE -.->|"dev: rlib / release: SHA-256 cdylib"| I18N
-    API <-->|"HTTPS / SSE / WSS (STOMP)"| SRV
-```
+### Option B: Build from Source
+Prerequisites:
+- **Rust** toolchain installed via [rustup](https://rustup.rs/).
+- A running **Corevia Server** (defaults to `http://localhost:8080`).
+- On **Linux (Ubuntu / Debian)**, install GUI & audio dev libraries:
+  ```bash
+  sudo apt-get update && sudo apt-get install -y \
+    pkg-config libgtk-3-dev libxkbcommon-dev libwayland-dev \
+    libx11-dev libxcursor-dev libxi-dev libxrandr-dev libfontconfig1-dev
+  ```
 
-| Crate | Purpose |
-| --- | --- |
-| [`crates/i18n`](crates/i18n) | Sole source of truth for all UI strings in **EN / RU / BE** (`cdylib` + `rlib`, zero dependencies) |
-| [`crates/core`](crates/core) | Domain models, JSON/GraphQL parsers, OS-native encrypted credential storage, structured logging, dynamic `i18n` loader with SHA-256 verification |
-| [`crates/api`](crates/api) | HTTP/GraphQL client (`reqwest` + `rustls`), multipart CSV/XLSX & attachment uploads, CSRF handling, AI SSE streaming, STOMP-over-WebSocket client |
-| [`crates/gui`](crates/gui) | `Iced 0.14` desktop UI, Nordic/Alabaster themes, custom title bar, Markdown renderer, native notifications & audio |
-| [`xtask`](xtask) | Automation CLI (`cargo dist`, `cargo xtask check`, `bump`, `deps`, `doctor`, `changelog`, `install-hooks`, `clean-logs`) |
-
----
-
-## Installation
-
-Pre-built release packages for all platforms are published under **[Releases](../../releases)**:
-
-| OS | Architecture | Format | Contents & Installation |
-| --- | --- | --- | --- |
-| **Windows** | `x64`, `arm64` | `corevia-windows-*.zip` | Extract `corevia.exe` + `i18n.dll` into a folder and run `corevia.exe` |
-| **macOS** | `x64`, `arm64` | `corevia-macos-*.pkg` / `.tar.gz` | Open `.pkg` to install `Corevia.app` (bundles `libi18n.dylib`) into `/Applications` |
-| **Linux (Debian/Ubuntu)** | `x64`, `arm64` | `corevia-linux-*.deb` | `sudo apt install ./corevia-linux-*.deb` |
-| **Linux (Portable)** | `x64`, `arm64` | `corevia-linux-*.tar.gz` | Extract `corevia` + `libi18n.so` and run `./corevia` |
-
----
-
-## Building from Source
-
-### Prerequisites
-- **Rust** (2024 edition, stable toolchain via [rustup](https://rustup.rs/))
-- A running **Corevia** backend server (defaults to `http://localhost:8080`)
-
-#### Extra Dependencies on Linux (Ubuntu / Debian)
+Commands:
 ```bash
-sudo apt-get update
-sudo apt-get install -y \
-  pkg-config libgtk-3-dev libxkbcommon-dev libwayland-dev \
-  libx11-dev libxcursor-dev libxi-dev libxrandr-dev libfontconfig1-dev
-```
+# Run in development mode (embedded translations + colored console logs)
+cargo run -p corevia-gui
 
-### Build & Verification Commands
-```bash
-# Full lint & check (0 warnings, both dev and external-i18n release feature sets)
+# Check & lint entire workspace
+cargo check --workspace
 cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p corevia-gui --bin corevia --no-default-features -- -D warnings
 
-# Run all workspace tests
+# Run unit tests
 cargo test --workspace
 
-# Clean release bundle in dist/ (corevia + i18n.{dll,so,dylib}, fat LTO)
+# Build a clean release bundle in dist/ (corevia + external SHA-256 verified i18n library)
 cargo dist
 ```
 
+### Connecting to Your Server
+1. Start **Corevia Server** (or get its URL from your administrator, e.g., `http://localhost:8080` or `https://crm.yourdomain.com`).
+2. Launch **Corevia Client**.
+3. On the login screen (or in `settings.json`), enter your server URL.
+   - If the server is brand new, the **Setup Wizard** will guide you through creating the first admin account.
+   - Otherwise, sign in with your username and password.
+
 ---
 
-## Configuration
+## Configuration Reference (`settings.json` & Environment Variables)
 
-On first launch, the client automatically creates a human-readable **`settings.json`** next to the executable:
+On first launch, Corevia Client creates **`settings.json`** next to the executable (or in `%APPDATA%\Corevia\settings.json` on Windows, `~/Library/Application Support/Corevia/settings.json` on macOS, `~/.config/corevia/settings.json` on Linux if the install folder is read-only):
 
 ```json
 {
@@ -182,21 +165,49 @@ On first launch, the client automatically creates a human-readable **`settings.j
 }
 ```
 
-| Option | Description |
+| Setting / Env Var | Values / Default | What It Controls |
+| --- | --- | --- |
+| `theme` | `"system"`, `"dark"`, `"light"` | UI color scheme (Warm Charcoal & Terracotta dark, Warm Alabaster & Terracotta light, or follow OS) |
+| `serverUrl` | `"http://localhost:8080"` | URL of your Corevia Server backend |
+| `soundEnabled` | `true` / `false` | Enables or mutes notification & chat message sounds |
+| `language` | `"en"`, `"ru"`, `"be"` | Interface language (English, Russian, Belarusian) |
+| `COREVIA_API_URL` *(env)* | *(unset)* | Highest-priority environment variable overriding `serverUrl` from `settings.json` |
+| `COREVIA_LOG` *(env)* | `debug` (dev) / `info` (release) | Log verbosity (`trace`, `debug`, `info`, `warn`, `error`, `off`); logs rotate automatically in `corevia.log` |
+
+---
+
+## Workspace Structure
+
+```mermaid
+flowchart LR
+    GUI["crates/gui\n(Iced UI, Terracotta Themes, Views, OS Integration)"]
+    API["crates/api\n(REST, GraphQL, SSE, STOMP WebSocket, Uploads)"]
+    CORE["crates/core\n(Models, OS Credential Vault, Logging, i18n Loader)"]
+    I18N["crates/i18n\n(EN / RU / BE Translations, SHA-256 Verified)"]
+    STRESS["crates/stress\n(Graphical Load & Security Testing Suite)"]
+    XTASK["xtask\n(Packaging & Maintenance CLI)"]
+    SRV[("Corevia Server\nJava · Spring Boot · PostgreSQL · RabbitMQ")]
+
+    GUI --> API
+    GUI --> CORE
+    API --> CORE
+    STRESS --> API
+    CORE -.->|"dev: rlib / release: SHA-256 cdylib"| I18N
+    API <-->|"HTTPS / SSE / WSS"| SRV
+```
+
+| Crate | Purpose |
 | --- | --- |
-| `settings.json` | Created next to `corevia.exe` (Windows), `corevia` (Linux), or `Corevia.app` (macOS). Falls back to `%APPDATA%\Corevia\settings.json` (Windows), `~/Library/Application Support/Corevia/settings.json` (macOS), or `~/.config/corevia/settings.json` (Linux) when the binary directory is read-only. |
-| `COREVIA_API_URL` | Highest-priority environment variable overriding `serverUrl` from `settings.json`. |
-| `COREVIA_LOG` | Sets log verbosity (`trace`, `debug`, `info`, `warn`, `error`, `off`). Defaults to `debug` in dev and `info` in release. |
-| `.cargo/config.toml` | Redirects build intermediates into `target/intermediates` to keep release outputs clean. |
+| [`crates/i18n`](crates/i18n) | Sole source of truth for all UI strings in **English**, **Russian**, and **Belarusian** |
+| [`crates/core`](crates/core) | UI-agnostic domain models, parsers, OS-native encrypted credential storage, logging, and verified `i18n` loader |
+| [`crates/api`](crates/api) | Authenticated HTTP/GraphQL/SSE/STOMP-WebSocket client (`reqwest` + `rustls`) |
+| [`crates/gui`](crates/gui) | Native Iced desktop application, Terracotta dark/light themes, custom title bar, and OS integration |
+| [`crates/stress`](crates/stress) | Graphical Corevia Stress Lab for load profiles, fault injection, and end-to-end security checks |
+| [`xtask`](xtask) | Automation CLI (`cargo dist`, `check`, `bump`, `deps`, `doctor`, `changelog`, `clean-logs`) |
 
 ---
 
-## Contributing & AI Agents
+## Contributing & License
 
-Architecture invariants, localization rules, security checklists, and mandatory verification commands are documented in [`AGENTS.md`](AGENTS.md) (referenced by [`CLAUDE.md`](CLAUDE.md)).
-
----
-
-## License
-
-Licensed under the [MIT License](LICENSE) © **Skirazavr**.
+- Development guidelines and verification checklists: [`AGENTS.md`](AGENTS.md)
+- Licensed under the [MIT License](LICENSE) © **Skirazavr**.

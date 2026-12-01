@@ -320,7 +320,7 @@ impl canvas::Program<Message> for FoxMascot {
         };
 
         let glow_far = if light {
-            faded(raw_rgba(0x0d948812), a)
+            faded(raw_rgba(0xc2593714), a)
         } else {
             faded(raw_rgba(0x14b8a616), a)
         };
@@ -332,7 +332,7 @@ impl canvas::Program<Message> for FoxMascot {
         let glow_warm = if light {
             faded(raw_rgba(0x38bdf810), a)
         } else {
-            faded(raw_rgba(0x22b8a614), a)
+            faded(raw_rgba(0xd9775716), a)
         };
 
         frame.fill(&Path::circle(p(160.0, 154.0), 116.0 * s), glow_far);
