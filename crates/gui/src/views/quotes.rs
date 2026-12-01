@@ -241,6 +241,30 @@ pub fn view<'a>(
     } else {
         for item in filtered {
             let mut actions: Vec<Element<'a, Message>> = Vec::new();
+            actions.push(
+                container(action_button(
+                    "portal.copy_link",
+                    ButtonKind::Default,
+                    32.0,
+                    q.busy,
+                    Message::QuoteCopyPortalLink(item.id),
+                    body_alpha,
+                ))
+                .width(104.0)
+                .into(),
+            );
+            actions.push(
+                container(action_button(
+                    "mail.send_email",
+                    ButtonKind::Default,
+                    32.0,
+                    q.busy,
+                    Message::QuoteSendEmail(item.id),
+                    body_alpha,
+                ))
+                .width(102.0)
+                .into(),
+            );
             if item.status == "DRAFT" {
                 actions.push(
                     container(action_button(
@@ -302,26 +326,39 @@ pub fn view<'a>(
                 discount_str
             );
 
+            let mut left_col_items: Vec<Element<'a, Message>> = vec![
+                row![
+                    text(&item.quote_number)
+                        .font(FONT_SEMIBOLD)
+                        .size(13.0)
+                        .color(faded(rgb(0xf0ece8), body_alpha)),
+                    chip(quote_status_label(&item.status), status_color(&item.status), body_alpha),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center)
+                .into(),
+                text(meta)
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), body_alpha))
+                    .into(),
+            ];
+            if let Some(fb) = item.client_feedback.as_deref().filter(|s| !s.trim().is_empty()) {
+                left_col_items.push(
+                    text(format!("{}: {}", crate::i18n::t("portal.client_feedback"), fb.trim()))
+                        .font(FONT_MEDIUM)
+                        .size(10.0)
+                        .color(faded(rgb(0x8faf9a), body_alpha))
+                        .into(),
+                );
+            }
+
             rows.push(
                 container(
                     row![
-                        column![
-                            row![
-                                text(&item.quote_number)
-                                    .font(FONT_SEMIBOLD)
-                                    .size(13.0)
-                                    .color(faded(rgb(0xf0ece8), body_alpha)),
-                                chip(quote_status_label(&item.status), status_color(&item.status), body_alpha),
-                            ]
-                            .spacing(8.0)
-                            .align_y(Vertical::Center),
-                            text(meta)
-                                .font(FONT_LIGHT)
-                                .size(10.5)
-                                .color(faded(rgb(0x898d91), body_alpha)),
-                        ]
-                        .spacing(4.0)
-                        .width(Length::Fill),
+                        column(left_col_items)
+                            .spacing(4.0)
+                            .width(Length::Fill),
                         text(format_price(
                             item.total_amount,
                             if item.currency.is_empty() { "EUR" } else { &item.currency }

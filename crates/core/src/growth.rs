@@ -202,6 +202,15 @@ pub struct QuoteEntry {
     /// ID of the deal/order created when this quote was converted, if converted.
     #[serde(default)]
     pub converted_order_id: Option<i64>,
+    /// Unguessable public client portal token, if generated.
+    #[serde(default)]
+    pub public_token: Option<String>,
+    /// Optional feedback left by the client via the public quote portal.
+    #[serde(default)]
+    pub client_feedback: Option<String>,
+    /// Timestamp when the client accepted or declined via the public quote portal.
+    #[serde(default)]
+    pub client_responded_at: Option<String>,
     /// Line items included in this quote.
     #[serde(default)]
     pub items: Vec<QuoteItemEntry>,

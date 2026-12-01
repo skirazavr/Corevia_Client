@@ -40,14 +40,16 @@
 - **Dashboard** — live KPIs, upcoming tasks, active deals, recent notifications, and overdue balances.
 - **Global Search (`Ctrl+K` / `Cmd+K`)** — instant command palette across clients, companies, leads, quotes, deals, tasks, products, and pages, plus sidebar **Favorites / Pins** and **Recents**.
 - **Leads & Pipeline** — capture inbound and manual leads (`NEW → CONTACTED → QUALIFIED → CONVERTED / LOST`), track sources, estimated values, and convert qualified leads into clients & deals in one click.
-- **Commercial Quotes** — create multi-line proposals with quantities, prices, and validity dates, track statuses (`DRAFT`, `SENT`, `ACCEPTED`, `DECLINED`, `EXPIRED`), and convert accepted quotes directly into orders.
-- **Deals, Clients, Companies & Products** — full-featured data tables with search, filters, detail views, **Client 360° Timeline & Notes**, **Excel (`.xlsx`) export**, and **CSV / XLSX Bulk Import** directly from Clients & Products views.
-- **Payments & Documents** — payment tracking, overdue alerts, voids, agreements, and invoices.
+- **Commercial Quotes** — create multi-line proposals with quantities, prices, and validity dates, track statuses (`DRAFT`, `SENT`, `ACCEPTED`, `REJECTED`, `EXPIRED`), copy **Public Portal Links** in one click, send HTML quote emails (`mail/quote-offer`), view recorded **Client Feedback** from the web portal, and convert accepted quotes directly into orders.
+- **Deals, Clients, Companies & Products** — full-featured server-paginated tables with search, filters, detail views, 1-click **Order Portal Link** copy, **Client 360° Timeline & Notes**, **Excel (`.xlsx`) export**, and **CSV / XLSX Bulk Import** directly from Clients & Products views.
+- **Payments & Documents** — server-paginated receivables & debtors ledger (`GET /api/payments/debtors/page` with status/field/search filtering), overdue alerts, 1-click **Send Payment Reminder** HTML emails, payment registration, advance redemption, voids, agreements, and invoices.
 - **Tasks & Reports** — switchable **Table / Kanban Board**, statuses, priorities, comments, and monthly/annual analytics.
+- **SMTP Mail & Client Portal** *(Admin)* — dedicated Settings modal to configure SMTP host/port/auth, `STARTTLS`/`SSL` toggles, encrypted password storage, public portal base URL, send live **Test SMTP** emails, and inspect recent **Email Delivery Logs**.
 - **Webhooks & API Keys** *(Admin)* — generate `crv_*` inbound webhook keys with one-time secret reveal, copy ready-to-use `POST /api/webhooks/leads` endpoints for external websites, manage outbound event subscriptions, and inspect delivery logs.
-- **Profile & Administration** — **Active Sessions** management across devices, password changes, avatars, user management, dynamic task scheduler, and full audit logs.
+- **Profile & Administration** — **Active Sessions** management across devices, password changes, avatars, user management, dynamic task scheduler, database backups & restore, and full audit logs.
 
 ### AI Assistant & Oversight
+- **Multi-Provider AI Setup** *(Admin)* — switch seamlessly between **OpenAI-Compatible**, **Anthropic (Claude)**, **Google Gemini**, **Ollama (local, no API key required)**, **Mistral**, and **DeepSeek** with automatic default Base URL and model placeholders plus live connectivity diagnostics.
 - **Real-time SSE streaming** with Markdown rendering, structured tables, and expandable product lists (`<details>`).
 - **Clickable deep links** to orders (`#ORD-...`) and invoices directly inside assistant replies.
 - **UUID chat history** with session switching and deletion.

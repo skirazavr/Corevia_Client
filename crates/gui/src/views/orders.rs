@@ -2015,6 +2015,18 @@ fn detail_modal<'a>(
             .into(),
         );
     }
+    footer_items.push(
+        container(action_button(
+            "portal.copy_link",
+            ButtonKind::Default,
+            44.0,
+            false,
+            Message::OrderCopyPortalLink(order.id.clone()),
+            alpha,
+        ))
+        .width(126.0)
+        .into(),
+    );
     footer_items.push(space().width(Length::Fill).into());
     if can_manage && order.is_active() {
         footer_items.push(

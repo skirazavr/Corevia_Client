@@ -25,15 +25,16 @@ use crate::theme::{
 };
 use crate::Message;
 use corevia_core::ai::{
-    localize_ai_error, localize_check_result, AiAdminSettings, AiConnectionCheck,
+    localize_ai_error, localize_check_result, AiAdminSettings, AiConnectionCheck, AiProvider,
 };
+use corevia_core::mail::{EmailLogEntry, MailSettings};
 use corevia_core::session::Session;
 use iced::alignment::{Horizontal, Vertical};
 use iced::animation::Easing;
 use iced::mouse;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
 use crate::i18n::text;
-use iced::widget::{button, column, container, image, row, space, stack};
+use iced::widget::{button, column, container, image, row, scrollable, space, stack};
 use iced::{
     Animation, Background, Border, Color, ContentFit, Element, Length, Padding, Point, Rectangle,
     Renderer, Size, Theme,
@@ -44,12 +45,33 @@ use std::time::{Duration, Instant};
 /// Identifies editable fields inside the AI assistant configuration modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AiSettingsField {
-    /// OpenAI-compatible API base URL.
+    /// API base URL.
     BaseUrl,
     /// Secret API key input (blank keeps the server-stored key).
     ApiKey,
     /// Target chat/completion model identifier.
     Model,
+}
+
+/// Identifies editable text fields inside the SMTP Mail & Portal configuration modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MailSettingsField {
+    Host,
+    Port,
+    Username,
+    Password,
+    FromAddress,
+    FromName,
+    PublicBaseUrl,
+    TestRecipient,
+}
+
+/// Identifies boolean toggles inside the SMTP Mail configuration modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MailSettingsToggle {
+    Enabled,
+    StartTls,
+    SslEnabled,
 }
 
 /// Fetch lifecycle state for the backend server version shown in the About dialog.
@@ -74,6 +96,7 @@ pub struct Settings {
     pub ai_loading: bool,
     pub ai_saving: bool,
     pub ai_checking: bool,
+    pub ai_provider: AiProvider,
     pub ai_base_url: String,
     pub ai_api_key: String,
     pub ai_model: String,
@@ -82,6 +105,26 @@ pub struct Settings {
     pub ai_configured: bool,
     pub ai_status_text: String,
     pub ai_status_ok: Option<bool>,
+    pub mail_modal_open: bool,
+    pub mail_loading: bool,
+    pub mail_saving: bool,
+    pub mail_testing: bool,
+    pub mail_enabled: bool,
+    pub mail_configured: bool,
+    pub mail_host: String,
+    pub mail_port: String,
+    pub mail_username: String,
+    pub mail_password: String,
+    pub mail_has_password: bool,
+    pub mail_from_address: String,
+    pub mail_from_name: String,
+    pub mail_starttls: bool,
+    pub mail_ssl_enabled: bool,
+    pub mail_public_base_url: String,
+    pub mail_test_recipient: String,
+    pub mail_status_text: String,
+    pub mail_status_ok: Option<bool>,
+    pub mail_logs: Vec<EmailLogEntry>,
     pub theme_mode: ThemeMode,
     pub language: Language,
     pub server_version: ServerVersionState,
@@ -89,6 +132,7 @@ pub struct Settings {
     subview_anim: Animation<bool>,
     about_anim: Animation<bool>,
     ai_modal_anim: Animation<bool>,
+    mail_modal_anim: Animation<bool>,
 }
 
 impl Settings {
@@ -103,6 +147,7 @@ impl Settings {
             ai_loading: false,
             ai_saving: false,
             ai_checking: false,
+            ai_provider: AiProvider::OpenAiCompatible,
             ai_base_url: String::new(),
             ai_api_key: String::new(),
             ai_model: String::new(),
@@ -111,6 +156,26 @@ impl Settings {
             ai_configured: false,
             ai_status_text: String::new(),
             ai_status_ok: None,
+            mail_modal_open: false,
+            mail_loading: false,
+            mail_saving: false,
+            mail_testing: false,
+            mail_enabled: false,
+            mail_configured: false,
+            mail_host: String::new(),
+            mail_port: "587".to_string(),
+            mail_username: String::new(),
+            mail_password: String::new(),
+            mail_has_password: false,
+            mail_from_address: String::new(),
+            mail_from_name: "Corevia CRM".to_string(),
+            mail_starttls: true,
+            mail_ssl_enabled: false,
+            mail_public_base_url: "http://localhost:8080".to_string(),
+            mail_test_recipient: String::new(),
+            mail_status_text: String::new(),
+            mail_status_ok: None,
+            mail_logs: Vec::new(),
             theme_mode,
             language: i18n::current(),
             server_version: ServerVersionState::Idle,
@@ -124,6 +189,9 @@ impl Settings {
                 .easing(Easing::EaseOutQuart)
                 .duration(Duration::from_millis(260)),
             ai_modal_anim: Animation::new(false)
+                .easing(Easing::EaseOutQuart)
+                .duration(Duration::from_millis(260)),
+            mail_modal_anim: Animation::new(false)
                 .easing(Easing::EaseOutQuart)
                 .duration(Duration::from_millis(260)),
         }
@@ -206,6 +274,7 @@ impl Settings {
     pub fn apply_ai_settings(&mut self, loaded: AiAdminSettings, show_saved_banner: bool) {
         self.ai_loading = false;
         self.ai_saving = false;
+        self.ai_provider = loaded.provider;
         self.ai_base_url = loaded.base_url;
         self.ai_model = loaded.model;
         self.ai_has_key = loaded.has_api_key;
@@ -220,6 +289,74 @@ impl Settings {
                 crate::i18n::t("settings.settings_saved_connection_incomplete_fill_in_all").to_string()
             };
         }
+    }
+
+    /// Switches the active AI provider and updates `ai_base_url` to its default if empty or still a
+    /// known provider default.
+    pub fn select_ai_provider(&mut self, provider: AiProvider) {
+        let is_default_or_empty = self.ai_base_url.trim().is_empty()
+            || AiProvider::ALL
+                .iter()
+                .any(|p| self.ai_base_url.trim() == p.default_base_url());
+        self.ai_provider = provider;
+        if is_default_or_empty {
+            self.ai_base_url = provider.default_base_url().to_string();
+        }
+    }
+
+    /// Opens the SMTP Mail & Portal configuration modal.
+    pub fn open_mail_modal(&mut self, now: Instant) {
+        self.close_panel(now);
+        self.mail_modal_open = true;
+        self.mail_loading = true;
+        self.mail_password.clear();
+        self.mail_status_text.clear();
+        self.mail_status_ok = None;
+        self.mail_modal_anim.go_mut(true, now);
+    }
+
+    /// Closes the SMTP Mail modal if open.
+    pub fn close_mail_modal(&mut self, now: Instant) {
+        if self.mail_modal_open {
+            self.mail_modal_open = false;
+            self.mail_modal_anim.go_mut(false, now);
+        }
+    }
+
+    /// Applies fetched or saved `MailSettings`.
+    pub fn apply_mail_settings(&mut self, loaded: MailSettings, show_saved_banner: bool) {
+        self.mail_loading = false;
+        self.mail_saving = false;
+        self.mail_enabled = loaded.enabled;
+        self.mail_configured = loaded.configured;
+        self.mail_host = loaded.host;
+        self.mail_port = loaded.port.to_string();
+        self.mail_username = loaded.username;
+        self.mail_has_password = loaded.has_password;
+        self.mail_password.clear();
+        self.mail_from_address = loaded.from_address;
+        self.mail_from_name = loaded.from_name;
+        self.mail_starttls = loaded.starttls;
+        self.mail_ssl_enabled = loaded.ssl_enabled;
+        self.mail_public_base_url = loaded.public_base_url;
+        if show_saved_banner {
+            self.mail_status_ok = Some(true);
+            self.mail_status_text = crate::i18n::t("mail.settings_saved").to_string();
+        }
+    }
+
+    /// Records a mail operation error banner.
+    pub fn apply_mail_error(&mut self, err: String) {
+        self.mail_loading = false;
+        self.mail_saving = false;
+        self.mail_testing = false;
+        self.mail_status_ok = Some(false);
+        self.mail_status_text = err;
+    }
+
+    /// Returns `true` if the SMTP Mail modal is open or still fading out.
+    pub fn mail_modal_visible(&self, now: Instant) -> bool {
+        self.mail_modal_open || self.mail_modal_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
     /// Records the result of an AI connectivity check and clears `ai_checking`.
@@ -259,13 +396,18 @@ impl Settings {
             || self.subview_anim.is_animating(now)
             || self.about_anim.is_animating(now)
             || self.ai_modal_anim.is_animating(now)
+            || self.mail_modal_anim.is_animating(now)
     }
 
-    /// Handles `Escape` by closing the topmost settings overlay (AI modal, About
+    /// Handles `Escape` by closing the topmost settings overlay (Mail modal, AI modal, About
     /// modal, nested settings subview, or popover panel).
     ///
     /// Returns `true` if an overlay or subview state changed.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
+        if self.mail_modal_open {
+            self.close_mail_modal(now);
+            return true;
+        }
         if self.ai_modal_open {
             self.close_ai_modal(now);
             return true;
@@ -1025,6 +1167,15 @@ fn settings_card_body<'a>(
             Some(Message::SettingsOpenAi),
             alpha,
         ));
+        item_list.push(settings_menu_item(
+            MenuGlyphKind::Notifications,
+            rgb(0x22b8a6),
+            crate::i18n::t("mail.smtp_and_portal"),
+            crate::i18n::t("mail.smtp_and_portal_desc").to_string(),
+            None,
+            Some(Message::SettingsOpenMail),
+            alpha,
+        ));
     }
 
     item_list.push(settings_menu_item(
@@ -1535,7 +1686,9 @@ pub fn ai_modal_view<'a>(
         chip("common.not_configured", rgb(0xe18b79), progress)
     };
 
-    let key_placeholder = if s.ai_has_key {
+    let key_placeholder = if !s.ai_provider.requires_api_key() {
+        "ai.optional_for_ollama"
+    } else if s.ai_has_key {
         "settings.key_saved_leave_blank_to_keep_current"
     } else {
         "sk-..."
@@ -1543,10 +1696,69 @@ pub fn ai_modal_view<'a>(
 
     let busy = s.ai_loading || s.ai_saving || s.ai_checking;
 
+    let provider_buttons: Vec<Element<'a, Message>> = AiProvider::ALL
+        .iter()
+        .copied()
+        .map(|prov| {
+            let active = s.ai_provider == prov;
+            let btn = button(
+                text(prov.label())
+                    .font(if active { FONT_SEMIBOLD } else { FONT })
+                    .size(10.5)
+                    .color(faded(
+                        if active { rgb(0xf5f2ee) } else { rgb(0xa5a19d) },
+                        progress,
+                    )),
+            )
+            .padding([6.0, 10.0])
+            .style(move |_, status| {
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                let bg = if active {
+                    rgb(0x283635)
+                } else if hovered {
+                    rgb(0x252a30)
+                } else {
+                    rgb(0x1b1e23)
+                };
+                let border_c = if active {
+                    rgb(0x22b8a6)
+                } else {
+                    rgba(0xffffff1a)
+                };
+                button::Style {
+                    background: Some(Background::Color(faded(bg, progress))),
+                    border: Border {
+                        color: faded(border_c, progress),
+                        width: 1.0,
+                        radius: 8.0.into(),
+                    },
+                    ..button::Style::default()
+                }
+            });
+            if busy {
+                btn.into()
+            } else {
+                btn.on_press(Message::SettingsAiProviderSelected(prov)).into()
+            }
+        })
+        .collect();
+
+    let provider_selector: Element<'a, Message> = column![
+        text(crate::i18n::t("ai.provider"))
+            .font(FONT_MEDIUM)
+            .size(11.0)
+            .color(faded(rgb(0xc8c4bf), progress)),
+        row(provider_buttons).spacing(6.0).width(Length::Fill),
+    ]
+    .spacing(6.0)
+    .width(Length::Fill)
+    .into();
+
     let mut form_items: Vec<Element<'a, Message>> = vec![
+        provider_selector,
         form_field(
             "settings.api_url_openai_compatible",
-            "https://api.openai.com/v1",
+            s.ai_provider.default_base_url(),
             &s.ai_base_url,
             false,
             |v| Message::SettingsAiFieldChanged(AiSettingsField::BaseUrl, v),
@@ -1574,7 +1786,7 @@ pub fn ai_modal_view<'a>(
 
     form_items.push(form_field(
         "settings.model",
-        "gpt-4o-mini",
+        s.ai_provider.model_placeholder(),
         &s.ai_model,
         false,
         |v| Message::SettingsAiFieldChanged(AiSettingsField::Model, v),
@@ -1651,8 +1863,8 @@ pub fn ai_modal_view<'a>(
 
     modal_dialog(
         size,
-        540.0,
         560.0,
+        620.0,
         progress,
         1.0,
         "settings.ai_assistant_setup",
@@ -1662,6 +1874,361 @@ pub fn ai_modal_view<'a>(
         None,
         footer,
         Message::SettingsCloseAi,
+        Message::Noop,
+    )
+}
+
+fn mail_toggle_pill<'a>(
+    label_key: &'static str,
+    active: bool,
+    disabled: bool,
+    toggle: MailSettingsToggle,
+    progress: f32,
+) -> Element<'a, Message> {
+    let btn = button(
+        text(format!(
+            "{}: {}",
+            crate::i18n::t(label_key),
+            if active {
+                crate::i18n::t("common.yes")
+            } else {
+                crate::i18n::t("common.no")
+            }
+        ))
+        .font(if active { FONT_SEMIBOLD } else { FONT })
+        .size(10.5)
+        .color(faded(
+            if active { rgb(0x8faf9a) } else { rgb(0xa5a19d) },
+            progress,
+        )),
+    )
+    .padding([6.0, 10.0])
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = if active {
+            rgb(0x1b2b27)
+        } else if hovered {
+            rgb(0x252a30)
+        } else {
+            rgb(0x1b1e23)
+        };
+        let border_c = if active {
+            rgb(0x22b8a6)
+        } else {
+            rgba(0xffffff1a)
+        };
+        button::Style {
+            background: Some(Background::Color(faded(bg, progress))),
+            border: Border {
+                color: faded(border_c, progress),
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..button::Style::default()
+        }
+    });
+    if disabled {
+        btn.into()
+    } else {
+        btn.on_press(Message::SettingsMailToggle(toggle)).into()
+    }
+}
+
+/// Renders the administrator modal for configuring SMTP mail delivery, public client portal base
+/// URL, sending test HTML emails, and viewing recent delivery logs.
+pub fn mail_modal_view<'a>(
+    s: &'a Settings,
+    size: Size,
+    now: Instant,
+) -> Element<'a, Message> {
+    let progress = s.mail_modal_anim.interpolate(0.0, 1.0, now);
+    if progress <= 0.001 {
+        return space().into();
+    }
+
+    let badge = if s.mail_loading {
+        chip("common.loading", rgb(0xa5a19d), progress)
+    } else if s.mail_enabled && s.mail_configured {
+        chip("settings.configured", rgb(0x8faf9a), progress)
+    } else {
+        chip("common.not_configured", rgb(0xe18b79), progress)
+    };
+
+    let busy = s.mail_loading || s.mail_saving || s.mail_testing;
+
+    let toggles = row![
+        mail_toggle_pill(
+            "mail.enabled",
+            s.mail_enabled,
+            busy,
+            MailSettingsToggle::Enabled,
+            progress,
+        ),
+        mail_toggle_pill(
+            "mail.starttls",
+            s.mail_starttls,
+            busy,
+            MailSettingsToggle::StartTls,
+            progress,
+        ),
+        mail_toggle_pill(
+            "mail.ssl",
+            s.mail_ssl_enabled,
+            busy,
+            MailSettingsToggle::SslEnabled,
+            progress,
+        ),
+    ]
+    .spacing(8.0)
+    .width(Length::Fill);
+
+    let host_port = row![
+        container(form_field(
+            "mail.smtp_host",
+            "smtp.example.com",
+            &s.mail_host,
+            false,
+            |v| Message::SettingsMailFieldChanged(MailSettingsField::Host, v),
+            progress,
+        ))
+        .width(Length::FillPortion(3)),
+        container(form_field(
+            "mail.smtp_port",
+            "587",
+            &s.mail_port,
+            false,
+            |v| Message::SettingsMailFieldChanged(MailSettingsField::Port, v),
+            progress,
+        ))
+        .width(Length::FillPortion(1)),
+    ]
+    .spacing(10.0)
+    .width(Length::Fill);
+
+    let pwd_placeholder = if s.mail_has_password {
+        "mail.password_saved_placeholder"
+    } else {
+        "••••••••"
+    };
+
+    let auth_row = row![
+        container(form_field(
+            "mail.smtp_username",
+            "noreply@company.com",
+            &s.mail_username,
+            false,
+            |v| Message::SettingsMailFieldChanged(MailSettingsField::Username, v),
+            progress,
+        ))
+        .width(Length::Fill),
+        container(form_field(
+            "mail.smtp_password",
+            pwd_placeholder,
+            &s.mail_password,
+            true,
+            |v| Message::SettingsMailFieldChanged(MailSettingsField::Password, v),
+            progress,
+        ))
+        .width(Length::Fill),
+    ]
+    .spacing(10.0)
+    .width(Length::Fill);
+
+    let from_row = row![
+        container(form_field(
+            "mail.from_address",
+            "noreply@company.com",
+            &s.mail_from_address,
+            false,
+            |v| Message::SettingsMailFieldChanged(MailSettingsField::FromAddress, v),
+            progress,
+        ))
+        .width(Length::Fill),
+        container(form_field(
+            "mail.from_name",
+            "Corevia CRM",
+            &s.mail_from_name,
+            false,
+            |v| Message::SettingsMailFieldChanged(MailSettingsField::FromName, v),
+            progress,
+        ))
+        .width(Length::Fill),
+    ]
+    .spacing(10.0)
+    .width(Length::Fill);
+
+    let portal_url_field = form_field(
+        "mail.public_base_url",
+        "https://crm.company.com",
+        &s.mail_public_base_url,
+        false,
+        |v| Message::SettingsMailFieldChanged(MailSettingsField::PublicBaseUrl, v),
+        progress,
+    );
+
+    let test_row = row![
+        container(form_field(
+            "mail.test_recipient",
+            "admin@company.com",
+            &s.mail_test_recipient,
+            false,
+            |v| Message::SettingsMailFieldChanged(MailSettingsField::TestRecipient, v),
+            progress,
+        ))
+        .width(Length::Fill),
+        container(action_button(
+            if s.mail_testing {
+                "common.sending"
+            } else {
+                "mail.send_test"
+            },
+            ButtonKind::Default,
+            38.0,
+            busy || s.mail_test_recipient.trim().is_empty(),
+            Message::SettingsMailSendTest,
+            progress,
+        ))
+        .padding(Padding {
+            top: 18.0,
+            ..Padding::ZERO
+        })
+        .width(150.0),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let mut form_items: Vec<Element<'a, Message>> = vec![
+        toggles.into(),
+        host_port.into(),
+        auth_row.into(),
+        from_row.into(),
+        portal_url_field,
+        divider(rgba(0xffffff14), progress),
+        test_row.into(),
+    ];
+
+    if !s.mail_status_text.is_empty() {
+        let (bg, border, text_color) = match s.mail_status_ok {
+            Some(true) => (rgb(0x1b241f), rgb(0x466d57), rgb(0x8faf9a)),
+            Some(false) => (rgb(0x241c1b), rgb(0x654039), rgb(0xe18b79)),
+            None => (rgb(0x212428), rgba(0xffffff16), rgb(0xc8c4bf)),
+        };
+        form_items.push(
+            container(
+                text(s.mail_status_text.as_str())
+                    .font(FONT_MEDIUM)
+                    .size(10.5)
+                    .color(faded(text_color, progress)),
+            )
+            .padding(10.0)
+            .width(Length::Fill)
+            .style(bordered_surface_style(bg, border, 10.0, progress))
+            .into(),
+        );
+    }
+
+    if !s.mail_logs.is_empty() {
+        let mut log_rows: Vec<Element<'a, Message>> = vec![text(crate::i18n::t("mail.recent_logs"))
+            .font(FONT_SEMIBOLD)
+            .size(11.0)
+            .color(faded(rgb(0xc8c4bf), progress))
+            .into()];
+        for entry in s.mail_logs.iter().take(8) {
+            let status_color = if entry.status == "SENT" {
+                rgb(0x8faf9a)
+            } else {
+                rgb(0xe18b79)
+            };
+            let line = row![
+                text(entry.status.as_str())
+                    .font(FONT_BOLD)
+                    .size(9.5)
+                    .color(faded(status_color, progress)),
+                text(entry.recipient_email.as_str())
+                    .font(FONT_MEDIUM)
+                    .size(10.0)
+                    .color(faded(rgb(0xf5f2ee), progress)),
+                space().width(Length::Fill),
+                text(entry.template_name.as_str())
+                    .font(FONT_LIGHT)
+                    .size(9.5)
+                    .color(faded(rgb(0x898d91), progress)),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill);
+            log_rows.push(line.into());
+        }
+        form_items.push(
+            container(column(log_rows).spacing(5.0).width(Length::Fill))
+                .padding(10.0)
+                .width(Length::Fill)
+                .style(bordered_surface_style(
+                    rgb(0x181b20),
+                    rgba(0xffffff12),
+                    10.0,
+                    progress,
+                ))
+                .into(),
+        );
+    }
+
+    let body = scrollable(
+        column(form_items)
+            .spacing(10.0)
+            .width(Length::Fill)
+            .padding(Padding {
+                right: 8.0,
+                ..Padding::ZERO
+            }),
+    )
+    .height(Length::Fill)
+    .into();
+
+    let footer = row![
+        space().width(Length::Fill),
+        container(action_button(
+            "common.close",
+            ButtonKind::Default,
+            40.0,
+            s.mail_saving,
+            Message::SettingsCloseMail,
+            progress,
+        ))
+        .width(106.0),
+        container(action_button(
+            if s.mail_saving {
+                "common.saving"
+            } else {
+                "common.save"
+            },
+            ButtonKind::Primary,
+            40.0,
+            busy,
+            Message::SettingsMailSave,
+            progress,
+        ))
+        .width(134.0),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill)
+    .into();
+
+    modal_dialog(
+        size,
+        620.0,
+        660.0,
+        progress,
+        1.0,
+        "mail.smtp_and_portal",
+        Some(crate::i18n::t("mail.smtp_and_portal_desc").to_string()),
+        Some(badge),
+        body,
+        None,
+        footer,
+        Message::SettingsCloseMail,
         Message::Noop,
     )
 }

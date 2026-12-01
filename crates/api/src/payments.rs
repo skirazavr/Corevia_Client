@@ -7,10 +7,11 @@
 
 use crate::client::ApiClient;
 use anyhow::{anyhow, Result};
+use corevia_core::pagination::{parse_page, PageResult};
 use corevia_core::payments::{
-    build_create_payment_payload, parse_client_advance, parse_debtors, parse_payment_outcome,
-    parse_payments, translate_payment_error, CreatePaymentInput, DebtorEntry, PaymentEntry,
-    PaymentOutcome,
+    build_create_payment_payload, parse_client_advance, parse_debtor_entry, parse_debtors,
+    parse_payment_outcome, parse_payments, translate_payment_error, CreatePaymentInput,
+    DebtorEntry, PaymentEntry, PaymentOutcome,
 };
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -35,6 +36,50 @@ impl ApiClient {
             .await
             .map_err(map_err)?;
         Ok(parse_debtors(&data))
+    }
+
+    /// Lists server-paginated debtor ledger entries via `GET /api/payments/debtors/page`.
+    pub async fn debtors_page(
+        &self,
+        status: Option<&str>,
+        q: Option<&str>,
+        field: Option<&str>,
+        page: usize,
+        size: usize,
+    ) -> Result<PageResult<DebtorEntry>> {
+        let mut params = vec![
+            format!("page={}", page.max(1)),
+            format!("size={}", size.clamp(1, 100)),
+        ];
+        if let Some(st) = status.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(format!("status={st}"));
+        }
+        if let Some(query) = q.map(str::trim).filter(|s| !s.is_empty()) {
+            let encoded: String = query
+                .bytes()
+                .map(|b| {
+                    if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                        (b as char).to_string()
+                    } else {
+                        format!("%{b:02X}")
+                    }
+                })
+                .collect();
+            params.push(format!("q={encoded}"));
+        }
+        if let Some(f) = field.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(format!("field={f}"));
+        }
+        let path = format!("/api/payments/debtors/page?{}", params.join("&"));
+        let value = self
+            .send_authenticated(Method::GET, &path, None)
+            .await
+            .map_err(map_err)?;
+        Ok(parse_page(&value, |arr| {
+            arr.as_array()
+                .map(|list| list.iter().map(parse_debtor_entry).collect())
+                .unwrap_or_default()
+        }))
     }
 
     /// Queries the available advance credit for `client_id` in `currency` via GraphQL.

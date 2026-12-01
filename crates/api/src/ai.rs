@@ -10,7 +10,8 @@ use corevia_core::ai::{
     parse_ai_admin_session_detail, parse_ai_admin_sessions, parse_ai_admin_settings,
     parse_ai_chat_reply, parse_ai_connection_check, parse_ai_session_detail, parse_ai_sessions,
     parse_ai_status, AiAdminSessionDetail, AiAdminSessionSummary, AiAdminSettings, AiChatReply,
-    AiChatSessionDetail, AiChatSessionSummary, AiConnectionCheck, AiStatus, AiStreamEvent,
+    AiChatSessionDetail, AiChatSessionSummary, AiConnectionCheck, AiProvider, AiStatus,
+    AiStreamEvent,
 };
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use reqwest::Method;
@@ -53,17 +54,16 @@ impl ApiClient {
     }
 
     /// Updates the administrator AI provider settings via `PUT /api/ai/settings`.
-    ///
-    /// Sends `baseUrl`, `apiKey`, `model`, and `clearApiKey` in the JSON body
-    /// and returns the resulting `AiAdminSettings` parsed from the response.
     pub async fn ai_save_settings(
         &self,
+        provider: AiProvider,
         base_url: &str,
         api_key: &str,
         model: &str,
         clear_api_key: bool,
     ) -> Result<AiAdminSettings> {
         let body = json!({
+            "provider": provider.as_api_str(),
             "baseUrl": base_url,
             "apiKey": api_key,
             "model": model,
@@ -76,16 +76,15 @@ impl ApiClient {
     }
 
     /// Tests connectivity to an AI provider configuration via `POST /api/ai/check`.
-    ///
-    /// Submits the candidate `baseUrl`, `apiKey`, and `model` values and returns
-    /// the diagnostic outcome as `AiConnectionCheck`.
     pub async fn ai_check_connection(
         &self,
+        provider: AiProvider,
         base_url: &str,
         api_key: &str,
         model: &str,
     ) -> Result<AiConnectionCheck> {
         let body = json!({
+            "provider": provider.as_api_str(),
             "baseUrl": base_url,
             "apiKey": api_key,
             "model": model,

@@ -22,6 +22,7 @@ use crate::components::controls::{
 };
 use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::Message;
+use corevia_core::pagination::PageResult;
 use corevia_core::payments::{
     compute_summary, debtor_matches, format_date, format_price, method_label, parse_iso_date,
     status_label, today_iso, CreatePaymentInput, DebtorEntry, DebtorStatusFilter, PaymentEntry,
@@ -53,6 +54,9 @@ use crate::components::animation::modal_anim;
 /// invoice detail, payment creation, advance redemption, and voiding modals.
 pub struct Payments {
     pub debtors: Vec<DebtorEntry>,
+    pub page: usize,
+    pub total_elements: usize,
+    pub total_pages: usize,
     pub loading: bool,
     pub error_message: String,
     pub search_text: String,
@@ -138,6 +142,9 @@ impl Payments {
 
         Self {
             debtors: Vec::new(),
+            page: 0,
+            total_elements: 0,
+            total_pages: 1,
             loading: false,
             error_message: String::new(),
             search_text: String::new(),
@@ -206,10 +213,13 @@ impl Payments {
 
     /// Replaces the debtor list, bumps `data_version` to invalidate
     /// `PaymentsFilterCache`, and restarts the content reveal animation.
-    pub fn apply_loaded(&mut self, debtors: Vec<DebtorEntry>, now: Instant) {
+    pub fn apply_loaded(&mut self, page_res: PageResult<DebtorEntry>, now: Instant) {
         self.loading = false;
         self.error_message.clear();
-        self.debtors = debtors;
+        self.page = page_res.zero_based_page();
+        self.total_elements = page_res.total_elements;
+        self.total_pages = page_res.total_pages.max(1);
+        self.debtors = page_res.content;
         self.data_version = self.data_version.wrapping_add(1);
         self.content_anim = Animation::new(false)
             .easing(Easing::EaseOutQuart)
@@ -880,6 +890,16 @@ pub fn view<'a>(
                 .style(crate::components::styles::surface_card_style(body_alpha))
                 .into(),
         );
+        if p.total_pages > 1 {
+            scroll_items.push(crate::components::list_view::pagination_bar(
+                p.page,
+                p.total_pages,
+                p.total_elements,
+                18,
+                Message::PaymentsPageSelected,
+                body_alpha,
+            ));
+        }
     }
 
     let scroll_extra = 11.0_f32.min(page_padding);
@@ -1364,6 +1384,18 @@ fn invoice_modal<'a>(
                 alpha,
             ))
             .width(210.0)
+            .into(),
+        );
+        footer_items.push(
+            container(action_button(
+                "mail.send_reminder",
+                ButtonKind::Default,
+                44.0,
+                false,
+                Message::PaymentSendReminder(inv.invoice_id.clone()),
+                alpha,
+            ))
+            .width(156.0)
             .into(),
         );
     }

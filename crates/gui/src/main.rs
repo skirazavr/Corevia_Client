@@ -325,7 +325,11 @@ pub enum Message {
     DocumentDownloaded(String, Result<Option<String>, String>),
 
     PaymentsRefresh,
-    PaymentsLoaded(Option<String>, Result<Vec<DebtorEntry>, String>),
+    PaymentsPageSelected(usize),
+    PaymentsLoaded(
+        Option<String>,
+        Result<corevia_core::pagination::PageResult<DebtorEntry>, String>,
+    ),
     PaymentsSearchChanged(String),
     PaymentsToggleFieldDropdown,
     PaymentsFieldSelected(PaymentSearchField),
@@ -584,12 +588,25 @@ pub enum Message {
 
     SettingsOpenAi,
     SettingsCloseAi,
+    SettingsAiProviderSelected(corevia_core::ai::AiProvider),
     SettingsAiFieldChanged(settings::AiSettingsField, String),
     SettingsAiLoaded(Result<corevia_core::ai::AiAdminSettings, String>),
     SettingsAiSave,
     SettingsAiSaved(Result<corevia_core::ai::AiAdminSettings, String>),
     SettingsAiCheck,
     SettingsAiChecked(Result<corevia_core::ai::AiConnectionCheck, String>),
+
+    SettingsOpenMail,
+    SettingsCloseMail,
+    SettingsMailFieldChanged(settings::MailSettingsField, String),
+    SettingsMailToggle(settings::MailSettingsToggle),
+    SettingsMailLoaded(
+        Result<(corevia_core::mail::MailSettings, Vec<corevia_core::mail::EmailLogEntry>), String>,
+    ),
+    SettingsMailSave,
+    SettingsMailSaved(Result<corevia_core::mail::MailSettings, String>),
+    SettingsMailSendTest,
+    SettingsMailTestSent(Result<corevia_core::mail::EmailLogEntry, String>),
 
     UpdateChecked(Option<corevia_api::UpdateInfo>),
 
@@ -685,6 +702,12 @@ pub enum Message {
     QuoteSetStatus(i64, &'static str),
     QuoteConvertToOrder(i64),
     QuoteDelete(i64),
+    QuoteCopyPortalLink(i64),
+    QuoteSendEmail(i64),
+    OrderCopyPortalLink(String),
+    PaymentSendReminder(String),
+    PortalLinkReady(Result<corevia_core::mail::PortalLinkResponse, String>),
+    EmailActionDone(Result<(corevia_core::mail::EmailLogEntry, bool), String>),
     QuoteMutated(Result<&'static str, String>),
 
     // Webhooks & API Keys + RabbitMQ Monitor
@@ -1447,10 +1470,26 @@ impl App {
         }
         self.shell.payments.begin_load(now);
         let api = self.api.clone();
+        let status = match self.shell.payments.filter {
+            DebtorStatusFilter::All => None,
+            DebtorStatusFilter::Overdue => Some("OVERDUE"),
+            DebtorStatusFilter::Partial => Some("PARTIALLY_PAID"),
+            DebtorStatusFilter::Unpaid => Some("UNPAID"),
+        };
+        let q = self.shell.payments.search_text.clone();
+        let field = match self.shell.payments.search_field {
+            PaymentSearchField::All => "all",
+            PaymentSearchField::Invoice => "invoice",
+            PaymentSearchField::Client => "client",
+        };
+        let page = self.shell.payments.page + 1;
 
         Task::perform(
             async move {
-                let res = api.debtors(false).await.map_err(|e| e.to_string());
+                let res = api
+                    .debtors_page(status, Some(&q), Some(field), page, 18)
+                    .await
+                    .map_err(|e| e.to_string());
                 (refresh_invoice_id, res)
             },
             |(inv_id, res)| Message::PaymentsLoaded(inv_id, res),
@@ -3851,6 +3890,12 @@ impl App {
                     return self.load_debtors_task(None, now);
                 }
             }
+            Message::PaymentsPageSelected(page) => {
+                self.shell.payments.page = page;
+                if self.authenticated && self.shell.session.can_view_finance {
+                    return self.load_debtors_task(None, now);
+                }
+            }
             Message::PaymentsLoaded(refresh_invoice_id, result) => {
                 if !self.authenticated {
                     return Task::none();
@@ -3889,6 +3934,10 @@ impl App {
             }
             Message::PaymentsSearchChanged(value) => {
                 self.shell.payments.search_text = value;
+                self.shell.payments.page = 0;
+                if self.authenticated && self.shell.session.can_view_finance {
+                    return self.load_debtors_task(None, now);
+                }
             }
             Message::PaymentsToggleFieldDropdown => {
                 self.shell.payments.field_dropdown_open = !self.shell.payments.field_dropdown_open;
@@ -3896,9 +3945,17 @@ impl App {
             Message::PaymentsFieldSelected(field) => {
                 self.shell.payments.search_field = field;
                 self.shell.payments.field_dropdown_open = false;
+                self.shell.payments.page = 0;
+                if self.authenticated && self.shell.session.can_view_finance {
+                    return self.load_debtors_task(None, now);
+                }
             }
             Message::PaymentsFilterSelected(filter) => {
                 self.shell.payments.filter = filter;
+                self.shell.payments.page = 0;
+                if self.authenticated && self.shell.session.can_view_finance {
+                    return self.load_debtors_task(None, now);
+                }
             }
             Message::PaymentOpenInvoice(invoice_id) => {
                 if !self.authenticated {
@@ -6627,6 +6684,9 @@ impl App {
             Message::SettingsCloseAi => {
                 self.settings.close_ai_modal(now);
             }
+            Message::SettingsAiProviderSelected(provider) => {
+                self.settings.select_ai_provider(provider);
+            }
             Message::SettingsAiFieldChanged(field, value) => match field {
                 settings::AiSettingsField::BaseUrl => self.settings.ai_base_url = value,
                 settings::AiSettingsField::ApiKey => self.settings.ai_api_key = value,
@@ -6644,12 +6704,13 @@ impl App {
                     self.settings.ai_saving = true;
                     self.settings.ai_status_text.clear();
                     let api = self.api.clone();
+                    let provider = self.settings.ai_provider;
                     let base_url = self.settings.ai_base_url.clone();
                     let api_key = self.settings.ai_api_key.clone();
                     let model = self.settings.ai_model.clone();
                     return Task::perform(
                         async move {
-                            api.ai_save_settings(&base_url, &api_key, &model, false)
+                            api.ai_save_settings(provider, &base_url, &api_key, &model, false)
                                 .await
                                 .map_err(|e| e.to_string())
                         },
@@ -6676,12 +6737,13 @@ impl App {
                     self.settings.ai_checking = true;
                     self.settings.ai_status_text.clear();
                     let api = self.api.clone();
+                    let provider = self.settings.ai_provider;
                     let base_url = self.settings.ai_base_url.clone();
                     let api_key = self.settings.ai_api_key.clone();
                     let model = self.settings.ai_model.clone();
                     return Task::perform(
                         async move {
-                            api.ai_check_connection(&base_url, &api_key, &model)
+                            api.ai_check_connection(provider, &base_url, &api_key, &model)
                                 .await
                                 .map_err(|e| e.to_string())
                         },
@@ -6692,6 +6754,129 @@ impl App {
             Message::SettingsAiChecked(result) => match result {
                 Ok(check) => self.settings.apply_ai_check(check),
                 Err(error) => self.settings.apply_ai_error(error),
+            },
+            Message::SettingsOpenMail => {
+                if self.authenticated && self.shell.session.can_administer {
+                    self.settings.open_mail_modal(now);
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            let cfg = api.mail_get_settings().await.map_err(|e| e.to_string())?;
+                            let logs = api.mail_list_logs(15).await.unwrap_or_default();
+                            Ok((cfg, logs))
+                        },
+                        Message::SettingsMailLoaded,
+                    );
+                }
+            }
+            Message::SettingsCloseMail => {
+                self.settings.close_mail_modal(now);
+            }
+            Message::SettingsMailFieldChanged(field, value) => match field {
+                settings::MailSettingsField::Host => self.settings.mail_host = value,
+                settings::MailSettingsField::Port => self.settings.mail_port = value,
+                settings::MailSettingsField::Username => self.settings.mail_username = value,
+                settings::MailSettingsField::Password => self.settings.mail_password = value,
+                settings::MailSettingsField::FromAddress => self.settings.mail_from_address = value,
+                settings::MailSettingsField::FromName => self.settings.mail_from_name = value,
+                settings::MailSettingsField::PublicBaseUrl => {
+                    self.settings.mail_public_base_url = value
+                }
+                settings::MailSettingsField::TestRecipient => {
+                    self.settings.mail_test_recipient = value
+                }
+            },
+            Message::SettingsMailToggle(toggle) => match toggle {
+                settings::MailSettingsToggle::Enabled => {
+                    self.settings.mail_enabled = !self.settings.mail_enabled
+                }
+                settings::MailSettingsToggle::StartTls => {
+                    self.settings.mail_starttls = !self.settings.mail_starttls
+                }
+                settings::MailSettingsToggle::SslEnabled => {
+                    self.settings.mail_ssl_enabled = !self.settings.mail_ssl_enabled
+                }
+            },
+            Message::SettingsMailLoaded(result) => match result {
+                Ok((cfg, logs)) => {
+                    self.settings.apply_mail_settings(cfg, false);
+                    self.settings.mail_logs = logs;
+                }
+                Err(error) => self.settings.apply_mail_error(error),
+            },
+            Message::SettingsMailSave => {
+                if self.authenticated
+                    && self.shell.session.can_administer
+                    && !self.settings.mail_saving
+                {
+                    let port = self.settings.mail_port.trim().parse::<u16>().unwrap_or(587);
+                    let password = if self.settings.mail_password.trim().is_empty() {
+                        None
+                    } else {
+                        Some(self.settings.mail_password.clone())
+                    };
+                    let input = corevia_core::mail::UpdateMailSettingsInput {
+                        enabled: self.settings.mail_enabled,
+                        host: self.settings.mail_host.clone(),
+                        port,
+                        username: self.settings.mail_username.clone(),
+                        password,
+                        clear_password: false,
+                        from_address: self.settings.mail_from_address.clone(),
+                        from_name: self.settings.mail_from_name.clone(),
+                        starttls: self.settings.mail_starttls,
+                        ssl_enabled: self.settings.mail_ssl_enabled,
+                        public_base_url: self.settings.mail_public_base_url.clone(),
+                    };
+                    self.settings.mail_saving = true;
+                    self.settings.mail_status_text.clear();
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.mail_save_settings(&input)
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        Message::SettingsMailSaved,
+                    );
+                }
+            }
+            Message::SettingsMailSaved(result) => match result {
+                Ok(saved) => self.settings.apply_mail_settings(saved, true),
+                Err(error) => self.settings.apply_mail_error(error),
+            },
+            Message::SettingsMailSendTest => {
+                if self.authenticated
+                    && self.shell.session.can_administer
+                    && !self.settings.mail_testing
+                    && !self.settings.mail_test_recipient.trim().is_empty()
+                {
+                    self.settings.mail_testing = true;
+                    self.settings.mail_status_text.clear();
+                    let api = self.api.clone();
+                    let recipient = self.settings.mail_test_recipient.clone();
+                    return Task::perform(
+                        async move {
+                            api.mail_send_test(&recipient)
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        Message::SettingsMailTestSent,
+                    );
+                }
+            }
+            Message::SettingsMailTestSent(result) => match result {
+                Ok(entry) => {
+                    self.settings.mail_testing = false;
+                    self.settings.mail_status_ok = Some(true);
+                    self.settings.mail_status_text = format!(
+                        "{}: {}",
+                        i18n::t("mail.test_sent"),
+                        entry.recipient_email
+                    );
+                    self.settings.mail_logs.insert(0, entry);
+                }
+                Err(error) => self.settings.apply_mail_error(error),
             },
 
             Message::UpdateChecked(Some(info)) => {
@@ -7417,6 +7602,88 @@ impl App {
                     },
                     Message::QuoteMutated,
                 );
+            }
+            Message::QuoteCopyPortalLink(id) => {
+                self.shell.quotes.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.quote_portal_link(id).await.map_err(|e| e.to_string()) },
+                    Message::PortalLinkReady,
+                );
+            }
+            Message::QuoteSendEmail(id) => {
+                self.shell.quotes.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.quote_send_email(id, None)
+                            .await
+                            .map(|entry| (entry, true))
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::EmailActionDone,
+                );
+            }
+            Message::OrderCopyPortalLink(id_str) => {
+                if let Ok(id) = id_str.parse::<i64>() {
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move { api.order_portal_link(id).await.map_err(|e| e.to_string()) },
+                        Message::PortalLinkReady,
+                    );
+                }
+            }
+            Message::PaymentSendReminder(id_str) => {
+                if let Ok(id) = id_str.parse::<i64>() {
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.invoice_send_reminder(id, None)
+                                .await
+                                .map(|entry| (entry, false))
+                                .map_err(|e| e.to_string())
+                        },
+                        Message::EmailActionDone,
+                    );
+                }
+            }
+            Message::PortalLinkReady(res) => {
+                self.shell.quotes.busy = false;
+                match res {
+                    Ok(link) => {
+                        let copy = iced::clipboard::write(link.url.clone());
+                        let notice = self.show_notice(
+                            format!("{}: {}", i18n::t("portal.link_copied"), link.url),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                        return Task::batch([copy, notice]);
+                    }
+                    Err(e) => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                }
+            }
+            Message::EmailActionDone(res) => {
+                self.shell.quotes.busy = false;
+                match res {
+                    Ok((entry, reload_quotes)) => {
+                        let notice = self.show_notice(
+                            format!("{}: {}", i18n::t("mail.email_sent"), entry.recipient_email),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                        if reload_quotes {
+                            return Task::batch([notice, self.load_quotes_task()]);
+                        }
+                        return notice;
+                    }
+                    Err(e) => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(6)), now);
+                    }
+                }
             }
             Message::QuoteMutated(res) => {
                 self.shell.quotes.busy = false;
@@ -8216,6 +8483,13 @@ impl App {
         if self.authenticated && self.settings.ai_modal_visible(now) {
             root_layers.push(
                 responsive(move |size: Size| settings::ai_modal_view(&self.settings, size, now))
+                    .into(),
+            );
+        }
+
+        if self.authenticated && self.settings.mail_modal_visible(now) {
+            root_layers.push(
+                responsive(move |size: Size| settings::mail_modal_view(&self.settings, size, now))
                     .into(),
             );
         }

@@ -69,12 +69,103 @@ pub struct AiStatus {
     pub allowed_action_codes: Vec<String>,
 }
 
+/// Supported LLM API providers matching backend `AiProvider`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AiProvider {
+    #[default]
+    OpenAiCompatible,
+    Anthropic,
+    GoogleGemini,
+    Ollama,
+    Mistral,
+    DeepSeek,
+}
+
+impl AiProvider {
+    /// All supported providers in UI display order.
+    pub const ALL: [Self; 6] = [
+        Self::OpenAiCompatible,
+        Self::Anthropic,
+        Self::GoogleGemini,
+        Self::Ollama,
+        Self::Mistral,
+        Self::DeepSeek,
+    ];
+
+    /// Backend enum wire code.
+    pub fn as_api_str(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "OPENAI_COMPATIBLE",
+            Self::Anthropic => "ANTHROPIC",
+            Self::GoogleGemini => "GOOGLE_GEMINI",
+            Self::Ollama => "OLLAMA",
+            Self::Mistral => "MISTRAL",
+            Self::DeepSeek => "DEEPSEEK",
+        }
+    }
+
+    /// Parses a backend provider code, defaulting to `OpenAiCompatible`.
+    pub fn from_api_str(raw: &str) -> Self {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "ANTHROPIC" | "CLAUDE" => Self::Anthropic,
+            "GOOGLE_GEMINI" | "GOOGLE" | "GEMINI" => Self::GoogleGemini,
+            "OLLAMA" | "LOCAL" => Self::Ollama,
+            "MISTRAL" | "MISTRAL_AI" => Self::Mistral,
+            "DEEPSEEK" => Self::DeepSeek,
+            _ => Self::OpenAiCompatible,
+        }
+    }
+
+    /// Short display label for provider selector buttons.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "OpenAI",
+            Self::Anthropic => "Anthropic",
+            Self::GoogleGemini => "Gemini",
+            Self::Ollama => "Ollama",
+            Self::Mistral => "Mistral",
+            Self::DeepSeek => "DeepSeek",
+        }
+    }
+
+    /// Default base URL for this provider.
+    pub fn default_base_url(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "https://api.openai.com/v1",
+            Self::Anthropic => "https://api.anthropic.com",
+            Self::GoogleGemini => "https://generativelanguage.googleapis.com",
+            Self::Ollama => "http://localhost:11434",
+            Self::Mistral => "https://api.mistral.ai",
+            Self::DeepSeek => "https://api.deepseek.com",
+        }
+    }
+
+    /// Example model placeholder for the UI input.
+    pub fn model_placeholder(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "gpt-4o-mini",
+            Self::Anthropic => "claude-3-5-sonnet-latest",
+            Self::GoogleGemini => "gemini-2.5-flash",
+            Self::Ollama => "llama3.2",
+            Self::Mistral => "mistral-small-latest",
+            Self::DeepSeek => "deepseek-chat",
+        }
+    }
+
+    /// Whether an API key is required by this provider.
+    pub fn requires_api_key(self) -> bool {
+        !matches!(self, Self::Ollama)
+    }
+}
+
 /// Administrator view of the AI provider configuration (with masked API key).
 #[derive(Debug, Clone, Default)]
 pub struct AiAdminSettings {
     /// Whether the AI integration has a saved configuration.
     pub configured: bool,
-    /// Base URL of the OpenAI-compatible API endpoint.
+    /// Selected LLM API provider.
+    pub provider: AiProvider,
+    /// Base URL of the API endpoint.
     pub base_url: String,
     /// Configured model name.
     pub model: String,
@@ -242,6 +333,7 @@ pub fn parse_ai_admin_settings(value: &Value) -> AiAdminSettings {
             .get("configured")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        provider: AiProvider::from_api_str(&json_text(value, "provider")),
         base_url: json_text(value, "baseUrl"),
         model: json_text(value, "model"),
         has_api_key: value

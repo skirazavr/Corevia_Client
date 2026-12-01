@@ -36,6 +36,8 @@ pub mod i18n;
 pub mod json_util;
 /// Buffered rotating file logger, console ANSI formatter, and panic crash-report hook.
 pub mod logging;
+/// SMTP mail settings, email delivery logs, and public client portal link models.
+pub mod mail;
 /// In-app notification models, page metadata, and presence localization.
 pub mod notifications;
 /// Sales order / deal models, line-item math, filtering, and status transitions.

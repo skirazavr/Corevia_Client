@@ -402,37 +402,36 @@ pub fn translate_payment_error(message: &str) -> String {
 
 use crate::json_util::{json_num, json_text};
 
+/// Parses a single debtor/invoice-balance JSON object into a `DebtorEntry`.
+pub fn parse_debtor_entry(item: &Value) -> DebtorEntry {
+    let cur = json_text(item, "currency");
+    DebtorEntry {
+        invoice_id: json_text(item, "invoiceId"),
+        invoice_number: {
+            let s = json_text(item, "invoiceNumber");
+            if s.is_empty() { "—".to_string() } else { s }
+        },
+        order_id: json_text(item, "orderId"),
+        client_id: json_text(item, "clientId"),
+        client_name: {
+            let s = json_text(item, "clientName");
+            if s.is_empty() { "—".to_string() } else { s }
+        },
+        currency: if cur.is_empty() { "EUR".to_string() } else { cur },
+        invoice_amount: json_num(item, "invoiceAmount"),
+        paid_amount: json_num(item, "paidAmount"),
+        outstanding_amount: json_num(item, "outstandingAmount"),
+        invoice_date: json_text(item, "invoiceDate"),
+        due_date: json_text(item, "dueDate"),
+        status: json_text(item, "status"),
+    }
+}
+
 /// Parses the `debtors` array from a GraphQL/REST response into `DebtorEntry` items.
 pub fn parse_debtors(data: &Value) -> Vec<DebtorEntry> {
     data.get("debtors")
         .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .map(|item| {
-                    let cur = json_text(item, "currency");
-                    DebtorEntry {
-                        invoice_id: json_text(item, "invoiceId"),
-                        invoice_number: {
-                            let s = json_text(item, "invoiceNumber");
-                            if s.is_empty() { "—".to_string() } else { s }
-                        },
-                        order_id: json_text(item, "orderId"),
-                        client_id: json_text(item, "clientId"),
-                        client_name: {
-                            let s = json_text(item, "clientName");
-                            if s.is_empty() { "—".to_string() } else { s }
-                        },
-                        currency: if cur.is_empty() { "EUR".to_string() } else { cur },
-                        invoice_amount: json_num(item, "invoiceAmount"),
-                        paid_amount: json_num(item, "paidAmount"),
-                        outstanding_amount: json_num(item, "outstandingAmount"),
-                        invoice_date: json_text(item, "invoiceDate"),
-                        due_date: json_text(item, "dueDate"),
-                        status: json_text(item, "status"),
-                    }
-                })
-                .collect()
-        })
+        .map(|list| list.iter().map(parse_debtor_entry).collect())
         .unwrap_or_default()
 }
 

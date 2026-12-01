@@ -16,6 +16,7 @@ mod companies;
 mod documents;
 mod flexibility;
 mod growth;
+mod mail;
 mod notifications;
 mod orders;
 mod payments;
