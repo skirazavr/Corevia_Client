@@ -319,30 +319,47 @@ impl canvas::Program<Message> for FoxMascot {
             }
         };
 
-        let glow_far = if light {
-            faded(raw_rgba(0xc2593714), a)
+        // Multi-layered colorful warm sunset aurora behind the fox mascot
+        let glow_terracotta = if light {
+            faded(raw_rgba(0xd9775718), a)
         } else {
-            faded(raw_rgba(0x14b8a616), a)
+            faded(raw_rgba(0xd9775722), a)
         };
-        let glow_mid = if light {
-            faded(raw_rgba(0x0284c712), a)
+        let glow_amber = if light {
+            faded(raw_rgba(0xd99b3816), a)
         } else {
-            faded(raw_rgba(0x0ea5e916), a)
+            faded(raw_rgba(0xeab3541c), a)
         };
-        let glow_warm = if light {
-            faded(raw_rgba(0x38bdf810), a)
+        let glow_rose = if light {
+            faded(raw_rgba(0xc4566a14), a)
         } else {
-            faded(raw_rgba(0xd9775716), a)
+            faded(raw_rgba(0xd46a7e1a), a)
+        };
+        let glow_sage = if light {
+            faded(raw_rgba(0x5a8a6c12), a)
+        } else {
+            faded(raw_rgba(0x7fa88c16), a)
         };
 
-        frame.fill(&Path::circle(p(160.0, 154.0), 116.0 * s), glow_far);
-        frame.fill(&Path::circle(p(154.0, 144.0), 86.0 * s), glow_mid);
-        frame.fill(&Path::circle(p(196.0, 118.0), 54.0 * s), glow_warm);
+        frame.fill(&Path::circle(p(160.0, 154.0), 118.0 * s), glow_terracotta);
+        frame.fill(&Path::circle(p(116.0, 132.0), 78.0 * s), glow_amber);
+        frame.fill(&Path::circle(p(208.0, 118.0), 66.0 * s), glow_rose);
+        frame.fill(&Path::circle(p(128.0, 198.0), 58.0 * s), glow_sage);
 
-        let arc_dot_base = if light {
-            raw_rgb(0x4b7f8f)
+        let arc_palette = if light {
+            [
+                raw_rgb(0xc25937),
+                raw_rgb(0xc88e2e),
+                raw_rgb(0xb8536a),
+                raw_rgb(0x4c8262),
+            ]
         } else {
-            raw_rgb(0x9ec9d8)
+            [
+                raw_rgb(0xe88c6d),
+                raw_rgb(0xf2c97d),
+                raw_rgb(0xe58fa0),
+                raw_rgb(0x94c2a3),
+            ]
         };
         for i in 0..17 {
             let frac = i as f32 / 16.0;
@@ -352,20 +369,21 @@ impl canvas::Program<Message> for FoxMascot {
             let dy = 158.0 + angle.sin() * r;
             let edge_fade = (frac * PI).sin();
             let pulse = 0.65 + 0.35 * (t * 1.4 + i as f32 * 0.45).sin();
-            let dot_r = (1.2 + 1.1 * edge_fade) * s;
+            let dot_r = (1.3 + 1.2 * edge_fade) * s;
+            let dot_col = arc_palette[i % arc_palette.len()];
             frame.fill(
                 &Path::circle(p(dx, dy), dot_r),
-                faded(arc_dot_base, 0.34 * edge_fade * pulse * a),
+                faded(dot_col, 0.42 * edge_fade * pulse * a),
             );
         }
 
         let moon_col = faded(
             if light {
-                raw_rgb(0xc79234)
+                raw_rgb(0xc78a2c)
             } else {
-                raw_rgb(0xf5e5b5)
+                raw_rgb(0xf6dda4)
             },
-            0.66 * a,
+            0.72 * a,
         );
         let moon = Path::new(|b| {
             b.move_to(p(64.0, 56.0));
@@ -392,65 +410,76 @@ impl canvas::Program<Message> for FoxMascot {
                 } else {
                     raw_rgb(0xf6dc94)
                 },
-                0.76 * star_1 * a,
+                0.80 * star_1 * a,
             ),
         );
         draw_four_point_star(
             &mut frame,
             star_pt2.x,
             star_pt2.y,
-            5.0 * s,
+            5.2 * s,
             faded(
                 if light {
-                    raw_rgb(0x2d7ab0)
+                    raw_rgb(0xb8536a)
                 } else {
-                    raw_rgb(0x9bd3f5)
+                    raw_rgb(0xed9aa8)
                 },
-                0.68 * star_2 * a,
+                0.74 * star_2 * a,
             ),
         );
         draw_four_point_star(
             &mut frame,
             star_pt3.x,
             star_pt3.y,
-            4.5 * s,
+            4.8 * s,
             faded(
                 if light {
-                    raw_rgb(0x248263)
+                    raw_rgb(0x4c8262)
                 } else {
-                    raw_rgb(0x7fd4b4)
+                    raw_rgb(0x94c7a6)
                 },
-                0.66 * star_3 * a,
+                0.72 * star_3 * a,
             ),
         );
 
         frame.fill(
-            &Path::circle(p(56.0, 168.0 + (t * 1.0).cos() * 3.0), 3.0 * s),
+            &Path::circle(p(56.0, 168.0 + (t * 1.0).cos() * 3.0), 3.2 * s),
             faded(
                 if light {
-                    raw_rgb(0x3b869e)
+                    raw_rgb(0xc25937)
                 } else {
-                    raw_rgb(0x7cc4da)
+                    raw_rgb(0xf2ab88)
                 },
-                0.36 * a,
+                0.44 * a,
             ),
         );
         frame.fill(
-            &Path::circle(p(236.0, 196.0 + (t * 1.3 + 1.0).sin() * 2.5), 2.5 * s),
+            &Path::circle(p(236.0, 196.0 + (t * 1.3 + 1.0).sin() * 2.5), 2.8 * s),
             faded(
                 if light {
                     raw_rgb(0xc89a48)
                 } else {
                     raw_rgb(0xebd292)
                 },
-                0.38 * a,
+                0.44 * a,
+            ),
+        );
+        frame.fill(
+            &Path::circle(p(248.0, 110.0 + (t * 0.8 + 2.0).cos() * 2.5), 2.4 * s),
+            faded(
+                if light {
+                    raw_rgb(0x9b648a)
+                } else {
+                    raw_rgb(0xcfa0c4)
+                },
+                0.42 * a,
             ),
         );
 
         let cushion_col = if light {
-            faded(raw_rgba(0x2f7d5b24), a)
+            faded(raw_rgba(0xc2593722), a)
         } else {
-            faded(raw_rgba(0x24594a36), a)
+            faded(raw_rgba(0x7a3f303c), a)
         };
         let cushion = Path::new(|b| {
             b.move_to(p(76.0, 248.0));
@@ -461,7 +490,7 @@ impl canvas::Program<Message> for FoxMascot {
         frame.fill(&cushion, cushion_col);
 
         let shadow_col = if light {
-            faded(raw_rgba(0x0f172a18), a)
+            faded(raw_rgba(0x2818121a), a)
         } else {
             faded(raw_rgba(0x00000048), a)
         };
