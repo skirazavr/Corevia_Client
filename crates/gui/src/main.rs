@@ -8421,6 +8421,14 @@ impl App {
                             self.shell.customization.new_field_key.clear();
                             self.shell.customization.new_field_label.clear();
                             self.shell.customization.new_field_options.clear();
+                        } else if key == "custom.role_created" {
+                            self.shell.customization.new_role_code.clear();
+                            self.shell.customization.new_role_name.clear();
+                            self.shell.customization.new_role_desc.clear();
+                            self.shell.customization.new_role_perms.clear();
+                        } else if key == "custom.auto_created" {
+                            self.shell.customization.new_auto_name.clear();
+                            self.shell.customization.new_auto_condition.clear();
                         }
                         let notice = self.show_notice(
                             key,
