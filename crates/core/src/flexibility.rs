@@ -114,6 +114,33 @@ pub struct ClientAiSummary {
     pub order_count: usize,
 }
 
+/// Runtime module feature flag returned by `GET /api/admin/features`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleFlagEntry {
+    /// Canonical module key (`ai`, `portal`, `leads`, `quotes`, `webhooks`, `chats`, `reports`).
+    pub module_key: String,
+    /// Whether the module is currently enabled.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// `true` if force-disabled via `COREVIA_FEATURES_FORCE_DISABLED`.
+    #[serde(default)]
+    pub locked_by_env: bool,
+    /// Human-readable description of the module.
+    #[serde(default)]
+    pub description: String,
+    /// Username of the last admin who modified the flag.
+    #[serde(default)]
+    pub updated_by: Option<String>,
+    /// ISO-8601 UTC timestamp of the last update.
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
 /// Parses a CSS hex color string (such as `"#22b8a6"`) into a `u32` `0xRRGGBB` value.
 ///
 /// Falls back to emerald teal (`0x22b8a6`) when the input is malformed.

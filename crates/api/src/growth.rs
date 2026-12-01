@@ -514,6 +514,25 @@ impl ApiClient {
         Ok(resp.json::<WebhookDeliverySummary>().await?)
     }
 
+    /// Fetches the documented outbound webhook event catalog via
+    /// `GET /api/admin/webhooks/events`.
+    pub async fn get_webhook_event_catalog(
+        &self,
+    ) -> Result<corevia_core::growth::WebhookEventCatalog> {
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/admin/webhooks/events", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json::<corevia_core::growth::WebhookEventCatalog>().await?)
+    }
+
     // ── RabbitMQ & DLQ Administration ─────────────────────────────────
 
     /// Fetches RabbitMQ queue depths and transactional outbox stats via

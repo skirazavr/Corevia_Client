@@ -230,6 +230,19 @@ impl Page {
         }
     }
 
+    /// Returns the optional runtime feature flag key governing this page, if any.
+    pub fn feature_key(self) -> Option<&'static str> {
+        match self {
+            Page::Assistant => Some("ai"),
+            Page::Chats => Some("chats"),
+            Page::Leads => Some("leads"),
+            Page::Quotes => Some("quotes"),
+            Page::Reports => Some("reports"),
+            Page::Webhooks => Some("webhooks"),
+            _ => None,
+        }
+    }
+
     /// Returns `true` if the user's permissions allow accessing this page.
     pub fn is_visible(self, can_view_finance: bool, can_administer: bool) -> bool {
         match self {
@@ -334,6 +347,7 @@ pub struct Shell {
     pub ws_connected: bool,
     pub online_users: Vec<OnlineUserPresence>,
     pub presence_expanded: bool,
+    pub enabled_features: std::collections::HashMap<String, bool>,
 }
 
 impl Shell {
@@ -380,7 +394,19 @@ impl Shell {
             ws_connected: false,
             online_users: Vec::new(),
             presence_expanded: false,
+            enabled_features: std::collections::HashMap::new(),
         }
+    }
+
+    /// Returns `true` when `page` is allowed by both user role and runtime module flags.
+    pub fn is_page_visible(&self, page: Page) -> bool {
+        if !page.is_visible(self.session.can_view_finance, self.session.can_administer) {
+            return false;
+        }
+        if let Some(key) = page.feature_key() {
+            return self.enabled_features.get(key).copied().unwrap_or(true);
+        }
+        true
     }
 
     /// Enters an authenticated `session`, clearing every page's cached data and
@@ -417,6 +443,7 @@ impl Shell {
         self.bottom_glide = None;
         self.search_scroll_check = None;
         self.logout_busy = false;
+        self.enabled_features.clear();
     }
 
     /// Records the latest scroll offset for `page` and shows or hides the
@@ -575,7 +602,7 @@ impl Shell {
     /// Transitions to `page` if permitted by the user's session capabilities,
     /// cancelling active scroll glides and cross-fading from the previous page.
     pub fn navigate(&mut self, page: Page, now: Instant) {
-        if !page.is_visible(self.session.can_view_finance, self.session.can_administer) {
+        if !self.is_page_visible(page) {
             return;
         }
 
@@ -894,7 +921,7 @@ fn sidebar<'a>(
     ));
 
     for &page in Page::WORKSPACE {
-        if page.is_visible(s.session.can_view_finance, s.session.can_administer) {
+        if s.is_page_visible(page) {
             nav_items.push(nav_button(s, page, item_h, alpha, now));
         }
     }
@@ -917,7 +944,9 @@ fn sidebar<'a>(
         ));
 
         for &page in Page::ADMIN {
-            nav_items.push(nav_button(s, page, item_h, alpha, now));
+            if s.is_page_visible(page) {
+                nav_items.push(nav_button(s, page, item_h, alpha, now));
+            }
         }
     }
 

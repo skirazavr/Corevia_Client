@@ -101,6 +101,7 @@ type CustomizationLoadBundle = (
     Vec<corevia_core::flexibility::TagEntry>,
     Vec<corevia_core::flexibility::CustomFieldDefinitionEntry>,
     Vec<corevia_core::flexibility::TrashItemEntry>,
+    Vec<corevia_core::flexibility::ModuleFlagEntry>,
 );
 
 /// Aggregated payload loaded for the Webhooks, Deliveries & RabbitMQ administration page.
@@ -109,6 +110,7 @@ type WebhooksLoadBundle = (
     Vec<corevia_core::growth::WebhookSubscriptionSummary>,
     corevia_core::pagination::PageResult<corevia_core::growth::WebhookDeliverySummary>,
     Option<corevia_core::growth::RabbitMqOverview>,
+    Option<corevia_core::growth::WebhookEventCatalog>,
 );
 
 type ClientDetailsBundle = (f64, Vec<ClientAgreementEntry>, Vec<ClientOrderEntry>);
@@ -724,6 +726,7 @@ pub enum Message {
     WebhookSubNameChanged(String),
     WebhookSubUrlChanged(String),
     WebhookSubEventsChanged(String),
+    WebhookAppendEvent(String),
     WebhookCreateSub,
     WebhookSubCreated(Result<corevia_core::growth::WebhookSubscriptionCreated, String>),
     WebhookDeleteSub(i64),
@@ -746,6 +749,9 @@ pub enum Message {
     CustomRefresh,
     CustomLoaded(Result<CustomizationLoadBundle, String>),
     CustomSelectTab(views::customization::CustomizationTab),
+    FeaturesLoaded(Result<std::collections::HashMap<String, bool>, String>),
+    CustomToggleModule(String, bool),
+    CustomModuleToggled(Result<corevia_core::flexibility::ModuleFlagEntry, String>),
     CustomTagNameChanged(String),
     CustomTagColorChanged(String),
     CustomCreateTag,
@@ -1143,10 +1149,17 @@ impl App {
             Message::UpdateChecked,
         );
 
+        let api_features = self.api.clone();
+        let features_task = Task::perform(
+            async move { api_features.get_enabled_features().await },
+            Message::FeaturesLoaded,
+        );
+
         let mut tasks = vec![
             avatar_task,
             chats_task,
             update_task,
+            features_task,
             self.load_tasks_task(),
             self.load_notifications_task(),
             self.load_orders_page_task(now),
@@ -1195,10 +1208,7 @@ impl App {
             return Task::none();
         };
 
-        if !page.is_visible(
-            self.shell.session.can_view_finance,
-            self.shell.session.can_administer,
-        ) {
+        if !self.shell.is_page_visible(page) {
             return Task::none();
         }
 
@@ -1330,7 +1340,8 @@ impl App {
                     .await
                     .unwrap_or_default();
                 let rabbitmq = api.get_rabbitmq_overview().await.ok();
-                Ok((keys, subs, deliveries, rabbitmq))
+                let catalog = api.get_webhook_event_catalog().await.ok();
+                Ok((keys, subs, deliveries, rabbitmq, catalog))
             },
             Message::WebhooksLoaded,
         )
@@ -1345,7 +1356,8 @@ impl App {
                 let tags = api.list_tags().await?;
                 let defs = api.list_custom_field_definitions(None).await?;
                 let trash = api.list_trash().await?;
-                Ok((tags, defs, trash))
+                let modules = api.list_module_flags().await.unwrap_or_default();
+                Ok((tags, defs, trash, modules))
             },
             Message::CustomLoaded,
         )
@@ -7794,7 +7806,7 @@ impl App {
             Message::WebhooksLoaded(res) => {
                 self.shell.webhooks.loading = false;
                 match res {
-                    Ok((keys, subs, deliveries_page, rabbitmq)) => {
+                    Ok((keys, subs, deliveries_page, rabbitmq, catalog)) => {
                         self.shell.webhooks.api_keys = keys;
                         self.shell.webhooks.subscriptions = subs;
                         self.shell.webhooks.deliveries_total_elements = deliveries_page.total_elements;
@@ -7802,6 +7814,7 @@ impl App {
                         self.shell.webhooks.deliveries_page = deliveries_page.zero_based_page();
                         self.shell.webhooks.deliveries = deliveries_page.content;
                         self.shell.webhooks.rabbitmq = rabbitmq;
+                        self.shell.webhooks.event_catalog = catalog;
                     }
                     Err(e) => self.shell.webhooks.error = e,
                 }
@@ -7850,6 +7863,14 @@ impl App {
             Message::WebhookSubNameChanged(v) => self.shell.webhooks.new_sub_name = v,
             Message::WebhookSubUrlChanged(v) => self.shell.webhooks.new_sub_url = v,
             Message::WebhookSubEventsChanged(v) => self.shell.webhooks.new_sub_events = v,
+            Message::WebhookAppendEvent(ev) => {
+                let current = self.shell.webhooks.new_sub_events.trim();
+                if current.is_empty() || current == "crm.#" || current == "*" {
+                    self.shell.webhooks.new_sub_events = ev;
+                } else if !current.split(',').any(|p| p.trim() == ev) {
+                    self.shell.webhooks.new_sub_events = format!("{current}, {ev}");
+                }
+            }
             Message::WebhookCreateSub => {
                 let name = self.shell.webhooks.new_sub_name.trim().to_string();
                 let url = self.shell.webhooks.new_sub_url.trim().to_string();
@@ -8051,10 +8072,56 @@ impl App {
             Message::CustomLoaded(res) => {
                 self.shell.customization.loading = false;
                 match res {
-                    Ok((tags, defs, trash)) => {
+                    Ok((tags, defs, trash, modules)) => {
+                        for m in &modules {
+                            self.shell
+                                .enabled_features
+                                .insert(m.module_key.clone(), m.enabled);
+                        }
                         self.shell.customization.tags = tags;
                         self.shell.customization.definitions = defs;
                         self.shell.customization.trash = trash;
+                        self.shell.customization.modules = modules;
+                    }
+                    Err(e) => self.shell.customization.error = e,
+                }
+            }
+            Message::FeaturesLoaded(res) => {
+                if let Ok(map) = res {
+                    self.shell.enabled_features = map;
+                }
+            }
+            Message::CustomToggleModule(module_key, enabled) => {
+                self.shell.customization.busy = true;
+                self.shell.customization.error.clear();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.set_module_flag(&module_key, enabled).await },
+                    Message::CustomModuleToggled,
+                );
+            }
+            Message::CustomModuleToggled(res) => {
+                self.shell.customization.busy = false;
+                match res {
+                    Ok(updated) => {
+                        self.shell
+                            .enabled_features
+                            .insert(updated.module_key.clone(), updated.enabled);
+                        if let Some(existing) = self
+                            .shell
+                            .customization
+                            .modules
+                            .iter_mut()
+                            .find(|m| m.module_key == updated.module_key)
+                        {
+                            *existing = updated;
+                        }
+                        return self.show_notice(
+                            i18n::t("custom.module_updated").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        );
                     }
                     Err(e) => self.shell.customization.error = e,
                 }

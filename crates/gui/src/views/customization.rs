@@ -20,7 +20,7 @@ use crate::theme::{
 use crate::views::shell::Page;
 use crate::Message;
 use corevia_core::flexibility::{
-    parse_hex_color, CustomFieldDefinitionEntry, TagEntry, TrashItemEntry,
+    parse_hex_color, CustomFieldDefinitionEntry, ModuleFlagEntry, TagEntry, TrashItemEntry,
 };
 use iced::alignment::Vertical;
 use iced::widget::{button, column, container, row, text_input};
@@ -36,6 +36,8 @@ pub enum CustomizationTab {
     Fields,
     /// 30-day soft-delete recycle bin.
     Trash,
+    /// Runtime optional platform module toggles.
+    Modules,
 }
 
 /// Curated preset colors offered when creating a new tag.
@@ -84,6 +86,8 @@ pub struct Customization {
     pub definitions: Vec<CustomFieldDefinitionEntry>,
     /// All recycle bin items loaded from `GET /api/trash`.
     pub trash: Vec<TrashItemEntry>,
+    /// All configurable module flags loaded from `GET /api/admin/features`.
+    pub modules: Vec<ModuleFlagEntry>,
     /// `true` while an initial or manual refresh request is in flight.
     pub loading: bool,
     /// `true` while a create/delete/restore mutation is in flight.
@@ -115,6 +119,7 @@ impl Customization {
             tags: Vec::new(),
             definitions: Vec::new(),
             trash: Vec::new(),
+            modules: Vec::new(),
             loading: false,
             busy: false,
             error: String::new(),
@@ -205,6 +210,12 @@ pub fn view(
             Message::CustomSelectTab(CustomizationTab::Trash),
             body_alpha,
         ),
+        tab_button(
+            "custom.tab_modules",
+            c.tab == CustomizationTab::Modules,
+            Message::CustomSelectTab(CustomizationTab::Modules),
+            body_alpha,
+        ),
     ]
     .spacing(8.0);
 
@@ -232,6 +243,7 @@ pub fn view(
         CustomizationTab::Tags => body = body.push(tags_section(c, body_alpha)),
         CustomizationTab::Fields => body = body.push(fields_section(c, body_alpha)),
         CustomizationTab::Trash => body = body.push(trash_section(c, body_alpha)),
+        CustomizationTab::Modules => body = body.push(modules_section(c, body_alpha)),
     }
 
     let scroll = page_scroll(
@@ -653,4 +665,90 @@ fn trash_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     .width(Length::Fill)
     .style(surface_card_style(alpha))
     .into()
+}
+
+fn module_label(key: &str) -> &str {
+    match key {
+        "ai" => crate::i18n::t("custom.mod.ai"),
+        "portal" => crate::i18n::t("custom.mod.portal"),
+        "leads" => crate::i18n::t("custom.mod.leads"),
+        "quotes" => crate::i18n::t("custom.mod.quotes"),
+        "webhooks" => crate::i18n::t("custom.mod.webhooks"),
+        "chats" => crate::i18n::t("custom.mod.chats"),
+        "reports" => crate::i18n::t("custom.mod.reports"),
+        other => other,
+    }
+}
+
+fn modules_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
+    let mut list = column![
+        text("custom.modules_title")
+            .size(13.5)
+            .font(FONT_BOLD)
+            .color(faded(rgb(0xf0ece8), alpha)),
+        text("custom.modules_hint")
+            .size(10.5)
+            .font(FONT_LIGHT)
+            .color(faded(rgb(0x898d91), alpha)),
+        divider(rgba(0xffffff12), alpha),
+    ]
+    .spacing(10.0)
+    .width(Length::Fill);
+
+    for flag in &c.modules {
+        let status_chip = if flag.locked_by_env {
+            chip("custom.module_locked_env", rgb(0xe18b79), alpha)
+        } else if flag.enabled {
+            chip("custom.module_enabled", rgb(0x8faf9a), alpha)
+        } else {
+            chip("custom.module_disabled", rgb(0x898d91), alpha)
+        };
+        let (btn_label, btn_kind) = if flag.enabled {
+            ("custom.module_disable", ButtonKind::Default)
+        } else {
+            ("custom.module_enable", ButtonKind::Primary)
+        };
+        let row_card = container(
+            row![
+                column![
+                    row![
+                        text(module_label(&flag.module_key))
+                            .size(12.5)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        status_chip,
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center),
+                    text(&flag.description)
+                        .size(10.0)
+                        .font(FONT_LIGHT)
+                        .color(faded(rgb(0x898d91), alpha)),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+                container(action_button(
+                    btn_label,
+                    btn_kind,
+                    30.0,
+                    c.busy || flag.locked_by_env,
+                    Message::CustomToggleModule(flag.module_key.clone(), !flag.enabled),
+                    alpha,
+                ))
+                .width(116.0),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center),
+        )
+        .padding([10, 14])
+        .width(Length::Fill)
+        .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha));
+        list = list.push(row_card);
+    }
+
+    container(list)
+        .padding([16, 18])
+        .width(Length::Fill)
+        .style(surface_card_style(alpha))
+        .into()
 }

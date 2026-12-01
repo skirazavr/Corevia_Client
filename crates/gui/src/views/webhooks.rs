@@ -18,7 +18,8 @@ use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FON
 use crate::views::shell::Page;
 use crate::Message;
 use corevia_core::growth::{
-    ApiKeySummary, RabbitMqOverview, WebhookDeliverySummary, WebhookSubscriptionSummary,
+    ApiKeySummary, RabbitMqOverview, WebhookDeliverySummary, WebhookEventCatalog,
+    WebhookSubscriptionSummary,
 };
 use iced::alignment::Vertical;
 use iced::widget::{column, container, row, text_input};
@@ -34,6 +35,7 @@ pub struct Webhooks {
     pub deliveries_total_elements: usize,
     pub deliveries_total_pages: usize,
     pub rabbitmq: Option<RabbitMqOverview>,
+    pub event_catalog: Option<WebhookEventCatalog>,
     pub loading: bool,
     pub busy: bool,
     pub error: String,
@@ -56,6 +58,7 @@ impl Webhooks {
             deliveries_total_elements: 0,
             deliveries_total_pages: 1,
             rabbitmq: None,
+            event_catalog: None,
             loading: false,
             busy: false,
             error: String::new(),
@@ -382,6 +385,85 @@ pub fn view<'a>(
     }
 
     sections.push(section_card(sub_items));
+
+    // ── Section 2.5: Webhook Event Catalog & OpenAPI ──
+    if let Some(catalog) = &w.event_catalog {
+        let mut catalog_items: Vec<Element<'a, Message>> = vec![
+            text("webhooks.event_catalog")
+                .font(FONT_BOLD)
+                .size(14.0)
+                .color(faded(rgb(0xf0ece8), body_alpha))
+                .into(),
+            text("webhooks.event_catalog_hint")
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), body_alpha))
+                .into(),
+            text(format!(
+                "{}: {} ({})",
+                crate::i18n::t("webhooks.signature_label"),
+                catalog.signature_header,
+                catalog.signature_algorithm
+            ))
+            .font(FONT_LIGHT)
+            .size(10.0)
+            .color(faded(rgb(0x898d91), body_alpha))
+            .into(),
+            text(format!(
+                "{}: {}",
+                crate::i18n::t("webhooks.retry_label"),
+                catalog.retry_schedule
+            ))
+            .font(FONT_LIGHT)
+            .size(10.0)
+            .color(faded(rgb(0x898d91), body_alpha))
+            .into(),
+            divider(rgba(0xffffff12), body_alpha),
+        ];
+
+        for ev in &catalog.events {
+            catalog_items.push(
+                container(
+                    row![
+                        column![
+                            row![
+                                text(&ev.event_type)
+                                    .font(FONT_SEMIBOLD)
+                                    .size(11.5)
+                                    .color(faded(rgb(0xf0ece8), body_alpha)),
+                                chip(&ev.category, rgb(0xd97757), body_alpha),
+                            ]
+                            .spacing(8.0)
+                            .align_y(Vertical::Center),
+                            text(&ev.description)
+                                .font(FONT_LIGHT)
+                                .size(10.0)
+                                .color(faded(rgb(0x898d91), body_alpha)),
+                        ]
+                        .spacing(2.0)
+                        .width(Length::Fill),
+                        container(action_button(
+                            "webhooks.add_event",
+                            ButtonKind::Default,
+                            28.0,
+                            w.busy,
+                            Message::WebhookAppendEvent(ev.event_type.clone()),
+                            body_alpha,
+                        ))
+                        .width(88.0),
+                    ]
+                    .spacing(10.0)
+                    .align_y(Vertical::Center),
+                )
+                .padding(10.0)
+                .width(Length::Fill)
+                .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff12), 10.0, body_alpha))
+                .into(),
+            );
+        }
+
+        sections.push(section_card(catalog_items));
+    }
 
     // ── Section 3: Recent Webhook Deliveries ──
     let mut delivery_items: Vec<Element<'a, Message>> = vec![

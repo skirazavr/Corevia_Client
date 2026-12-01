@@ -468,6 +468,46 @@ pub struct WebhookSubscriptionCreated {
     pub signing_secret: String,
 }
 
+/// Metadata for a single outbound webhook event type returned by `GET /api/admin/webhooks/events`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookEventDescriptor {
+    /// Routing key / `X-Corevia-Event` header value.
+    #[serde(default)]
+    pub event_type: String,
+    /// Logical domain category (e.g. `payment`, `invoice`, `security`, `system`).
+    #[serde(default)]
+    pub category: String,
+    /// Human-readable description of when the event is emitted.
+    #[serde(default)]
+    pub description: String,
+    /// Compact sample JSON payload.
+    #[serde(default)]
+    pub sample_payload: String,
+}
+
+/// Self-describing webhook event catalog and signature specification.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookEventCatalog {
+    #[serde(default)]
+    pub signature_header: String,
+    #[serde(default)]
+    pub timestamp_header: String,
+    #[serde(default)]
+    pub event_header: String,
+    #[serde(default)]
+    pub delivery_header: String,
+    #[serde(default)]
+    pub signature_algorithm: String,
+    #[serde(default)]
+    pub retry_schedule: String,
+    #[serde(default)]
+    pub wildcard_examples: Vec<String>,
+    #[serde(default)]
+    pub events: Vec<WebhookEventDescriptor>,
+}
+
 /// Summary of a bulk CSV/XLSX import operation returned by the backend.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]

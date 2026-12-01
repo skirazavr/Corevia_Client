@@ -432,4 +432,72 @@ impl ApiClient {
             .await
             .map_err(|e| format!("Invalid client summary response: {e}"))
     }
+
+    /// Loads the enabled module feature map (`GET /api/features`).
+    pub async fn get_enabled_features(&self) -> Result<HashMap<String, bool>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/features", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load feature flags: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load feature flags (HTTP {})", resp.status()));
+        }
+        resp.json::<HashMap<String, bool>>()
+            .await
+            .map_err(|e| format!("Invalid feature flags response: {e}"))
+    }
+
+    /// Lists all configurable module flags (`GET /api/admin/features`).
+    pub async fn list_module_flags(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::ModuleFlagEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/admin/features", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load module flags: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load module flags (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::ModuleFlagEntry>>()
+            .await
+            .map_err(|e| format!("Invalid module flags response: {e}"))
+    }
+
+    /// Toggles an optional platform module (`PUT /api/admin/features/{moduleKey}`).
+    pub async fn set_module_flag(
+        &self,
+        module_key: &str,
+        enabled: bool,
+    ) -> Result<corevia_core::flexibility::ModuleFlagEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .put(format!("{}/api/admin/features/{module_key}", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({ "enabled": enabled })),
+            )
+            .await
+            .map_err(|e| format!("Failed to update module flag: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to update module flag (HTTP {status}): {text}"));
+        }
+        resp.json::<corevia_core::flexibility::ModuleFlagEntry>()
+            .await
+            .map_err(|e| format!("Invalid module flag response: {e}"))
+    }
 }
