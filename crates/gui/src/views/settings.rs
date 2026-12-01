@@ -284,9 +284,9 @@ impl Settings {
         if show_saved_banner {
             self.ai_status_ok = Some(true);
             self.ai_status_text = if loaded.configured {
-                crate::i18n::t("settings.ai_settings_saved").to_string()
+                i18n::t("settings.ai_settings_saved").to_string()
             } else {
-                crate::i18n::t("settings.settings_saved_connection_incomplete_fill_in_all").to_string()
+                i18n::t("settings.settings_saved_connection_incomplete_fill_in_all").to_string()
             };
         }
     }
@@ -341,7 +341,7 @@ impl Settings {
         self.mail_public_base_url = loaded.public_base_url;
         if show_saved_banner {
             self.mail_status_ok = Some(true);
-            self.mail_status_text = crate::i18n::t("mail.settings_saved").to_string();
+            self.mail_status_text = i18n::t("mail.settings_saved").to_string();
         }
     }
 
@@ -868,16 +868,16 @@ fn theme_segment(
 fn theme_selector_card<'a>(mode: ThemeMode, alpha: f32) -> Element<'a, Message> {
     let light_now = is_light();
     let subtitle = match mode {
-        ThemeMode::Dark => crate::i18n::t("settings.dark").to_string(),
-        ThemeMode::Light => crate::i18n::t("settings.light").to_string(),
+        ThemeMode::Dark => i18n::t("settings.dark").to_string(),
+        ThemeMode::Light => i18n::t("settings.light").to_string(),
         ThemeMode::System => format!(
             "{} {} ({})",
-            crate::i18n::t("settings.system"),
+            i18n::t("settings.system"),
             os_label(),
             if light_now {
-                crate::i18n::t("common.light")
+                i18n::t("common.light")
             } else {
-                crate::i18n::t("common.dark")
+                i18n::t("common.dark")
             }
         ),
     };
@@ -891,19 +891,19 @@ fn theme_selector_card<'a>(mode: ThemeMode, alpha: f32) -> Element<'a, Message> 
     let segments = container(
         row![
             theme_segment(
-                crate::i18n::t("settings.dark"),
+                i18n::t("settings.dark"),
                 ThemeMode::Dark,
                 mode == ThemeMode::Dark,
                 alpha
             ),
             theme_segment(
-                crate::i18n::t("settings.light"),
+                i18n::t("settings.light"),
                 ThemeMode::Light,
                 mode == ThemeMode::Light,
                 alpha
             ),
             theme_segment(
-                crate::i18n::t("settings.auto"),
+                i18n::t("settings.auto"),
                 ThemeMode::System,
                 mode == ThemeMode::System,
                 alpha
@@ -929,7 +929,7 @@ fn theme_selector_card<'a>(mode: ThemeMode, alpha: f32) -> Element<'a, Message> 
             row![
                 glyph_badge(glyph, rgb(0xd97757), alpha),
                 column![
-                    text(crate::i18n::t("settings.appearance"))
+                    text(i18n::t("settings.appearance"))
                         .font(FONT_SEMIBOLD)
                         .size(11.5)
                         .color(faded(rgb(0xf5f2ee), alpha))
@@ -965,12 +965,12 @@ fn theme_selector_card<'a>(mode: ThemeMode, alpha: f32) -> Element<'a, Message> 
     .into()
 }
 
-fn language_segment<'a>(
-    caption: &'a str,
+fn language_segment(
+    caption: &str,
     lang: Language,
     active: bool,
     alpha: f32,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     let text_color = if active {
         rgb(0x211815)
     } else {
@@ -1058,7 +1058,7 @@ fn language_selector_card<'a>(current: Language, alpha: f32) -> Element<'a, Mess
             row![
                 glyph_badge(MenuGlyphKind::Language, rgb(0xd97757), alpha),
                 column![
-                    text(crate::i18n::t("settings.interface_language"))
+                    text(i18n::t("settings.interface_language"))
                         .font(FONT_SEMIBOLD)
                         .size(11.5)
                         .color(faded(rgb(0xf5f2ee), alpha))
@@ -1145,12 +1145,12 @@ fn settings_card_body<'a>(
     alpha: f32,
 ) -> Element<'a, Message> {
     let title_block = column![
-        text(crate::i18n::t("settings.settings"))
+        text(i18n::t("settings.settings"))
             .font(FONT_BOLD)
             .size(14.5)
             .color(faded(rgb(0xf5f2ee), alpha))
             .width(Length::Fill),
-        text(crate::i18n::t("settings.client_preferences_and_application_info"))
+        text(i18n::t("settings.client_preferences_and_application_info"))
             .font(FONT_LIGHT)
             .size(10.0)
             .color(faded(rgb(0x898d91), alpha)),
@@ -1168,7 +1168,7 @@ fn settings_card_body<'a>(
         title_block.into()
     };
 
-    let coming_soon = Some((crate::i18n::t("settings.soon"), rgb(0x898d91)));
+    let coming_soon = Some((i18n::t("settings.soon"), rgb(0x898d91)));
 
     let mut item_list: Vec<Element<'a, Message>> = vec![
         theme_selector_card(s.theme_mode, alpha),
@@ -1179,8 +1179,8 @@ fn settings_card_body<'a>(
         item_list.push(settings_menu_item(
             MenuGlyphKind::Ai,
             rgb(0xd97757),
-            crate::i18n::t("common.ai_assistant"),
-            crate::i18n::t("settings.api_url_key_model_and_connection_check")
+            i18n::t("common.ai_assistant"),
+            i18n::t("settings.api_url_key_model_and_connection_check")
             .to_string(),
             None,
             Some(Message::SettingsOpenAi),
@@ -1189,8 +1189,8 @@ fn settings_card_body<'a>(
         item_list.push(settings_menu_item(
             MenuGlyphKind::Mail,
             rgb(0xd97757),
-            crate::i18n::t("mail.smtp_and_portal"),
-            crate::i18n::t("mail.smtp_and_portal_desc").to_string(),
+            i18n::t("mail.smtp_and_portal"),
+            i18n::t("mail.smtp_and_portal_desc").to_string(),
             None,
             Some(Message::SettingsOpenMail),
             alpha,
@@ -1200,8 +1200,8 @@ fn settings_card_body<'a>(
     item_list.push(settings_menu_item(
         MenuGlyphKind::Notifications,
         rgb(0xd97757),
-        crate::i18n::t("settings.notifications_sound"),
-        crate::i18n::t("settings.sound_alerts_and_desktop_popups")
+        i18n::t("settings.notifications_sound"),
+        i18n::t("settings.sound_alerts_and_desktop_popups")
         .to_string(),
         coming_soon,
         None,
@@ -1210,8 +1210,8 @@ fn settings_card_body<'a>(
     item_list.push(settings_menu_item(
         MenuGlyphKind::Update,
         rgb(0xd97757),
-        crate::i18n::t("settings.updates"),
-        crate::i18n::t("settings.check_for_new_application_releases")
+        i18n::t("settings.updates"),
+        i18n::t("settings.check_for_new_application_releases")
         .to_string(),
         coming_soon,
         None,
@@ -1223,8 +1223,8 @@ fn settings_card_body<'a>(
     let about_item = settings_menu_item(
         MenuGlyphKind::About,
         rgb(0xd97757),
-        crate::i18n::t("settings.about"),
-        crate::i18n::t("settings.client_version_server_and_author")
+        i18n::t("settings.about"),
+        i18n::t("settings.client_version_server_and_author")
         .to_string(),
         None,
         Some(Message::SettingsOpenAbout),
@@ -1294,11 +1294,11 @@ pub fn user_initials(display_name: &str, username: &str) -> String {
 
 fn role_label(session: &Session) -> (&'static str, Color) {
     if session.can_administer {
-        (crate::i18n::t("common.administrator"), rgb(0xd97757))
+        (i18n::t("common.administrator"), rgb(0xd97757))
     } else if session.can_view_finance {
-        (crate::i18n::t("common.manager_2"), rgb(0x7fa8d1))
+        (i18n::t("common.manager_2"), rgb(0x7fa8d1))
     } else {
-        (crate::i18n::t("settings.user"), rgb(0x8faf9a))
+        (i18n::t("settings.user"), rgb(0x8faf9a))
     }
 }
 
@@ -1347,8 +1347,8 @@ fn account_card_body<'a>(
         settings_menu_item(
             MenuGlyphKind::Profile,
             rgb(0xd97757),
-            crate::i18n::t("common.profile"),
-            crate::i18n::t("settings.avatar_password_and_account_info")
+            i18n::t("common.profile"),
+            i18n::t("settings.avatar_password_and_account_info")
             .to_string(),
             None,
             Some(Message::SettingsOpenProfile),
@@ -1357,8 +1357,8 @@ fn account_card_body<'a>(
         settings_menu_item(
             MenuGlyphKind::Gear,
             rgb(0xd97757),
-            crate::i18n::t("settings.settings"),
-            crate::i18n::t("settings.theme_language_notifications_and_about")
+            i18n::t("settings.settings"),
+            i18n::t("settings.theme_language_notifications_and_about")
             .to_string(),
             None,
             Some(Message::SettingsOpenSubview),
@@ -1372,11 +1372,11 @@ fn account_card_body<'a>(
         MenuGlyphKind::Logout,
         rgb(0xe18b79),
         if logout_busy {
-            crate::i18n::t("settings.signing_out")
+            i18n::t("settings.signing_out")
         } else {
-            crate::i18n::t("settings.sign_out")
+            i18n::t("settings.sign_out")
         },
-        crate::i18n::t("settings.end_the_current_session")
+        i18n::t("settings.end_the_current_session")
         .to_string(),
         None,
         (!logout_busy).then_some(Message::LogoutRequested),
@@ -1504,7 +1504,7 @@ pub fn about_modal_view<'a>(
 
     let (server_text, server_color) = match &s.server_version {
         ServerVersionState::Idle | ServerVersionState::Loading => (
-            crate::i18n::t("common.loading").to_string(),
+            i18n::t("common.loading").to_string(),
             rgb(0x898d91),
         ),
         ServerVersionState::Loaded(version) => {
@@ -1516,7 +1516,7 @@ pub fn about_modal_view<'a>(
             (formatted, rgb(0x8faf9a))
         }
         ServerVersionState::Failed(_) => (
-            crate::i18n::t("settings.unavailable").to_string(),
+            i18n::t("settings.unavailable").to_string(),
             rgb(0xe18b79),
         ),
     };
@@ -1575,42 +1575,42 @@ pub fn about_modal_view<'a>(
     let details_card = container(
         column![
             info_row(
-                crate::i18n::t("settings.app_version"),
+                i18n::t("settings.app_version"),
                 app_version_display(),
                 rgb(0xf0ece8),
                 progress,
             ),
             divider(rgba(0xffffff10), progress),
             info_row(
-                crate::i18n::t("settings.server_version"),
+                i18n::t("settings.server_version"),
                 server_text,
                 server_color,
                 progress,
             ),
             divider(rgba(0xffffff10), progress),
             info_row(
-                crate::i18n::t("settings.server_url"),
+                i18n::t("settings.server_url"),
                 base_url.to_string(),
                 rgb(0xc8c4bf),
                 progress,
             ),
             divider(rgba(0xffffff10), progress),
             info_row(
-                crate::i18n::t("settings.author"),
+                i18n::t("settings.author"),
                 app_authors_display(),
                 rgb(0xf0ece8),
                 progress,
             ),
             divider(rgba(0xffffff10), progress),
             info_row(
-                crate::i18n::t("settings.license"),
+                i18n::t("settings.license"),
                 app_license_display(),
                 rgb(0xc8c4bf),
                 progress,
             ),
             divider(rgba(0xffffff10), progress),
             info_row(
-                crate::i18n::t("settings.platform"),
+                i18n::t("settings.platform"),
                 platform_display(),
                 rgb(0xc8c4bf),
                 progress,
@@ -1675,7 +1675,7 @@ pub fn about_modal_view<'a>(
         progress,
         1.0,
         "settings.about",
-        Some(crate::i18n::t("settings.application_details_and_connected_server").to_string()),
+        Some(i18n::t("settings.application_details_and_connected_server").to_string()),
         None,
         body,
         None,
@@ -1763,7 +1763,7 @@ pub fn ai_modal_view<'a>(
         .collect();
 
     let provider_selector: Element<'a, Message> = column![
-        text(crate::i18n::t("ai.provider"))
+        text(i18n::t("ai.provider"))
             .font(FONT_MEDIUM)
             .size(11.0)
             .color(faded(rgb(0xc8c4bf), progress)),
@@ -1795,7 +1795,7 @@ pub fn ai_modal_view<'a>(
 
     if s.ai_has_key && !s.ai_masked_key.is_empty() {
         form_items.push(
-            text(format!("{}: {}", crate::i18n::t("settings.current_key"), s.ai_masked_key))
+            text(format!("{}: {}", i18n::t("settings.current_key"), s.ai_masked_key))
                 .font(FONT_LIGHT)
                 .size(10.0)
                 .color(faded(rgb(0x898d91), progress))
@@ -1887,7 +1887,7 @@ pub fn ai_modal_view<'a>(
         progress,
         1.0,
         "settings.ai_assistant_setup",
-        Some(crate::i18n::t("settings.connect_an_openai_compatible_api_administrators").to_string()),
+        Some(i18n::t("settings.connect_an_openai_compatible_api_administrators").to_string()),
         Some(badge),
         body,
         None,
@@ -1907,11 +1907,11 @@ fn mail_toggle_pill<'a>(
     let btn = button(
         text(format!(
             "{}: {}",
-            crate::i18n::t(label_key),
+            i18n::t(label_key),
             if active {
-                crate::i18n::t("common.yes")
+                i18n::t("common.yes")
             } else {
-                crate::i18n::t("common.no")
+                i18n::t("common.no")
             }
         ))
         .font(if active { FONT_SEMIBOLD } else { FONT })
@@ -2148,7 +2148,7 @@ pub fn mail_modal_view<'a>(
     }
 
     if !s.mail_logs.is_empty() {
-        let mut log_rows: Vec<Element<'a, Message>> = vec![text(crate::i18n::t("mail.recent_logs"))
+        let mut log_rows: Vec<Element<'a, Message>> = vec![text(i18n::t("mail.recent_logs"))
             .font(FONT_SEMIBOLD)
             .size(11.0)
             .color(faded(rgb(0xc8c4bf), progress))
@@ -2242,7 +2242,7 @@ pub fn mail_modal_view<'a>(
         progress,
         1.0,
         "mail.smtp_and_portal",
-        Some(crate::i18n::t("mail.smtp_and_portal_desc").to_string()),
+        Some(i18n::t("mail.smtp_and_portal_desc").to_string()),
         Some(badge),
         body,
         None,

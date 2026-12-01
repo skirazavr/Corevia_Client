@@ -1759,7 +1759,7 @@ pub fn modal_view<'a>(
 }
 
 /// Renders the optional AI 360-degree executive summary card inside the client detail modal.
-fn client_ai_summary_section<'a>(c: &'a Clients, alpha: f32) -> Element<'a, Message> {
+fn client_ai_summary_section(c: &Clients, alpha: f32) -> Element<'_, Message> {
     if c.ai_summary_loading {
         return container(
             text("clients.ai_summary_loading")
@@ -1828,11 +1828,11 @@ fn client_ai_summary_section<'a>(c: &'a Clients, alpha: f32) -> Element<'a, Mess
 }
 
 /// Renders assigned colored tags (clickable to unassign) and available tags (clickable to assign).
-fn client_tags_section<'a>(
-    c: &'a Clients,
+fn client_tags_section(
+    c: &Clients,
     client_id: Option<i64>,
     alpha: f32,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     let Some(cid) = client_id else {
         return space().height(0.0).into();
     };
@@ -1915,11 +1915,11 @@ fn client_tags_section<'a>(
 }
 
 /// Renders dynamic administrator-defined custom fields for the inspected client.
-fn client_custom_fields_section<'a>(
-    c: &'a Clients,
+fn client_custom_fields_section(
+    c: &Clients,
     client_id: Option<i64>,
     alpha: f32,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     let Some(cid) = client_id else {
         return space().height(0.0).into();
     };

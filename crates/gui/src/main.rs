@@ -2944,7 +2944,7 @@ impl App {
                         self.shell.profile.clear_avatar(now);
                         self.shell.tasks.avatars.remove(&self.shell.session.id);
                         self.shell.profile.avatar_success = true;
-                        self.shell.profile.avatar_message = crate::i18n::t("app.profile_photo_removed").to_string();
+                        self.shell.profile.avatar_message = i18n::t("app.profile_photo_removed").to_string();
                     }
                     Err(error) => self.shell.profile.set_avatar_error(error),
                 }
@@ -3214,7 +3214,7 @@ impl App {
                     Ok(comments) => self.shell.tasks.comments = comments,
                     Err(_) => {
                         self.shell.tasks.view_error =
-                            crate::i18n::t("app.failed_to_load_comments").to_string();
+                            i18n::t("app.failed_to_load_comments").to_string();
                     }
                 }
             }
@@ -3766,7 +3766,7 @@ impl App {
                 if !self.authenticated {
                     return Task::none();
                 }
-                match result {
+                return match result {
                     Ok(file_name) => {
                         let notice = self.show_notice(
                             i18n::tf("scheduler.backup_created", &[&file_name]),
@@ -3775,15 +3775,15 @@ impl App {
                             now,
                         );
                         let refresh = self.load_scheduler_backups_task();
-                        return Task::batch([notice, refresh]);
+                        Task::batch([notice, refresh])
                     }
                     Err(error) => {
-                        return self.show_notice(
+                        self.show_notice(
                             format!("{}: {error}", i18n::t("scheduler.backup_create_failed")),
                             NoticeKind::Error,
                             Some(Duration::from_secs(6)),
                             now,
-                        );
+                        )
                     }
                 }
             }
@@ -3860,7 +3860,7 @@ impl App {
                 if !self.authenticated {
                     return Task::none();
                 }
-                match result {
+                return match result {
                     Ok(file_name) => {
                         let notice = self.show_notice(
                             i18n::tf("scheduler.backup_restored", &[&file_name]),
@@ -3869,15 +3869,15 @@ impl App {
                             now,
                         );
                         let refresh = self.load_scheduler_backups_task();
-                        return Task::batch([notice, refresh]);
+                        Task::batch([notice, refresh])
                     }
                     Err(error) => {
-                        return self.show_notice(
+                        self.show_notice(
                             format!("{}: {error}", i18n::t("scheduler.backup_restore_failed")),
                             NoticeKind::Error,
                             Some(Duration::from_secs(7)),
                             now,
-                        );
+                        )
                     }
                 }
             }
@@ -4281,7 +4281,7 @@ impl App {
                                 format_price(outcome.advance_amount, &outcome.currency)
                             )
                         } else {
-                            crate::i18n::t("app.payment_recorded").to_string()
+                            i18n::t("app.payment_recorded").to_string()
                         };
                         let notice = self.show_notice(
                             msg,
@@ -5337,7 +5337,7 @@ impl App {
                         self.shell.clients.bump_version();
                         self.shell.clients.close_detail(now);
                         let msg = if name.is_empty() {
-                            crate::i18n::t("app.client_deleted").to_string()
+                            i18n::t("app.client_deleted").to_string()
                         } else {
                             format!("{}: {name}", i18n::t("app.client_deleted"))
                         };
@@ -7523,15 +7523,15 @@ impl App {
             }
             Message::LeadMutated(res) => {
                 self.shell.leads.busy = false;
-                match res {
+                return match res {
                     Ok(key) => {
                         self.shell.leads.close_create(now);
                         let notice = self.show_notice(key, NoticeKind::Success, Some(Duration::from_secs(4)), now);
-                        return Task::batch([notice, self.load_leads_task()]);
+                        Task::batch([notice, self.load_leads_task()])
                     }
                     Err(e) => {
                         self.shell.leads.form_error = e.clone();
-                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                        self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now)
                     }
                 }
             }
@@ -7738,7 +7738,7 @@ impl App {
             }
             Message::PortalLinkReady(res) => {
                 self.shell.quotes.busy = false;
-                match res {
+                return match res {
                     Ok(link) => {
                         let copy = iced::clipboard::write(link.url.clone());
                         let notice = self.show_notice(
@@ -7747,16 +7747,16 @@ impl App {
                             Some(Duration::from_secs(5)),
                             now,
                         );
-                        return Task::batch([copy, notice]);
+                        Task::batch([copy, notice])
                     }
                     Err(e) => {
-                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                        self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now)
                     }
                 }
             }
             Message::EmailActionDone(res) => {
                 self.shell.quotes.busy = false;
-                match res {
+                return match res {
                     Ok((entry, reload_quotes)) => {
                         let notice = self.show_notice(
                             format!("{}: {}", i18n::t("mail.email_sent"), entry.recipient_email),
@@ -7767,24 +7767,24 @@ impl App {
                         if reload_quotes {
                             return Task::batch([notice, self.load_quotes_task()]);
                         }
-                        return notice;
+                        notice
                     }
                     Err(e) => {
-                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(6)), now);
+                        self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(6)), now)
                     }
                 }
             }
             Message::QuoteMutated(res) => {
                 self.shell.quotes.busy = false;
-                match res {
+                return match res {
                     Ok(key) => {
                         self.shell.quotes.close_create(now);
                         let notice = self.show_notice(key, NoticeKind::Success, Some(Duration::from_secs(4)), now);
-                        return Task::batch([notice, self.load_quotes_task()]);
+                        Task::batch([notice, self.load_quotes_task()])
                     }
                     Err(e) => {
                         self.shell.quotes.form_error = e.clone();
-                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                        self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now)
                     }
                 }
             }
@@ -7824,14 +7824,14 @@ impl App {
             }
             Message::WebhookKeyCreated(res) => {
                 self.shell.webhooks.busy = false;
-                match res {
+                return match res {
                     Ok(created) => {
                         self.shell.webhooks.new_key_name.clear();
                         self.shell.webhooks.revealed_secret = Some(created.raw_key);
                         let notice = self.show_notice("webhooks.key_created", NoticeKind::Success, Some(Duration::from_secs(4)), now);
-                        return Task::batch([notice, self.load_webhooks_task()]);
+                        Task::batch([notice, self.load_webhooks_task()])
                     }
-                    Err(e) => return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now),
+                    Err(e) => self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now),
                 }
             }
             Message::WebhookRevokeKey(id) => {
@@ -7869,15 +7869,15 @@ impl App {
             }
             Message::WebhookSubCreated(res) => {
                 self.shell.webhooks.busy = false;
-                match res {
+                return match res {
                     Ok(created) => {
                         self.shell.webhooks.new_sub_name.clear();
                         self.shell.webhooks.new_sub_url.clear();
                         self.shell.webhooks.revealed_secret = Some(created.signing_secret);
                         let notice = self.show_notice("webhooks.sub_created", NoticeKind::Success, Some(Duration::from_secs(4)), now);
-                        return Task::batch([notice, self.load_webhooks_task()]);
+                        Task::batch([notice, self.load_webhooks_task()])
                     }
-                    Err(e) => return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now),
+                    Err(e) => self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now),
                 }
             }
             Message::WebhookDeleteSub(id) => {
@@ -7963,12 +7963,12 @@ impl App {
             }
             Message::WebhookMutated(res) => {
                 self.shell.webhooks.busy = false;
-                match res {
+                return match res {
                     Ok(key) => {
                         let notice = self.show_notice(key, NoticeKind::Success, Some(Duration::from_secs(4)), now);
-                        return Task::batch([notice, self.load_webhooks_task()]);
+                        Task::batch([notice, self.load_webhooks_task()])
                     }
-                    Err(e) => return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now),
+                    Err(e) => self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now),
                 }
             }
 
@@ -8146,7 +8146,7 @@ impl App {
             }
             Message::CustomTrashRestored(res) => {
                 self.shell.customization.busy = false;
-                match res {
+                return match res {
                     Ok(name) => {
                         let msg = i18n::tf("custom.trash_restored", &[&name]);
                         let notice = self.show_notice(
@@ -8155,15 +8155,15 @@ impl App {
                             Some(Duration::from_secs(4)),
                             now,
                         );
-                        return Task::batch([notice, self.load_customization_task()]);
+                        Task::batch([notice, self.load_customization_task()])
                     }
                     Err(e) => {
-                        return self.show_notice(
+                        self.show_notice(
                             e,
                             NoticeKind::Error,
                             Some(Duration::from_secs(5)),
                             now,
-                        );
+                        )
                     }
                 }
             }
@@ -8189,7 +8189,7 @@ impl App {
             }
             Message::CustomMutated(res) => {
                 self.shell.customization.busy = false;
-                match res {
+                return match res {
                     Ok(key) => {
                         if key == "custom.tag_created" {
                             self.shell.customization.new_tag_name.clear();
@@ -8204,15 +8204,15 @@ impl App {
                             Some(Duration::from_secs(4)),
                             now,
                         );
-                        return Task::batch([notice, self.load_customization_task()]);
+                        Task::batch([notice, self.load_customization_task()])
                     }
                     Err(e) => {
-                        return self.show_notice(
+                        self.show_notice(
                             e,
                             NoticeKind::Error,
                             Some(Duration::from_secs(5)),
                             now,
-                        );
+                        )
                     }
                 }
             }
@@ -8297,7 +8297,7 @@ impl App {
             }
             Message::ClientCustomFieldsSaved(client_id, res) => {
                 self.shell.clients.custom_fields_busy = false;
-                match res {
+                return match res {
                     Ok(vals) => {
                         if self
                             .shell
@@ -8309,27 +8309,27 @@ impl App {
                         {
                             self.shell.clients.custom_fields = vals;
                         }
-                        return self.show_notice(
+                        self.show_notice(
                             "clients.custom_fields_saved",
                             NoticeKind::Success,
                             Some(Duration::from_secs(4)),
                             now,
-                        );
+                        )
                     }
                     Err(e) => {
-                        return self.show_notice(
+                        self.show_notice(
                             e,
                             NoticeKind::Error,
                             Some(Duration::from_secs(5)),
                             now,
-                        );
+                        )
                     }
                 }
             }
             Message::ClientRequestAiSummary(client_id) => {
                 self.shell.clients.ai_summary_loading = true;
                 self.shell.clients.ai_summary_error.clear();
-                let lang = corevia_core::i18n::current().as_str().to_string();
+                let lang = i18n::current().as_str().to_string();
                 let api = self.api.clone();
                 return Task::perform(
                     async move {

@@ -746,21 +746,21 @@ fn nav_button(
                         .size(9.0)
                         .color(faded(rgb(0x1a1d21), alpha)),
                 )
-                .padding(Padding {
-                    top: 2.0,
-                    bottom: 2.0,
-                    left: 6.0,
-                    right: 6.0,
-                })
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
-                    border: Border {
-                        radius: 9.0.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                })
-                .into(),
+                    .padding(Padding {
+                        top: 2.0,
+                        bottom: 2.0,
+                        left: 6.0,
+                        right: 6.0,
+                    })
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
+                        border: Border {
+                            radius: 9.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    })
+                    .into(),
             );
         }
     }
@@ -771,24 +771,24 @@ fn nav_button(
             .align_y(Vertical::Center)
             .width(Length::Fill),
     )
-    .width(Length::Fill)
-    .height(height)
-    .padding(Padding {
-        top: 0.0,
-        bottom: 0.0,
-        left: 8.0,
-        right: 10.0,
-    })
-    .align_y(Vertical::Center)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(bg)),
-        border: Border {
-            color: border_color,
-            width: 1.0,
-            radius: 10.0.into(),
-        },
-        ..container::Style::default()
-    });
+        .width(Length::Fill)
+        .height(height)
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: 8.0,
+            right: 10.0,
+        })
+        .align_y(Vertical::Center)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(bg)),
+            border: Border {
+                color: border_color,
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..container::Style::default()
+        });
 
     mouse_area(box_el)
         .on_press(Message::Navigate(page))
@@ -805,14 +805,14 @@ fn section_header<'a>(title: &str, alpha: f32) -> Element<'a, Message> {
             .size(8.5)
             .color(faded(rgb(0x7d8286), alpha)),
     )
-    .width(Length::Fill)
-    .padding(Padding {
-        top: 8.0,
-        bottom: 3.0,
-        left: 12.0,
-        right: 8.0,
-    })
-    .into()
+        .width(Length::Fill)
+        .padding(Padding {
+            top: 8.0,
+            bottom: 3.0,
+            left: 12.0,
+            right: 8.0,
+        })
+        .into()
 }
 
 /// Renders the floating left sidebar with brand header, `Ctrl+K` quick-search
@@ -845,16 +845,16 @@ fn sidebar<'a>(
                 .size(9.5)
                 .color(f(rgb(0x898d91))),
         ]
-        .spacing(3.0)
-        .width(Length::Fill),
+            .spacing(3.0)
+            .width(Length::Fill),
     )
-    .padding(Padding {
-        top: 16.0,
-        bottom: 14.0,
-        left: 16.0,
-        right: 14.0,
-    })
-    .width(Length::Fill);
+        .padding(Padding {
+            top: 16.0,
+            bottom: 14.0,
+            left: 16.0,
+            right: 14.0,
+        })
+        .width(Length::Fill);
 
     let quick_search_btn = container(
         button(
@@ -869,42 +869,42 @@ fn sidebar<'a>(
                     .size(9.0)
                     .color(f(rgb(0xd97757))),
             ]
-            .spacing(6.0)
-            .align_y(Vertical::Center)
-            .width(Length::Fill),
+                .spacing(6.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill),
         )
+            .padding(Padding {
+                top: 7.0,
+                bottom: 7.0,
+                left: 10.0,
+                right: 10.0,
+            })
+            .width(Length::Fill)
+            .on_press(Message::GlobalSearchOpen)
+            .style(move |_, status| {
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(Background::Color(f(if hovered {
+                        rgba(0xffffff12)
+                    } else {
+                        rgba(0xffffff08)
+                    }))),
+                    border: Border {
+                        color: f(rgba(0xffffff18)),
+                        width: 1.0,
+                        radius: 8.0.into(),
+                    },
+                    ..button::Style::default()
+                }
+            }),
+    )
         .padding(Padding {
-            top: 7.0,
-            bottom: 7.0,
+            top: 0.0,
+            bottom: 10.0,
             left: 10.0,
             right: 10.0,
         })
-        .width(Length::Fill)
-        .on_press(Message::GlobalSearchOpen)
-        .style(move |_, status| {
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: Some(Background::Color(f(if hovered {
-                    rgba(0xffffff12)
-                } else {
-                    rgba(0xffffff08)
-                }))),
-                border: Border {
-                    color: f(rgba(0xffffff18)),
-                    width: 1.0,
-                    radius: 8.0.into(),
-                },
-                ..button::Style::default()
-            }
-        }),
-    )
-    .padding(Padding {
-        top: 0.0,
-        bottom: 10.0,
-        left: 10.0,
-        right: 10.0,
-    })
-    .width(Length::Fill);
+        .width(Length::Fill);
 
     let sep = || divider(rgba(0xffffff14), alpha);
 
@@ -969,34 +969,34 @@ fn sidebar<'a>(
                             .color(f(rgb(0xe8e4df)))
                             .width(Length::Fill),
                     ]
-                    .spacing(7.0)
-                    .align_y(Vertical::Center),
+                        .spacing(7.0)
+                        .align_y(Vertical::Center),
                 )
-                .padding(Padding {
-                    top: 6.0,
-                    bottom: 6.0,
-                    left: 10.0,
-                    right: 8.0,
-                })
-                .width(Length::Fill)
-                .on_press(Message::PinOpen(pin.clone()))
-                .style(move |_, status| {
-                    let hovered =
-                        matches!(status, button::Status::Hovered | button::Status::Pressed);
-                    button::Style {
-                        background: Some(Background::Color(if hovered {
-                            f(rgba(0xffffff0e))
-                        } else {
-                            Color::TRANSPARENT
-                        })),
-                        border: Border {
-                            radius: 8.0.into(),
-                            ..Border::default()
-                        },
-                        ..button::Style::default()
-                    }
-                })
-                .into(),
+                    .padding(Padding {
+                        top: 6.0,
+                        bottom: 6.0,
+                        left: 10.0,
+                        right: 8.0,
+                    })
+                    .width(Length::Fill)
+                    .on_press(Message::PinOpen(pin.clone()))
+                    .style(move |_, status| {
+                        let hovered =
+                            matches!(status, button::Status::Hovered | button::Status::Pressed);
+                        button::Style {
+                            background: Some(Background::Color(if hovered {
+                                f(rgba(0xffffff0e))
+                            } else {
+                                Color::TRANSPARENT
+                            })),
+                            border: Border {
+                                radius: 8.0.into(),
+                                ..Border::default()
+                            },
+                            ..button::Style::default()
+                        }
+                    })
+                    .into(),
             );
         }
     }
@@ -1010,14 +1010,14 @@ fn sidebar<'a>(
         0.0,
         alpha,
     ))
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .padding(Padding {
-        top: 6.0,
-        bottom: 8.0,
-        left: 8.0,
-        right: 4.0,
-    });
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding {
+            top: 6.0,
+            bottom: 8.0,
+            left: 8.0,
+            right: 4.0,
+        });
 
     let dot_color = if s.ws_connected {
         rgb(0x8faf9a)
@@ -1059,34 +1059,34 @@ fn sidebar<'a>(
                 .size(10.0)
                 .color(f(rgb(0x898d91))),
         ]
-        .spacing(8.0)
-        .align_y(Vertical::Center)
-        .width(Length::Fill),
+            .spacing(8.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
     )
-    .padding(Padding {
-        top: 8.0,
-        bottom: 8.0,
-        left: 10.0,
-        right: 10.0,
-    })
-    .width(Length::Fill)
-    .on_press(Message::PresenceToggle)
-    .style(move |_, status| {
-        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        button::Style {
-            background: Some(Background::Color(if hovered {
-                f(rgba(0xffffff0e))
-            } else {
-                Color::TRANSPARENT
-            })),
-            border: Border {
-                radius: 8.0.into(),
-                ..Border::default()
-            },
-            ..button::Style::default()
-        }
-    })
-    .into()];
+        .padding(Padding {
+            top: 8.0,
+            bottom: 8.0,
+            left: 10.0,
+            right: 10.0,
+        })
+        .width(Length::Fill)
+        .on_press(Message::PresenceToggle)
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(Background::Color(if hovered {
+                    f(rgba(0xffffff0e))
+                } else {
+                    Color::TRANSPARENT
+                })),
+                border: Border {
+                    radius: 8.0.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            }
+        })
+        .into()];
 
     if s.presence_expanded && !s.online_users.is_empty() {
         for u in s.online_users.iter().take(6) {
@@ -1103,18 +1103,18 @@ fn sidebar<'a>(
                             .size(9.0)
                             .color(f(rgb(0x898d91))),
                     ]
-                    .spacing(6.0)
-                    .align_y(Vertical::Center)
-                    .width(Length::Fill),
+                        .spacing(6.0)
+                        .align_y(Vertical::Center)
+                        .width(Length::Fill),
                 )
-                .padding(Padding {
-                    top: 2.0,
-                    bottom: 2.0,
-                    left: 10.0,
-                    right: 10.0,
-                })
-                .width(Length::Fill)
-                .into(),
+                    .padding(Padding {
+                        top: 2.0,
+                        bottom: 2.0,
+                        left: 10.0,
+                        right: 10.0,
+                    })
+                    .width(Length::Fill)
+                    .into(),
             );
         }
     }
@@ -1151,21 +1151,21 @@ fn sidebar<'a>(
                 .width(Length::Fill),
             presence_footer,
         ]
-        .width(Length::Fill)
-        .height(Length::Fill),
+            .width(Length::Fill)
+            .height(Length::Fill),
     )
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(f(rgb(0x1b1d20)))),
-        border: Border {
-            color: f(rgba(0xffffff1e)),
-            width: 1.0,
-            radius: radius.into(),
-        },
-        shadow: card_shadow(alpha),
-        ..container::Style::default()
-    });
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(f(rgb(0x1b1d20)))),
+            border: Border {
+                color: f(rgba(0xffffff1e)),
+                width: 1.0,
+                radius: radius.into(),
+            },
+            shadow: card_shadow(alpha),
+            ..container::Style::default()
+        });
 
     at(sx, sy, sw, ph, panel)
 }
@@ -1205,8 +1205,8 @@ fn brief_kpi_card(
             .size(9.5)
             .color(faded(rgb(0x898d91), alpha)),
     ]
-    .spacing(5.0)
-    .width(Length::Fill);
+        .spacing(5.0)
+        .width(Length::Fill);
 
     let body = row![accent_strip, metrics]
         .spacing(12.0)
@@ -1319,28 +1319,28 @@ fn brief_section_card<'a>(
             }
         }),
     ]
-    .spacing(12.0)
-    .align_y(Vertical::Center)
-    .width(Length::Fill);
+        .spacing(12.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill);
 
     container(
         column![header, divider(rgba(0xffffff14), alpha), content]
             .spacing(13.0)
             .width(Length::Fill),
     )
-    .padding(20.0)
-    .width(width)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(faded(rgb(0x1b1d20), alpha))),
-        border: Border {
-            color: faded(rgba(0xffffff1a), alpha),
-            width: 1.0,
-            radius: 14.0.into(),
-        },
-        shadow: card_shadow(alpha),
-        ..container::Style::default()
-    })
-    .into()
+        .padding(20.0)
+        .width(width)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgb(0x1b1d20), alpha))),
+            border: Border {
+                color: faded(rgba(0xffffff1a), alpha),
+                width: 1.0,
+                radius: 14.0.into(),
+            },
+            shadow: card_shadow(alpha),
+            ..container::Style::default()
+        })
+        .into()
 }
 
 fn brief_row_item<'a>(
@@ -1382,9 +1382,9 @@ fn brief_row_item<'a>(
                 .size(9.5)
                 .color(faded(rgb(0x898d91), alpha)),
         ]
-        .spacing(3.0)
-        .width(Length::Fill)
-        .into(),
+            .spacing(3.0)
+            .width(Length::Fill)
+            .into(),
     );
 
     if let Some((val, col)) = right_value {
@@ -1494,11 +1494,11 @@ fn dashboard_layer<'a>(
             ))
             .width(126.0),
         ]
-        .spacing(14.0)
-        .align_y(Vertical::Center)
-        .width(Length::Fill),
+            .spacing(14.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
     )
-    .width(content_w);
+        .width(content_w);
 
     let active_tasks = s.tasks.board.active.len();
     let upcoming_tasks = s.tasks.board.upcoming.len();
@@ -1618,9 +1618,9 @@ fn dashboard_layer<'a>(
             row![kpi_tasks, kpi_overdue].spacing(kpi_gap).width(content_w),
             row![kpi_deals, kpi_fourth].spacing(kpi_gap).width(content_w),
         ]
-        .spacing(kpi_gap)
-        .width(content_w)
-        .into()
+            .spacing(kpi_gap)
+            .width(content_w)
+            .into()
     };
 
     let overdue_iter = s
@@ -1675,17 +1675,17 @@ fn dashboard_layer<'a>(
                 } else {
                     "shell.no_urgent_tasks_everything_is_under_control"
                 })
-                .font(FONT_LIGHT)
-                .size(10.5)
-                .color(faded(rgb(0x898d91), alpha)),
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), alpha)),
             )
-            .padding(Padding {
-                top: 10.0,
-                bottom: 10.0,
-                left: 4.0,
-                right: 4.0,
-            })
-            .into(),
+                .padding(Padding {
+                    top: 10.0,
+                    bottom: 10.0,
+                    left: 4.0,
+                    right: 4.0,
+                })
+                .into(),
         );
     }
 
@@ -1732,17 +1732,17 @@ fn dashboard_layer<'a>(
                 } else {
                     "shell.no_active_deals_yet"
                 })
-                .font(FONT_LIGHT)
-                .size(10.5)
-                .color(faded(rgb(0x898d91), alpha)),
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), alpha)),
             )
-            .padding(Padding {
-                top: 10.0,
-                bottom: 10.0,
-                left: 4.0,
-                right: 4.0,
-            })
-            .into(),
+                .padding(Padding {
+                    top: 10.0,
+                    bottom: 10.0,
+                    left: 4.0,
+                    right: 4.0,
+                })
+                .into(),
         );
     }
 
@@ -1796,13 +1796,13 @@ fn dashboard_layer<'a>(
                     .size(10.5)
                     .color(faded(rgb(0x898d91), alpha)),
             )
-            .padding(Padding {
-                top: 10.0,
-                bottom: 10.0,
-                left: 4.0,
-                right: 4.0,
-            })
-            .into(),
+                .padding(Padding {
+                    top: 10.0,
+                    bottom: 10.0,
+                    left: 4.0,
+                    right: 4.0,
+                })
+                .into(),
         );
     }
 
@@ -1855,17 +1855,17 @@ fn dashboard_layer<'a>(
                     } else {
                         "shell.no_overdue_or_unpaid_invoices"
                     })
-                    .font(FONT_LIGHT)
-                    .size(10.5)
-                    .color(faded(rgb(0x898d91), alpha)),
+                        .font(FONT_LIGHT)
+                        .size(10.5)
+                        .color(faded(rgb(0x898d91), alpha)),
                 )
-                .padding(Padding {
-                    top: 10.0,
-                    bottom: 10.0,
-                    left: 4.0,
-                    right: 4.0,
-                })
-                .into(),
+                    .padding(Padding {
+                        top: 10.0,
+                        bottom: 10.0,
+                        left: 4.0,
+                        right: 4.0,
+                    })
+                    .into(),
             );
         }
 
@@ -1903,17 +1903,17 @@ fn dashboard_layer<'a>(
                 .width(Length::Fill)
                 .height(Length::Fill),
         ]
-        .width(Length::Fill)
-        .height(content_h),
+            .width(Length::Fill)
+            .height(content_h),
     )
-    .padding(Padding {
-        top: page_padding,
-        left: page_padding,
-        right: (page_padding - scroll_extra).max(0.0),
-        bottom: page_padding,
-    })
-    .width(Length::Fill)
-    .height(Length::Fill);
+        .padding(Padding {
+            top: page_padding,
+            left: page_padding,
+            right: (page_padding - scroll_extra).max(0.0),
+            bottom: page_padding,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill);
 
     at(wx, wy, ww, ph, body)
 }
@@ -1981,50 +1981,50 @@ fn back_to_top_overlay<'a>(
                 .size(10.5)
                 .color(faded(rgb(0x211815), ba)),
         ]
-        .spacing(6.0)
-        .align_y(Vertical::Center),
+            .spacing(6.0)
+            .align_y(Vertical::Center),
     )
-    .padding(Padding {
-        top: 9.0,
-        bottom: 9.0,
-        left: 14.0,
-        right: 16.0,
-    })
-    .on_press(Message::PageScrollTop)
-    .style(move |_, status| {
-        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        let pressed = matches!(status, button::Status::Pressed);
-        button::Style {
-            background: Some(Background::Color(faded(
-                if pressed {
-                    rgb(0xb85f46)
-                } else if hovered {
-                    rgb(0xe48768)
-                } else {
-                    rgb(0xd97757)
-                },
-                ba,
-            ))),
-            border: Border {
-                color: faded(rgba(0xffffff28), ba),
-                width: 1.0,
-                radius: 999.0.into(),
-            },
-            shadow: Shadow {
-                color: faded(
-                    if is_light() {
-                        rgba(0x00000040)
+        .padding(Padding {
+            top: 9.0,
+            bottom: 9.0,
+            left: 14.0,
+            right: 16.0,
+        })
+        .on_press(Message::PageScrollTop)
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            let pressed = matches!(status, button::Status::Pressed);
+            button::Style {
+                background: Some(Background::Color(faded(
+                    if pressed {
+                        rgb(0xb85f46)
+                    } else if hovered {
+                        rgb(0xe48768)
                     } else {
-                        rgba(0x000000a8)
+                        rgb(0xd97757)
                     },
                     ba,
-                ),
-                offset: Vector::new(0.0, if hovered { 10.0 } else { 7.0 }),
-                blur_radius: if hovered { 26.0 } else { 20.0 },
-            },
-            ..button::Style::default()
-        }
-    });
+                ))),
+                border: Border {
+                    color: faded(rgba(0xffffff28), ba),
+                    width: 1.0,
+                    radius: 999.0.into(),
+                },
+                shadow: Shadow {
+                    color: faded(
+                        if is_light() {
+                            rgba(0x00000040)
+                        } else {
+                            rgba(0x000000a8)
+                        },
+                        ba,
+                    ),
+                    offset: Vector::new(0.0, if hovered { 10.0 } else { 7.0 }),
+                    blur_radius: if hovered { 26.0 } else { 20.0 },
+                },
+                ..button::Style::default()
+            }
+        });
 
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
     let bottom_band = (pad + page_padding).max(46.0);
@@ -2220,20 +2220,20 @@ pub fn view<'a>(
                     .font(FONT_MEDIUM)
                     .color(faded(rgb(0xf2dcd3), alpha)),
             ]
-            .spacing(10.0)
-            .align_x(Horizontal::Center),
+                .spacing(10.0)
+                .align_x(Horizontal::Center),
         )
-        .padding([28, 40])
-        .style(move |_| container::Style {
-            background: Some(Background::Color(faded(rgb(0x1b1e21), alpha * 0.96))),
-            border: Border {
-                color: faded(rgb(0xd97757), alpha * 0.9),
-                width: 2.0,
-                radius: 16.0.into(),
-            },
-            shadow: card_shadow(alpha),
-            ..container::Style::default()
-        });
+            .padding([28, 40])
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x1b1e21), alpha * 0.96))),
+                border: Border {
+                    color: faded(rgb(0xd97757), alpha * 0.9),
+                    width: 2.0,
+                    radius: 16.0.into(),
+                },
+                shadow: card_shadow(alpha),
+                ..container::Style::default()
+            });
         let overlay = container(drop_card)
             .width(Length::Fill)
             .height(Length::Fill)

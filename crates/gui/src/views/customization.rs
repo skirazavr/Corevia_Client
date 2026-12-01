@@ -144,15 +144,15 @@ impl Customization {
 }
 
 /// Renders the Customization & Recycle Bin workspace page.
-pub fn view<'a>(
-    c: &'a Customization,
+pub fn view(
+    c: &Customization,
     wx: f32,
     wy: f32,
     ww: f32,
     ph: f32,
     alpha: f32,
     now: Instant,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     let pad = (ww * 0.035).clamp(16.0, 34.0);
     let title_size = (ww * 0.025).clamp(20.0, 28.0);
     let body_alpha = alpha * c.content_anim.interpolate(0.0, 1.0, now);
@@ -284,7 +284,7 @@ fn tab_button<'a>(
         .into()
 }
 
-fn tags_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> {
+fn tags_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     let mut color_row = row![].spacing(6.0).align_y(Vertical::Center);
     for &hex in TAG_COLOR_PRESETS {
         let swatch_color = raw_rgb(parse_hex_color(hex));
@@ -403,7 +403,7 @@ fn tags_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> {
     .into()
 }
 
-fn fields_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> {
+fn fields_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     let mut entity_pills = row![].spacing(6.0);
     for &et in ENTITY_TYPE_PRESETS {
         let active = c.new_field_entity.eq_ignore_ascii_case(et);
@@ -598,7 +598,7 @@ fn fields_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> 
     .into()
 }
 
-fn trash_section<'a>(c: &'a Customization, alpha: f32) -> Element<'a, Message> {
+fn trash_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     let header_row = row![
         text("custom.tab_trash")
             .size(14.0)

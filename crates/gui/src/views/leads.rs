@@ -360,7 +360,7 @@ pub fn view<'a>(
 }
 
 /// Renders a stage filter pill button used above the leads list.
-fn filter_pill<'a>(label_str: &'a str, active: bool, msg: Message, alpha: f32) -> Element<'a, Message> {
+fn filter_pill(label_str: &str, active: bool, msg: Message, alpha: f32) -> Element<'_, Message> {
     button(
         text(label_str)
             .font(if active { FONT_SEMIBOLD } else { FONT })

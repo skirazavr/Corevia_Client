@@ -508,12 +508,12 @@ fn chat_row_item<'a>(chat: &'a ChatSummary, active: bool, alpha: f32) -> Element
 }
 
 /// Renders an action pill button inside the inline message context menu bar.
-fn context_action_btn<'a>(
-    label_text: &'a str,
+fn context_action_btn(
+    label_text: &str,
     danger: bool,
     msg: Message,
     alpha: f32,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     button(
         text(label_text)
             .font(FONT_MEDIUM)

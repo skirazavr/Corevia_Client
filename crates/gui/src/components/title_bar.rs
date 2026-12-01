@@ -231,7 +231,7 @@ fn macos_traffic_light(fill: u32, message: Message) -> Element<'static, Message>
 /// Shared button style for title-bar icon triggers (notification bell, settings gear, avatar).
 fn bar_icon_button_style(
     open: bool,
-) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {

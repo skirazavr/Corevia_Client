@@ -137,7 +137,7 @@ fn status_color(status: &str) -> Color {
 }
 
 /// Renders a rounded status-filter pill button for the quotes toolbar.
-fn filter_pill<'a>(label_str: &'a str, active: bool, msg: Message, alpha: f32) -> Element<'a, Message> {
+fn filter_pill(label_str: &str, active: bool, msg: Message, alpha: f32) -> Element<'_, Message> {
     button(
         text(label_str)
             .font(if active { FONT_SEMIBOLD } else { FONT })
