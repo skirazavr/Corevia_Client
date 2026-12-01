@@ -12,7 +12,7 @@
 
 [![Rust](https://img.shields.io/badge/Rust-Native%20Desktop-d97757?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Iced](https://img.shields.io/badge/UI-Iced%20(wgpu)-c25937?style=for-the-badge)](https://iced.rs/)
-[![Platforms](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-a84828?style=for-the-badge)](#installation)
+[![Platforms](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-a84828?style=for-the-badge)](#building--first-launch)
 [![Themes](https://img.shields.io/badge/Theme-Terracotta%20Dark%20%26%20Light-8f4f3b?style=for-the-badge)](#appearance--localization)
 [![License](https://img.shields.io/badge/License-MIT-594b45?style=for-the-badge)](LICENSE)
 
@@ -108,16 +108,9 @@ Open **Account Menu → Settings → Mail & Client Portal** to configure outboun
 
 ---
 
-## Installation & First Launch
+## Building & First Launch
 
-### Option A: Pre-Built Packages (Easiest)
-Download the package for your OS from **[Releases](../../releases)**:
-- **Windows**: unzip `corevia-windows-*.zip` (keep `corevia.exe` and `i18n.dll` in the same folder) and run `corevia.exe`.
-- **macOS**: open `corevia-macos-*.pkg` to install `Corevia.app` into `/Applications`.
-- **Linux (Debian/Ubuntu)**: install with `sudo apt install ./corevia-linux-*.deb`, or extract the `.tar.gz` archive and run `./corevia`.
-
-### Option B: Build from Source
-Prerequisites:
+### Prerequisites
 - **Rust** toolchain installed via [rustup](https://rustup.rs/).
 - A running **Corevia Server** (defaults to `http://localhost:8080`).
 - On **Linux (Ubuntu / Debian)**, install GUI & audio dev libraries:
@@ -127,7 +120,7 @@ Prerequisites:
     libx11-dev libxcursor-dev libxi-dev libxrandr-dev libfontconfig1-dev
   ```
 
-Commands:
+### Build & Run Commands
 ```bash
 # Run in development mode (embedded translations + colored console logs)
 cargo run -p corevia-gui
@@ -139,7 +132,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 # Run unit tests
 cargo test --workspace
 
-# Build a clean release bundle in dist/ (corevia + external SHA-256 verified i18n library)
+# Build a clean optimized bundle in dist/ (corevia + external SHA-256 verified i18n library)
 cargo dist
 ```
 
