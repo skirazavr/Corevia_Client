@@ -5,6 +5,7 @@ members = [
     "crates/api",
     "crates/core",
     "crates/i18n",
+    "crates/stress",
     "xtask",
 ]
 default-members = [
