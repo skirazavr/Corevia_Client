@@ -162,6 +162,17 @@ impl OrderSearchField {
         }
     }
 
+    /// Returns the backend GraphQL `orderPage(field: ...)` key.
+    pub fn api_key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::OrderNumber => "orderNumber",
+            Self::Company => "company",
+            Self::Client => "client",
+            Self::CreatedAt => "createdAt",
+        }
+    }
+
     /// Returns a compact localized label suitable for filter chips.
     pub fn short_label(self) -> &'static str {
         match self {
@@ -200,6 +211,16 @@ impl OrderStatusFilter {
             Self::All => crate::i18n::t("orders.all_deals"),
         }
     }
+
+    /// Returns the backend GraphQL `orderPage(status: ...)` key.
+    pub fn api_key(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Cancelled => "cancelled",
+            Self::Closed => "closed",
+            Self::All => "all",
+        }
+    }
 }
 
 /// Sort order options for the Deals list view.
@@ -229,6 +250,18 @@ impl OrderSort {
         Self::NumberAsc,
         Self::NumberDesc,
     ];
+
+    /// Returns the backend GraphQL `orderPage(sort: ...)` key.
+    pub fn api_key(self) -> &'static str {
+        match self {
+            Self::CreatedDesc => "createdDesc",
+            Self::CreatedAsc => "createdAsc",
+            Self::TotalDesc => "totalDesc",
+            Self::TotalAsc => "totalAsc",
+            Self::NumberAsc => "numberAsc",
+            Self::NumberDesc => "numberDesc",
+        }
+    }
 
     /// Returns the localized label describing this sort order.
     pub fn label(self) -> &'static str {

@@ -9,6 +9,7 @@ use crate::components::animation::content_anim;
 use crate::components::controls::{
     action_button, chip, divider, page_scroll, search_box, ButtonKind,
 };
+use crate::components::list_view::pagination_bar;
 use crate::components::styles::{bordered_surface_style, surface_card_style};
 use crate::theme::{
     at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
@@ -16,6 +17,7 @@ use crate::theme::{
 use crate::views::shell::Page;
 use crate::Message;
 use corevia_core::audit::{localize_audit_action, localize_audit_entity, AuditEntry};
+use corevia_core::pagination::PageResult;
 use iced::alignment::Vertical;
 use iced::widget::text::LineHeight;
 use crate::i18n::text;
@@ -28,15 +30,23 @@ const ENTITY_FILTERS: &[(&str, &str)] = &[
     ("PAYMENT", "common.payments"),
     ("INVOICE", "common.invoices"),
     ("ORDER", "common.deals"),
-    ("common.client", "common.clients"),
+    ("CLIENT", "common.clients"),
     ("USER", "common.users"),
 ];
 
+pub const AUDIT_PAGE_SIZE: usize = 25;
+
 /// State for the audit log view, holding loaded audit entries, active filters,
-/// and the page fade-in animation.
+/// server pagination metadata, and the page fade-in animation.
 pub struct Audit {
-    /// Chronological audit entries fetched from the backend.
+    /// Chronological audit entries for the current server page.
     pub items: Vec<AuditEntry>,
+    /// Zero-based current page index.
+    pub page: usize,
+    /// Total matching audit events reported by the server.
+    pub total_elements: usize,
+    /// Total number of pages reported by the server (at least 1).
+    pub total_pages: usize,
     /// Whether an audit refresh request is currently in flight.
     pub loading: bool,
     /// Non-empty when the last audit fetch failed.
@@ -53,6 +63,9 @@ impl Audit {
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
+            page: 0,
+            total_elements: 0,
+            total_pages: 1,
             loading: false,
             error: String::new(),
             entity_filter: String::new(),
@@ -66,9 +79,12 @@ impl Audit {
         *self = Self::new();
     }
 
-    /// Stores newly fetched audit entries, clears any previous error, and ends loading.
-    pub fn apply_loaded(&mut self, items: Vec<AuditEntry>) {
-        self.items = items;
+    /// Stores a newly fetched server page of audit entries, clears any previous error, and ends loading.
+    pub fn apply_page(&mut self, page: PageResult<AuditEntry>) {
+        self.total_elements = page.total_elements;
+        self.total_pages = page.total_pages.max(1);
+        self.page = page.zero_based_page();
+        self.items = page.content;
         self.loading = false;
         self.error.clear();
     }
@@ -302,27 +318,6 @@ pub fn view<'a>(
     .spacing(10.0)
     .width(Length::Fill);
 
-    let q = a.search_text.trim().to_ascii_lowercase();
-    let filtered: Vec<&AuditEntry> = a
-        .items
-        .iter()
-        .filter(|e| {
-            a.entity_filter.is_empty()
-                || e.entity_type.eq_ignore_ascii_case(&a.entity_filter)
-        })
-        .filter(|e| {
-            q.is_empty()
-                || e.actor_username.to_ascii_lowercase().contains(&q)
-                || e.action.to_ascii_lowercase().contains(&q)
-                || e.entity_type.to_ascii_lowercase().contains(&q)
-                || e.old_value.to_ascii_lowercase().contains(&q)
-                || e.new_value.to_ascii_lowercase().contains(&q)
-                || localize_audit_action(&e.action)
-                    .to_ascii_lowercase()
-                    .contains(&q)
-        })
-        .collect();
-
     let mut feed: Vec<Element<'a, Message>> = Vec::new();
     if !a.error.is_empty() {
         feed.push(
@@ -355,7 +350,7 @@ pub fn view<'a>(
             .style(surface_card_style(body_alpha))
             .into(),
         );
-    } else if filtered.is_empty() {
+    } else if a.items.is_empty() {
         feed.push(
             container(
                 text("audit.no_events_match_the_selected_filters")
@@ -369,8 +364,19 @@ pub fn view<'a>(
             .into(),
         );
     } else {
-        for entry in filtered.into_iter().take(150) {
+        for entry in &a.items {
             feed.push(audit_card(entry, body_alpha));
+        }
+        if a.total_pages > 1 {
+            feed.push(divider(rgba(0xffffff16), body_alpha));
+            feed.push(pagination_bar(
+                a.page,
+                a.total_pages,
+                a.total_elements,
+                AUDIT_PAGE_SIZE,
+                Message::AuditPageSelected,
+                body_alpha,
+            ));
         }
     }
 

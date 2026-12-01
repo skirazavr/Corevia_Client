@@ -83,6 +83,24 @@ impl CompanySearchField {
         Self::Bic,
     ];
 
+    /// Returns the backend GraphQL `companyPage(field: ...)` key.
+    pub fn api_key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Name => "name",
+            Self::RegistrationAddress => "registrationAddress",
+            Self::RegistrationNumber => "registrationNumber",
+            Self::VatId => "vatId",
+            Self::Country => "country",
+            Self::Phone => "phone",
+            Self::Email => "email",
+            Self::BankName => "bankName",
+            Self::BankAccount => "bankAccount",
+            Self::BankAddress => "bankAddress",
+            Self::Bic => "bic",
+        }
+    }
+
     /// Returns the full localized label for dropdown menus.
     pub fn label(self) -> &'static str {
         match self {
@@ -132,6 +150,14 @@ pub enum CompanySort {
 impl CompanySort {
     /// All supported sort options in UI order.
     pub const ALL: [Self; 2] = [Self::NameAsc, Self::NameDesc];
+
+    /// Returns the backend GraphQL `companyPage(sort: ...)` key.
+    pub fn api_key(self) -> &'static str {
+        match self {
+            Self::NameAsc => "nameAsc",
+            Self::NameDesc => "nameDesc",
+        }
+    }
 
     /// Returns the localized display label for this sort order.
     pub fn label(self) -> &'static str {

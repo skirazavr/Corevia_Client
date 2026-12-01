@@ -14,7 +14,7 @@ use crate::components::controls::{
 use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_SEMIBOLD};
 use crate::Message;
 use corevia_core::companies::{
-    filter_and_sort_companies, CompanyEntry, CompanyFormInput, CompanySearchField, CompanySort,
+    CompanyEntry, CompanyFormInput, CompanySearchField, CompanySort,
 };
 use iced::alignment::Vertical;
 use crate::i18n::text;
@@ -64,6 +64,10 @@ pub struct Companies {
     pub sort_dropdown_open: bool,
     /// Zero-based page index into the paginated grid.
     pub page: usize,
+    /// Total number of matching companies reported by the server.
+    pub total_elements: usize,
+    /// Total number of server pages (at least 1).
+    pub total_pages: usize,
 
     /// Whether the create-company modal is open.
     pub create_open: bool,
@@ -97,30 +101,6 @@ pub struct Companies {
 
     content_anim: Animation<bool>,
     data_version: u64,
-    filter_cache: std::cell::RefCell<CompanyFilterCache>,
-}
-
-/// Memoized indices into `Companies::items` for a `(version, search, field, sort)` key.
-struct CompanyFilterCache {
-    version: u64,
-    search: String,
-    query_lower: String,
-    field: CompanySearchField,
-    sort: CompanySort,
-    indices: Vec<usize>,
-}
-
-impl Default for CompanyFilterCache {
-    fn default() -> Self {
-        Self {
-            version: u64::MAX,
-            search: String::new(),
-            query_lower: String::new(),
-            field: CompanySearchField::All,
-            sort: CompanySort::NameAsc,
-            indices: Vec::new(),
-        }
-    }
 }
 
 impl Companies {
@@ -136,6 +116,8 @@ impl Companies {
             field_dropdown_open: false,
             sort_dropdown_open: false,
             page: 0,
+            total_elements: 0,
+            total_pages: 1,
 
             create_open: false,
             create_anim: modal_anim(),
@@ -157,7 +139,6 @@ impl Companies {
 
             content_anim: crate::components::animation::content_anim(),
             data_version: 0,
-            filter_cache: std::cell::RefCell::new(CompanyFilterCache::default()),
         }
     }
 
@@ -378,40 +359,11 @@ pub fn view<'a>(
     let title_size = (ww * 0.032).clamp(20.0, 27.0);
     let body_alpha = alpha * c.content_anim.interpolate(0.0, 1.0, now);
 
-    let (query_lower, total_items, total_pages, current_page, page_indices) = {
-        let mut cache = c.filter_cache.borrow_mut();
-        if cache.version != c.data_version
-            || cache.search != c.search_text
-            || cache.field != c.search_field
-            || cache.sort != c.sort
-        {
-            let q = c.search_text.trim().to_lowercase();
-            let base = c.items.as_ptr() as usize;
-            let stride = size_of::<CompanyEntry>();
-            cache.indices = filter_and_sort_companies(&c.items, &q, c.search_field, c.sort)
-                .into_iter()
-                .map(|entry| (entry as *const CompanyEntry as usize - base) / stride)
-                .collect();
-            cache.query_lower = q;
-            cache.search = c.search_text.clone();
-            cache.field = c.search_field;
-            cache.sort = c.sort;
-            cache.version = c.data_version;
-        }
-        let total = cache.indices.len();
-        let pages = total.div_ceil(PAGE_SIZE).max(1);
-        let cur = c.page.min(pages - 1);
-        let start = cur * PAGE_SIZE;
-        let end = (start + PAGE_SIZE).min(total);
-        (
-            cache.query_lower.clone(),
-            total,
-            pages,
-            cur,
-            cache.indices[start..end].to_vec(),
-        )
-    };
-    let page_items: Vec<&CompanyEntry> = page_indices.into_iter().map(|i| &c.items[i]).collect();
+    let query_lower = c.search_text.trim().to_lowercase();
+    let total_items = c.total_elements;
+    let total_pages = c.total_pages.max(1);
+    let current_page = c.page.min(total_pages - 1);
+    let page_items: Vec<&CompanyEntry> = c.items.iter().collect();
 
     let search = search_box(
         "companies.search_companies",

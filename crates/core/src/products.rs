@@ -72,6 +72,17 @@ impl ProductSearchField {
         }
     }
 
+    /// Returns the backend GraphQL `productPage(field: ...)` key.
+    pub fn api_key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Name => "name",
+            Self::Description => "description",
+            Self::Category => "category",
+            Self::Sku => "sku",
+        }
+    }
+
     /// Returns a compact localized label for filter chips.
     pub fn short_label(self) -> &'static str {
         match self {
@@ -105,6 +116,16 @@ impl ProductSort {
         Self::PriceDesc,
         Self::PriceAsc,
     ];
+
+    /// Returns the backend GraphQL `productPage(sort: ...)` key.
+    pub fn api_key(self) -> &'static str {
+        match self {
+            Self::NameAsc => "nameAsc",
+            Self::NameDesc => "nameDesc",
+            Self::PriceDesc => "priceDesc",
+            Self::PriceAsc => "priceAsc",
+        }
+    }
 
     /// Returns the localized label for this sort mode.
     pub fn label(self) -> &'static str {

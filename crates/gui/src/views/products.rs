@@ -20,8 +20,8 @@ use crate::components::controls::{
 use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT};
 use crate::Message;
 use corevia_core::products::{
-    filter_and_sort_products, format_product_price, unique_categories, ProductEntry,
-    ProductFormInput, ProductSearchField, ProductSort,
+    format_product_price, unique_categories, ProductEntry, ProductFormInput, ProductSearchField,
+    ProductSort,
 };
 use iced::alignment::Vertical;
 use crate::i18n::text;
@@ -49,6 +49,10 @@ pub struct Products {
     pub field_dropdown_open: bool,
     pub sort_dropdown_open: bool,
     pub page: usize,
+    /// Total number of matching products reported by the server.
+    pub total_elements: usize,
+    /// Total number of server pages (at least 1).
+    pub total_pages: usize,
 
     pub create_open: bool,
     create_anim: Animation<bool>,
@@ -83,29 +87,17 @@ pub struct Products {
     filter_cache: std::cell::RefCell<ProductFilterCache>,
 }
 
-/// Memoized category list and filtered/sorted item indices for `Products::view`.
+/// Memoized category list for `Products::view`.
 struct ProductFilterCache {
-    version: u64,
     categories_version: u64,
     categories: Vec<String>,
-    search: String,
-    query_lower: String,
-    field: ProductSearchField,
-    sort: ProductSort,
-    indices: Vec<usize>,
 }
 
 impl Default for ProductFilterCache {
     fn default() -> Self {
         Self {
-            version: u64::MAX,
             categories_version: u64::MAX,
             categories: Vec::new(),
-            search: String::new(),
-            query_lower: String::new(),
-            field: ProductSearchField::All,
-            sort: ProductSort::NameAsc,
-            indices: Vec::new(),
         }
     }
 }
@@ -124,6 +116,8 @@ impl Products {
             field_dropdown_open: false,
             sort_dropdown_open: false,
             page: 0,
+            total_elements: 0,
+            total_pages: 1,
 
             create_open: false,
             create_anim: modal_anim(),
@@ -436,40 +430,11 @@ pub fn view<'a>(
     let title_size = (ww * 0.032).clamp(20.0, 27.0);
     let body_alpha = alpha * p.content_anim.interpolate(0.0, 1.0, now);
 
-    let (query_lower, total_items, total_pages, current_page, page_indices) = {
-        let mut cache = p.filter_cache.borrow_mut();
-        if cache.version != p.data_version
-            || cache.search != p.search_text
-            || cache.field != p.search_field
-            || cache.sort != p.sort
-        {
-            let q = p.search_text.trim().to_lowercase();
-            let base = p.items.as_ptr() as usize;
-            let stride = size_of::<ProductEntry>();
-            cache.indices = filter_and_sort_products(&p.items, &q, p.search_field, p.sort)
-                .into_iter()
-                .map(|entry| (entry as *const ProductEntry as usize - base) / stride)
-                .collect();
-            cache.query_lower = q;
-            cache.search = p.search_text.clone();
-            cache.field = p.search_field;
-            cache.sort = p.sort;
-            cache.version = p.data_version;
-        }
-        let total = cache.indices.len();
-        let pages = total.div_ceil(PAGE_SIZE).max(1);
-        let cur = p.page.min(pages - 1);
-        let start = cur * PAGE_SIZE;
-        let end = (start + PAGE_SIZE).min(total);
-        (
-            cache.query_lower.clone(),
-            total,
-            pages,
-            cur,
-            cache.indices[start..end].to_vec(),
-        )
-    };
-    let page_items: Vec<&ProductEntry> = page_indices.into_iter().map(|i| &p.items[i]).collect();
+    let query_lower = p.search_text.trim().to_lowercase();
+    let total_items = p.total_elements;
+    let total_pages = p.total_pages.max(1);
+    let current_page = p.page.min(total_pages - 1);
+    let page_items: Vec<&ProductEntry> = p.items.iter().collect();
 
     let search = search_box(
         "products.search_products",

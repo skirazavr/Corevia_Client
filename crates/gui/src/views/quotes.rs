@@ -28,6 +28,9 @@ use std::time::Instant;
 /// State container for the Quotes page and its quote-creation modal.
 pub struct Quotes {
     pub items: Vec<QuoteEntry>,
+    pub page: usize,
+    pub total_elements: usize,
+    pub total_pages: usize,
     pub loading: bool,
     pub busy: bool,
     pub error: String,
@@ -51,6 +54,9 @@ impl Quotes {
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
+            page: 0,
+            total_elements: 0,
+            total_pages: 1,
             loading: false,
             busy: false,
             error: String::new(),
@@ -334,6 +340,17 @@ pub fn view<'a>(
                 .style(bordered_surface_style(rgb(0x1f2226), rgba(0xffffff14), 12.0, body_alpha))
                 .into(),
             );
+        }
+        if q.total_pages > 1 {
+            rows.push(crate::components::controls::divider(rgba(0xffffff16), body_alpha));
+            rows.push(crate::components::list_view::pagination_bar(
+                q.page,
+                q.total_pages,
+                q.total_elements,
+                12,
+                Message::QuotesPageSelected,
+                body_alpha,
+            ));
         }
     }
 

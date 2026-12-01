@@ -13,11 +13,14 @@ use corevia_core::orders::{
     parse_managers, parse_order, parse_orders, translate_order_error, CreateOrderInput, OrderEntry,
     OrderItemDraft, OrderManagerOption,
 };
+use corevia_core::pagination::{parse_page, PageResult};
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{json, Value};
 
 /// GraphQL query fetching all orders together with line items and assignee metadata.
 const ORDERS_QUERY: &str = "query { orders { id companyId companyName clientId clientName orderNumber status closed netAmount vatAmount totalAmount items { id productId productName productSku productDescription quantity unitPrice vatRate netAmount vatAmount totalAmount } createdAt updatedAt fakturaExists assignedToId assignedToName } }";
+/// GraphQL query fetching a server-paginated slice of orders.
+const ORDER_PAGE_QUERY: &str = "query OrderPage($search: String, $field: String, $sort: String, $status: String, $page: Int) { orderPage(search: $search, field: $field, sort: $sort, status: $status, page: $page) { content { id companyId companyName clientId clientName orderNumber status closed netAmount vatAmount totalAmount items { id productId productName productSku productDescription quantity unitPrice vatRate netAmount vatAmount totalAmount } createdAt updatedAt fakturaExists assignedToId assignedToName } totalElements totalPages currentPage size } }";
 /// GraphQL query fetching users eligible for assignment as order managers.
 const MANAGERS_QUERY: &str = "query { users { id username firstName lastName role hasAvatar } }";
 /// GraphQL query resolving the invoice ID and number associated with a given `orderId`.
@@ -54,6 +57,36 @@ impl ApiClient {
             .await
             .map_err(|e| anyhow!("{}", translate_order_error(&e.to_string())))?;
         Ok(parse_orders(&data))
+    }
+
+    /// Fetches a server-paginated slice of orders via GraphQL `orderPage` (1-based `page`).
+    pub async fn orders_page(
+        &self,
+        search: Option<&str>,
+        field: Option<&str>,
+        sort: Option<&str>,
+        status: Option<&str>,
+        page: usize,
+    ) -> Result<PageResult<OrderEntry>> {
+        let data = self
+            .graphql(
+                ORDER_PAGE_QUERY,
+                json!({
+                    "search": search.filter(|s| !s.trim().is_empty()),
+                    "field": field.filter(|s| !s.trim().is_empty()),
+                    "sort": sort.filter(|s| !s.trim().is_empty()),
+                    "status": status.filter(|s| !s.trim().is_empty()),
+                    "page": page.max(1) as i64,
+                }),
+            )
+            .await
+            .map_err(|e| anyhow!("{}", translate_order_error(&e.to_string())))?;
+        let page_val = data.get("orderPage").unwrap_or(&Value::Null);
+        Ok(parse_page(page_val, |arr| {
+            arr.as_array()
+                .map(|list| list.iter().map(parse_order).collect())
+                .unwrap_or_default()
+        }))
     }
 
     /// Fetches all users available as order managers via GraphQL.

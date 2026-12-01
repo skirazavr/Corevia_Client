@@ -10,11 +10,14 @@ use corevia_core::companies::{
     build_company_payload, parse_companies, parse_company, translate_company_error, CompanyEntry,
     CompanyFormInput,
 };
+use corevia_core::pagination::{parse_page, PageResult};
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{json, Value};
 
 /// GraphQL query selecting all legal, tax, and banking fields of `companySettings`.
 const COMPANIES_QUERY: &str = "query { companySettings { id name registrationNumber vatId registrationAddress phone email bankName bankAccount bankAddress bic signatory country } }";
+/// GraphQL query fetching a server-paginated slice of company settings.
+const COMPANY_PAGE_QUERY: &str = "query CompanyPage($search: String, $field: String, $sort: String, $page: Int) { companyPage(search: $search, field: $field, sort: $sort, page: $page) { content { id name registrationNumber vatId registrationAddress phone email bankName bankAccount bankAddress bic signatory country } totalElements totalPages currentPage size } }";
 
 impl ApiClient {
     /// Lists configured company settings via GraphQL `COMPANIES_QUERY`.
@@ -24,6 +27,34 @@ impl ApiClient {
             .await
             .map_err(|e| anyhow!("{}", translate_company_error(&e.to_string())))?;
         Ok(parse_companies(&data))
+    }
+
+    /// Fetches a server-paginated slice of companies via GraphQL `companyPage` (1-based `page`).
+    pub async fn companies_page(
+        &self,
+        search: Option<&str>,
+        field: Option<&str>,
+        sort: Option<&str>,
+        page: usize,
+    ) -> Result<PageResult<CompanyEntry>> {
+        let data = self
+            .graphql(
+                COMPANY_PAGE_QUERY,
+                json!({
+                    "search": search.filter(|s| !s.trim().is_empty()),
+                    "field": field.filter(|s| !s.trim().is_empty()),
+                    "sort": sort.filter(|s| !s.trim().is_empty()),
+                    "page": page.max(1) as i64,
+                }),
+            )
+            .await
+            .map_err(|e| anyhow!("{}", translate_company_error(&e.to_string())))?;
+        let page_val = data.get("companyPage").unwrap_or(&Value::Null);
+        Ok(parse_page(page_val, |arr| {
+            arr.as_array()
+                .map(|list| list.iter().map(parse_company).collect())
+                .unwrap_or_default()
+        }))
     }
 
     /// Validates `input` with `build_company_payload` and creates a company

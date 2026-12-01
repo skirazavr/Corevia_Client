@@ -120,6 +120,21 @@ impl ClientSearchField {
         }
     }
 
+    /// Returns the backend GraphQL `clientPage(field: ...)` key.
+    pub fn api_key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Name => "name",
+            Self::VatId => "vatId",
+            Self::RegistrationNumber => "registrationNumber",
+            Self::Country => "country",
+            Self::Address => "address",
+            Self::Email => "email",
+            Self::Phone => "phone",
+            Self::Signatory => "signatory",
+        }
+    }
+
     /// Returns the compact localized label for narrow selector controls.
     pub fn short_label(self) -> &'static str {
         match self {
@@ -148,6 +163,14 @@ pub enum ClientSort {
 impl ClientSort {
     /// All supported sort options in UI order.
     pub const ALL: [Self; 2] = [Self::NameAsc, Self::NameDesc];
+
+    /// Returns the backend GraphQL `clientPage(sort: ...)` key.
+    pub fn api_key(self) -> &'static str {
+        match self {
+            Self::NameAsc => "nameAsc",
+            Self::NameDesc => "nameDesc",
+        }
+    }
 
     /// Returns the localized display label for this sort order.
     pub fn label(self) -> &'static str {

@@ -27,8 +27,14 @@ use std::time::{Duration, Instant};
 /// State for the documents archive view, holding raw entries, active filters,
 /// active download keys, and a `RefCell` filter cache.
 pub struct Documents {
-    /// Complete list of agreements and order documents loaded from the server.
+    /// Complete list of agreements and order documents loaded for the current server page.
     pub raw: Vec<DocumentEntry>,
+    /// Zero-based current page index.
+    pub page: usize,
+    /// Total matching documents reported by the server.
+    pub total_elements: usize,
+    /// Total number of server pages (at least 1).
+    pub total_pages: usize,
     /// Active category filter (`All`, `Agreement`, or `Order`).
     pub filter: DocumentFilter,
     /// Current search query string.
@@ -81,6 +87,9 @@ impl Documents {
     pub fn new() -> Self {
         Self {
             raw: Vec::new(),
+            page: 0,
+            total_elements: 0,
+            total_pages: 1,
             filter: DocumentFilter::All,
             search_text: String::new(),
             search_field: DocumentSearchField::All,
@@ -108,12 +117,18 @@ impl Documents {
         self.content_anim.go_mut(true, now);
     }
 
-    /// Replaces `Self::raw` with `list`, bumps `data_version` to invalidate the
-    /// filter cache, and starts the body reveal animation.
-    pub fn apply_loaded(&mut self, list: Vec<DocumentEntry>, now: Instant) {
+    /// Replaces `Self::raw` with the server-paginated slice in `page`.
+    pub fn apply_page(
+        &mut self,
+        page: corevia_core::pagination::PageResult<DocumentEntry>,
+        now: Instant,
+    ) {
         self.loading = false;
         self.error_message.clear();
-        self.raw = list;
+        self.total_elements = page.total_elements;
+        self.total_pages = page.total_pages.max(1);
+        self.page = page.zero_based_page();
+        self.raw = page.content;
         self.data_version = self.data_version.wrapping_add(1);
         self.content_anim = Animation::new(false)
             .easing(Easing::EaseOutQuart)
@@ -730,6 +745,18 @@ pub fn view<'a>(
             scroll_items.push(
                 crate::components::list_view::empty_state_card("documents.no_documents_found", "documents.no_matching_documents", body_alpha),
             );
+        }
+
+        if d.total_pages > 1 {
+            scroll_items.push(divider(rgba(0xffffff16), body_alpha));
+            scroll_items.push(crate::components::list_view::pagination_bar(
+                d.page,
+                d.total_pages,
+                d.total_elements,
+                12,
+                Message::DocumentsPageSelected,
+                body_alpha,
+            ));
         }
     }
 

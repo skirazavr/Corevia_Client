@@ -12,11 +12,14 @@ use corevia_core::clients::{
     translate_client_error, AgreementFormInput, ClientAgreementEntry, ClientEntry, ClientFormInput,
     ClientOrderEntry,
 };
+use corevia_core::pagination::{parse_page, PageResult};
 use reqwest::Method;
-use serde_json::json;
+use serde_json::{json, Value};
 
 /// GraphQL query selecting all client directory fields.
 const CLIENTS_QUERY: &str = "query { clients { id name vatId registrationNumber country address email phone signatory createdAt updatedAt } }";
+/// GraphQL query fetching a server-paginated slice of clients.
+const CLIENT_PAGE_QUERY: &str = "query ClientPage($search: String, $field: String, $sort: String, $page: Int) { clientPage(search: $search, field: $field, sort: $sort, page: $page) { content { id name vatId registrationNumber country address email phone signatory createdAt updatedAt } totalElements totalPages currentPage size } }";
 /// GraphQL query fetching order summaries belonging to a single client ID.
 const CLIENT_ORDERS_QUERY: &str = "query ClientOrders($id: ID!) { client(id: $id) { id orders { id orderNumber status totalAmount createdAt } } }";
 
@@ -29,6 +32,34 @@ impl ApiClient {
             .await
             .map_err(|e| anyhow!("{}", translate_client_error(&e.to_string())))?;
         Ok(parse_clients(&data))
+    }
+
+    /// Fetches a server-paginated slice of clients via GraphQL `clientPage` (1-based `page`).
+    pub async fn clients_page(
+        &self,
+        search: Option<&str>,
+        field: Option<&str>,
+        sort: Option<&str>,
+        page: usize,
+    ) -> Result<PageResult<ClientEntry>> {
+        let data = self
+            .graphql(
+                CLIENT_PAGE_QUERY,
+                json!({
+                    "search": search.filter(|s| !s.trim().is_empty()),
+                    "field": field.filter(|s| !s.trim().is_empty()),
+                    "sort": sort.filter(|s| !s.trim().is_empty()),
+                    "page": page.max(1) as i64,
+                }),
+            )
+            .await
+            .map_err(|e| anyhow!("{}", translate_client_error(&e.to_string())))?;
+        let page_val = data.get("clientPage").unwrap_or(&Value::Null);
+        Ok(parse_page(page_val, |arr| {
+            arr.as_array()
+                .map(|list| list.iter().map(parse_client).collect())
+                .unwrap_or_default()
+        }))
     }
 
     /// Validates `input` with `build_client_payload` and creates a client via

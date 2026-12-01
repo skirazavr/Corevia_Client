@@ -23,8 +23,14 @@ use std::time::Instant;
 
 /// State for the sales leads pipeline page and its creation modal.
 pub struct Leads {
-    /// Loaded lead records shown in the pipeline list.
+    /// Loaded lead records shown in the current server page.
     pub items: Vec<LeadEntry>,
+    /// Zero-based current page index.
+    pub page: usize,
+    /// Total matching leads reported by the server.
+    pub total_elements: usize,
+    /// Total number of server pages (at least 1).
+    pub total_pages: usize,
     /// Aggregated pipeline KPI metrics (counts, value, conversion rate).
     pub pipeline: PipelineSummary,
     /// Whether the leads list or pipeline summary is currently loading.
@@ -69,6 +75,9 @@ impl Leads {
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
+            page: 0,
+            total_elements: 0,
+            total_pages: 1,
             pipeline: PipelineSummary::default(),
             loading: false,
             busy: false,
@@ -312,6 +321,17 @@ pub fn view<'a>(
     } else {
         for item in filtered {
             rows.push(lead_card(item, l.busy, body_alpha));
+        }
+        if l.total_pages > 1 {
+            rows.push(crate::components::controls::divider(rgba(0xffffff16), body_alpha));
+            rows.push(crate::components::list_view::pagination_bar(
+                l.page,
+                l.total_pages,
+                l.total_elements,
+                12,
+                Message::LeadsPageSelected,
+                body_alpha,
+            ));
         }
     }
 

@@ -106,7 +106,7 @@ type CustomizationLoadBundle = (
 type WebhooksLoadBundle = (
     Vec<corevia_core::growth::ApiKeySummary>,
     Vec<corevia_core::growth::WebhookSubscriptionSummary>,
-    Vec<corevia_core::growth::WebhookDeliverySummary>,
+    corevia_core::pagination::PageResult<corevia_core::growth::WebhookDeliverySummary>,
     Option<corevia_core::growth::RabbitMqOverview>,
 );
 
@@ -292,11 +292,12 @@ pub enum Message {
     SchedulerSaved(Result<SystemTaskSettings, String>),
 
     DocumentsRefresh,
-    DocumentsLoaded(Result<Vec<DocumentEntry>, String>),
+    DocumentsLoaded(Result<corevia_core::pagination::PageResult<DocumentEntry>, String>),
     DocumentsFilterSelected(DocumentFilter),
     DocumentsSearchChanged(String),
     DocumentsToggleFieldDropdown,
     DocumentsFieldSelected(DocumentSearchField),
+    DocumentsPageSelected(usize),
     DocumentDownload {
         key: String,
         url: String,
@@ -343,7 +344,7 @@ pub enum Message {
     PaymentCalDay(u32),
 
     ProductsRefresh,
-    ProductsLoaded(Result<Vec<ProductEntry>, String>),
+    ProductsLoaded(Result<corevia_core::pagination::PageResult<ProductEntry>, String>),
     ProductsSearchChanged(String),
     ProductsToggleFieldDropdown,
     ProductsFieldSelected(ProductSearchField),
@@ -378,7 +379,7 @@ pub enum Message {
     ProductDeleted(String, Result<(), String>),
 
     CompaniesRefresh,
-    CompaniesLoaded(Result<Vec<CompanyEntry>, String>),
+    CompaniesLoaded(Result<corevia_core::pagination::PageResult<CompanyEntry>, String>),
     CompaniesSearchChanged(String),
     CompaniesToggleFieldDropdown,
     CompaniesFieldSelected(CompanySearchField),
@@ -403,7 +404,7 @@ pub enum Message {
     CompanyDeleted(String, Result<(), String>),
 
     ClientsRefresh,
-    ClientsLoaded(Result<Vec<ClientEntry>, String>),
+    ClientsLoaded(Result<corevia_core::pagination::PageResult<ClientEntry>, String>),
     ClientsSearchChanged(String),
     ClientsToggleFieldDropdown,
     ClientsFieldSelected(ClientSearchField),
@@ -443,7 +444,7 @@ pub enum Message {
     ClientAgreementCreated(String, Result<ClientAgreementEntry, String>),
 
     OrdersRefresh,
-    OrdersLoaded(Result<Vec<OrderEntry>, String>),
+    OrdersLoaded(Result<corevia_core::pagination::PageResult<OrderEntry>, String>),
     OrdersProductsLoaded(Result<Vec<ProductEntry>, String>),
     OrdersSearchChanged(String),
     OrdersToggleFieldDropdown,
@@ -532,9 +533,10 @@ pub enum Message {
     AiOversightDetailLoaded(Result<corevia_core::ai::AiAdminSessionDetail, String>),
     AiOversightBackToList,
 
-    AuditLoaded(Result<Vec<corevia_core::audit::AuditEntry>, String>),
+    AuditLoaded(Result<corevia_core::pagination::PageResult<corevia_core::audit::AuditEntry>, String>),
     AuditFilterChanged(String),
     AuditSearchChanged(String),
+    AuditPageSelected(usize),
     AuditRefresh,
 
     ChatTogglePeers,
@@ -621,9 +623,18 @@ pub enum Message {
 
     // Leads & Pipeline
     LeadsRefresh,
-    LeadsLoaded(Result<(Vec<corevia_core::growth::LeadEntry>, corevia_core::growth::PipelineSummary), String>),
+    LeadsLoaded(
+        Result<
+            (
+                corevia_core::pagination::PageResult<corevia_core::growth::LeadEntry>,
+                corevia_core::growth::PipelineSummary,
+            ),
+            String,
+        >,
+    ),
     LeadFilterStage(Option<&'static str>),
     LeadSearchChanged(String),
+    LeadsPageSelected(usize),
     LeadOpenCreate,
     LeadCloseCreate,
     LeadFormTitle(String),
@@ -642,8 +653,9 @@ pub enum Message {
 
     // Commercial Quotes
     QuotesRefresh,
-    QuotesLoaded(Result<Vec<corevia_core::growth::QuoteEntry>, String>),
+    QuotesLoaded(Result<corevia_core::pagination::PageResult<corevia_core::growth::QuoteEntry>, String>),
     QuoteFilterStatus(Option<&'static str>),
+    QuotesPageSelected(usize),
     QuoteOpenCreate,
     QuoteCloseCreate,
     QuoteCycleCompany,
@@ -674,6 +686,7 @@ pub enum Message {
     WebhookDeleteSub(i64),
     WebhookTestSub(i64),
     WebhookRetryDelivery(i64),
+    WebhookDeliveriesPageSelected(usize),
     RabbitMqReplayDlq(String),
     RabbitMqPurgeDlq(String),
     RabbitMqRetryOutbox,
@@ -1030,21 +1043,7 @@ impl App {
             Page::Products => self.load_products_task(now),
             Page::Companies => self.load_companies_task(now),
             Page::Tasks if !self.shell.tasks.loading => self.load_tasks_task(),
-            Page::Audit if self.shell.session.can_administer => {
-                let api = self.api.clone();
-                let entity = self.shell.audit.entity_filter.clone();
-                let search = self.shell.audit.search_text.clone();
-                Task::perform(
-                    async move {
-                        let e_opt = (!entity.is_empty()).then_some(entity.as_str());
-                        let s_opt = (!search.trim().is_empty()).then_some(search.trim());
-                        api.list_audit_events(e_opt, s_opt)
-                            .await
-                            .map_err(|e| e.to_string())
-                    },
-                    Message::AuditLoaded,
-                )
-            }
+            Page::Audit if self.shell.session.can_administer => self.load_audit_task(),
             _ => Task::none(),
         }
     }
@@ -1213,13 +1212,39 @@ impl App {
         self.auth_progress.go_mut(false, now);
     }
 
+    fn load_audit_task(&mut self) -> Task<Message> {
+        self.shell.audit.loading = true;
+        self.shell.audit.error.clear();
+        let api = self.api.clone();
+        let entity = self.shell.audit.entity_filter.clone();
+        let search = self.shell.audit.search_text.clone();
+        let page = self.shell.audit.page + 1;
+        Task::perform(
+            async move {
+                let e_opt = (!entity.is_empty()).then_some(entity.as_str());
+                let s_opt = (!search.trim().is_empty()).then_some(search.trim());
+                api.list_audit_events_page(e_opt, s_opt, page, views::audit::AUDIT_PAGE_SIZE)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            Message::AuditLoaded,
+        )
+    }
+
     fn load_leads_task(&mut self) -> Task<Message> {
         self.shell.leads.loading = true;
         self.shell.leads.error.clear();
         let api = self.api.clone();
+        let stage = self.shell.leads.stage_filter;
+        let search = self.shell.leads.search.clone();
+        let page = self.shell.leads.page + 1;
         Task::perform(
             async move {
-                let items = api.list_leads().await.map_err(|e| e.to_string())?;
+                let q_opt = (!search.trim().is_empty()).then_some(search.trim());
+                let items = api
+                    .list_leads_page(stage, q_opt, page, 12)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 let pipe = api.get_pipeline().await.map_err(|e| e.to_string())?;
                 Ok((items, pipe))
             },
@@ -1231,8 +1256,14 @@ impl App {
         self.shell.quotes.loading = true;
         self.shell.quotes.error.clear();
         let api = self.api.clone();
+        let status = self.shell.quotes.status_filter;
+        let page = self.shell.quotes.page + 1;
         Task::perform(
-            async move { api.list_quotes().await.map_err(|e| e.to_string()) },
+            async move {
+                api.list_quotes_page(status, None, None, page, 12)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
             Message::QuotesLoaded,
         )
     }
@@ -1241,11 +1272,15 @@ impl App {
         self.shell.webhooks.loading = true;
         self.shell.webhooks.error.clear();
         let api = self.api.clone();
+        let deliveries_page = self.shell.webhooks.deliveries_page + 1;
         Task::perform(
             async move {
                 let keys = api.list_api_keys().await.map_err(|e| e.to_string())?;
                 let subs = api.list_webhook_subscriptions().await.map_err(|e| e.to_string())?;
-                let deliveries = api.list_webhook_deliveries().await.unwrap_or_default();
+                let deliveries = api
+                    .list_webhook_deliveries_page(None, deliveries_page, 15)
+                    .await
+                    .unwrap_or_default();
                 let rabbitmq = api.get_rabbitmq_overview().await.ok();
                 Ok((keys, subs, deliveries, rabbitmq))
             },
@@ -1355,14 +1390,19 @@ impl App {
     }
 
     fn load_documents_task(&mut self, now: Instant) -> Task<Message> {
-        if self.shell.documents.loading {
-            return Task::none();
-        }
         self.shell.documents.begin_load(now);
         let api = self.api.clone();
+        let search = self.shell.documents.search_text.clone();
+        let category = self.shell.documents.filter.api_key();
+        let page = self.shell.documents.page + 1;
 
         Task::perform(
-            async move { api.documents().await.map_err(|e| e.to_string()) },
+            async move {
+                let s_opt = (!search.trim().is_empty()).then_some(search.trim());
+                api.documents_page(s_opt, Some(category), None, page, 12)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
             Message::DocumentsLoaded,
         )
     }
@@ -1428,40 +1468,58 @@ impl App {
     }
 
     fn load_products_task(&mut self, now: Instant) -> Task<Message> {
-        if self.shell.products.loading {
-            return Task::none();
-        }
         self.shell.products.begin_load(now);
         let api = self.api.clone();
+        let search = self.shell.products.search_text.clone();
+        let field = self.shell.products.search_field.api_key();
+        let sort = self.shell.products.sort.api_key();
+        let page = self.shell.products.page + 1;
 
         Task::perform(
-            async move { api.products().await.map_err(|e| e.to_string()) },
+            async move {
+                let s_opt = (!search.trim().is_empty()).then_some(search.trim());
+                api.products_page(s_opt, Some(field), Some(sort), page)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
             Message::ProductsLoaded,
         )
     }
 
     fn load_companies_task(&mut self, now: Instant) -> Task<Message> {
-        if self.shell.companies.loading {
-            return Task::none();
-        }
         self.shell.companies.begin_load(now);
         let api = self.api.clone();
+        let search = self.shell.companies.search_text.clone();
+        let field = self.shell.companies.search_field.api_key();
+        let sort = self.shell.companies.sort.api_key();
+        let page = self.shell.companies.page + 1;
 
         Task::perform(
-            async move { api.companies().await.map_err(|e| e.to_string()) },
+            async move {
+                let s_opt = (!search.trim().is_empty()).then_some(search.trim());
+                api.companies_page(s_opt, Some(field), Some(sort), page)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
             Message::CompaniesLoaded,
         )
     }
 
     fn load_clients_task(&mut self, now: Instant) -> Task<Message> {
-        if self.shell.clients.loading {
-            return Task::none();
-        }
         self.shell.clients.begin_load(now);
         let api = self.api.clone();
+        let search = self.shell.clients.search_text.clone();
+        let field = self.shell.clients.search_field.api_key();
+        let sort = self.shell.clients.sort.api_key();
+        let page = self.shell.clients.page + 1;
 
         Task::perform(
-            async move { api.clients().await.map_err(|e| e.to_string()) },
+            async move {
+                let s_opt = (!search.trim().is_empty()).then_some(search.trim());
+                api.clients_page(s_opt, Some(field), Some(sort), page)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
             Message::ClientsLoaded,
         )
     }
@@ -1539,21 +1597,33 @@ impl App {
     }
 
     fn load_orders_page_task(&mut self, now: Instant) -> Task<Message> {
-        if self.shell.orders.loading {
-            return Task::none();
-        }
         self.shell.orders.begin_load(now);
         let api_orders = self.api.clone();
+        let search = self.shell.orders.search_text.clone();
+        let field = self.shell.orders.search_field.api_key();
+        let sort = self.shell.orders.sort.api_key();
+        let status = self.shell.orders.status_filter.api_key();
+        let page = self.shell.orders.page + 1;
         let orders_task = Task::perform(
-            async move { api_orders.orders().await.map_err(|e| e.to_string()) },
+            async move {
+                let s_opt = (!search.trim().is_empty()).then_some(search.trim());
+                api_orders
+                    .orders_page(s_opt, Some(field), Some(sort), Some(status), page)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
             Message::OrdersLoaded,
         );
 
         let api_products = self.api.clone();
-        let products_task = Task::perform(
-            async move { api_products.products().await.map_err(|e| e.to_string()) },
-            Message::OrdersProductsLoaded,
-        );
+        let products_task = if self.shell.orders.products.is_empty() {
+            Task::perform(
+                async move { api_products.products().await.map_err(|e| e.to_string()) },
+                Message::OrdersProductsLoaded,
+            )
+        } else {
+            Task::none()
+        };
 
         Task::batch([orders_task, products_task])
     }
@@ -2029,16 +2099,7 @@ impl App {
                     }
 
                     if page == Page::Audit && self.shell.session.can_administer {
-                        self.shell.audit.loading = true;
-                        let api = self.api.clone();
-                        return Task::perform(
-                            async move {
-                                api.list_audit_events(None, None)
-                                    .await
-                                    .map_err(|e| e.to_string())
-                            },
-                            Message::AuditLoaded,
-                        );
+                        return self.load_audit_task();
                     }
 
                     if page == Page::Documents {
@@ -3549,7 +3610,7 @@ impl App {
                     return Task::none();
                 }
                 match result {
-                    Ok(list) => self.shell.documents.apply_loaded(list, now),
+                    Ok(page) => self.shell.documents.apply_page(page, now),
                     Err(error) => {
                         self.shell.documents.apply_error(error.clone());
                         return self.show_notice(
@@ -3563,9 +3624,13 @@ impl App {
             }
             Message::DocumentsFilterSelected(filter) => {
                 self.shell.documents.filter = filter;
+                self.shell.documents.page = 0;
+                return self.load_documents_task(now);
             }
             Message::DocumentsSearchChanged(value) => {
                 self.shell.documents.search_text = value;
+                self.shell.documents.page = 0;
+                return self.load_documents_task(now);
             }
             Message::DocumentsToggleFieldDropdown => {
                 self.shell.documents.field_dropdown_open =
@@ -3574,6 +3639,10 @@ impl App {
             Message::DocumentsFieldSelected(field) => {
                 self.shell.documents.search_field = field;
                 self.shell.documents.field_dropdown_open = false;
+            }
+            Message::DocumentsPageSelected(page) => {
+                self.shell.documents.page = page;
+                return self.load_documents_task(now);
             }
             Message::DocumentDownload {
                 key,
@@ -4092,7 +4161,7 @@ impl App {
                     return Task::none();
                 }
                 match result {
-                    Ok(list) => self.shell.products.apply_loaded(list, now),
+                    Ok(page) => self.shell.products.apply_page(page, now),
                     Err(error) => {
                         self.shell.products.apply_error(error.clone());
                         return self.show_notice(
@@ -4107,6 +4176,7 @@ impl App {
             Message::ProductsSearchChanged(value) => {
                 self.shell.products.search_text = value;
                 self.shell.products.page = 0;
+                return self.load_products_task(now);
             }
             Message::ProductsToggleFieldDropdown => {
                 self.shell.products.field_dropdown_open = !self.shell.products.field_dropdown_open;
@@ -4116,6 +4186,7 @@ impl App {
                 self.shell.products.search_field = field;
                 self.shell.products.field_dropdown_open = false;
                 self.shell.products.page = 0;
+                return self.load_products_task(now);
             }
             Message::ProductsToggleSortDropdown => {
                 self.shell.products.sort_dropdown_open = !self.shell.products.sort_dropdown_open;
@@ -4125,9 +4196,11 @@ impl App {
                 self.shell.products.sort = sort;
                 self.shell.products.sort_dropdown_open = false;
                 self.shell.products.page = 0;
+                return self.load_products_task(now);
             }
             Message::ProductsPageSelected(page) => {
                 self.shell.products.page = page;
+                return self.load_products_task(now);
             }
             Message::ProductOpenCreate => {
                 if self.authenticated && self.shell.session.can_view_finance {
@@ -4401,7 +4474,7 @@ impl App {
                     return Task::none();
                 }
                 match result {
-                    Ok(list) => self.shell.companies.apply_loaded(list, now),
+                    Ok(page) => self.shell.companies.apply_page(page, now),
                     Err(error) => {
                         self.shell.companies.apply_error(error.clone());
                         return self.show_notice(
@@ -4416,6 +4489,7 @@ impl App {
             Message::CompaniesSearchChanged(value) => {
                 self.shell.companies.search_text = value;
                 self.shell.companies.page = 0;
+                return self.load_companies_task(now);
             }
             Message::CompaniesToggleFieldDropdown => {
                 self.shell.companies.field_dropdown_open =
@@ -4426,6 +4500,7 @@ impl App {
                 self.shell.companies.search_field = field;
                 self.shell.companies.field_dropdown_open = false;
                 self.shell.companies.page = 0;
+                return self.load_companies_task(now);
             }
             Message::CompaniesToggleSortDropdown => {
                 self.shell.companies.sort_dropdown_open =
@@ -4436,9 +4511,11 @@ impl App {
                 self.shell.companies.sort = sort;
                 self.shell.companies.sort_dropdown_open = false;
                 self.shell.companies.page = 0;
+                return self.load_companies_task(now);
             }
             Message::CompaniesPageSelected(page) => {
                 self.shell.companies.page = page;
+                return self.load_companies_task(now);
             }
             Message::CompanyOpenCreate => {
                 if self.authenticated && self.shell.session.can_administer {
@@ -4659,7 +4736,7 @@ impl App {
                     return Task::none();
                 }
                 match result {
-                    Ok(list) => self.shell.clients.apply_loaded(list, now),
+                    Ok(page) => self.shell.clients.apply_page(page, now),
                     Err(error) => {
                         self.shell.clients.apply_error(error.clone());
                         return self.show_notice(
@@ -4674,6 +4751,7 @@ impl App {
             Message::ClientsSearchChanged(value) => {
                 self.shell.clients.search_text = value;
                 self.shell.clients.page = 0;
+                return self.load_clients_task(now);
             }
             Message::ClientsToggleFieldDropdown => {
                 self.shell.clients.field_dropdown_open = !self.shell.clients.field_dropdown_open;
@@ -4683,6 +4761,7 @@ impl App {
                 self.shell.clients.search_field = field;
                 self.shell.clients.field_dropdown_open = false;
                 self.shell.clients.page = 0;
+                return self.load_clients_task(now);
             }
             Message::ClientsToggleSortDropdown => {
                 self.shell.clients.sort_dropdown_open = !self.shell.clients.sort_dropdown_open;
@@ -4692,9 +4771,11 @@ impl App {
                 self.shell.clients.sort = sort;
                 self.shell.clients.sort_dropdown_open = false;
                 self.shell.clients.page = 0;
+                return self.load_clients_task(now);
             }
             Message::ClientsPageSelected(page) => {
                 self.shell.clients.page = page;
+                return self.load_clients_task(now);
             }
             Message::ClientOpenCreate => {
                 if self.authenticated && self.shell.session.can_view_finance {
@@ -5119,7 +5200,7 @@ impl App {
                     return Task::none();
                 }
                 match result {
-                    Ok(list) => self.shell.orders.apply_loaded(list, now),
+                    Ok(page) => self.shell.orders.apply_page(page, now),
                     Err(error) => {
                         self.shell.orders.apply_error(error.clone());
                         return self.show_notice(
@@ -5142,6 +5223,7 @@ impl App {
             Message::OrdersSearchChanged(value) => {
                 self.shell.orders.search_text = value;
                 self.shell.orders.page = 0;
+                return self.load_orders_page_task(now);
             }
             Message::OrdersToggleFieldDropdown => {
                 let next = !self.shell.orders.field_dropdown_open;
@@ -5152,6 +5234,7 @@ impl App {
                 self.shell.orders.search_field = field;
                 self.shell.orders.field_dropdown_open = false;
                 self.shell.orders.page = 0;
+                return self.load_orders_page_task(now);
             }
             Message::OrdersToggleStatusDropdown => {
                 let next = !self.shell.orders.status_dropdown_open;
@@ -5162,6 +5245,7 @@ impl App {
                 self.shell.orders.status_filter = status;
                 self.shell.orders.status_dropdown_open = false;
                 self.shell.orders.page = 0;
+                return self.load_orders_page_task(now);
             }
             Message::OrdersToggleSortDropdown => {
                 let next = !self.shell.orders.sort_dropdown_open;
@@ -5172,9 +5256,11 @@ impl App {
                 self.shell.orders.sort = sort;
                 self.shell.orders.sort_dropdown_open = false;
                 self.shell.orders.page = 0;
+                return self.load_orders_page_task(now);
             }
             Message::OrdersPageSelected(page) => {
                 self.shell.orders.page = page;
+                return self.load_orders_page_task(now);
             }
             Message::OrderOpenDetail(id) => {
                 if !self.authenticated {
@@ -6366,30 +6452,32 @@ impl App {
                 }
             },
             Message::AuditLoaded(result) => match result {
-                Ok(items) => self.shell.audit.apply_loaded(items),
+                Ok(page) => self.shell.audit.apply_page(page),
                 Err(error) => self.shell.audit.apply_error(error),
             },
             Message::AuditFilterChanged(filter) => {
                 self.shell.audit.entity_filter = filter;
+                self.shell.audit.page = 0;
+                if self.authenticated && self.shell.session.can_administer {
+                    return self.load_audit_task();
+                }
             }
             Message::AuditSearchChanged(query) => {
                 self.shell.audit.search_text = query;
+                self.shell.audit.page = 0;
+                if self.authenticated && self.shell.session.can_administer {
+                    return self.load_audit_task();
+                }
+            }
+            Message::AuditPageSelected(page) => {
+                self.shell.audit.page = page;
+                if self.authenticated && self.shell.session.can_administer {
+                    return self.load_audit_task();
+                }
             }
             Message::AuditRefresh => {
-                if self.authenticated
-                    && self.shell.session.can_administer
-                    && !self.shell.audit.loading
-                {
-                    self.shell.audit.loading = true;
-                    let api = self.api.clone();
-                    return Task::perform(
-                        async move {
-                            api.list_audit_events(None, None)
-                                .await
-                                .map_err(|e| e.to_string())
-                        },
-                        Message::AuditLoaded,
-                    );
+                if self.authenticated && self.shell.session.can_administer {
+                    return self.load_audit_task();
                 }
             }
             Message::SettingsOpenAi => {
@@ -6908,15 +6996,30 @@ impl App {
             Message::LeadsLoaded(res) => {
                 self.shell.leads.loading = false;
                 match res {
-                    Ok((items, pipe)) => {
-                        self.shell.leads.items = items;
+                    Ok((page, pipe)) => {
+                        self.shell.leads.total_elements = page.total_elements;
+                        self.shell.leads.total_pages = page.total_pages.max(1);
+                        self.shell.leads.page = page.zero_based_page();
+                        self.shell.leads.items = page.content;
                         self.shell.leads.pipeline = pipe;
                     }
                     Err(e) => self.shell.leads.error = e,
                 }
             }
-            Message::LeadFilterStage(stage) => self.shell.leads.stage_filter = stage,
-            Message::LeadSearchChanged(v) => self.shell.leads.search = v,
+            Message::LeadFilterStage(stage) => {
+                self.shell.leads.stage_filter = stage;
+                self.shell.leads.page = 0;
+                return self.load_leads_task();
+            }
+            Message::LeadSearchChanged(v) => {
+                self.shell.leads.search = v;
+                self.shell.leads.page = 0;
+                return self.load_leads_task();
+            }
+            Message::LeadsPageSelected(page) => {
+                self.shell.leads.page = page;
+                return self.load_leads_task();
+            }
             Message::LeadOpenCreate => self.shell.leads.open_create(now),
             Message::LeadCloseCreate => self.shell.leads.close_create(now),
             Message::LeadFormTitle(v) => self.shell.leads.form_title = v,
@@ -7030,11 +7133,24 @@ impl App {
             Message::QuotesLoaded(res) => {
                 self.shell.quotes.loading = false;
                 match res {
-                    Ok(items) => self.shell.quotes.items = items,
+                    Ok(page) => {
+                        self.shell.quotes.total_elements = page.total_elements;
+                        self.shell.quotes.total_pages = page.total_pages.max(1);
+                        self.shell.quotes.page = page.zero_based_page();
+                        self.shell.quotes.items = page.content;
+                    }
                     Err(e) => self.shell.quotes.error = e,
                 }
             }
-            Message::QuoteFilterStatus(st) => self.shell.quotes.status_filter = st,
+            Message::QuoteFilterStatus(st) => {
+                self.shell.quotes.status_filter = st;
+                self.shell.quotes.page = 0;
+                return self.load_quotes_task();
+            }
+            Message::QuotesPageSelected(page) => {
+                self.shell.quotes.page = page;
+                return self.load_quotes_task();
+            }
             Message::QuoteOpenCreate => {
                 self.shell.quotes.open_create(now);
                 let mut tasks = Vec::new();
@@ -7188,14 +7304,21 @@ impl App {
             Message::WebhooksLoaded(res) => {
                 self.shell.webhooks.loading = false;
                 match res {
-                    Ok((keys, subs, deliveries, rabbitmq)) => {
+                    Ok((keys, subs, deliveries_page, rabbitmq)) => {
                         self.shell.webhooks.api_keys = keys;
                         self.shell.webhooks.subscriptions = subs;
-                        self.shell.webhooks.deliveries = deliveries;
+                        self.shell.webhooks.deliveries_total_elements = deliveries_page.total_elements;
+                        self.shell.webhooks.deliveries_total_pages = deliveries_page.total_pages.max(1);
+                        self.shell.webhooks.deliveries_page = deliveries_page.zero_based_page();
+                        self.shell.webhooks.deliveries = deliveries_page.content;
                         self.shell.webhooks.rabbitmq = rabbitmq;
                     }
                     Err(e) => self.shell.webhooks.error = e,
                 }
+            }
+            Message::WebhookDeliveriesPageSelected(page) => {
+                self.shell.webhooks.deliveries_page = page;
+                return self.load_webhooks_task();
             }
             Message::WebhookKeyNameChanged(v) => self.shell.webhooks.new_key_name = v,
             Message::WebhookCreateKey => {

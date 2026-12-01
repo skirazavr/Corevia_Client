@@ -858,9 +858,16 @@ async fn run_worker_loop(
         let product_id = rng.pick(&ctx.product_ids).clone();
 
         if roll < 18 {
-            let _ = metrics.measure("clients.list", api.clients()).await;
+            let _ = metrics
+                .measure("clients.list", api.clients_page(None, None, None, 1))
+                .await;
         } else if roll < 34 {
-            let _ = metrics.measure("orders.list", api.orders()).await;
+            let _ = metrics
+                .measure(
+                    "orders.list",
+                    api.orders_page(None, None, None, Some("all"), 1),
+                )
+                .await;
         } else if roll < 46 {
             let _ = metrics
                 .measure("platform.global_search", api.global_search(&ctx.run_tag))

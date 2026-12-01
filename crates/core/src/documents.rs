@@ -18,6 +18,17 @@ pub enum DocumentFilter {
     Order,
 }
 
+impl DocumentFilter {
+    /// Returns the backend GraphQL `documentPage(category: ...)` key.
+    pub fn api_key(self) -> &'static str {
+        match self {
+            Self::All => "ALL",
+            Self::Agreement => "AGREEMENT",
+            Self::Order => "ORDER",
+        }
+    }
+}
+
 /// Normalized document record ready for display and download in the documents view.
 #[derive(Debug, Clone)]
 pub struct DocumentEntry {

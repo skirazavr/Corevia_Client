@@ -12,6 +12,7 @@ use corevia_core::growth::{
     PipelineSummary, QuoteEntry, RabbitMqOverview, RabbitMqReplayResult, RetryOutboxResult,
     WebhookDeliverySummary, WebhookSubscriptionCreated, WebhookSubscriptionSummary,
 };
+use corevia_core::pagination::PageResult;
 use reqwest::header::ACCEPT;
 use reqwest::multipart::{Form, Part};
 use serde_json::json;
@@ -33,6 +34,107 @@ impl ApiClient {
             return Err(anyhow!("HTTP {}", resp.status().as_u16()));
         }
         Ok(resp.json::<Vec<LeadEntry>>().await?)
+    }
+
+    /// Lists a server-paginated slice of CRM leads via `GET /api/leads/page` (1-based `page`).
+    pub async fn list_leads_page(
+        &self,
+        stage: Option<&str>,
+        q: Option<&str>,
+        page: usize,
+        size: usize,
+    ) -> Result<PageResult<LeadEntry>> {
+        let mut params = vec![
+            format!("page={}", page.max(1)),
+            format!("size={}", size.max(1)),
+        ];
+        if let Some(s) = stage.filter(|v| !v.trim().is_empty()) {
+            params.push(format!("stage={}", s.trim()));
+        }
+        if let Some(query) = q.filter(|v| !v.trim().is_empty()) {
+            params.push(format!("q={}", query.trim().replace(' ', "%20")));
+        }
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/leads/page?{}", self.base_url, params.join("&")))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json::<PageResult<LeadEntry>>().await?)
+    }
+
+    /// Lists a server-paginated slice of commercial quotes via `GET /api/quotes/page` (1-based `page`).
+    pub async fn list_quotes_page(
+        &self,
+        status: Option<&str>,
+        client_id: Option<i64>,
+        q: Option<&str>,
+        page: usize,
+        size: usize,
+    ) -> Result<PageResult<QuoteEntry>> {
+        let mut params = vec![
+            format!("page={}", page.max(1)),
+            format!("size={}", size.max(1)),
+        ];
+        if let Some(s) = status.filter(|v| !v.trim().is_empty()) {
+            params.push(format!("status={}", s.trim()));
+        }
+        if let Some(cid) = client_id {
+            params.push(format!("clientId={cid}"));
+        }
+        if let Some(query) = q.filter(|v| !v.trim().is_empty()) {
+            params.push(format!("q={}", query.trim().replace(' ', "%20")));
+        }
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/quotes/page?{}", self.base_url, params.join("&")))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json::<PageResult<QuoteEntry>>().await?)
+    }
+
+    /// Lists a server-paginated slice of webhook deliveries via
+    /// `GET /api/admin/webhooks/deliveries/page` (1-based `page`).
+    pub async fn list_webhook_deliveries_page(
+        &self,
+        status: Option<&str>,
+        page: usize,
+        size: usize,
+    ) -> Result<PageResult<WebhookDeliverySummary>> {
+        let mut params = vec![
+            format!("page={}", page.max(1)),
+            format!("size={}", size.max(1)),
+        ];
+        if let Some(s) = status.filter(|v| !v.trim().is_empty()) {
+            params.push(format!("status={}", s.trim()));
+        }
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!(
+                        "{}/api/admin/webhooks/deliveries/page?{}",
+                        self.base_url,
+                        params.join("&")
+                    ))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json::<PageResult<WebhookDeliverySummary>>().await?)
     }
 
     /// Fetches aggregated lead pipeline stage counts and values via

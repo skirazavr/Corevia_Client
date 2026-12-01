@@ -40,6 +40,8 @@ pub mod logging;
 pub mod notifications;
 /// Sales order / deal models, line-item math, filtering, and status transitions.
 pub mod orders;
+/// Generic server-side pagination response DTO (`PageResult<T>`).
+pub mod pagination;
 /// Invoice receivables, payments, advance balances, and financial formatting helpers.
 pub mod payments;
 /// Platform administration, system diagnostics, and server configuration models.

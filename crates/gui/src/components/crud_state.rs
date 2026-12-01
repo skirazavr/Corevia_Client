@@ -23,12 +23,18 @@ macro_rules! impl_crud_list_lifecycle {
                 self.content_anim.go_mut(true, now);
             }
 
-            pub fn apply_loaded(&mut self, list: Vec<$entry>, now: std::time::Instant) {
+            pub fn apply_page(
+                &mut self,
+                page: corevia_core::pagination::PageResult<$entry>,
+                now: std::time::Instant,
+            ) {
                 self.loading = false;
                 self.error_message.clear();
-                self.items = list;
+                self.total_elements = page.total_elements;
+                self.total_pages = page.total_pages.max(1);
+                self.page = page.zero_based_page();
+                self.items = page.content;
                 self.bump_version();
-                self.page = 0;
                 crate::components::animation::restart_content_anim(
                     &mut self.content_anim,
                     260,

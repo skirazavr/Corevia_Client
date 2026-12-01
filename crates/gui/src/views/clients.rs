@@ -19,9 +19,9 @@ use corevia_core::flexibility::{
     parse_hex_color, ClientAiSummary, CustomFieldValueEntry, TagEntry,
 };
 use corevia_core::clients::{
-    filter_and_sort_clients, format_advance, format_date_ru, format_order_amount,
-    order_status_label, AgreementFormInput, ClientAgreementEntry, ClientEntry, ClientFormInput,
-    ClientOrderEntry, ClientSearchField, ClientSort,
+    format_advance, format_date_ru, format_order_amount, order_status_label, AgreementFormInput,
+    ClientAgreementEntry, ClientEntry, ClientFormInput, ClientOrderEntry, ClientSearchField,
+    ClientSort,
 };
 use corevia_core::companies::CompanyEntry;
 use corevia_core::payments::{parse_iso_date, today_iso};
@@ -87,6 +87,10 @@ pub struct Clients {
     pub sort_dropdown_open: bool,
     /// Zero-based page index into the paginated grid.
     pub page: usize,
+    /// Total number of matching clients reported by the server.
+    pub total_elements: usize,
+    /// Total number of server pages (at least 1).
+    pub total_pages: usize,
 
     /// Whether the create-client modal is open.
     pub create_open: bool,
@@ -182,30 +186,6 @@ pub struct Clients {
 
     content_anim: Animation<bool>,
     data_version: u64,
-    filter_cache: std::cell::RefCell<ClientFilterCache>,
-}
-
-/// Memoized indices into `Clients::items` for a `(version, search, field, sort)` key.
-struct ClientFilterCache {
-    version: u64,
-    search: String,
-    query_lower: String,
-    field: ClientSearchField,
-    sort: ClientSort,
-    indices: Vec<usize>,
-}
-
-impl Default for ClientFilterCache {
-    fn default() -> Self {
-        Self {
-            version: u64::MAX,
-            search: String::new(),
-            query_lower: String::new(),
-            field: ClientSearchField::All,
-            sort: ClientSort::NameAsc,
-            indices: Vec::new(),
-        }
-    }
 }
 
 impl Clients {
@@ -222,6 +202,8 @@ impl Clients {
             field_dropdown_open: false,
             sort_dropdown_open: false,
             page: 0,
+            total_elements: 0,
+            total_pages: 1,
 
             create_open: false,
             create_anim: modal_anim(),
@@ -277,7 +259,6 @@ impl Clients {
 
             content_anim: crate::components::animation::content_anim(),
             data_version: 0,
-            filter_cache: std::cell::RefCell::new(ClientFilterCache::default()),
         }
     }
 
@@ -707,40 +688,11 @@ pub fn view<'a>(
     let title_size = (ww * 0.032).clamp(20.0, 27.0);
     let body_alpha = alpha * c.content_anim.interpolate(0.0, 1.0, now);
 
-    let (query_lower, total_items, total_pages, current_page, page_indices) = {
-        let mut cache = c.filter_cache.borrow_mut();
-        if cache.version != c.data_version
-            || cache.search != c.search_text
-            || cache.field != c.search_field
-            || cache.sort != c.sort
-        {
-            let q = c.search_text.trim().to_lowercase();
-            let base = c.items.as_ptr() as usize;
-            let stride = size_of::<ClientEntry>();
-            cache.indices = filter_and_sort_clients(&c.items, &q, c.search_field, c.sort)
-                .into_iter()
-                .map(|entry| (entry as *const ClientEntry as usize - base) / stride)
-                .collect();
-            cache.query_lower = q;
-            cache.search = c.search_text.clone();
-            cache.field = c.search_field;
-            cache.sort = c.sort;
-            cache.version = c.data_version;
-        }
-        let total = cache.indices.len();
-        let pages = total.div_ceil(PAGE_SIZE).max(1);
-        let cur = c.page.min(pages - 1);
-        let start = cur * PAGE_SIZE;
-        let end = (start + PAGE_SIZE).min(total);
-        (
-            cache.query_lower.clone(),
-            total,
-            pages,
-            cur,
-            cache.indices[start..end].to_vec(),
-        )
-    };
-    let page_items: Vec<&ClientEntry> = page_indices.into_iter().map(|i| &c.items[i]).collect();
+    let query_lower = c.search_text.trim().to_lowercase();
+    let total_items = c.total_elements;
+    let total_pages = c.total_pages.max(1);
+    let current_page = c.page.min(total_pages - 1);
+    let page_items: Vec<&ClientEntry> = c.items.iter().collect();
 
     let search = search_box(
         "clients.search_clients",

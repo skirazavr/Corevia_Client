@@ -18,10 +18,11 @@ use crate::Message;
 use corevia_core::clients::{format_date_ru, ClientEntry};
 use corevia_core::companies::CompanyEntry;
 use corevia_core::orders::{
-    compute_draft_totals, compute_row_total, filter_and_sort_orders, format_eur,
-    format_number_input, items_count_label, CreateOrderInput, OrderEntry, OrderItemDraft,
-    OrderItemEntry, OrderManagerOption, OrderSearchField, OrderSort, OrderStatusFilter,
+    compute_draft_totals, compute_row_total, format_eur, format_number_input, items_count_label,
+    CreateOrderInput, OrderEntry, OrderItemDraft, OrderItemEntry, OrderManagerOption,
+    OrderSearchField, OrderSort, OrderStatusFilter,
 };
+use corevia_core::pagination::PageResult;
 use corevia_core::products::ProductEntry;
 use iced::alignment::Vertical;
 use iced::animation::Easing;
@@ -101,6 +102,10 @@ pub struct Orders {
     pub sort_dropdown_open: bool,
     /// Zero-based page index in the paginated deals grid.
     pub page: usize,
+    /// Total number of matching deals reported by the server.
+    pub total_elements: usize,
+    /// Total number of server pages (at least 1).
+    pub total_pages: usize,
 
     /// Whether the deal detail modal is open.
     pub detail_open: bool,
@@ -173,32 +178,6 @@ pub struct Orders {
 
     content_anim: Animation<bool>,
     data_version: u64,
-    filter_cache: std::cell::RefCell<OrderFilterCache>,
-}
-
-/// Memoized indices into `Orders::items` for `(version, status, search, field, sort)`.
-struct OrderFilterCache {
-    version: u64,
-    status_filter: OrderStatusFilter,
-    search: String,
-    query_lower: String,
-    field: OrderSearchField,
-    sort: OrderSort,
-    indices: Vec<usize>,
-}
-
-impl Default for OrderFilterCache {
-    fn default() -> Self {
-        Self {
-            version: u64::MAX,
-            status_filter: OrderStatusFilter::Active,
-            search: String::new(),
-            query_lower: String::new(),
-            field: OrderSearchField::All,
-            sort: OrderSort::CreatedDesc,
-            indices: Vec::new(),
-        }
-    }
 }
 
 impl Orders {
@@ -219,6 +198,8 @@ impl Orders {
             status_dropdown_open: false,
             sort_dropdown_open: false,
             page: 0,
+            total_elements: 0,
+            total_pages: 1,
 
             detail_open: false,
             detail_anim: modal_anim(),
@@ -263,7 +244,6 @@ impl Orders {
                 .easing(Easing::EaseOutQuart)
                 .duration(Duration::from_millis(260)),
             data_version: 0,
-            filter_cache: std::cell::RefCell::new(OrderFilterCache::default()),
         }
     }
 
@@ -279,13 +259,15 @@ impl Orders {
         self.content_anim.go_mut(true, now);
     }
 
-    /// Replaces `Self::items` with `list`, refreshes `Self::selected` if still
-    /// present (or closes the detail modal if removed), and invalidates the filter cache.
-    pub fn apply_loaded(&mut self, list: Vec<OrderEntry>, now: Instant) {
+    /// Replaces `Self::items` with the server-paginated slice in `page`.
+    pub fn apply_page(&mut self, page: PageResult<OrderEntry>, now: Instant) {
         self.loading = false;
         self.error_message.clear();
+        self.total_elements = page.total_elements;
+        self.total_pages = page.total_pages.max(1);
+        self.page = page.zero_based_page();
         if let Some(sel) = self.selected.as_ref() {
-            if let Some(updated) = list.iter().find(|o| o.id == sel.id).cloned() {
+            if let Some(updated) = page.content.iter().find(|o| o.id == sel.id).cloned() {
                 self.selected = Some(updated);
             } else {
                 self.detail_open = false;
@@ -293,7 +275,7 @@ impl Orders {
                 self.selected = None;
             }
         }
-        self.items = list;
+        self.items = page.content;
         self.data_version = self.data_version.wrapping_add(1);
         self.content_anim = Animation::new(false)
             .easing(Easing::EaseOutQuart)
@@ -721,43 +703,11 @@ fn list_view<'a>(
     let title_size = (ww * 0.032).clamp(20.0, 27.0);
     let body_alpha = alpha * o.content_anim.interpolate(0.0, 1.0, now);
 
-    let (query_lower, total_items, total_pages, current_page, page_indices) = {
-        let mut cache = o.filter_cache.borrow_mut();
-        if cache.version != o.data_version
-            || cache.status_filter != o.status_filter
-            || cache.search != o.search_text
-            || cache.field != o.search_field
-            || cache.sort != o.sort
-        {
-            let q = o.search_text.trim().to_lowercase();
-            let base = o.items.as_ptr() as usize;
-            let stride = size_of::<OrderEntry>();
-            cache.indices =
-                filter_and_sort_orders(&o.items, o.status_filter, &q, o.search_field, o.sort)
-                    .into_iter()
-                    .map(|entry| (entry as *const OrderEntry as usize - base) / stride)
-                    .collect();
-            cache.query_lower = q;
-            cache.status_filter = o.status_filter;
-            cache.search = o.search_text.clone();
-            cache.field = o.search_field;
-            cache.sort = o.sort;
-            cache.version = o.data_version;
-        }
-        let total = cache.indices.len();
-        let pages = total.div_ceil(PAGE_SIZE).max(1);
-        let cur = o.page.min(pages - 1);
-        let start = cur * PAGE_SIZE;
-        let end = (start + PAGE_SIZE).min(total);
-        (
-            cache.query_lower.clone(),
-            total,
-            pages,
-            cur,
-            cache.indices[start..end].to_vec(),
-        )
-    };
-    let page_items: Vec<&OrderEntry> = page_indices.into_iter().map(|i| &o.items[i]).collect();
+    let query_lower = o.search_text.trim().to_lowercase();
+    let total_items = o.total_elements;
+    let total_pages = o.total_pages.max(1);
+    let current_page = o.page.min(total_pages - 1);
+    let page_items: Vec<&OrderEntry> = o.items.iter().collect();
 
     let search = search_box(
         "orders.search_deals",

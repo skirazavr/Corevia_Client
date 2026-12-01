@@ -28,6 +28,9 @@ pub struct Webhooks {
     pub api_keys: Vec<ApiKeySummary>,
     pub subscriptions: Vec<WebhookSubscriptionSummary>,
     pub deliveries: Vec<WebhookDeliverySummary>,
+    pub deliveries_page: usize,
+    pub deliveries_total_elements: usize,
+    pub deliveries_total_pages: usize,
     pub rabbitmq: Option<RabbitMqOverview>,
     pub loading: bool,
     pub busy: bool,
@@ -47,6 +50,9 @@ impl Webhooks {
             api_keys: Vec::new(),
             subscriptions: Vec::new(),
             deliveries: Vec::new(),
+            deliveries_page: 0,
+            deliveries_total_elements: 0,
+            deliveries_total_pages: 1,
             rabbitmq: None,
             loading: false,
             busy: false,
@@ -466,6 +472,17 @@ pub fn view<'a>(
                     .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff12), 10.0, body_alpha))
                     .into(),
             );
+        }
+        if w.deliveries_total_pages > 1 {
+            delivery_items.push(divider(rgba(0xffffff16), body_alpha));
+            delivery_items.push(crate::components::list_view::pagination_bar(
+                w.deliveries_page,
+                w.deliveries_total_pages,
+                w.deliveries_total_elements,
+                15,
+                Message::WebhookDeliveriesPageSelected,
+                body_alpha,
+            ));
         }
     }
 
