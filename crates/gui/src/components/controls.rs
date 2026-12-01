@@ -509,6 +509,28 @@ static PAGE_SCROLL_Y: [AtomicU32; 19] = [
     AtomicU32::new(0),
 ];
 
+static PAGE_SCROLL_OVERFLOW: [AtomicU32; 19] = [
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+];
+
 /// Records the current vertical scroll offset `y` (clamped `>= 0.0`) for `page_idx`.
 pub fn set_page_scroll_y(page_idx: usize, y: f32) {
     if let Some(slot) = PAGE_SCROLL_Y.get(page_idx) {
@@ -516,16 +538,34 @@ pub fn set_page_scroll_y(page_idx: usize, y: f32) {
     }
 }
 
-/// Resets all cached page scroll offsets to `0.0` (e.g., on sign-out).
+/// Records the latest scrollable vertical overflow (`content_h - viewport_h`, clamped `>= 0.0`).
+fn set_page_scroll_overflow(page_idx: usize, overflow: f32) {
+    if let Some(slot) = PAGE_SCROLL_OVERFLOW.get(page_idx) {
+        slot.store(overflow.max(0.0).to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// Resets all cached page scroll offsets and overflows to `0.0` (e.g., on sign-out).
 pub fn reset_all_page_scrolls() {
     for slot in &PAGE_SCROLL_Y {
+        slot.store(0.0_f32.to_bits(), Ordering::Relaxed);
+    }
+    for slot in &PAGE_SCROLL_OVERFLOW {
         slot.store(0.0_f32.to_bits(), Ordering::Relaxed);
     }
 }
 
 /// Reads the cached vertical scroll offset for `page_idx`.
-fn get_page_scroll_y(page_idx: usize) -> f32 {
+pub fn get_page_scroll_y(page_idx: usize) -> f32 {
     PAGE_SCROLL_Y
+        .get(page_idx)
+        .map(|slot| f32::from_bits(slot.load(Ordering::Relaxed)))
+        .unwrap_or(0.0)
+}
+
+/// Reads the latest vertical scrollable overflow for `page_idx`.
+pub fn get_page_scroll_overflow(page_idx: usize) -> f32 {
+    PAGE_SCROLL_OVERFLOW
         .get(page_idx)
         .map(|slot| f32::from_bits(slot.load(Ordering::Relaxed)))
         .unwrap_or(0.0)
@@ -586,12 +626,17 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
             return;
         };
         let content_h = content_node.bounds().height;
-        let overflow = content_h - bounds.height;
+        let overflow = (content_h - bounds.height).max(0.0);
+        set_page_scroll_overflow(self.page_idx, overflow);
+        let raw_y = get_page_scroll_y(self.page_idx);
+        if raw_y > overflow {
+            set_page_scroll_y(self.page_idx, overflow);
+        }
         if overflow <= 4.0 {
             return;
         }
 
-        let scroll_y = get_page_scroll_y(self.page_idx).clamp(0.0, overflow);
+        let scroll_y = raw_y.clamp(0.0, overflow);
         let top_k = self.alpha * smoothstep(scroll_y / 20.0);
         let bottom_k = self.alpha * smoothstep((overflow - scroll_y) / 20.0);
 

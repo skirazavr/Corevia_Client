@@ -14,7 +14,7 @@
 
 use crate::components::controls::{
     action_button, app_scroll, chip, divider, page_scroll, reset_all_page_scrolls,
-    set_page_scroll_y, ButtonKind,
+    get_page_scroll_overflow, get_page_scroll_y, set_page_scroll_y, ButtonKind,
 };
 use crate::theme::{
     at, card_shadow, faded, is_light, mix, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM,
@@ -431,6 +431,17 @@ impl Shell {
         }
     }
 
+    /// Resets the tracked scroll position and immediately hides the floating back-to-top button
+    /// for the currently active page (e.g., when a search query, filter, or page number changes).
+    pub fn reset_current_page_scroll(&mut self, now: Instant) {
+        let idx = self.current_page.index();
+        self.scroll_glide = None;
+        self.page_scroll_y[idx] = 0.0;
+        self.page_scroll_rel_y[idx] = 0.0;
+        set_page_scroll_y(idx, 0.0);
+        self.scroll_top_anim.go_mut(false, now);
+    }
+
     /// Initiates a smooth quartic scroll-to-top glide for `current_page` if it
     /// is scrolled past `1.0` px.
     pub fn start_scroll_top(&mut self, now: Instant) {
@@ -532,7 +543,9 @@ impl Shell {
         self.current_page = page;
         self.nav_selected[page.index()].go_mut(true, now);
         self.scroll_top_anim.go_mut(
-            page != Page::Assistant && self.page_scroll_y[page.index()] > 200.0,
+            page != Page::Assistant
+                && get_page_scroll_overflow(page.index()) > 200.0
+                && get_page_scroll_y(page.index()) > 200.0,
             now,
         );
 
@@ -2133,7 +2146,10 @@ pub fn view<'a>(
     }
 
     let top_btn_t = s.scroll_top_anim.interpolate(0.0, 1.0, now);
-    if s.current_page != Page::Assistant && top_btn_t > 0.01 {
+    let page_idx = s.current_page.index();
+    let actually_scrolled = get_page_scroll_overflow(page_idx) > 200.0
+        && get_page_scroll_y(page_idx) > 200.0;
+    if s.current_page != Page::Assistant && top_btn_t > 0.01 && actually_scrolled {
         layers.push(back_to_top_overlay(wx, ww, h, pad, top_btn_t, alpha));
     }
 

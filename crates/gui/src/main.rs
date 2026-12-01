@@ -1760,6 +1760,36 @@ impl App {
         };
         self.now = now;
 
+        if matches!(
+            &message,
+            Message::UsersSearchChanged(_)
+                | Message::TasksSearchChanged(_)
+                | Message::DocumentsSearchChanged(_)
+                | Message::PaymentsSearchChanged(_)
+                | Message::ProductsSearchChanged(_)
+                | Message::CompaniesSearchChanged(_)
+                | Message::ClientsSearchChanged(_)
+                | Message::OrdersSearchChanged(_)
+                | Message::AuditSearchChanged(_)
+                | Message::LeadSearchChanged(_)
+                | Message::PaymentsFilterSelected(_)
+                | Message::OrdersStatusSelected(_)
+                | Message::QuoteFilterStatus(_)
+                | Message::LeadFilterStage(_)
+                | Message::UsersPageSelected(_)
+                | Message::DocumentsPageSelected(_)
+                | Message::PaymentsPageSelected(_)
+                | Message::ProductsPageSelected(_)
+                | Message::CompaniesPageSelected(_)
+                | Message::ClientsPageSelected(_)
+                | Message::OrdersPageSelected(_)
+                | Message::AuditPageSelected(_)
+                | Message::LeadsPageSelected(_)
+                | Message::QuotesPageSelected(_)
+        ) {
+            self.shell.reset_current_page_scroll(now);
+        }
+
         match message {
             Message::SplashOpened(id) => {
                 self.splash_window = Some(id);
