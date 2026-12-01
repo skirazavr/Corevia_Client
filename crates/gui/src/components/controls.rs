@@ -487,71 +487,9 @@ pub fn panel_card_surface<'a, M: 'a>(
 /// Lock-free per-page vertical scroll offset cache (bit-packed `f32` per `Page::index()`).
 ///
 /// Array length (`19`) must match `PAGE_COUNT` in `crate::views::shell`.
-static PAGE_SCROLL_Y: [AtomicU32; 19] = [
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-];
-
-static PAGE_SCROLL_OVERFLOW: [AtomicU32; 19] = [
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-];
-
-static PAGE_SCROLL_DRAW_GEN: [AtomicU32; 19] = [
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-];
+static PAGE_SCROLL_Y: [AtomicU32; 19] = [const { AtomicU32::new(0) }; 19];
+static PAGE_SCROLL_OVERFLOW: [AtomicU32; 19] = [const { AtomicU32::new(0) }; 19];
+static PAGE_SCROLL_DRAW_GEN: [AtomicU32; 19] = [const { AtomicU32::new(0) }; 19];
 
 /// Records the current vertical scroll offset `y` (clamped `>= 0.0`) for `page_idx`.
 pub fn set_page_scroll_y(page_idx: usize, y: f32) {
@@ -904,6 +842,92 @@ pub fn page_scroll<'a>(
         right_inset: right_pad,
         alpha,
     })
+}
+
+/// Stacks a sticky page `header` above a `page_scroll` body with standard page padding.
+pub fn paged_header_layout<'a, M: 'a>(
+    header: impl Into<Element<'a, M>>,
+    scroll: Element<'a, M>,
+    pad: f32,
+    ww: f32,
+    ph: f32,
+) -> Element<'a, M> {
+    column![
+        container(header)
+            .padding(Padding {
+                top: 22.0,
+                bottom: 14.0,
+                left: pad,
+                right: pad,
+            })
+            .width(Length::Fill),
+        container(scroll)
+            .padding(Padding {
+                top: 0.0,
+                bottom: 16.0,
+                left: pad,
+                right: pad - 11.0_f32.min(pad),
+            })
+            .width(Length::Fill)
+            .height(Length::Fill),
+    ]
+    .width(ww)
+    .height(ph)
+    .into()
+}
+
+/// Renders an inline `11.0 px` rose-tinted error message.
+pub fn inline_error<'a, M: 'a>(error: &'a str, alpha: f32) -> Element<'a, M> {
+    text(error)
+        .font(FONT_MEDIUM)
+        .size(11.0)
+        .color(faded(rgb(0xe18b79), alpha))
+        .into()
+}
+
+/// Renders a rounded status/stage filter pill button used in list toolbars.
+pub fn filter_pill<'a, M: Clone + 'a>(
+    label_str: &'a str,
+    active: bool,
+    msg: M,
+    alpha: f32,
+) -> Element<'a, M> {
+    button(
+        text(label_str)
+            .font(if active { FONT_SEMIBOLD } else { FONT })
+            .size(10.0)
+            .color(faded(
+                if active { rgb(0xd97757) } else { rgb(0xa5a19d) },
+                alpha,
+            )),
+    )
+    .padding(Padding {
+        top: 6.0,
+        bottom: 6.0,
+        left: 11.0,
+        right: 11.0,
+    })
+    .on_press(msg)
+    .style(move |_, _| button::Style {
+        background: Some(Background::Color(faded(
+            if active { rgb(0x30231f) } else { rgb(0x1f2226) },
+            alpha,
+        ))),
+        border: Border {
+            color: faded(
+                if active {
+                    rgb(0xd97757)
+                } else {
+                    rgba(0xffffff18)
+                },
+                alpha,
+            ),
+            width: 1.0,
+            radius: 999.0.into(),
+        },
+        ..button::Style::default()
+    })
+    .into()
 }
 
 struct SearchGlyph {
@@ -1887,6 +1911,31 @@ pub fn chip<'a, M: 'a>(caption: impl Into<String>, tint: Color, alpha: f32) -> E
     .style(crate::components::styles::bordered_surface_style(
         bg, border, 11.0, 1.0,
     ))
+    .into()
+}
+
+/// Renders a compact terracotta unread-count pill badge (e.g., `3` or `99+`).
+pub fn unread_badge<'a, M: 'a>(count: usize, alpha: f32) -> Element<'a, M> {
+    container(
+        text(corevia_core::notifications::badge_text(count))
+            .font(FONT_BOLD)
+            .size(9.0)
+            .color(faded(rgb(0x1a1d21), alpha)),
+    )
+    .padding(Padding {
+        top: 2.0,
+        bottom: 2.0,
+        left: 6.0,
+        right: 6.0,
+    })
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
+        border: Border {
+            radius: 9.0.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    })
     .into()
 }
 

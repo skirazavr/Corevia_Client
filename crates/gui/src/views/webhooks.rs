@@ -9,7 +9,9 @@
 //!   delete existing subscriptions.
 
 use crate::components::animation::{content_anim, restart_content_anim};
-use crate::components::controls::{action_button, chip, divider, page_scroll, ButtonKind};
+use crate::components::controls::{
+    action_button, chip, divider, inline_error, page_scroll, paged_header_layout, ButtonKind,
+};
 use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
 use crate::i18n::text;
 use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
@@ -20,7 +22,7 @@ use corevia_core::growth::{
 };
 use iced::alignment::Vertical;
 use iced::widget::{column, container, row, text_input};
-use iced::{Animation, Element, Length, Padding};
+use iced::{Animation, Element, Length};
 use std::time::Instant;
 
 /// State container for the Webhooks & API Keys administration page.
@@ -122,15 +124,16 @@ pub fn view<'a>(
     .width(Length::Fill);
 
     let mut sections: Vec<Element<'a, Message>> = Vec::new();
+    let section_card = |items: Vec<Element<'a, Message>>| -> Element<'a, Message> {
+        container(column(items).spacing(10.0).width(Length::Fill))
+            .padding(18.0)
+            .width(Length::Fill)
+            .style(surface_card_style(body_alpha))
+            .into()
+    };
 
     if !w.error.is_empty() {
-        sections.push(
-            text(&w.error)
-                .font(FONT_MEDIUM)
-                .size(11.0)
-                .color(faded(rgb(0xe18b79), body_alpha))
-                .into(),
-        );
+        sections.push(inline_error(&w.error, body_alpha));
     }
 
     if let Some(secret) = &w.revealed_secret {
@@ -264,13 +267,7 @@ pub fn view<'a>(
         }
     }
 
-    sections.push(
-        container(column(key_items).spacing(10.0).width(Length::Fill))
-            .padding(18.0)
-            .width(Length::Fill)
-            .style(surface_card_style(body_alpha))
-            .into(),
-    );
+    sections.push(section_card(key_items));
 
     // ── Section 2: Outgoing Webhooks ──
     let mut sub_items: Vec<Element<'a, Message>> = vec![
@@ -384,13 +381,7 @@ pub fn view<'a>(
         }
     }
 
-    sections.push(
-        container(column(sub_items).spacing(10.0).width(Length::Fill))
-            .padding(18.0)
-            .width(Length::Fill)
-            .style(surface_card_style(body_alpha))
-            .into(),
-    );
+    sections.push(section_card(sub_items));
 
     // ── Section 3: Recent Webhook Deliveries ──
     let mut delivery_items: Vec<Element<'a, Message>> = vec![
@@ -486,13 +477,7 @@ pub fn view<'a>(
         }
     }
 
-    sections.push(
-        container(column(delivery_items).spacing(10.0).width(Length::Fill))
-            .padding(18.0)
-            .width(Length::Fill)
-            .style(surface_card_style(body_alpha))
-            .into(),
-    );
+    sections.push(section_card(delivery_items));
 
     // ── Section 4: RabbitMQ Queues, Outbox & DLQ Monitor ──
     if let Some(rmq) = &w.rabbitmq {
@@ -640,13 +625,7 @@ pub fn view<'a>(
             );
         }
 
-        sections.push(
-            container(column(rmq_items).spacing(10.0).width(Length::Fill))
-                .padding(18.0)
-                .width(Length::Fill)
-                .style(surface_card_style(body_alpha))
-                .into(),
-        );
+        sections.push(section_card(rmq_items));
     }
 
     let scroll = page_scroll(
@@ -658,19 +637,7 @@ pub fn view<'a>(
         alpha,
     );
 
-    let layout = column![
-        container(header)
-            .padding(Padding { top: 22.0, bottom: 14.0, left: pad, right: pad })
-            .width(Length::Fill),
-        container(scroll)
-            .padding(Padding { top: 0.0, bottom: 16.0, left: pad, right: pad - 11.0_f32.min(pad) })
-            .width(Length::Fill)
-            .height(Length::Fill),
-    ]
-    .width(ww)
-    .height(ph);
-
-    at(wx, wy, ww, ph, layout)
+    at(wx, wy, ww, ph, paged_header_layout(header, scroll, pad, ww, ph))
 }
 
 /// Resolves a localized human-readable display name for a known Corevia RabbitMQ queue.

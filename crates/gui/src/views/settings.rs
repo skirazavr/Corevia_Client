@@ -830,7 +830,15 @@ fn theme_segment(
         right: 6.0,
     })
     .on_press(Message::SettingsSetTheme(mode))
-    .style(move |_, status| {
+    .style(segment_button_style(active, alpha))
+    .into()
+}
+
+fn segment_button_style(
+    active: bool,
+    alpha: f32,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         let bg = if active {
             if hovered {
@@ -861,7 +869,59 @@ fn theme_segment(
             },
             ..button::Style::default()
         }
-    })
+    }
+}
+
+fn toggle_chip_style(
+    active: bool,
+    alpha: f32,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = if active {
+            rgb(0x30231f)
+        } else if hovered {
+            rgb(0x282b30)
+        } else {
+            rgb(0x1b1e21)
+        };
+        let border_c = if active {
+            rgb(0xd97757)
+        } else {
+            rgba(0xffffff1a)
+        };
+        button::Style {
+            background: Some(Background::Color(faded(bg, alpha))),
+            border: Border {
+                color: faded(border_c, alpha),
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+fn status_banner(
+    text_str: &str,
+    ok: Option<bool>,
+    padding: f32,
+    alpha: f32,
+) -> Element<'_, Message> {
+    let (bg, border, text_color) = match ok {
+        Some(true) => (rgb(0x1b241f), rgb(0x466d57), rgb(0x8faf9a)),
+        Some(false) => (rgb(0x241c1b), rgb(0x654039), rgb(0xe18b79)),
+        None => (rgb(0x212428), rgba(0xffffff16), rgb(0xc8c4bf)),
+    };
+    container(
+        text(text_str)
+            .font(FONT_MEDIUM)
+            .size(10.5)
+            .color(faded(text_color, alpha)),
+    )
+    .padding(padding)
+    .width(Length::Fill)
+    .style(bordered_surface_style(bg, border, 10.0, alpha))
     .into()
 }
 
@@ -914,15 +974,7 @@ fn theme_selector_card<'a>(mode: ThemeMode, alpha: f32) -> Element<'a, Message> 
     )
     .padding(3.0)
     .width(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(faded(rgb(0x1a1d20), alpha))),
-        border: Border {
-            color: faded(rgba(0xffffff14), alpha),
-            width: 1.0,
-            radius: 9.0.into(),
-        },
-        ..container::Style::default()
-    });
+    .style(bordered_surface_style(rgb(0x1a1d20), rgba(0xffffff14), 9.0, alpha));
 
     container(
         column![
@@ -953,15 +1005,7 @@ fn theme_selector_card<'a>(mode: ThemeMode, alpha: f32) -> Element<'a, Message> 
     )
     .padding(10.0)
     .width(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(faded(rgb(0x1f2226), alpha))),
-        border: Border {
-            color: faded(rgba(0xffffff12), alpha),
-            width: 1.0,
-            radius: 10.0.into(),
-        },
-        ..container::Style::default()
-    })
+    .style(bordered_surface_style(rgb(0x1f2226), rgba(0xffffff12), 10.0, alpha))
     .into()
 }
 
@@ -996,38 +1040,7 @@ fn language_segment(
         right: 6.0,
     })
     .on_press(Message::SettingsSetLanguage(lang))
-    .style(move |_, status| {
-        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        let bg = if active {
-            if hovered {
-                rgb(0xe48768)
-            } else {
-                rgb(0xd97757)
-            }
-        } else if hovered {
-            if is_light() {
-                rgb(0x1b1d20)
-            } else {
-                rgb(0x2a2d31)
-            }
-        } else {
-            Color::TRANSPARENT
-        };
-
-        button::Style {
-            background: Some(Background::Color(faded(bg, alpha))),
-            border: Border {
-                color: if active {
-                    faded(rgb(0xd97757), alpha)
-                } else {
-                    Color::TRANSPARENT
-                },
-                width: 1.0,
-                radius: 7.0.into(),
-            },
-            ..button::Style::default()
-        }
-    })
+    .style(segment_button_style(active, alpha))
     .into()
 }
 
@@ -1043,15 +1056,7 @@ fn language_selector_card<'a>(current: Language, alpha: f32) -> Element<'a, Mess
     )
     .padding(3.0)
     .width(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(faded(rgb(0x1a1d20), alpha))),
-        border: Border {
-            color: faded(rgba(0xffffff14), alpha),
-            width: 1.0,
-            radius: 9.0.into(),
-        },
-        ..container::Style::default()
-    });
+    .style(bordered_surface_style(rgb(0x1a1d20), rgba(0xffffff14), 9.0, alpha));
 
     container(
         column![
@@ -1082,15 +1087,7 @@ fn language_selector_card<'a>(current: Language, alpha: f32) -> Element<'a, Mess
     )
     .padding(10.0)
     .width(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(faded(rgb(0x1f2226), alpha))),
-        border: Border {
-            color: faded(rgba(0xffffff12), alpha),
-            width: 1.0,
-            radius: 10.0.into(),
-        },
-        ..container::Style::default()
-    })
+    .style(bordered_surface_style(rgb(0x1f2226), rgba(0xffffff12), 10.0, alpha))
     .into()
 }
 
@@ -1730,30 +1727,7 @@ pub fn ai_modal_view<'a>(
                     )),
             )
             .padding([6.0, 10.0])
-            .style(move |_, status| {
-                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                let bg = if active {
-                    rgb(0x30231f)
-                } else if hovered {
-                    rgb(0x282b30)
-                } else {
-                    rgb(0x1b1e21)
-                };
-                let border_c = if active {
-                    rgb(0xd97757)
-                } else {
-                    rgba(0xffffff1a)
-                };
-                button::Style {
-                    background: Some(Background::Color(faded(bg, progress))),
-                    border: Border {
-                        color: faded(border_c, progress),
-                        width: 1.0,
-                        radius: 8.0.into(),
-                    },
-                    ..button::Style::default()
-                }
-            });
+            .style(toggle_chip_style(active, progress));
             if busy {
                 btn.into()
             } else {
@@ -1813,23 +1787,12 @@ pub fn ai_modal_view<'a>(
     ));
 
     if !s.ai_status_text.is_empty() {
-        let (bg, border, text_color) = match s.ai_status_ok {
-            Some(true) => (rgb(0x1b241f), rgb(0x466d57), rgb(0x8faf9a)),
-            Some(false) => (rgb(0x241c1b), rgb(0x654039), rgb(0xe18b79)),
-            None => (rgb(0x212428), rgba(0xffffff16), rgb(0xc8c4bf)),
-        };
-        form_items.push(
-            container(
-                text(s.ai_status_text.as_str())
-                    .font(FONT_MEDIUM)
-                    .size(10.5)
-                    .color(faded(text_color, progress)),
-            )
-            .padding(12.0)
-            .width(Length::Fill)
-            .style(bordered_surface_style(bg, border, 10.0, progress))
-            .into(),
-        );
+        form_items.push(status_banner(
+            s.ai_status_text.as_str(),
+            s.ai_status_ok,
+            12.0,
+            progress,
+        ));
     }
 
     let body = column(form_items)
@@ -1922,30 +1885,7 @@ fn mail_toggle_pill<'a>(
         )),
     )
     .padding([6.0, 10.0])
-    .style(move |_, status| {
-        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        let bg = if active {
-            rgb(0x30231f)
-        } else if hovered {
-            rgb(0x282b30)
-        } else {
-            rgb(0x1b1e21)
-        };
-        let border_c = if active {
-            rgb(0xd97757)
-        } else {
-            rgba(0xffffff1a)
-        };
-        button::Style {
-            background: Some(Background::Color(faded(bg, progress))),
-            border: Border {
-                color: faded(border_c, progress),
-                width: 1.0,
-                radius: 8.0.into(),
-            },
-            ..button::Style::default()
-        }
-    });
+    .style(toggle_chip_style(active, progress));
     if disabled {
         btn.into()
     } else {
@@ -2128,23 +2068,12 @@ pub fn mail_modal_view<'a>(
     ];
 
     if !s.mail_status_text.is_empty() {
-        let (bg, border, text_color) = match s.mail_status_ok {
-            Some(true) => (rgb(0x1b241f), rgb(0x466d57), rgb(0x8faf9a)),
-            Some(false) => (rgb(0x241c1b), rgb(0x654039), rgb(0xe18b79)),
-            None => (rgb(0x212428), rgba(0xffffff16), rgb(0xc8c4bf)),
-        };
-        form_items.push(
-            container(
-                text(s.mail_status_text.as_str())
-                    .font(FONT_MEDIUM)
-                    .size(10.5)
-                    .color(faded(text_color, progress)),
-            )
-            .padding(10.0)
-            .width(Length::Fill)
-            .style(bordered_surface_style(bg, border, 10.0, progress))
-            .into(),
-        );
+        form_items.push(status_banner(
+            s.mail_status_text.as_str(),
+            s.mail_status_ok,
+            10.0,
+            progress,
+        ));
     }
 
     if !s.mail_logs.is_empty() {

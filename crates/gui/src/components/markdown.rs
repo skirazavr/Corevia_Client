@@ -685,14 +685,7 @@ pub fn render_markdown<'a, M: Clone + 'a>(
                     container(iced::widget::space())
                         .width(3.0)
                         .height(Length::Fill)
-                        .style(move |_| container::Style {
-                            background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
-                            border: Border {
-                                radius: 2.0.into(),
-                                ..Border::default()
-                            },
-                            ..container::Style::default()
-                        }),
+                        .style(crate::components::styles::accent_bar_style(alpha)),
                     rich_line(rest.trim(), 11.5, rgb(0xc8c4bf), alpha, on_link),
                 ]
                 .spacing(10.0)

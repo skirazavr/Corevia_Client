@@ -158,19 +158,11 @@ impl Notifications {
         match sync.action.as_str() {
             "READ" => {
                 if let Some(id) = sync.notification_id.as_deref() {
-                    if let Some(item) = self.items.iter_mut().find(|n| n.id == id)
-                        && !item.read
-                    {
-                        item.read = true;
-                        self.unread_count = self.unread_count.saturating_sub(1);
-                    }
+                    self.mark_read_local(id);
                 }
             }
             "READ_ALL" => {
-                for item in &mut self.items {
-                    item.read = true;
-                }
-                self.unread_count = 0;
+                self.mark_all_read_local();
             }
             "DISMISS" => {
                 if let Some(id) = sync.notification_id.as_deref() {
@@ -1539,60 +1531,32 @@ pub fn panel_view<'a>(
         .width(Length::Fill);
 
     if n.has_active_items() && n.total_pages > 1 {
-        let can_prev = n.page > 0;
-        let can_next = n.page + 1 < n.total_pages;
-        let prev_btn = button(
-            text("←")
-                .font(FONT_SEMIBOLD)
-                .size(12.0)
-                .color(faded(
-                    if can_prev { rgb(0xf0ece8) } else { rgb(0x63676c) },
-                    alpha,
-                )),
-        )
-        .padding([4.0, 10.0])
-        .style(move |_, _| button::Style {
-            background: Some(Background::Color(faded(rgb(0x23272c), alpha))),
-            border: Border {
-                color: faded(rgba(0xffffff16), alpha),
-                width: 1.0,
-                radius: 6.0.into(),
-            },
-            ..button::Style::default()
-        });
-        let prev_el: Element<'a, Message> = if can_prev {
-            prev_btn
-                .on_press(Message::NotificationsPageSelected(n.page - 1))
-                .into()
-        } else {
-            prev_btn.into()
+        let pager_btn = |glyph: &'static str, enabled: bool, target_page: usize| -> Element<'a, Message> {
+            button(
+                text(glyph)
+                    .font(FONT_SEMIBOLD)
+                    .size(12.0)
+                    .color(faded(
+                        if enabled { rgb(0xf0ece8) } else { rgb(0x63676c) },
+                        alpha,
+                    )),
+            )
+            .padding([4.0, 10.0])
+            .on_press_maybe(enabled.then_some(Message::NotificationsPageSelected(target_page)))
+            .style(move |_, _| button::Style {
+                background: Some(Background::Color(faded(rgb(0x23272c), alpha))),
+                border: Border {
+                    color: faded(rgba(0xffffff16), alpha),
+                    width: 1.0,
+                    radius: 6.0.into(),
+                },
+                ..button::Style::default()
+            })
+            .into()
         };
-        let next_btn = button(
-            text("→")
-                .font(FONT_SEMIBOLD)
-                .size(12.0)
-                .color(faded(
-                    if can_next { rgb(0xf0ece8) } else { rgb(0x63676c) },
-                    alpha,
-                )),
-        )
-        .padding([4.0, 10.0])
-        .style(move |_, _| button::Style {
-            background: Some(Background::Color(faded(rgb(0x23272c), alpha))),
-            border: Border {
-                color: faded(rgba(0xffffff16), alpha),
-                width: 1.0,
-                radius: 6.0.into(),
-            },
-            ..button::Style::default()
-        });
-        let next_el: Element<'a, Message> = if can_next {
-            next_btn
-                .on_press(Message::NotificationsPageSelected(n.page + 1))
-                .into()
-        } else {
-            next_btn.into()
-        };
+
+        let prev_el = pager_btn("←", n.page > 0, n.page.saturating_sub(1));
+        let next_el = pager_btn("→", n.page + 1 < n.total_pages, n.page + 1);
 
         let pager = row![
             prev_el,

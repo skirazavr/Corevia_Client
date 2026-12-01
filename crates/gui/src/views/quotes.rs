@@ -8,7 +8,8 @@
 
 use crate::components::animation::{content_anim, modal_anim, restart_content_anim};
 use crate::components::controls::{
-    action_button, chip, modal_dialog, page_scroll, ButtonKind,
+    action_button, chip, filter_pill, inline_error, modal_dialog, page_scroll,
+    paged_header_layout, ButtonKind,
 };
 use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
 use crate::i18n::text;
@@ -22,7 +23,7 @@ use corevia_core::payments::format_price;
 use corevia_core::products::ProductEntry;
 use iced::alignment::Vertical;
 use iced::widget::{button, column, container, row, space, text_input};
-use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
+use iced::{Animation, Background, Border, Color, Element, Length, Size};
 use std::time::Instant;
 
 /// State container for the Quotes page and its quote-creation modal.
@@ -136,31 +137,6 @@ fn status_color(status: &str) -> Color {
     }
 }
 
-/// Renders a rounded status-filter pill button for the quotes toolbar.
-fn filter_pill(label_str: &str, active: bool, msg: Message, alpha: f32) -> Element<'_, Message> {
-    button(
-        text(label_str)
-            .font(if active { FONT_SEMIBOLD } else { FONT })
-            .size(10.0)
-            .color(faded(if active { rgb(0xd97757) } else { rgb(0xa5a19d) }, alpha)),
-    )
-    .padding(Padding { top: 6.0, bottom: 6.0, left: 11.0, right: 11.0 })
-    .on_press(msg)
-    .style(move |_, _| button::Style {
-        background: Some(Background::Color(faded(
-            if active { rgb(0x30231f) } else { rgb(0x1f2226) },
-            alpha,
-        ))),
-        border: Border {
-            color: faded(if active { rgb(0xd97757) } else { rgba(0xffffff18) }, alpha),
-            width: 1.0,
-            radius: 999.0.into(),
-        },
-        ..button::Style::default()
-    })
-    .into()
-}
-
 /// Renders the Quotes workspace page with status filter pills and quote rows.
 pub fn view<'a>(
     q: &'a Quotes,
@@ -210,13 +186,7 @@ pub fn view<'a>(
     let mut rows: Vec<Element<'a, Message>> = vec![row(pills).spacing(6.0).into()];
 
     if !q.error.is_empty() {
-        rows.push(
-            text(&q.error)
-                .font(FONT_MEDIUM)
-                .size(11.0)
-                .color(faded(rgb(0xe18b79), body_alpha))
-                .into(),
-        );
+        rows.push(inline_error(&q.error, body_alpha));
     }
 
     let filtered: Vec<&QuoteEntry> = q
@@ -378,17 +348,15 @@ pub fn view<'a>(
                 .into(),
             );
         }
-        if q.total_pages > 1 {
-            rows.push(crate::components::controls::divider(rgba(0xffffff16), body_alpha));
-            rows.push(crate::components::list_view::pagination_bar(
-                q.page,
-                q.total_pages,
-                q.total_elements,
-                12,
-                Message::QuotesPageSelected,
-                body_alpha,
-            ));
-        }
+        crate::components::list_view::push_pagination(
+            &mut rows,
+            q.page,
+            q.total_pages,
+            q.total_elements,
+            12,
+            Message::QuotesPageSelected,
+            body_alpha,
+        );
     }
 
     let scroll = page_scroll(
@@ -400,19 +368,7 @@ pub fn view<'a>(
         alpha,
     );
 
-    let layout = column![
-        container(header)
-            .padding(Padding { top: 22.0, bottom: 14.0, left: pad, right: pad })
-            .width(Length::Fill),
-        container(scroll)
-            .padding(Padding { top: 0.0, bottom: 16.0, left: pad, right: pad - 11.0_f32.min(pad) })
-            .width(Length::Fill)
-            .height(Length::Fill),
-    ]
-    .width(ww)
-    .height(ph);
-
-    at(wx, wy, ww, ph, layout)
+    at(wx, wy, ww, ph, paged_header_layout(header, scroll, pad, ww, ph))
 }
 
 /// Renders the modal dialog for creating a new quote by cycling through

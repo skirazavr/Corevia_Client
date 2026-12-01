@@ -11,9 +11,11 @@ use crate::components::animation::{
 };
 use crate::components::controls::{
     action_button, app_scroll, chip, divider, modal_dialog, page_scroll, row_item_button_style,
-    ButtonKind,
+    unread_badge, ButtonKind,
 };
-use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
+use crate::components::styles::{
+    accent_bar_style, bordered_surface_style, form_input_style, surface_card_style,
+};
 use crate::theme::{
     at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
 };
@@ -21,7 +23,7 @@ use crate::views::shell::Page;
 use crate::Message;
 use corevia_core::ai::localize_role;
 use corevia_core::chat::{ChatEvent, ChatMessage, ChatPeer, ChatSummary};
-use corevia_core::notifications::{badge_text, format_notification_date, OnlineUserPresence};
+use corevia_core::notifications::{format_notification_date, OnlineUserPresence};
 use corevia_core::platform::format_file_size;
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::text::LineHeight;
@@ -453,29 +455,7 @@ fn chat_row_item<'a>(chat: &'a ChatSummary, active: bool, alpha: f32) -> Element
     ];
 
     if chat.unread_count > 0 {
-        bottom.push(
-            container(
-                text(badge_text(chat.unread_count as usize))
-                    .font(FONT_BOLD)
-                    .size(9.0)
-                    .color(faded(rgb(0x1a1d21), alpha)),
-            )
-            .padding(Padding {
-                top: 2.0,
-                bottom: 2.0,
-                left: 6.0,
-                right: 6.0,
-            })
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
-                border: Border {
-                    radius: 9.0.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
-            .into(),
-        );
+        bottom.push(unread_badge(chat.unread_count as usize, alpha));
     }
 
     button(
@@ -504,6 +484,22 @@ fn chat_row_item<'a>(chat: &'a ChatSummary, active: bool, alpha: f32) -> Element
             row_item_button_style(true, alpha)(theme, status)
         }
     })
+    .into()
+}
+
+fn peer_identity(peer: &ChatPeer, alpha: f32) -> Element<'_, Message> {
+    column![
+        text(&peer.display_name)
+            .font(FONT_SEMIBOLD)
+            .size(11.0)
+            .color(faded(rgb(0xf0ece8), alpha)),
+        text(format!("@{} · {}", peer.username, localize_role(&peer.role)))
+            .font(FONT_LIGHT)
+            .size(9.5)
+            .color(faded(rgb(0x898d91), alpha)),
+    ]
+    .spacing(2.0)
+    .width(Length::Fill)
     .into()
 }
 
@@ -607,14 +603,7 @@ fn chat_message_bubble<'a>(
         let reply_bar = container(space())
             .width(2.5)
             .height(28.0)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
-                border: Border {
-                    radius: 2.0.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            });
+            .style(accent_bar_style(alpha));
 
         content_col.push(
             container(
@@ -1047,18 +1036,7 @@ pub fn modal_view<'a>(
             items.push(
                 button(
                     row![
-                        column![
-                            text(&peer.display_name)
-                                .font(FONT_SEMIBOLD)
-                                .size(11.0)
-                                .color(faded(rgb(0xf0ece8), alpha)),
-                            text(format!("@{} · {}", peer.username, localize_role(&peer.role)))
-                                .font(FONT_LIGHT)
-                                .size(9.5)
-                                .color(faded(rgb(0x898d91), alpha)),
-                        ]
-                        .spacing(2.0)
-                        .width(Length::Fill),
+                        peer_identity(peer, alpha),
                         text("chats.forward_2")
                             .font(FONT_MEDIUM)
                             .size(10.0)
@@ -1167,18 +1145,7 @@ pub fn modal_view<'a>(
                             },
                             ..container::Style::default()
                         }),
-                        column![
-                            text(&peer.display_name)
-                                .font(FONT_SEMIBOLD)
-                                .size(11.0)
-                                .color(faded(rgb(0xf0ece8), alpha)),
-                            text(format!("@{} · {}", peer.username, localize_role(&peer.role)))
-                                .font(FONT_LIGHT)
-                                .size(9.5)
-                                .color(faded(rgb(0x898d91), alpha)),
-                        ]
-                        .spacing(2.0)
-                        .width(Length::Fill),
+                        peer_identity(peer, alpha),
                     ]
                     .spacing(10.0)
                     .align_y(Vertical::Center),
@@ -1339,22 +1306,8 @@ pub fn view<'a>(
                 continue;
             }
             left_items.push(
-                button(
-                    row![column![
-                        text(&peer.display_name)
-                            .font(FONT_SEMIBOLD)
-                            .size(11.0)
-                            .color(faded(rgb(0xf0ece8), alpha)),
-                        text(format!("@{} · {}", peer.username, localize_role(&peer.role)))
-                            .font(FONT_LIGHT)
-                            .size(9.5)
-                            .color(faded(rgb(0x898d91), alpha)),
-                    ]
-                    .spacing(2.0)
-                    .width(Length::Fill)]
-                    .align_y(Vertical::Center),
-                )
-                .padding(10.0)
+                button(row![peer_identity(peer, alpha)].align_y(Vertical::Center))
+                    .padding(10.0)
                 .width(Length::Fill)
                 .on_press(Message::ChatOpenDirect(peer.id))
                 .style(row_item_button_style(true, alpha))
@@ -1533,14 +1486,7 @@ pub fn view<'a>(
                         container(space())
                             .width(2.5)
                             .height(28.0)
-                            .style(move |_| container::Style {
-                                background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
-                                border: Border {
-                                    radius: 2.0.into(),
-                                    ..Border::default()
-                                },
-                                ..container::Style::default()
-                            }),
+                            .style(accent_bar_style(alpha)),
                         column![
                             text(format!("{} · {}", crate::i18n::t("chats.reply"), reply.sender_name))
                                 .font(FONT_SEMIBOLD)

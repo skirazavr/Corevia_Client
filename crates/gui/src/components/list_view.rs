@@ -67,6 +67,29 @@ pub fn empty_state_card<'a, M: 'a>(
     .into()
 }
 
+/// Pushes a divider and `pagination_bar` onto `rows` when `total_pages > 1`.
+pub fn push_pagination<'a, M: Clone + 'a>(
+    rows: &mut Vec<Element<'a, M>>,
+    current_page: usize,
+    total_pages: usize,
+    total_items: usize,
+    page_size: usize,
+    on_page: fn(usize) -> M,
+    alpha: f32,
+) {
+    if total_pages > 1 {
+        rows.push(crate::components::controls::divider(rgba(0xffffff16), alpha));
+        rows.push(pagination_bar(
+            current_page,
+            total_pages,
+            total_items,
+            page_size,
+            on_page,
+            alpha,
+        ));
+    }
+}
+
 /// Renders a pagination footer showing the visible `"Showing X–Y of Z"` range,
 /// Back/Next buttons, and a sliding window of up to 5 page-number buttons.
 pub fn pagination_bar<'a, M: Clone + 'a>(

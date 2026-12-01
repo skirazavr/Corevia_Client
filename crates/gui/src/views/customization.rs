@@ -9,7 +9,9 @@
 //!   in one click, delete individual snapshots permanently, or purge the entire bin.
 
 use crate::components::animation::{content_anim, restart_content_anim};
-use crate::components::controls::{action_button, chip, divider, page_scroll, ButtonKind};
+use crate::components::controls::{
+    action_button, chip, divider, page_scroll, paged_header_layout, ButtonKind,
+};
 use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
 use crate::i18n::text;
 use crate::theme::{
@@ -22,7 +24,7 @@ use corevia_core::flexibility::{
 };
 use iced::alignment::Vertical;
 use iced::widget::{button, column, container, row, text_input};
-use iced::{Animation, Background, Border, Color, Element, Length, Padding};
+use iced::{Animation, Background, Border, Color, Element, Length};
 use std::time::Instant;
 
 /// Active tab inside the `Customization` administration page.
@@ -243,29 +245,7 @@ pub fn view(
         alpha,
     );
 
-    let layout = column![
-        container(header)
-            .padding(Padding {
-                top: 22.0,
-                bottom: 14.0,
-                left: pad,
-                right: pad,
-            })
-            .width(Length::Fill),
-        container(scroll)
-            .padding(Padding {
-                top: 0.0,
-                bottom: 16.0,
-                left: pad,
-                right: pad - 11.0_f32.min(pad),
-            })
-            .width(Length::Fill)
-            .height(Length::Fill),
-    ]
-    .width(ww)
-    .height(ph);
-
-    at(wx, wy, ww, ph, layout)
+    at(wx, wy, ww, ph, paged_header_layout(header, scroll, pad, ww, ph))
 }
 
 fn tab_button<'a>(
@@ -404,66 +384,52 @@ fn tags_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
 }
 
 fn fields_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
+    let preset_pill = |label_str: &'static str, active: bool, msg: Message| -> Element<'_, Message> {
+        button(
+            text(label_str)
+                .size(10.5)
+                .font(FONT_SEMIBOLD)
+                .color(if active {
+                    faded(rgb(0x111315), alpha)
+                } else {
+                    faded(rgb(0xc8c4bf), alpha)
+                }),
+        )
+        .padding([5, 10])
+        .on_press(msg)
+        .style(move |_, _| button::Style {
+            background: Some(Background::Color(if active {
+                faded(rgb(0xd97757), alpha)
+            } else {
+                faded(rgb(0x24272b), alpha)
+            })),
+            border: Border {
+                radius: 8.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        })
+        .into()
+    };
+
     let mut entity_pills = row![].spacing(6.0);
     for &et in ENTITY_TYPE_PRESETS {
         let active = c.new_field_entity.eq_ignore_ascii_case(et);
-        entity_pills = entity_pills.push(
-            button(
-                text(entity_type_label(et))
-                    .size(10.5)
-                    .font(FONT_SEMIBOLD)
-                    .color(if active {
-                        faded(rgb(0x111315), alpha)
-                    } else {
-                        faded(rgb(0xc8c4bf), alpha)
-                    }),
-            )
-            .padding([5, 10])
-            .on_press(Message::CustomFieldEntityChanged(et.to_string()))
-            .style(move |_, _| button::Style {
-                background: Some(Background::Color(if active {
-                    faded(rgb(0xd97757), alpha)
-                } else {
-                    faded(rgb(0x24272b), alpha)
-                })),
-                border: Border {
-                    radius: 8.0.into(),
-                    ..Border::default()
-                },
-                ..button::Style::default()
-            }),
-        );
+        entity_pills = entity_pills.push(preset_pill(
+            entity_type_label(et),
+            active,
+            Message::CustomFieldEntityChanged(et.to_string()),
+        ));
     }
 
     let mut type_pills = row![].spacing(6.0);
     for &ft in FIELD_TYPE_PRESETS {
         let active = c.new_field_type.eq_ignore_ascii_case(ft);
-        type_pills = type_pills.push(
-            button(
-                text(field_type_label(ft))
-                    .size(10.5)
-                    .font(FONT_SEMIBOLD)
-                    .color(if active {
-                        faded(rgb(0x111315), alpha)
-                    } else {
-                        faded(rgb(0xc8c4bf), alpha)
-                    }),
-            )
-            .padding([5, 10])
-            .on_press(Message::CustomFieldTypeChanged(ft.to_string()))
-            .style(move |_, _| button::Style {
-                background: Some(Background::Color(if active {
-                    faded(rgb(0xd97757), alpha)
-                } else {
-                    faded(rgb(0x24272b), alpha)
-                })),
-                border: Border {
-                    radius: 8.0.into(),
-                    ..Border::default()
-                },
-                ..button::Style::default()
-            }),
-        );
+        type_pills = type_pills.push(preset_pill(
+            field_type_label(ft),
+            active,
+            Message::CustomFieldTypeChanged(ft.to_string()),
+        ));
     }
 
     let form_row = row![

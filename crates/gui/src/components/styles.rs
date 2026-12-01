@@ -212,3 +212,37 @@ pub fn accent_dropdown_style(
 ) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     dropdown_trigger_style(open, true, rgb(0x1a1d21), rgba(0xffffff1a), alpha)
 }
+
+/// Transparent ghost button style with a subtle surface fill on hover/press.
+pub fn ghost_button_style(
+    radius: f32,
+    alpha: f32,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(if hovered {
+                faded(rgba(0xffffff0e), alpha)
+            } else {
+                Color::TRANSPARENT
+            })),
+            border: Border {
+                radius: radius.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+/// Solid terracotta accent bar style (`2.0 px` radius) for reply quotes and blockquotes.
+pub fn accent_bar_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
+        border: Border {
+            radius: 2.0.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    }
+}

@@ -14,7 +14,8 @@
 
 use crate::components::controls::{
     action_button, app_scroll, chip, divider, get_page_scroll_draw_gen, get_page_scroll_overflow,
-    get_page_scroll_y, page_scroll, reset_all_page_scrolls, set_page_scroll_y, ButtonKind,
+    get_page_scroll_y, page_scroll, reset_all_page_scrolls, set_page_scroll_y, unread_badge,
+    ButtonKind,
 };
 use crate::theme::{
     at, card_shadow, faded, is_light, mix, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM,
@@ -42,7 +43,7 @@ use crate::views::users::{self, Users};
 use crate::views::webhooks::{self, Webhooks};
 use crate::Message;
 use corevia_core::payments::format_price;
-use corevia_core::notifications::{badge_text, localize_presence_page, OnlineUserPresence};
+use corevia_core::notifications::{localize_presence_page, OnlineUserPresence};
 use corevia_core::session::Session;
 use iced::alignment::{Horizontal, Vertical};
 use iced::animation::Easing;
@@ -739,29 +740,7 @@ fn nav_button(
     if page == Page::Chats {
         let unread = s.chats.total_unread();
         if unread > 0 {
-            nav_row.push(
-                container(
-                    text(badge_text(unread))
-                        .font(FONT_BOLD)
-                        .size(9.0)
-                        .color(faded(rgb(0x1a1d21), alpha)),
-                )
-                    .padding(Padding {
-                        top: 2.0,
-                        bottom: 2.0,
-                        left: 6.0,
-                        right: 6.0,
-                    })
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
-                        border: Border {
-                            radius: 9.0.into(),
-                            ..Border::default()
-                        },
-                        ..container::Style::default()
-                    })
-                    .into(),
-            );
+            nav_row.push(unread_badge(unread, alpha));
         }
     }
 
@@ -980,22 +959,7 @@ fn sidebar<'a>(
                     })
                     .width(Length::Fill)
                     .on_press(Message::PinOpen(pin.clone()))
-                    .style(move |_, status| {
-                        let hovered =
-                            matches!(status, button::Status::Hovered | button::Status::Pressed);
-                        button::Style {
-                            background: Some(Background::Color(if hovered {
-                                f(rgba(0xffffff0e))
-                            } else {
-                                Color::TRANSPARENT
-                            })),
-                            border: Border {
-                                radius: 8.0.into(),
-                                ..Border::default()
-                            },
-                            ..button::Style::default()
-                        }
-                    })
+                    .style(crate::components::styles::ghost_button_style(8.0, alpha))
                     .into(),
             );
         }
@@ -1071,21 +1035,7 @@ fn sidebar<'a>(
         })
         .width(Length::Fill)
         .on_press(Message::PresenceToggle)
-        .style(move |_, status| {
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: Some(Background::Color(if hovered {
-                    f(rgba(0xffffff0e))
-                } else {
-                    Color::TRANSPARENT
-                })),
-                border: Border {
-                    radius: 8.0.into(),
-                    ..Border::default()
-                },
-                ..button::Style::default()
-            }
-        })
+        .style(crate::components::styles::ghost_button_style(8.0, alpha))
         .into()];
 
     if s.presence_expanded && !s.online_users.is_empty() {
