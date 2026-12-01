@@ -83,12 +83,10 @@ This document defines the architecture, localization rules, build/security invar
 
 ---
 
-## 6. Release & CI (`.github/workflows/rust.yml`)
+## 6. Local Packaging & Automated Changelog
 
-- Pushing a new version in root `Cargo.toml` (or `v*` tag) triggers the automated **Release Bot**:
-  - Builds release binaries with `--no-default-features` + external `i18n.{dll,so,dylib}`.
-  - Packages clean OS archives: Windows `.zip`, Linux `.tar.gz` + `.deb`, macOS `.tar.gz` + `.pkg`.
-  - Auto-generates `CHANGELOG.md` (committed with `[skip ci]`) and `SHA256SUMS.txt`.
+- Automatic multi-platform GitHub Actions release builds and GitHub Releases are disabled.
+- [`.github/workflows/changelog.yml`](.github/workflows/changelog.yml) accumulates commits silently on `main` and automatically prepends a human-readable version section to [`CHANGELOG.md`](CHANGELOG.md) (plus a git tag) only when `version` in `Cargo.toml` is bumped — no builds and no GitHub Releases.
 - For local clean release output without Cargo's `examples/`/`.d`/lock files, use **`cargo dist`** (`dist/`).
 
 ---

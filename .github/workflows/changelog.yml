@@ -1,0 +1,264 @@
+name: Update Changelog
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+    paths-ignore:
+      - "CHANGELOG.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: changelog-main
+  cancel-in-progress: false
+
+jobs:
+  changelog:
+    name: Update CHANGELOG.md on New Version
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !startsWith(github.event.head_commit.message, 'chore(changelog):')"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository with full git history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Check for new version
+        id: ver
+        run: |
+          set -euo pipefail
+          VERSION="$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
+          TAG="v${VERSION}"
+
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            echo "Manual trigger — updating CHANGELOG.md for ${TAG}."
+            echo "should_update=true" >> "$GITHUB_OUTPUT"
+            echo "create_tag=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            if [ -f CHANGELOG.md ] && grep -Fq "## [${TAG}]" CHANGELOG.md; then
+              echo "CHANGELOG.md already contains ${TAG} — skipping."
+              echo "should_update=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "Tag ${TAG} pushed — updating CHANGELOG.md."
+              echo "should_update=true" >> "$GITHUB_OUTPUT"
+            fi
+            echo "create_tag=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "Version ${TAG} already tagged — accumulating commits until next version bump."
+            echo "should_update=false" >> "$GITHUB_OUTPUT"
+            echo "create_tag=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New version ${TAG} detected in Cargo.toml — generating CHANGELOG.md entry."
+            echo "should_update=true" >> "$GITHUB_OUTPUT"
+            echo "create_tag=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate human-readable CHANGELOG.md entry
+        if: steps.ver.outputs.should_update == 'true'
+        env:
+          NEW_TAG: ${{ steps.ver.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PYEOF'
+          import datetime, os, pathlib, re, subprocess
+
+          new_tag = os.environ["NEW_TAG"]
+          repo = os.environ["REPO"]
+          today = datetime.date.today().isoformat()
+
+          def git(*args):
+              return subprocess.run(
+                  ["git", *args],
+                  capture_output=True, text=True, check=True,
+              ).stdout.splitlines()
+
+          tags = [t.strip() for t in git("tag", "--list", "v*", "--sort=-v:refname") if t.strip()]
+          prev_tag = next((t for t in tags if t != new_tag), None)
+          rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
+
+          CONVENTIONAL_RE = re.compile(
+              r"^(?P<kind>[a-zA-Z]+)(?:\((?P<scope>[^)]+)\))?(?P<breaking>!)?: (?P<desc>.+)$"
+          )
+
+          SCOPE_LABELS = {
+              "i18n": "Localization",
+              "ui": "UI",
+              "gui": "UI",
+              "desktop": "Desktop",
+              "api": "API",
+              "ws": "WebSocket",
+              "auth": "Auth",
+              "security": "Security",
+              "chat": "Chats",
+              "chats": "Chats",
+              "ai": "AI Assistant",
+              "db": "Database",
+              "docs": "Docs",
+              "rustdoc": "Rustdoc",
+              "deps": "Dependencies",
+              "ci": "CI",
+              "build": "Build",
+              "xtask": "Tooling",
+              "profile": "Profile",
+              "clients": "Clients",
+              "orders": "Orders",
+              "leads": "Leads",
+              "quotes": "Quotes",
+              "payments": "Payments",
+              "webhooks": "Webhooks",
+              "updater": "Updater",
+          }
+
+          groups = {
+              "feat": [],
+              "ui": [],
+              "fix": [],
+              "security": [],
+              "perf": [],
+              "other": [],
+          }
+
+          log_lines = git("log", rev_range, "--no-merges", "--pretty=format:%h\t%H\t%s")
+          for row in log_lines:
+              parts = row.split("\t", 2)
+              if len(parts) != 3:
+                  continue
+              sha, full_sha, subject = parts
+              subject = subject.strip()
+              if (
+                  not subject
+                  or "[skip ci]" in subject
+                  or subject.startswith("chore(release):")
+                  or subject.startswith("chore(changelog):")
+              ):
+                  continue
+
+              m = CONVENTIONAL_RE.match(subject)
+              if m:
+                  kind = m.group("kind").lower()
+                  scope = (m.group("scope") or "").strip()
+                  breaking = bool(m.group("breaking"))
+                  desc = m.group("desc").strip()
+              else:
+                  kind = "other"
+                  scope = ""
+                  breaking = False
+                  desc = subject
+
+              if desc:
+                  desc = desc[0].upper() + desc[1:]
+
+              prefix = ""
+              if breaking:
+                  prefix += "**BREAKING:** "
+              if scope:
+                  label = SCOPE_LABELS.get(scope.lower(), scope.replace("-", " ").replace("_", " ").capitalize())
+                  prefix += f"**{label}:** "
+
+              commit_link = f"[`{sha}`](https://github.com/{repo}/commit/{full_sha})"
+              entry = f"- {prefix}{desc} ({commit_link})"
+
+              if kind == "feat":
+                  groups["feat"].append(entry)
+              elif kind == "ui":
+                  groups["ui"].append(entry)
+              elif kind == "fix":
+                  groups["fix"].append(entry)
+              elif kind == "security":
+                  groups["security"].append(entry)
+              elif kind in ("perf", "refactor"):
+                  groups["perf"].append(entry)
+              else:
+                  groups["other"].append(entry)
+
+          sections = [
+              ("### ✨ New Features", groups["feat"]),
+              ("### 🎨 UI & Localization", groups["ui"]),
+              ("### 🐛 Bug Fixes", groups["fix"]),
+              ("### 🔒 Security", groups["security"]),
+              ("### ⚡ Performance & Refactoring", groups["perf"]),
+              ("### 📦 Maintenance & Docs", groups["other"]),
+          ]
+
+          body_lines = []
+          for heading, items in sections:
+              if items:
+                  body_lines.append(heading)
+                  body_lines.extend(items)
+                  body_lines.append("")
+
+          if not body_lines:
+              body_lines.append("- Maintenance update with no user-facing code changes.")
+              body_lines.append("")
+
+          if prev_tag:
+              body_lines.append(
+                  f"**Full Changelog:** [`{prev_tag}...{new_tag}`]"
+                  f"(https://github.com/{repo}/compare/{prev_tag}...{new_tag})"
+              )
+
+          section_body = "\n".join(body_lines).strip() + "\n"
+          new_section = f"## [{new_tag}] — {today}\n\n{section_body}\n"
+
+          header = (
+              "# Changelog\n\n"
+              "All notable changes to **Corevia Client** are automatically documented here "
+              "whenever a new version is bumped in `Cargo.toml`.\n\n"
+          )
+
+          changelog_path = pathlib.Path("CHANGELOG.md")
+          if changelog_path.exists():
+              existing = changelog_path.read_text(encoding="utf-8")
+              if f"## [{new_tag}]" not in existing:
+                  if existing.startswith("# Changelog"):
+                      parts = existing.split("\n## ", 1)
+                      if len(parts) == 2:
+                          updated = parts[0].rstrip() + "\n\n" + new_section + "## " + parts[1]
+                      else:
+                          updated = existing.rstrip() + "\n\n" + new_section
+                  else:
+                      updated = header + new_section + existing
+                  changelog_path.write_text(updated, encoding="utf-8")
+          else:
+              changelog_path.write_text(header + new_section, encoding="utf-8")
+
+          print(f"Updated CHANGELOG.md for {new_tag} (since {prev_tag or 'start'}).")
+          PYEOF
+
+      - name: Commit CHANGELOG.md and tag version
+        if: steps.ver.outputs.should_update == 'true'
+        env:
+          NEW_TAG: ${{ steps.ver.outputs.tag }}
+          CREATE_TAG: ${{ steps.ver.outputs.create_tag }}
+        run: |
+          if [ -n "$(git status --porcelain CHANGELOG.md)" ]; then
+            git config user.name "Corevia Changelog Bot"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add CHANGELOG.md
+            git commit -m "chore(changelog): update CHANGELOG.md for ${NEW_TAG} [skip ci]"
+            git push origin HEAD:main
+          fi
+
+          if [ "${CREATE_TAG}" = "true" ]; then
+            git tag -a "${NEW_TAG}" -m "Version ${NEW_TAG}"
+            git push origin "refs/tags/${NEW_TAG}"
+          fi

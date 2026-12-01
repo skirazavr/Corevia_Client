@@ -210,7 +210,7 @@ fn cmd_bump(args: &[String]) -> Result<(), String> {
         run_step("Creating git tag", "git", &["tag", "-a", &tag_name, "-m", &format!("Release {tag_name}")], &root)?;
         println!("[xtask] Created tag {tag_name}. To publish: git push origin main --tags");
     } else {
-        println!("\n[hint] To trigger GitHub Release, commit Cargo.toml/Cargo.lock and create tag v{new_ver}");
+        println!("\n[hint] Commit Cargo.toml/Cargo.lock and optionally create tag v{new_ver} to mark this milestone in CHANGELOG.md");
     }
 
     Ok(())

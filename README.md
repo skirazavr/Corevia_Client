@@ -189,14 +189,6 @@ On first launch, the client automatically creates a human-readable **`settings.j
 
 ---
 
-## Automated Release Bot & CI/CD
-
-Workflow [`.github/workflows/rust.yml`](.github/workflows/rust.yml) checks `version` in [`Cargo.toml`](Cargo.toml):
-- Regular commits without a version bump skip the 6-platform release matrix.
-- Updating `version` in `Cargo.toml` (or pushing a `v*` tag) automatically builds all 6 targets (`Windows / macOS / Linux` × `x64 / arm64`) with `--no-default-features` and external `i18n`, generates and commits an updated **`CHANGELOG.md`** via **Corevia Release Bot**, computes `SHA256SUMS.txt`, and publishes a **GitHub Release**.
-
----
-
 ## Contributing & AI Agents
 
 Architecture invariants, localization rules, security checklists, and mandatory verification commands are documented in [`AGENTS.md`](AGENTS.md) (referenced by [`CLAUDE.md`](CLAUDE.md)).
