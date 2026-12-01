@@ -298,9 +298,145 @@ pub struct WebhookSubscriptionSummary {
     /// Whether deliveries are currently enabled.
     #[serde(default)]
     pub active: bool,
+    /// Number of consecutive delivery failures on this subscription.
+    #[serde(default)]
+    pub consecutive_failures: i32,
+    /// Last delivery error summary, if any.
+    #[serde(default)]
+    pub last_error: Option<String>,
+    /// Timestamp of the last successful delivery, if any.
+    #[serde(default)]
+    pub last_delivery_at: Option<String>,
     /// Creation timestamp string.
     #[serde(default)]
     pub created_at: String,
+}
+
+/// Summary of an individual outbound webhook delivery attempt.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookDeliverySummary {
+    /// Delivery identifier.
+    pub id: i64,
+    /// Parent webhook subscription ID.
+    pub subscription_id: i64,
+    /// Subscription display name.
+    #[serde(default)]
+    pub subscription_name: String,
+    /// Destination URL.
+    #[serde(default)]
+    pub target_url: String,
+    /// CRM event type / routing key.
+    #[serde(default)]
+    pub event_type: String,
+    /// Delivery status (`PENDING`, `DELIVERED`, `RETRYING`, `FAILED`).
+    #[serde(default)]
+    pub status: String,
+    /// Number of attempts executed so far.
+    #[serde(default)]
+    pub attempt: i32,
+    /// Last HTTP status code received, if any.
+    #[serde(default)]
+    pub http_status: Option<i32>,
+    /// Last error summary, if any.
+    #[serde(default)]
+    pub last_error: Option<String>,
+    /// Next scheduled delayed retry timestamp, if retrying.
+    #[serde(default)]
+    pub next_retry_at: Option<String>,
+    /// Creation timestamp.
+    #[serde(default)]
+    pub created_at: String,
+    /// Completion timestamp, if delivered.
+    #[serde(default)]
+    pub delivered_at: Option<String>,
+}
+
+/// Queue telemetry snapshot returned by `GET /api/admin/rabbitmq/overview`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RabbitMqQueueStats {
+    /// RabbitMQ queue name.
+    #[serde(default)]
+    pub name: String,
+    /// Number of messages currently queued (`-1` if broker unreachable).
+    #[serde(default)]
+    pub message_count: i64,
+    /// Active consumer count.
+    #[serde(default)]
+    pub consumer_count: i64,
+    /// Whether this queue is an allowlisted dead-letter queue.
+    #[serde(default)]
+    pub dlq: bool,
+    /// Whether this queue is a TTL delayed retry queue.
+    #[serde(default)]
+    pub retry_queue: bool,
+}
+
+/// Transactional outbox counters returned inside `RabbitMqOverview`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboxStats {
+    /// Pending `NEW` outbox rows awaiting broker publish.
+    #[serde(default)]
+    pub new_count: i64,
+    /// Successfully published outbox rows.
+    #[serde(default)]
+    pub published_count: i64,
+    /// Failed outbox rows.
+    #[serde(default)]
+    pub failed_count: i64,
+    /// Creation timestamp of the oldest pending row, if any.
+    #[serde(default)]
+    pub oldest_pending_at: Option<String>,
+}
+
+/// Full RabbitMQ & transactional outbox administrative overview.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RabbitMqOverview {
+    /// Whether the RabbitMQ broker responded to queue inspection.
+    #[serde(default)]
+    pub broker_available: bool,
+    /// Whether Quorum Queues are enabled on the backend.
+    #[serde(default)]
+    pub quorum_queues_enabled: bool,
+    /// Whether RabbitMQ STOMP Broker Relay is enabled for WebSockets.
+    #[serde(default)]
+    pub stomp_relay_enabled: bool,
+    /// Transactional outbox counters.
+    #[serde(default)]
+    pub outbox: OutboxStats,
+    /// Monitored primary, retry, and dead-letter queue snapshots.
+    #[serde(default)]
+    pub queues: Vec<RabbitMqQueueStats>,
+}
+
+/// Response from `POST /api/admin/rabbitmq/dlq/{queue}/replay`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RabbitMqReplayResult {
+    /// Replayed DLQ name.
+    #[serde(default)]
+    pub dlq_name: String,
+    /// Target exchange.
+    #[serde(default)]
+    pub target_exchange: String,
+    /// Target routing key.
+    #[serde(default)]
+    pub target_routing_key: String,
+    /// Number of replayed messages.
+    #[serde(default)]
+    pub replayed_count: i32,
+}
+
+/// Response from `POST /api/admin/rabbitmq/outbox/retry-failed`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetryOutboxResult {
+    /// Number of failed outbox rows reset to `NEW`.
+    #[serde(default)]
+    pub reset_count: i32,
 }
 
 /// One-time creation response containing the webhook HMAC signing secret (`signing_secret`).

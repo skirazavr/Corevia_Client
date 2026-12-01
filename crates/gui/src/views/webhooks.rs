@@ -15,7 +15,9 @@ use crate::i18n::text;
 use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::views::shell::Page;
 use crate::Message;
-use corevia_core::growth::{ApiKeySummary, WebhookSubscriptionSummary};
+use corevia_core::growth::{
+    ApiKeySummary, RabbitMqOverview, WebhookDeliverySummary, WebhookSubscriptionSummary,
+};
 use iced::alignment::Vertical;
 use iced::widget::{column, container, row, text_input};
 use iced::{Animation, Element, Length, Padding};
@@ -25,6 +27,8 @@ use std::time::Instant;
 pub struct Webhooks {
     pub api_keys: Vec<ApiKeySummary>,
     pub subscriptions: Vec<WebhookSubscriptionSummary>,
+    pub deliveries: Vec<WebhookDeliverySummary>,
+    pub rabbitmq: Option<RabbitMqOverview>,
     pub loading: bool,
     pub busy: bool,
     pub error: String,
@@ -37,12 +41,13 @@ pub struct Webhooks {
 }
 
 impl Webhooks {
-    /// Creates an empty `Webhooks` state with default event filter
-    /// `"LEAD_CREATED,ORDER_CREATED"`.
+    /// Creates an empty `Webhooks` state with default event filter `"crm.#"`.
     pub fn new() -> Self {
         Self {
             api_keys: Vec::new(),
             subscriptions: Vec::new(),
+            deliveries: Vec::new(),
+            rabbitmq: None,
             loading: false,
             busy: false,
             error: String::new(),
@@ -50,7 +55,7 @@ impl Webhooks {
             revealed_secret: None,
             new_sub_name: String::new(),
             new_sub_url: String::new(),
-            new_sub_events: "LEAD_CREATED,ORDER_CREATED".to_string(),
+            new_sub_events: "crm.#".to_string(),
             content_anim: content_anim(),
         }
     }
@@ -318,14 +323,24 @@ pub fn view<'a>(
         );
     } else {
         for sub in &w.subscriptions {
+            let status_chip = if sub.active {
+                chip("orders.active", rgb(0x8faf9a), body_alpha)
+            } else {
+                chip("webhooks.disabled", rgb(0xe18b79), body_alpha)
+            };
             sub_items.push(
                 container(
                     row![
                         column![
-                            text(&sub.name)
-                                .font(FONT_SEMIBOLD)
-                                .size(12.0)
-                                .color(faded(rgb(0xf0ece8), body_alpha)),
+                            row![
+                                text(&sub.name)
+                                    .font(FONT_SEMIBOLD)
+                                    .size(12.0)
+                                    .color(faded(rgb(0xf0ece8), body_alpha)),
+                                status_chip,
+                            ]
+                            .spacing(8.0)
+                            .align_y(Vertical::Center),
                             text(format!("{}  ·  {}", sub.target_url, sub.events))
                                 .font(FONT_LIGHT)
                                 .size(10.0)
@@ -333,6 +348,15 @@ pub fn view<'a>(
                         ]
                         .spacing(2.0)
                         .width(Length::Fill),
+                        container(action_button(
+                            "webhooks.test",
+                            ButtonKind::Default,
+                            30.0,
+                            w.busy,
+                            Message::WebhookTestSub(sub.id),
+                            body_alpha,
+                        ))
+                        .width(80.0),
                         container(action_button(
                             "common.delete",
                             ButtonKind::Danger,
@@ -361,6 +385,242 @@ pub fn view<'a>(
             .style(surface_card_style(body_alpha))
             .into(),
     );
+
+    // ── Section 3: Recent Webhook Deliveries ──
+    let mut delivery_items: Vec<Element<'a, Message>> = vec![
+        text("webhooks.deliveries")
+            .font(FONT_BOLD)
+            .size(14.0)
+            .color(faded(rgb(0xf0ece8), body_alpha))
+            .into(),
+        divider(rgba(0xffffff12), body_alpha),
+    ];
+
+    if w.deliveries.is_empty() {
+        delivery_items.push(
+            text("webhooks.no_deliveries")
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), body_alpha))
+                .into(),
+        );
+    } else {
+        for d in w.deliveries.iter().take(15) {
+            let status_color = match d.status.as_str() {
+                "DELIVERED" => rgb(0x8faf9a),
+                "RETRYING" | "PENDING" => rgb(0xd97757),
+                _ => rgb(0xe18b79),
+            };
+            let http_label = d
+                .http_status
+                .map(|s| format!("HTTP {s}"))
+                .unwrap_or_else(|| d.status.clone());
+            let mut detail_line = format!("{}  ·  #{}  ·  {}", d.target_url, d.attempt, http_label);
+            if let Some(err) = &d.last_error
+                && !err.is_empty()
+            {
+                detail_line.push_str("  ·  ");
+                detail_line.push_str(err);
+            }
+            let mut r = row![
+                column![
+                    row![
+                        text(format!("{} · {}", d.subscription_name, d.event_type))
+                            .font(FONT_SEMIBOLD)
+                            .size(11.5)
+                            .color(faded(rgb(0xf0ece8), body_alpha)),
+                        chip(&d.status, status_color, body_alpha),
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center),
+                    text(detail_line)
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(rgb(0x898d91), body_alpha)),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center);
+
+            if d.status != "DELIVERED" {
+                r = r.push(
+                    container(action_button(
+                        "webhooks.retry",
+                        ButtonKind::Default,
+                        28.0,
+                        w.busy,
+                        Message::WebhookRetryDelivery(d.id),
+                        body_alpha,
+                    ))
+                    .width(96.0),
+                );
+            }
+
+            delivery_items.push(
+                container(r)
+                    .padding(10.0)
+                    .width(Length::Fill)
+                    .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff12), 10.0, body_alpha))
+                    .into(),
+            );
+        }
+    }
+
+    sections.push(
+        container(column(delivery_items).spacing(10.0).width(Length::Fill))
+            .padding(18.0)
+            .width(Length::Fill)
+            .style(surface_card_style(body_alpha))
+            .into(),
+    );
+
+    // ── Section 4: RabbitMQ Queues, Outbox & DLQ Monitor ──
+    if let Some(rmq) = &w.rabbitmq {
+        let mut status_badges = row![
+            chip(
+                if rmq.broker_available {
+                    "rabbitmq.broker_online"
+                } else {
+                    "rabbitmq.broker_offline"
+                },
+                if rmq.broker_available {
+                    rgb(0x8faf9a)
+                } else {
+                    rgb(0xe18b79)
+                },
+                body_alpha,
+            ),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center);
+
+        if rmq.quorum_queues_enabled {
+            status_badges = status_badges.push(chip("rabbitmq.quorum_on", rgb(0x8faf9a), body_alpha));
+        }
+        if rmq.stomp_relay_enabled {
+            status_badges = status_badges.push(chip("rabbitmq.stomp_relay_on", rgb(0x8faf9a), body_alpha));
+        }
+
+        let mut rmq_items: Vec<Element<'a, Message>> = vec![
+            row![
+                column![
+                    text("rabbitmq.title")
+                        .font(FONT_BOLD)
+                        .size(14.0)
+                        .color(faded(rgb(0xf0ece8), body_alpha)),
+                    text("rabbitmq.subtitle")
+                        .font(FONT_LIGHT)
+                        .size(10.0)
+                        .color(faded(rgb(0x898d91), body_alpha)),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+                status_badges,
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .into(),
+            row![
+                text(format!(
+                    "{}: {}   ·   {}: {}   ·   {}: {}",
+                    crate::i18n::t("rabbitmq.outbox_pending"),
+                    rmq.outbox.new_count,
+                    crate::i18n::t("rabbitmq.outbox_published"),
+                    rmq.outbox.published_count,
+                    crate::i18n::t("rabbitmq.outbox_failed"),
+                    rmq.outbox.failed_count,
+                ))
+                .font(FONT_MEDIUM)
+                .size(11.0)
+                .color(faded(rgb(0xf0ece8), body_alpha))
+                .width(Length::Fill),
+                container(action_button(
+                    "rabbitmq.retry_outbox",
+                    ButtonKind::Default,
+                    30.0,
+                    w.busy || rmq.outbox.failed_count == 0,
+                    Message::RabbitMqRetryOutbox,
+                    body_alpha,
+                ))
+                .width(156.0),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .into(),
+            divider(rgba(0xffffff12), body_alpha),
+        ];
+
+        for q in &rmq.queues {
+            let count_color = if q.dlq && q.message_count > 0 {
+                rgb(0xe18b79)
+            } else if q.retry_queue && q.message_count > 0 {
+                rgb(0xd97757)
+            } else {
+                rgb(0x8faf9a)
+            };
+
+            let mut r = row![
+                column![
+                    text(&q.name)
+                        .font(FONT_SEMIBOLD)
+                        .size(11.5)
+                        .color(faded(rgb(0xf0ece8), body_alpha)),
+                    text(format!("messages: {}  ·  consumers: {}", q.message_count, q.consumer_count))
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(count_color, body_alpha)),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center);
+
+            if q.dlq {
+                r = r
+                    .push(
+                        container(action_button(
+                            "rabbitmq.replay",
+                            ButtonKind::Primary,
+                            28.0,
+                            w.busy || q.message_count <= 0,
+                            Message::RabbitMqReplayDlq(q.name.clone()),
+                            body_alpha,
+                        ))
+                        .width(94.0),
+                    )
+                    .push(
+                        container(action_button(
+                            "rabbitmq.purge",
+                            ButtonKind::Danger,
+                            28.0,
+                            w.busy || q.message_count <= 0,
+                            Message::RabbitMqPurgeDlq(q.name.clone()),
+                            body_alpha,
+                        ))
+                        .width(88.0),
+                    );
+            }
+
+            rmq_items.push(
+                container(r)
+                    .padding(10.0)
+                    .width(Length::Fill)
+                    .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff12), 10.0, body_alpha))
+                    .into(),
+            );
+        }
+
+        sections.push(
+            container(column(rmq_items).spacing(10.0).width(Length::Fill))
+                .padding(18.0)
+                .width(Length::Fill)
+                .style(surface_card_style(body_alpha))
+                .into(),
+        );
+    }
 
     let scroll = page_scroll(
         Page::Webhooks,

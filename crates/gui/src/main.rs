@@ -102,6 +102,14 @@ type CustomizationLoadBundle = (
     Vec<corevia_core::flexibility::TrashItemEntry>,
 );
 
+/// Aggregated payload loaded for the Webhooks, Deliveries & RabbitMQ administration page.
+type WebhooksLoadBundle = (
+    Vec<corevia_core::growth::ApiKeySummary>,
+    Vec<corevia_core::growth::WebhookSubscriptionSummary>,
+    Vec<corevia_core::growth::WebhookDeliverySummary>,
+    Option<corevia_core::growth::RabbitMqOverview>,
+);
+
 /// Aggregated tag and custom-field payload loaded for an opened client detail modal.
 type ClientFlexibilityBundle = (
     Vec<corevia_core::flexibility::TagEntry>,
@@ -651,9 +659,9 @@ pub enum Message {
     QuoteDelete(i64),
     QuoteMutated(Result<&'static str, String>),
 
-    // Webhooks & API Keys
+    // Webhooks & API Keys + RabbitMQ Monitor
     WebhooksRefresh,
-    WebhooksLoaded(Result<(Vec<corevia_core::growth::ApiKeySummary>, Vec<corevia_core::growth::WebhookSubscriptionSummary>), String>),
+    WebhooksLoaded(Result<WebhooksLoadBundle, String>),
     WebhookKeyNameChanged(String),
     WebhookCreateKey,
     WebhookKeyCreated(Result<corevia_core::growth::ApiKeyCreated, String>),
@@ -664,6 +672,11 @@ pub enum Message {
     WebhookCreateSub,
     WebhookSubCreated(Result<corevia_core::growth::WebhookSubscriptionCreated, String>),
     WebhookDeleteSub(i64),
+    WebhookTestSub(i64),
+    WebhookRetryDelivery(i64),
+    RabbitMqReplayDlq(String),
+    RabbitMqPurgeDlq(String),
+    RabbitMqRetryOutbox,
     WebhookCopySecret(String),
     WebhookMutated(Result<&'static str, String>),
 
@@ -1232,7 +1245,9 @@ impl App {
             async move {
                 let keys = api.list_api_keys().await.map_err(|e| e.to_string())?;
                 let subs = api.list_webhook_subscriptions().await.map_err(|e| e.to_string())?;
-                Ok((keys, subs))
+                let deliveries = api.list_webhook_deliveries().await.unwrap_or_default();
+                let rabbitmq = api.get_rabbitmq_overview().await.ok();
+                Ok((keys, subs, deliveries, rabbitmq))
             },
             Message::WebhooksLoaded,
         )
@@ -7173,9 +7188,11 @@ impl App {
             Message::WebhooksLoaded(res) => {
                 self.shell.webhooks.loading = false;
                 match res {
-                    Ok((keys, subs)) => {
+                    Ok((keys, subs, deliveries, rabbitmq)) => {
                         self.shell.webhooks.api_keys = keys;
                         self.shell.webhooks.subscriptions = subs;
+                        self.shell.webhooks.deliveries = deliveries;
+                        self.shell.webhooks.rabbitmq = rabbitmq;
                     }
                     Err(e) => self.shell.webhooks.error = e,
                 }
@@ -7258,6 +7275,71 @@ impl App {
                         api.delete_webhook_subscription(id)
                             .await
                             .map(|_| "webhooks.sub_deleted")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::WebhookMutated,
+                );
+            }
+            Message::WebhookTestSub(id) => {
+                self.shell.webhooks.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.test_webhook_subscription(id)
+                            .await
+                            .map(|_| "webhooks.test_sent")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::WebhookMutated,
+                );
+            }
+            Message::WebhookRetryDelivery(id) => {
+                self.shell.webhooks.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.retry_webhook_delivery(id)
+                            .await
+                            .map(|_| "webhooks.delivery_retried")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::WebhookMutated,
+                );
+            }
+            Message::RabbitMqReplayDlq(queue_name) => {
+                self.shell.webhooks.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.replay_rabbitmq_dlq(&queue_name, 50)
+                            .await
+                            .map(|_| "rabbitmq.dlq_replayed")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::WebhookMutated,
+                );
+            }
+            Message::RabbitMqPurgeDlq(queue_name) => {
+                self.shell.webhooks.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.purge_rabbitmq_dlq(&queue_name)
+                            .await
+                            .map(|_| "rabbitmq.dlq_purged")
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::WebhookMutated,
+                );
+            }
+            Message::RabbitMqRetryOutbox => {
+                self.shell.webhooks.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.retry_failed_outbox()
+                            .await
+                            .map(|_| "rabbitmq.outbox_retried")
                             .map_err(|e| e.to_string())
                     },
                     Message::WebhookMutated,

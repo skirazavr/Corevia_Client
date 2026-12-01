@@ -9,7 +9,8 @@ use crate::client::ApiClient;
 use anyhow::{anyhow, Result};
 use corevia_core::growth::{
     ApiKeyCreated, ApiKeySummary, CreateLeadInput, CreateQuoteInput, ImportResult, LeadEntry,
-    PipelineSummary, QuoteEntry, WebhookSubscriptionCreated, WebhookSubscriptionSummary,
+    PipelineSummary, QuoteEntry, RabbitMqOverview, RabbitMqReplayResult, RetryOutboxResult,
+    WebhookDeliverySummary, WebhookSubscriptionCreated, WebhookSubscriptionSummary,
 };
 use reqwest::header::ACCEPT;
 use reqwest::multipart::{Form, Part};
@@ -349,6 +350,149 @@ impl ApiClient {
             return Err(anyhow!("HTTP {}", resp.status().as_u16()));
         }
         Ok(())
+    }
+
+    /// Lists recent outbound webhook deliveries via `GET /api/admin/webhooks/deliveries`.
+    pub async fn list_webhook_deliveries(&self) -> Result<Vec<WebhookDeliverySummary>> {
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/admin/webhooks/deliveries", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json::<Vec<WebhookDeliverySummary>>().await?)
+    }
+
+    /// Sends a test webhook event for subscription `id` via
+    /// `POST /api/admin/webhooks/subscriptions/{id}/test`.
+    pub async fn test_webhook_subscription(&self, id: i64) -> Result<WebhookDeliverySummary> {
+        let (h_name, h_val) = self.csrf_header().await?;
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!(
+                        "{}/api/admin/webhooks/subscriptions/{id}/test",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json::<WebhookDeliverySummary>().await?)
+    }
+
+    /// Retries a failed outbound webhook delivery via
+    /// `POST /api/admin/webhooks/deliveries/{id}/retry`.
+    pub async fn retry_webhook_delivery(&self, id: i64) -> Result<WebhookDeliverySummary> {
+        let (h_name, h_val) = self.csrf_header().await?;
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!(
+                        "{}/api/admin/webhooks/deliveries/{id}/retry",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json::<WebhookDeliverySummary>().await?)
+    }
+
+    // ── RabbitMQ & DLQ Administration ─────────────────────────────────
+
+    /// Fetches RabbitMQ queue depths and transactional outbox stats via
+    /// `GET /api/admin/rabbitmq/overview`.
+    pub async fn get_rabbitmq_overview(&self) -> Result<RabbitMqOverview> {
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/admin/rabbitmq/overview", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json::<RabbitMqOverview>().await?)
+    }
+
+    /// Replays up to `limit` messages from an allowlisted DLQ back to its primary exchange via
+    /// `POST /api/admin/rabbitmq/dlq/{queue}/replay`.
+    pub async fn replay_rabbitmq_dlq(&self, queue_name: &str, limit: i32) -> Result<RabbitMqReplayResult> {
+        let (h_name, h_val) = self.csrf_header().await?;
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!(
+                        "{}/api/admin/rabbitmq/dlq/{queue_name}/replay?limit={limit}",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json::<RabbitMqReplayResult>().await?)
+    }
+
+    /// Purges an allowlisted DLQ via `DELETE /api/admin/rabbitmq/dlq/{queue}`.
+    pub async fn purge_rabbitmq_dlq(&self, queue_name: &str) -> Result<()> {
+        let (h_name, h_val) = self.csrf_header().await?;
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!(
+                        "{}/api/admin/rabbitmq/dlq/{queue_name}",
+                        self.base_url
+                    ))
+                    .header(h_name, h_val),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(())
+    }
+
+    /// Resets failed transactional outbox rows back to `NEW` via
+    /// `POST /api/admin/rabbitmq/outbox/retry-failed`.
+    pub async fn retry_failed_outbox(&self) -> Result<RetryOutboxResult> {
+        let (h_name, h_val) = self.csrf_header().await?;
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!(
+                        "{}/api/admin/rabbitmq/outbox/retry-failed",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json::<RetryOutboxResult>().await?)
     }
 
     // ── CSV / Excel Bulk Import ────────────────────────────────────────
