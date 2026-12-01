@@ -7,9 +7,9 @@
 use crate::client::ApiClient;
 use anyhow::Result;
 use corevia_core::platform::{
-    parse_client_notes, parse_client_timeline, parse_global_search, parse_user_pins,
-    parse_user_sessions, ClientNote, ClientTimelineEntry, GlobalSearchResult, UserPinEntry,
-    UserSessionEntry,
+    parse_client_notes, parse_client_timeline, parse_database_backups, parse_global_search,
+    parse_user_pins, parse_user_sessions, ClientNote, ClientTimelineEntry, DatabaseBackupEntry,
+    GlobalSearchResult, UserPinEntry, UserSessionEntry,
 };
 use reqwest::Method;
 use serde_json::json;
@@ -126,5 +126,67 @@ impl ApiClient {
             .send_authenticated(Method::POST, "/api/pins", Some(body))
             .await?;
         Ok(parse_user_pins(&value))
+    }
+
+    /// Lists stored PostgreSQL `.dump` backups (`GET /api/admin/backups`).
+    pub async fn list_backups(&self) -> Result<Vec<DatabaseBackupEntry>> {
+        let value = self
+            .send_authenticated(Method::GET, "/api/admin/backups", None)
+            .await?;
+        Ok(parse_database_backups(&value))
+    }
+
+    /// Triggers an immediate PostgreSQL backup (`POST /api/admin/backups`) and returns the new filename.
+    pub async fn create_backup(&self) -> Result<String> {
+        let value = self
+            .send_authenticated(Method::POST, "/api/admin/backups", None)
+            .await?;
+        Ok(value
+            .get("file")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string())
+    }
+
+    /// Restores PostgreSQL from a server-stored `.dump` backup (`POST /api/admin/backups/{file}/restore`).
+    pub async fn restore_backup(&self, file_name: &str) -> Result<String> {
+        let path = format!("/api/admin/backups/{}/restore", encode_q(file_name));
+        let value = self
+            .send_authenticated(Method::POST, &path, None)
+            .await?;
+        Ok(value
+            .get("file")
+            .and_then(|v| v.as_str())
+            .unwrap_or(file_name)
+            .to_string())
+    }
+
+    /// Uploads a local `.dump` file and restores PostgreSQL (`POST /api/admin/backups/restore/upload`).
+    pub async fn restore_backup_from_bytes(&self, file_name: String, bytes: Vec<u8>) -> Result<String> {
+        let (header_name, header_value) = self.csrf_header().await?;
+        let client = self.client()?;
+        let part = reqwest::multipart::Part::bytes(bytes).file_name(file_name.clone());
+        let form = reqwest::multipart::Form::new().part("file", part);
+        let resp = client
+            .post(format!("{}/api/admin/backups/restore/upload", self.base_url()))
+            .header(header_name, header_value)
+            .multipart(form)
+            .send()
+            .await?;
+        let status = resp.status();
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            let detail = serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(String::from))
+                .unwrap_or(body);
+            return Err(anyhow::anyhow!("HTTP {}: {}", status.as_u16(), detail));
+        }
+        let val: serde_json::Value = resp.json().await?;
+        Ok(val
+            .get("file")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&file_name)
+            .to_string())
     }
 }

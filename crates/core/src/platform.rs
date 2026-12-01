@@ -91,6 +91,19 @@ pub struct UserPinEntry {
     pub created_at: String,
 }
 
+/// A stored PostgreSQL `.dump` backup file returned by `GET /api/admin/backups`.
+#[derive(Debug, Clone)]
+pub struct DatabaseBackupEntry {
+    /// Backup filename (e.g. `corevia_2026-12-01_20-00-00.dump`).
+    pub file: String,
+    /// Absolute server-side path to the backup file.
+    pub path: String,
+    /// Size of the `.dump` file in bytes.
+    pub size_bytes: u64,
+    /// ISO-8601 last-modified timestamp.
+    pub modified_at: String,
+}
+
 /// Parses a JSON array of global search hits into `GlobalSearchResult` items.
 pub fn parse_global_search(value: &Value) -> Vec<GlobalSearchResult> {
     value
@@ -186,6 +199,24 @@ pub fn parse_user_pins(value: &Value) -> Vec<UserPinEntry> {
         .unwrap_or_default()
 }
 
+/// Parses a JSON array of stored PostgreSQL backups into `DatabaseBackupEntry` items.
+pub fn parse_database_backups(value: &Value) -> Vec<DatabaseBackupEntry> {
+    value
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|item| DatabaseBackupEntry {
+                    file: json_text(item, "file"),
+                    path: json_text(item, "path"),
+                    size_bytes: item.get("sizeBytes").and_then(Value::as_u64).unwrap_or(0),
+                    modified_at: json_text(item, "modifiedAt"),
+                })
+                .filter(|b| !b.file.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Maps a global search category code to its localized display label (defaulting to `"CRM"`).
 pub fn localize_search_category(cat: &str) -> &'static str {
     match cat {
@@ -258,5 +289,15 @@ mod tests {
         assert_eq!(sess.len(), 1);
         assert!(sess[0].current);
         assert_eq!(format_file_size(2048), "2.0 KB");
+
+        let backups = parse_database_backups(&json!([{
+            "file": "corevia_2026-12-01_20-00-00.dump",
+            "path": "/var/backups/corevia_2026-12-01_20-00-00.dump",
+            "sizeBytes": 4096,
+            "modifiedAt": "2026-12-01T20:00:00Z"
+        }]));
+        assert_eq!(backups.len(), 1);
+        assert_eq!(backups[0].file, "corevia_2026-12-01_20-00-00.dump");
+        assert_eq!(backups[0].size_bytes, 4096);
     }
 }

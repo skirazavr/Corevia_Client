@@ -41,6 +41,7 @@ use corevia_core::payments::{
     format_price, validate_due_date, DebtorEntry, DebtorStatusFilter, PaymentEntry, PaymentOutcome,
     PaymentSearchField,
 };
+use corevia_core::platform::DatabaseBackupEntry;
 use corevia_core::products::{ProductEntry, ProductSearchField, ProductSort};
 use corevia_core::reports::{AnnualReportData, GenerateOutcome};
 use corevia_core::scheduler::SystemTaskSettings;
@@ -69,7 +70,7 @@ use views::orders::{OrderConfirmKind, OrderEntityPreview, OrderItemField, Orders
 use views::payments::PaymentDateTarget;
 use views::profile::{self, ProfileButton, ProfileCardId};
 use views::reports::ReportStatusKind;
-use views::scheduler::{SchedulerStatusKind, SchedulerTimeField};
+use views::scheduler::{PendingBackupRestore, SchedulerStatusKind, SchedulerTimeField};
 use views::settings::{self, ServerVersionState, Settings};
 use views::setup::{self, Setup, SetupAdminField, SetupScheduleField};
 use views::shell::{self, NoticeKind, Page, Shell};
@@ -298,6 +299,16 @@ pub enum Message {
     SchedulerReset,
     SchedulerSave,
     SchedulerSaved(Result<SystemTaskSettings, String>),
+    SchedulerBackupsRefresh,
+    SchedulerBackupsLoaded(Result<Vec<DatabaseBackupEntry>, String>),
+    SchedulerBackupCreate,
+    SchedulerBackupCreated(Result<String, String>),
+    SchedulerBackupPickFile,
+    SchedulerBackupFilePicked(Option<(String, Vec<u8>)>),
+    SchedulerBackupRequestRestore(String),
+    SchedulerBackupConfirmRestore,
+    SchedulerBackupCancelRestore,
+    SchedulerBackupRestored(Result<String, String>),
 
     DocumentsRefresh,
     DocumentsLoaded(Result<corevia_core::pagination::PageResult<DocumentEntry>, String>),
@@ -1388,9 +1399,23 @@ impl App {
         self.shell.scheduler.begin_load(now);
         let api = self.api.clone();
 
-        Task::perform(
+        let settings_task = Task::perform(
             async move { api.get_task_settings().await.map_err(|e| e.to_string()) },
             Message::SchedulerLoaded,
+        );
+        let backups_task = self.load_scheduler_backups_task();
+        Task::batch([settings_task, backups_task])
+    }
+
+    fn load_scheduler_backups_task(&mut self) -> Task<Message> {
+        if self.shell.scheduler.backups_loading {
+            return Task::none();
+        }
+        self.shell.scheduler.backups_loading = true;
+        let api = self.api.clone();
+        Task::perform(
+            async move { api.list_backups().await.map_err(|e| e.to_string()) },
+            Message::SchedulerBackupsLoaded,
         )
     }
 
@@ -3566,6 +3591,165 @@ impl App {
                             Some(Duration::from_secs(6)),
                             now,
                         )
+                    }
+                }
+            }
+            Message::SchedulerBackupsRefresh => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                return self.load_scheduler_backups_task();
+            }
+            Message::SchedulerBackupsLoaded(result) => {
+                self.shell.scheduler.backups_loading = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(items) => {
+                        self.shell.scheduler.backups = items;
+                    }
+                    Err(error) => {
+                        return self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::SchedulerBackupCreate => {
+                if !self.authenticated
+                    || self.shell.scheduler.backup_creating
+                    || self.shell.scheduler.backup_restoring
+                {
+                    return Task::none();
+                }
+                self.shell.scheduler.backup_creating = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.create_backup().await.map_err(|e| e.to_string()) },
+                    Message::SchedulerBackupCreated,
+                );
+            }
+            Message::SchedulerBackupCreated(result) => {
+                self.shell.scheduler.backup_creating = false;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(file_name) => {
+                        let notice = self.show_notice(
+                            i18n::tf("scheduler.backup_created", &[&file_name]),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                        let refresh = self.load_scheduler_backups_task();
+                        return Task::batch([notice, refresh]);
+                    }
+                    Err(error) => {
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("scheduler.backup_create_failed")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::SchedulerBackupPickFile => {
+                if !self.authenticated
+                    || self.shell.scheduler.backup_creating
+                    || self.shell.scheduler.backup_restoring
+                {
+                    return Task::none();
+                }
+                return Task::perform(
+                    async move {
+                        let handle = rfd::AsyncFileDialog::new()
+                            .set_title(i18n::t("scheduler.backup_choose_file"))
+                            .add_filter("PostgreSQL Dump", &["dump"])
+                            .pick_file()
+                            .await?;
+                        let name = handle.file_name();
+                        let bytes = handle.read().await;
+                        Some((name, bytes))
+                    },
+                    Message::SchedulerBackupFilePicked,
+                );
+            }
+            Message::SchedulerBackupFilePicked(picked) => {
+                if !self.authenticated {
+                    return Task::none();
+                }
+                if let Some((file_name, bytes)) = picked {
+                    self.shell.scheduler.pending_restore = Some(PendingBackupRestore::Uploaded {
+                        file_name,
+                        bytes,
+                    });
+                }
+            }
+            Message::SchedulerBackupRequestRestore(file_name) => {
+                if !self.authenticated || self.shell.scheduler.backup_restoring {
+                    return Task::none();
+                }
+                self.shell.scheduler.pending_restore = Some(PendingBackupRestore::Stored(file_name));
+            }
+            Message::SchedulerBackupCancelRestore => {
+                if !self.shell.scheduler.backup_restoring {
+                    self.shell.scheduler.pending_restore = None;
+                }
+            }
+            Message::SchedulerBackupConfirmRestore => {
+                if !self.authenticated || self.shell.scheduler.backup_restoring {
+                    return Task::none();
+                }
+                let Some(target) = self.shell.scheduler.pending_restore.clone() else {
+                    return Task::none();
+                };
+                self.shell.scheduler.backup_restoring = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        match target {
+                            PendingBackupRestore::Stored(file_name) => {
+                                api.restore_backup(&file_name).await.map_err(|e| e.to_string())
+                            }
+                            PendingBackupRestore::Uploaded { file_name, bytes } => api
+                                .restore_backup_from_bytes(file_name, bytes)
+                                .await
+                                .map_err(|e| e.to_string()),
+                        }
+                    },
+                    Message::SchedulerBackupRestored,
+                );
+            }
+            Message::SchedulerBackupRestored(result) => {
+                self.shell.scheduler.backup_restoring = false;
+                self.shell.scheduler.pending_restore = None;
+                if !self.authenticated {
+                    return Task::none();
+                }
+                match result {
+                    Ok(file_name) => {
+                        let notice = self.show_notice(
+                            i18n::tf("scheduler.backup_restored", &[&file_name]),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                        let refresh = self.load_scheduler_backups_task();
+                        return Task::batch([notice, refresh]);
+                    }
+                    Err(error) => {
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("scheduler.backup_restore_failed")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(7)),
+                            now,
+                        );
                     }
                 }
             }

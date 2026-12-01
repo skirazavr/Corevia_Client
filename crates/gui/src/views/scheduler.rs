@@ -16,6 +16,7 @@ use crate::views::shell::Page;
 use crate::components::controls::{action_button, page_scroll, divider, ButtonKind};
 use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::Message;
+use corevia_core::platform::{format_file_size, DatabaseBackupEntry};
 use corevia_core::scheduler::{step_time_str, validate_settings, SystemTaskSettings};
 use iced::alignment::{Horizontal, Vertical};
 use iced::mouse;
@@ -63,8 +64,32 @@ enum CardIcon {
     Shield,
 }
 
+/// Pending confirmation target for a destructive database restore operation.
+#[derive(Debug, Clone)]
+pub enum PendingBackupRestore {
+    /// Restore from a server-stored `.dump` file in the configured backups directory.
+    Stored(String),
+    /// Upload and restore from a locally selected `.dump` file.
+    Uploaded {
+        /// Original filename chosen by the administrator.
+        file_name: String,
+        /// Raw `.dump` bytes read from disk.
+        bytes: Vec<u8>,
+    },
+}
+
+impl PendingBackupRestore {
+    /// Returns the display filename of the pending restore target.
+    pub fn file_name(&self) -> &str {
+        match self {
+            Self::Stored(name) => name.as_str(),
+            Self::Uploaded { file_name, .. } => file_name.as_str(),
+        }
+    }
+}
+
 /// Total number of hover-animated cards on the Scheduler page.
-const CARD_COUNT: usize = 5;
+const CARD_COUNT: usize = 6;
 
 /// State container for the Scheduler administration page.
 ///
@@ -82,6 +107,12 @@ pub struct Scheduler {
     pub saving: bool,
     pub status_text: String,
     pub status_kind: SchedulerStatusKind,
+
+    pub backups: Vec<DatabaseBackupEntry>,
+    pub backups_loading: bool,
+    pub backup_creating: bool,
+    pub backup_restoring: bool,
+    pub pending_restore: Option<PendingBackupRestore>,
 
     content_anim: Animation<bool>,
     card_hover: [Animation<bool>; CARD_COUNT],
@@ -106,6 +137,12 @@ impl Scheduler {
             saving: false,
             status_text: String::new(),
             status_kind: SchedulerStatusKind::None,
+
+            backups: Vec::new(),
+            backups_loading: false,
+            backup_creating: false,
+            backup_restoring: false,
+            pending_restore: None,
 
             content_anim: anim_out(true, 260),
             card_hover: std::array::from_fn(|_| anim_in_out(false, 150)),
@@ -973,6 +1010,226 @@ pub fn view<'a>(
         column(footer_items).spacing(16.0).width(Length::Fill).into(),
     );
 
+    let backups_busy = s.backup_creating || s.backup_restoring;
+    let create_backup_label = if s.backup_creating {
+        "scheduler.backup_creating"
+    } else {
+        "scheduler.backup_create_now"
+    };
+    let create_backup_btn = action_button(
+        create_backup_label,
+        ButtonKind::Primary,
+        38.0,
+        backups_busy,
+        Message::SchedulerBackupCreate,
+        body_alpha,
+    );
+    let upload_restore_btn = action_button(
+        "scheduler.backup_upload_restore",
+        ButtonKind::Default,
+        38.0,
+        backups_busy,
+        Message::SchedulerBackupPickFile,
+        body_alpha,
+    );
+    let refresh_backups_btn = action_button(
+        "common.refresh",
+        ButtonKind::Default,
+        38.0,
+        s.backups_loading || s.backup_restoring,
+        Message::SchedulerBackupsRefresh,
+        body_alpha,
+    );
+
+    let backups_header = row![
+        icon_badge(CardIcon::Backup, rgb(0xd97757), body_alpha),
+        column![
+            text("scheduler.backups_title")
+                .font(FONT_SEMIBOLD)
+                .size(14.0)
+                .color(faded(rgb(0xf5f2ee), body_alpha))
+                .width(Length::Fill),
+            text("scheduler.backups_subtitle")
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), body_alpha))
+                .width(Length::Fill),
+        ]
+        .spacing(3.0)
+        .width(Length::Fill),
+    ]
+    .spacing(14.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let backups_actions: Element<'a, Message> = if compact {
+        column![create_backup_btn, upload_restore_btn, refresh_backups_btn]
+            .spacing(8.0)
+            .width(Length::Fill)
+            .into()
+    } else {
+        row![
+            container(create_backup_btn).width(170.0),
+            container(upload_restore_btn).width(190.0),
+            space().width(Length::Fill),
+            container(refresh_backups_btn).width(120.0),
+        ]
+        .spacing(10.0)
+        .height(38.0)
+        .width(Length::Fill)
+        .into()
+    };
+
+    let mut backups_items: Vec<Element<'a, Message>> = vec![
+        backups_header.into(),
+        backups_actions,
+        divider(rgba(0xffffff1c), body_alpha),
+    ];
+
+    if let Some(pending) = s.pending_restore.as_ref() {
+        let warn_msg = crate::i18n::tf("scheduler.backup_confirm_warning", &[pending.file_name()]);
+        let confirm_label = if s.backup_restoring {
+            "scheduler.backup_restoring"
+        } else {
+            "scheduler.backup_confirm_btn"
+        };
+        let confirm_box = container(
+            column![
+                text("scheduler.backup_confirm_title")
+                    .font(FONT_SEMIBOLD)
+                    .size(12.0)
+                    .color(faded(rgb(0xe18b79), body_alpha)),
+                iced::widget::text(warn_msg)
+                    .font(FONT)
+                    .size(10.5)
+                    .color(faded(rgb(0xf5f2ee), body_alpha))
+                    .width(Length::Fill),
+                row![
+                    container(action_button(
+                        confirm_label,
+                        ButtonKind::Danger,
+                        36.0,
+                        s.backup_restoring,
+                        Message::SchedulerBackupConfirmRestore,
+                        body_alpha,
+                    ))
+                    .width(210.0),
+                    container(action_button(
+                        "common.cancel",
+                        ButtonKind::Default,
+                        36.0,
+                        s.backup_restoring,
+                        Message::SchedulerBackupCancelRestore,
+                        body_alpha,
+                    ))
+                    .width(120.0),
+                ]
+                .spacing(10.0)
+                .height(36.0),
+            ]
+            .spacing(8.0)
+            .width(Length::Fill),
+        )
+        .padding(Padding {
+            top: 12.0,
+            bottom: 12.0,
+            left: 14.0,
+            right: 14.0,
+        })
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgba(0xe18b791a), body_alpha))),
+            border: Border {
+                color: faded(rgba(0xe18b7966), body_alpha),
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..container::Style::default()
+        });
+        backups_items.push(confirm_box.into());
+    }
+
+    if s.backups_loading && s.backups.is_empty() {
+        backups_items.push(
+            text("common.loading")
+                .font(FONT_LIGHT)
+                .size(11.0)
+                .color(faded(rgb(0x898d91), body_alpha))
+                .into(),
+        );
+    } else if s.backups.is_empty() {
+        backups_items.push(
+            text("scheduler.backup_empty")
+                .font(FONT_LIGHT)
+                .size(11.0)
+                .color(faded(rgb(0x898d91), body_alpha))
+                .into(),
+        );
+    } else {
+        for entry in &s.backups {
+            let meta = format!(
+                "{}  ·  {}",
+                format_file_size(entry.size_bytes),
+                entry
+                    .modified_at
+                    .get(..19)
+                    .unwrap_or(entry.modified_at.as_str())
+                    .replace('T', " ")
+            );
+            let restore_btn = action_button(
+                "scheduler.backup_restore",
+                ButtonKind::Default,
+                32.0,
+                backups_busy,
+                Message::SchedulerBackupRequestRestore(entry.file.clone()),
+                body_alpha,
+            );
+            let item_row = container(
+                row![
+                    column![
+                        iced::widget::text(entry.file.as_str())
+                            .font(FONT_MEDIUM)
+                            .size(12.0)
+                            .color(faded(rgb(0xf5f2ee), body_alpha)),
+                        iced::widget::text(meta)
+                            .font(FONT_LIGHT)
+                            .size(10.0)
+                            .color(faded(rgb(0x898d91), body_alpha)),
+                    ]
+                    .spacing(2.0)
+                    .width(Length::Fill),
+                    container(restore_btn).width(126.0),
+                ]
+                .spacing(12.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill),
+            )
+            .padding(Padding {
+                top: 8.0,
+                bottom: 8.0,
+                left: 12.0,
+                right: 12.0,
+            })
+            .width(Length::Fill)
+            .style(crate::components::styles::bordered_surface_style(
+                rgb(0x1a1d21),
+                rgba(0xffffff14),
+                9.0,
+                body_alpha,
+            ));
+            backups_items.push(item_row.into());
+        }
+    }
+
+    let backups_mgmt_card = scheduler_card(
+        s,
+        5,
+        card_padding,
+        body_alpha,
+        now,
+        column(backups_items).spacing(12.0).width(Length::Fill).into(),
+    );
+
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(Page::Scheduler, 
         column![
@@ -981,6 +1238,7 @@ pub fn view<'a>(
             escalation_card,
             outbox_card,
             footer_card,
+            backups_mgmt_card,
         ]
         .spacing(16.0)
         .width(Length::Fill),
