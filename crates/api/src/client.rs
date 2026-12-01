@@ -344,7 +344,7 @@ impl ApiClient {
     ///
     /// Inspects HTTP status first, then checks the GraphQL `"errors"` array and
     /// joins error messages with `"; "` if present, returning the `"data"` field.
-    pub(crate) async fn graphql(&self, query: &str, variables: Value) -> Result<Value> {
+    pub async fn graphql(&self, query: &str, variables: Value) -> Result<Value> {
         let (header_name, header_value) = self.csrf_header().await?;
         let client = self.client()?;
 

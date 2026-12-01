@@ -21,7 +21,7 @@ use iced::{
     Subscription, Task, Theme, Vector,
 };
 use metrics::{MetricsCollector, OperationReport, StressReport};
-use runner::{execute_stress_run, StressConfig, StressEvent};
+use runner::{execute_stress_run, LoadProfile, StressConfig, StressEvent};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -142,6 +142,8 @@ enum Message {
     DurationChanged(String),
     ToggleWs(bool),
     ToggleCleanup(bool),
+    ToggleChaos(bool),
+    SelectProfile(LoadProfile),
     ApplyPreset(Preset),
     SelectTab(WorkspaceTab),
     StartRun,
@@ -183,6 +185,8 @@ struct StressApp {
     duration_input: String,
     enable_ws: bool,
     cleanup: bool,
+    load_profile: LoadProfile,
+    chaos_mode: bool,
     active_preset: Option<Preset>,
     active_tab: WorkspaceTab,
 
@@ -206,6 +210,7 @@ struct StressApp {
     avg_p95_ms: f64,
     ws_events: u64,
     webhook_callbacks: u64,
+    chaos_events: u64,
     rmq_online: Option<bool>,
     outbox_pending: i64,
     outbox_failed: i64,
@@ -233,6 +238,8 @@ impl StressApp {
                 duration_input: "30".to_string(),
                 enable_ws: true,
                 cleanup: true,
+                load_profile: LoadProfile::Steady,
+                chaos_mode: false,
                 active_preset: Some(Preset::Normal),
                 active_tab: WorkspaceTab::Operations,
 
@@ -256,6 +263,7 @@ impl StressApp {
                 avg_p95_ms: 0.0,
                 ws_events: 0,
                 webhook_callbacks: 0,
+                chaos_events: 0,
                 rmq_online: None,
                 outbox_pending: 0,
                 outbox_failed: 0,
@@ -303,6 +311,13 @@ impl StressApp {
             }
             Message::ToggleWs(v) => self.enable_ws = v,
             Message::ToggleCleanup(v) => self.cleanup = v,
+            Message::ToggleChaos(v) => self.chaos_mode = v,
+            Message::SelectProfile(p) => {
+                self.load_profile = p;
+                if p == LoadProfile::Chaos {
+                    self.chaos_mode = true;
+                }
+            }
             Message::SelectTab(tab) => self.active_tab = tab,
             Message::ApplyPreset(preset) => {
                 self.active_preset = Some(preset);
@@ -334,6 +349,8 @@ impl StressApp {
                     products,
                     workers,
                     duration_secs,
+                    load_profile: self.load_profile,
+                    chaos_mode: self.chaos_mode,
                     enable_ws: self.enable_ws,
                     cleanup: self.cleanup,
                 };
@@ -361,6 +378,7 @@ impl StressApp {
                 self.avg_p95_ms = 0.0;
                 self.ws_events = 0;
                 self.webhook_callbacks = 0;
+                self.chaos_events = 0;
                 self.rmq_online = None;
                 self.outbox_pending = 0;
                 self.outbox_failed = 0;
@@ -460,6 +478,10 @@ impl StressApp {
                             self.current_rps = report.requests_per_sec;
                             self.ws_events = report.ws_events_received;
                             self.webhook_callbacks = report.webhook_callbacks_received;
+                            self.chaos_events = report.chaos_aborted_clients
+                                + report.chaos_session_churns
+                                + report.chaos_ws_reconnects
+                                + report.chaos_webhook_503s;
                             self.operations = report.operations.clone();
                             self.last_report = Some(report);
                             self.event_rx = None;
@@ -490,6 +512,7 @@ impl StressApp {
                     self.total_errors = errs;
                     self.ws_events = m.ws_events();
                     self.webhook_callbacks = m.webhook_callbacks();
+                    self.chaos_events = m.chaos_total();
 
                     let avg_p95 = if ops.is_empty() {
                         0.0
@@ -568,9 +591,25 @@ impl StressApp {
             ]
             .spacing(8),
             styled_checkbox("Live STOMP WebSockets", self.enable_ws, Message::ToggleWs),
+            styled_checkbox(
+                "Chaos Mode (drops, churn, 503s)",
+                self.chaos_mode,
+                Message::ToggleChaos,
+            ),
             styled_checkbox("Auto-Cleanup after run", self.cleanup, Message::ToggleCleanup),
+            section_label("TRAFFIC SHAPE"),
+            row![
+                profile_btn(LoadProfile::Steady, self.load_profile),
+                profile_btn(LoadProfile::RampUp, self.load_profile),
+            ]
+            .spacing(6),
+            row![
+                profile_btn(LoadProfile::Spike, self.load_profile),
+                profile_btn(LoadProfile::Chaos, self.load_profile),
+            ]
+            .spacing(6),
         ]
-        .spacing(10);
+        .spacing(8);
 
         let actions = column![
             if self.running {
@@ -606,7 +645,7 @@ impl StressApp {
         .width(Length::Fill)
         .height(Length::Fill);
 
-        container(inner)
+        container(scrollable(inner).height(Length::Fill))
             .width(284)
             .height(Length::Fill)
             .padding(18)
@@ -644,7 +683,13 @@ impl StressApp {
                             .font(SANS_SEMIBOLD)
                             .size(14)
                             .color(TEXT_PRIMARY),
-                        text(format!("{}  |  Elapsed {}", self.url, timer_txt))
+                        text(format!(
+                            "{}  |  Profile: {}  |  Chaos faults: {}  |  Elapsed {}",
+                            self.url,
+                            self.load_profile.label(),
+                            self.chaos_events,
+                            timer_txt
+                        ))
                             .font(MONO)
                             .size(11)
                             .color(TEXT_MUTED),
@@ -750,9 +795,9 @@ impl StressApp {
         // ── Segmented Workspace Tabs ──
         let smoke_passed = self.smoke_checks.iter().filter(|s| s.passed).count();
         let smoke_tab_label = if self.smoke_checks.is_empty() {
-            "E2E Checks (10)".to_string()
+            "E2E & Security (15)".to_string()
         } else {
-            format!("E2E Checks ({}/{})", smoke_passed, self.smoke_checks.len())
+            format!("E2E & Security ({}/{})", smoke_passed, self.smoke_checks.len())
         };
         let ops_tab_label = format!("Operations ({})", self.operations.len());
         let log_tab_label = format!("Console ({})", self.logs.len());
@@ -1113,6 +1158,42 @@ fn pill<'a>(label: impl Into<String>, color: Color) -> Element<'a, Message> {
             ..container::Style::default()
         })
         .into()
+}
+
+fn profile_btn<'a>(profile: LoadProfile, active: LoadProfile) -> Element<'a, Message> {
+    let selected = active == profile;
+    let accent = if profile == LoadProfile::Chaos { AMBER } else { TEAL };
+    let text_active = if profile == LoadProfile::Chaos { AMBER } else { TEAL_BRIGHT };
+    button(
+        text(profile.label())
+            .font(SANS_SEMIBOLD)
+            .size(11.0)
+            .align_x(Horizontal::Center)
+            .width(Length::Fill),
+    )
+    .padding([6, 8])
+    .width(Length::Fill)
+    .on_press(Message::SelectProfile(profile))
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered);
+        button::Style {
+            background: Some(Background::Color(if selected {
+                Color { a: 0.18, ..accent }
+            } else if hovered {
+                BG_ELEVATED
+            } else {
+                BG_INPUT
+            })),
+            text_color: if selected { text_active } else { TEXT_SECONDARY },
+            border: Border {
+                color: if selected { accent } else { BORDER_SUBTLE },
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
 }
 
 fn preset_btn<'a>(label: &'a str, preset: Preset, active: Option<Preset>) -> Element<'a, Message> {

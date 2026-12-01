@@ -29,6 +29,8 @@ pub struct OperationReport {
 pub struct StressReport {
     pub target_url: String,
     pub run_tag: String,
+    pub load_profile: String,
+    pub chaos_mode: bool,
     pub workers: usize,
     pub duration_secs: f64,
     pub total_requests: u64,
@@ -37,6 +39,10 @@ pub struct StressReport {
     pub requests_per_sec: f64,
     pub ws_events_received: u64,
     pub webhook_callbacks_received: u64,
+    pub chaos_aborted_clients: u64,
+    pub chaos_session_churns: u64,
+    pub chaos_ws_reconnects: u64,
+    pub chaos_webhook_503s: u64,
     pub smoke_checks_passed: usize,
     pub smoke_checks_failed: usize,
     pub dlq_messages_after_run: i64,
@@ -59,6 +65,10 @@ pub struct MetricsCollector {
     buckets: Arc<Mutex<BTreeMap<String, OpBucket>>>,
     ws_events: Arc<AtomicU64>,
     webhook_callbacks: Arc<AtomicU64>,
+    chaos_aborted_clients: Arc<AtomicU64>,
+    chaos_session_churns: Arc<AtomicU64>,
+    chaos_ws_reconnects: Arc<AtomicU64>,
+    chaos_webhook_503s: Arc<AtomicU64>,
 }
 
 impl MetricsCollector {
@@ -109,12 +119,51 @@ impl MetricsCollector {
         self.webhook_callbacks.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub fn inc_chaos_aborted_client(&self) {
+        self.chaos_aborted_clients.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn inc_chaos_session_churn(&self) {
+        self.chaos_session_churns.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn inc_chaos_ws_reconnect(&self) {
+        self.chaos_ws_reconnects.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn inc_chaos_webhook_503(&self) {
+        self.chaos_webhook_503s.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn ws_events(&self) -> u64 {
         self.ws_events.load(Ordering::Relaxed)
     }
 
     pub fn webhook_callbacks(&self) -> u64 {
         self.webhook_callbacks.load(Ordering::Relaxed)
+    }
+
+    pub fn chaos_aborted_clients(&self) -> u64 {
+        self.chaos_aborted_clients.load(Ordering::Relaxed)
+    }
+
+    pub fn chaos_session_churns(&self) -> u64 {
+        self.chaos_session_churns.load(Ordering::Relaxed)
+    }
+
+    pub fn chaos_ws_reconnects(&self) -> u64 {
+        self.chaos_ws_reconnects.load(Ordering::Relaxed)
+    }
+
+    pub fn chaos_webhook_503s(&self) -> u64 {
+        self.chaos_webhook_503s.load(Ordering::Relaxed)
+    }
+
+    pub fn chaos_total(&self) -> u64 {
+        self.chaos_aborted_clients()
+            + self.chaos_session_churns()
+            + self.chaos_ws_reconnects()
+            + self.chaos_webhook_503s()
     }
 
     /// Snapshots all collected operation buckets with computed latency percentiles.

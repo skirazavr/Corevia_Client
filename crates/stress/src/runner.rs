@@ -20,6 +20,30 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, Notify};
 
+/// Traffic shape applied during the concurrent load phase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadProfile {
+    /// All workers run continuously at full concurrency from t=0.
+    Steady,
+    /// Workers stagger online in 4 waves across the first 40% of the run.
+    RampUp,
+    /// 30% baseline workers + 70% flash-crowd burst workers pulsing in waves.
+    Spike,
+    /// Full load combined with Chaos Monkey fault injection.
+    Chaos,
+}
+
+impl LoadProfile {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Steady => "Steady",
+            Self::RampUp => "Ramp-Up",
+            Self::Spike => "Spike",
+            Self::Chaos => "Chaos",
+        }
+    }
+}
+
 /// Configuration parameters entered in the stress GUI.
 #[derive(Debug, Clone)]
 pub struct StressConfig {
@@ -30,6 +54,8 @@ pub struct StressConfig {
     pub products: usize,
     pub workers: usize,
     pub duration_secs: u64,
+    pub load_profile: LoadProfile,
+    pub chaos_mode: bool,
     pub enable_ws: bool,
     pub cleanup: bool,
 }
@@ -65,6 +91,7 @@ struct SharedContext {
     base_url: String,
     run_tag: String,
     company_id: String,
+    worker_password: String,
     client_ids: Arc<Vec<String>>,
     product_ids: Arc<Vec<String>>,
     worker_user_ids: Arc<Vec<i64>>,
@@ -73,12 +100,14 @@ struct SharedContext {
 
 async fn spawn_mock_webhook_server(
     metrics: MetricsCollector,
+    chaos_mode: bool,
     shutdown: Arc<Notify>,
 ) -> Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .context("Failed to bind local mock webhook receiver")?;
     let addr = listener.local_addr()?;
+    let counter = Arc::new(std::sync::atomic::AtomicU64::new(0));
 
     tokio::spawn(async move {
         loop {
@@ -87,6 +116,7 @@ async fn spawn_mock_webhook_server(
                 accept_res = listener.accept() => {
                     let Ok((mut stream, _)) = accept_res else { break; };
                     let m = metrics.clone();
+                    let seq = counter.fetch_add(1, Ordering::Relaxed);
                     tokio::spawn(async move {
                         let mut buf = [0u8; 8192];
                         if let Ok(n) = stream.read(&mut buf).await
@@ -96,11 +126,22 @@ async fn spawn_mock_webhook_server(
                             if req.to_ascii_lowercase().contains("x-corevia-signature:") {
                                 m.inc_webhook_callback();
                             }
-                            let _ = stream
-                                .write_all(
-                                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK",
-                                )
-                                .await;
+                            // In chaos mode, return HTTP 503 on ~20% of deliveries (skipping the first
+                            // test probe) to exercise RabbitMQ delayed retry queues (10s -> 60s -> 600s).
+                            if chaos_mode && seq > 1 && seq.is_multiple_of(3) {
+                                m.inc_chaos_webhook_503();
+                                let _ = stream
+                                    .write_all(
+                                        b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 11\r\nConnection: close\r\n\r\nChaos retry",
+                                    )
+                                    .await;
+                            } else {
+                                let _ = stream
+                                    .write_all(
+                                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK",
+                                    )
+                                    .await;
+                            }
                         }
                     });
                 }
@@ -266,7 +307,9 @@ async fn execute_inner(
         )
         .await?;
 
-    let mock_webhook_url = spawn_mock_webhook_server(metrics.clone(), shutdown.clone()).await?;
+    let chaos_enabled = cfg.chaos_mode || cfg.load_profile == LoadProfile::Chaos;
+    let mock_webhook_url =
+        spawn_mock_webhook_server(metrics.clone(), chaos_enabled, shutdown.clone()).await?;
     let webhook_sub = metrics
         .measure(
             "webhooks.create_subscription",
@@ -317,17 +360,18 @@ async fn execute_inner(
         base_url: cfg.url.clone(),
         run_tag: run_tag.clone(),
         company_id,
+        worker_password: worker_password.clone(),
         client_ids: Arc::new(client_ids),
         product_ids: Arc::new(product_ids),
         worker_user_ids: Arc::new(worker_user_ids),
         api_key: api_key_created.raw_key.clone(),
     });
 
-    // ── Phase 2: Full E2E Smoke Suite ───────────────────────────────────────
+    // ── Phase 2: Full E2E + Security Smoke Suite ────────────────────────────
     emit(
         tx,
         StressEvent::Phase {
-            title: "Phase 2/4 — Running 10-Module E2E Feature Verification".to_string(),
+            title: "Phase 2/4 — Running 15-Check E2E & Security Verification".to_string(),
             progress: 0.28,
         },
     );
@@ -368,24 +412,69 @@ async fn execute_inner(
 
     let load_start = Instant::now();
     let deadline = load_start + Duration::from_secs(cfg.duration_secs);
-    let mut handles = Vec::with_capacity(worker_sessions.len());
+    let mut handles = Vec::with_capacity(worker_sessions.len() + 1);
+    let total_workers = worker_sessions.len().max(1);
+    let load_profile = cfg.load_profile;
 
-    for (worker_id, _username, own_uid, api) in worker_sessions {
+    log_line(
+        tx,
+        format!(
+            "Profile: {} | Chaos Mode: {}",
+            load_profile.label(),
+            if chaos_enabled { "ENABLED (aborts, session churn, WS storms, 503 retries)" } else { "OFF" }
+        ),
+    );
+
+    // Optional Chaos Monkey task: fires mid-request client disconnects (TCP/future aborts)
+    // to verify Tomcat, Spring MVC, and HikariCP never leak threads or DB connections.
+    if chaos_enabled {
+        let abort_api = admin.clone();
+        let abort_metrics = metrics.clone();
+        let abort_stop = stop_flag.clone();
+        let abort_tag = run_tag.clone();
+        handles.push(tokio::spawn(async move {
+            let mut rng = FastRng::new(seed ^ 0xCAFE_BABE);
+            while Instant::now() < deadline && !abort_stop.load(Ordering::Relaxed) {
+                let abort_ms = 5 + (rng.next_u64() % 20);
+                let fut = abort_api.global_search(&abort_tag);
+                let _ = tokio::time::timeout(Duration::from_millis(abort_ms), fut).await;
+                abort_metrics.inc_chaos_aborted_client();
+                tokio::time::sleep(Duration::from_millis(350 + (rng.next_u64() % 250))).await;
+            }
+        }));
+    }
+
+    for (worker_id, username, own_uid, api) in worker_sessions {
         let ctx = shared.clone();
         let m = metrics.clone();
         let stop = stop_flag.clone();
         let enable_ws = cfg.enable_ws;
         let worker_seed = seed.wrapping_add((worker_id as u64).wrapping_mul(7919));
+        let duration_secs = cfg.duration_secs;
 
         handles.push(tokio::spawn(async move {
+            // Ramp-Up profile staggers workers across 4 waves over the first 40% of duration.
+            if load_profile == LoadProfile::RampUp && total_workers > 1 {
+                let wave = ((worker_id - 1) * 4) / total_workers;
+                let delay_ms = (wave as u64) * (duration_secs * 100);
+                if delay_ms > 0 {
+                    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                }
+            }
+
             run_worker_loop(
                 worker_id,
+                total_workers,
+                username,
                 own_uid,
                 api,
                 ctx,
                 m,
                 stop,
+                load_start,
                 deadline,
+                load_profile,
+                chaos_enabled,
                 enable_ws,
                 worker_seed,
             )
@@ -486,6 +575,8 @@ async fn execute_inner(
     let report = StressReport {
         target_url: cfg.url,
         run_tag,
+        load_profile: cfg.load_profile.label().to_string(),
+        chaos_mode: chaos_enabled,
         workers: cfg.workers,
         duration_secs: total_secs,
         total_requests: total_reqs,
@@ -494,6 +585,10 @@ async fn execute_inner(
         requests_per_sec: total_reqs as f64 / total_secs,
         ws_events_received: metrics.ws_events(),
         webhook_callbacks_received: metrics.webhook_callbacks(),
+        chaos_aborted_clients: metrics.chaos_aborted_clients(),
+        chaos_session_churns: metrics.chaos_session_churns(),
+        chaos_ws_reconnects: metrics.chaos_ws_reconnects(),
+        chaos_webhook_503s: metrics.chaos_webhook_503s(),
         smoke_checks_passed: smoke_passed,
         smoke_checks_failed: smoke_failed,
         dlq_messages_after_run: dlq_total,
@@ -819,60 +914,243 @@ async fn run_e2e_smoke_suite(
         &format!("callbacks={cb_count}"),
     );
 
+    // 11. Security: GraphQL Complexity / Alias-Bomb Guard
+    let alias_bomb: String = (0..60)
+        .map(|i| format!("a{i}: orderPage(page: 1) {{ totalElements content {{ id orderNumber clientName companyName items {{ id productName }} }} }}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let dos_blocked = metrics
+        .measure("security.graphql_dos_blocked", async {
+            let res = admin.graphql(&format!("query {{ {alias_bomb} }}"), json!({})).await;
+            if res.is_err() {
+                Ok(())
+            } else {
+                Err(anyhow!("Alias bomb was NOT rejected by GraphQL complexity guard"))
+            }
+        })
+        .await
+        .is_ok();
+    record("Security: GraphQL Complexity Guard", dos_blocked, "");
+
+    // 12. Security: GraphQL Introspection Disabled
+    let introspect_blocked = metrics
+        .measure("security.graphql_introspection_blocked", async {
+            let res = admin
+                .graphql("query { __schema { types { name } } }", json!({}))
+                .await;
+            if res.is_err() {
+                Ok(())
+            } else {
+                Err(anyhow!("Introspection is enabled in production"))
+            }
+        })
+        .await
+        .is_ok();
+    record("Security: GraphQL Introspection Off", introspect_blocked, "");
+
+    // 13. Security: Unauthenticated & Non-Admin RBAC Guard
+    let rbac_ok = metrics
+        .measure("security.unauth_and_rbac_blocked", async {
+            let unauth_resp = http
+                .get(format!("{}/api/admin/rabbitmq/overview", ctx.base_url))
+                .send()
+                .await?;
+            let unauth_blocked = matches!(unauth_resp.status().as_u16(), 401 | 403);
+            let worker_blocked = if let Some((_, _, _, worker_api)) = workers.first() {
+                worker_api.get_rabbitmq_overview().await.is_err()
+            } else {
+                true
+            };
+            if unauth_blocked && worker_blocked {
+                Ok(())
+            } else {
+                Err(anyhow!(
+                    "RBAC bypass: unauth={}, worker_blocked={}",
+                    unauth_resp.status().as_u16(),
+                    worker_blocked
+                ))
+            }
+        })
+        .await
+        .is_ok();
+    record("Security: Auth & Admin RBAC Guard", rbac_ok, "");
+
+    // 14. Security: Invalid Payload Validation (HTTP 400, never 500)
+    let validation_ok = metrics
+        .measure("security.invalid_payload_400", async {
+            let resp = http
+                .post(format!("{}/api/webhooks/leads", ctx.base_url))
+                .header("X-API-Key", &ctx.api_key)
+                .json(&json!({ "title": "" }))
+                .send()
+                .await?;
+            if resp.status().as_u16() == 400 {
+                Ok(())
+            } else {
+                Err(anyhow!("Expected HTTP 400, got {}", resp.status().as_u16()))
+            }
+        })
+        .await
+        .is_ok();
+    record("Security: Bean Validation (HTTP 400)", validation_ok, "");
+
+    // 15. Security: Invalid Webhook API Key Rejected (HTTP 401)
+    let bad_key_ok = metrics
+        .measure("security.bad_api_key_401", async {
+            let resp = http
+                .post(format!("{}/api/webhooks/leads", ctx.base_url))
+                .header("X-API-Key", "crv_invalid_stress_key_000000")
+                .json(&json!({ "title": "Unauthorized Probe" }))
+                .send()
+                .await?;
+            if matches!(resp.status().as_u16(), 401 | 403) {
+                Ok(())
+            } else {
+                Err(anyhow!("Expected 401/403, got {}", resp.status().as_u16()))
+            }
+        })
+        .await
+        .is_ok();
+    record("Security: Bad API Key Rejected (401)", bad_key_ok, "");
+
     (passed, failed)
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn run_worker_loop(
     worker_id: usize,
+    total_workers: usize,
+    username: String,
     own_uid: i64,
     api: ApiClient,
     ctx: Arc<SharedContext>,
     metrics: MetricsCollector,
     stop_flag: Arc<AtomicBool>,
+    load_start: Instant,
     deadline: Instant,
+    load_profile: LoadProfile,
+    chaos_mode: bool,
     enable_ws: bool,
     seed: u64,
 ) {
     let mut rng = FastRng::new(seed);
     let http = reqwest::Client::new();
 
+    // WebSocket listener with optional Chaos Monkey disconnect/reconnect storm.
     let ws_task = if enable_ws {
-        let (_tx, mut sub) = api.subscribe_realtime(false);
+        let ws_api = api.clone();
         let m = metrics.clone();
+        let ws_stop = stop_flag.clone();
         Some(tokio::spawn(async move {
-            while let Some(_evt) = sub.recv().await {
-                m.inc_ws_event();
+            loop {
+                if Instant::now() >= deadline || ws_stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                let (_tx, mut sub) = ws_api.subscribe_realtime(false);
+                let cycle_end = if chaos_mode {
+                    Instant::now() + Duration::from_secs(7 + (worker_id as u64 % 5))
+                } else {
+                    deadline
+                };
+                loop {
+                    let remaining = cycle_end.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() || ws_stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    match tokio::time::timeout(remaining, sub.recv()).await {
+                        Ok(Some(_evt)) => m.inc_ws_event(),
+                        Ok(None) | Err(_) => break,
+                    }
+                }
+                if chaos_mode && Instant::now() < deadline && !ws_stop.load(Ordering::Relaxed) {
+                    m.inc_chaos_ws_reconnect();
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                } else {
+                    break;
+                }
             }
         }))
     } else {
         None
     };
 
+    let baseline_cutoff = (total_workers * 3).div_ceil(10).max(1);
     let mut seq = 0usize;
     while Instant::now() < deadline && !stop_flag.load(Ordering::Relaxed) {
-        seq += 1;
-        let roll = rng.usize_below(100);
-        let client_id = rng.pick(&ctx.client_ids).clone();
-        let client_num: i64 = client_id.parse().unwrap_or(0);
-        let product_id = rng.pick(&ctx.product_ids).clone();
+        // Spike profile: baseline 30% run continuously; 70% burst workers pulse 8s ON / 6s OFF.
+        if load_profile == LoadProfile::Spike && worker_id > baseline_cutoff {
+            let phase_sec = load_start.elapsed().as_secs() % 14;
+            if phase_sec >= 8 {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                continue;
+            }
+        }
 
-        if roll < 18 {
-            let _ = metrics
-                .measure("clients.list", api.clients_page(None, None, None, 1))
-                .await;
-        } else if roll < 34 {
+        seq += 1;
+
+        // Chaos Monkey: periodic mid-run logout -> re-login session churn.
+        if chaos_mode && seq.is_multiple_of(30) {
+            let _ = api.logout().await;
             let _ = metrics
                 .measure(
-                    "orders.list",
-                    api.orders_page(None, None, None, Some("all"), 1),
+                    "chaos.session_relogin",
+                    api.login(&username, &ctx.worker_password),
                 )
                 .await;
-        } else if roll < 46 {
+            metrics.inc_chaos_session_churn();
+        }
+
+        let roll = rng.usize_below(100);
+        // In chaos mode, 30% of operations hit hot-key client_ids[0] to maximize DB contention.
+        let client_id = if chaos_mode && roll.is_multiple_of(3) && !ctx.client_ids.is_empty() {
+            ctx.client_ids[0].clone()
+        } else {
+            rng.pick(&ctx.client_ids).clone()
+        };
+        let client_num: i64 = client_id.parse().unwrap_or(0);
+        let product_id = rng.pick(&ctx.product_ids).clone();
+        let rand_page = (rng.usize_below(3)) + 1;
+
+        if roll < 12 {
+            let _ = metrics
+                .measure("clients.page", api.clients_page(None, None, None, rand_page))
+                .await;
+        } else if roll < 24 {
+            let _ = metrics
+                .measure(
+                    "orders.page",
+                    api.orders_page(None, None, None, Some("all"), rand_page),
+                )
+                .await;
+        } else if roll < 31 {
+            let _ = metrics
+                .measure("products.page", api.products_page(None, None, None, 1))
+                .await;
+        } else if roll < 37 {
+            let _ = metrics
+                .measure("clients.details_bundle", api.client_details_bundle(&client_id))
+                .await;
+        } else if roll < 43 {
+            let _ = metrics
+                .measure("orders.create_refs", api.create_order_refs())
+                .await;
+        } else if roll < 50 {
             let _ = metrics
                 .measure("platform.global_search", api.global_search(&ctx.run_tag))
                 .await;
-        } else if roll < 58 {
+        } else if roll < 56 {
+            let _ = metrics
+                .measure("leads.page", api.list_leads_page(None, None, 1, 12))
+                .await;
+        } else if roll < 61 {
+            let _ = metrics
+                .measure("quotes.page", api.list_quotes_page(None, None, None, 1, 12))
+                .await;
+        } else if roll < 65 {
+            let _ = metrics
+                .measure("documents.page", api.documents_page(None, Some("ALL"), None, 1, 12))
+                .await;
+        } else if roll < 75 {
             let input = CreateOrderInput {
                 company_id: ctx.company_id.clone(),
                 client_id,
@@ -887,19 +1165,23 @@ async fn run_worker_loop(
             let _ = metrics
                 .measure("orders.create_with_invoice", api.create_order_with_invoice(&input))
                 .await;
-        } else if roll < 68 {
+        } else if roll < 82 {
             let lead = realistic_lead(&mut rng, &ctx.run_tag, worker_id, seq);
             let _ = metrics.measure("leads.create", api.create_lead(&lead)).await;
-        } else if roll < 76 {
+        } else if roll < 88 {
             let _ = metrics
                 .measure(
                     "clients.add_note",
                     api.add_client_note(client_num, &format!("Stress note w{worker_id}#{seq}")),
                 )
                 .await;
-        } else if roll < 84 {
+        } else if roll < 93 {
             if ctx.worker_user_ids.len() >= 2 {
-                let mut peer_id = ctx.worker_user_ids[(worker_id + seq) % ctx.worker_user_ids.len()];
+                let mut peer_id = if chaos_mode {
+                    ctx.worker_user_ids[0]
+                } else {
+                    ctx.worker_user_ids[(worker_id + seq) % ctx.worker_user_ids.len()]
+                };
                 if peer_id == own_uid {
                     peer_id = ctx.worker_user_ids
                         .iter()
@@ -918,7 +1200,7 @@ async fn run_worker_loop(
                         .await;
                 }
             }
-        } else if roll < 92 {
+        } else if roll < 97 {
             let _ = metrics.measure("tasks.board", api.my_tasks_board()).await;
         } else {
             let _ = metrics
