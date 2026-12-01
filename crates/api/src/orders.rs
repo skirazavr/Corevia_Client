@@ -26,6 +26,9 @@ const MANAGERS_QUERY: &str = "query { users { id username firstName lastName rol
 /// GraphQL query resolving the invoice ID and number associated with a given `orderId`.
 const INVOICE_BY_ORDER_QUERY: &str =
     "query($orderId: ID!) { invoiceByOrder(orderId: $orderId) { id invoiceNumber } }";
+/// Composite GraphQL query fetching all reference catalogs required by the Create Order form in a
+/// single HTTP round trip instead of 4 separate requests.
+const CREATE_ORDER_REFS_QUERY: &str = "query CreateOrderRefs { companySettings { id name registrationNumber vatId registrationAddress phone email bankName bankAccount bankAddress bic signatory country } clients { id name vatId registrationNumber country address email phone signatory createdAt updatedAt } products { id sku name description category unit defaultPrice currency } users { id username firstName lastName role hasAvatar } }";
 
 /// Extracts the `filename=` parameter from an optional `Content-Disposition` header value.
 ///
@@ -96,6 +99,28 @@ impl ApiClient {
             .await
             .map_err(|e| anyhow!("{}", translate_order_error(&e.to_string())))?;
         Ok(parse_managers(&data))
+    }
+
+    /// Fetches companies, clients, products, and managers for the Create Order form in a single
+    /// composite GraphQL request.
+    pub async fn create_order_refs(
+        &self,
+    ) -> Result<(
+        Vec<corevia_core::companies::CompanyEntry>,
+        Vec<corevia_core::clients::ClientEntry>,
+        Vec<corevia_core::products::ProductEntry>,
+        Vec<OrderManagerOption>,
+    )> {
+        let data = self
+            .graphql(CREATE_ORDER_REFS_QUERY, json!({}))
+            .await
+            .map_err(|e| anyhow!("{}", translate_order_error(&e.to_string())))?;
+        Ok((
+            corevia_core::companies::parse_companies(&data),
+            corevia_core::clients::parse_clients(&data),
+            corevia_core::products::parse_products(&data),
+            parse_managers(&data),
+        ))
     }
 
     /// Creates a new order and immediately generates its corresponding invoice.

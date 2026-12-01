@@ -22,6 +22,8 @@ const CLIENTS_QUERY: &str = "query { clients { id name vatId registrationNumber 
 const CLIENT_PAGE_QUERY: &str = "query ClientPage($search: String, $field: String, $sort: String, $page: Int) { clientPage(search: $search, field: $field, sort: $sort, page: $page) { content { id name vatId registrationNumber country address email phone signatory createdAt updatedAt } totalElements totalPages currentPage size } }";
 /// GraphQL query fetching order summaries belonging to a single client ID.
 const CLIENT_ORDERS_QUERY: &str = "query ClientOrders($id: ID!) { client(id: $id) { id orders { id orderNumber status totalAmount createdAt } } }";
+/// Composite GraphQL query loading a client's EUR advance, agreements, and orders in 1 round trip.
+const CLIENT_DETAILS_BUNDLE_QUERY: &str = "query ClientDetailsBundle($id: ID!) { clientAdvance(clientId: $id, currency: \"EUR\") { advanceAmount } agreements(clientId: $id) { id clientId companyId agreementNumber agreementDate fileName createdAt updatedAt } client(id: $id) { id orders { id orderNumber status totalAmount createdAt } } }";
 
 impl ApiClient {
     /// Lists all clients via GraphQL `CLIENTS_QUERY`, mapping errors through
@@ -127,6 +129,28 @@ impl ApiClient {
             .await
             .map_err(|e| anyhow!("{}", translate_client_error(&e.to_string())))?;
         Ok(parse_client_orders(&data))
+    }
+
+    /// Fetches a client's EUR advance balance, agreements, and order summaries in a single
+    /// composite GraphQL round trip.
+    pub async fn client_details_bundle(
+        &self,
+        client_id: &str,
+    ) -> Result<(f64, Vec<ClientAgreementEntry>, Vec<ClientOrderEntry>)> {
+        let data = self
+            .graphql(CLIENT_DETAILS_BUNDLE_QUERY, json!({ "id": client_id }))
+            .await
+            .map_err(|e| anyhow!("{}", translate_client_error(&e.to_string())))?;
+        let advance = data
+            .get("clientAdvance")
+            .map(parse_client_advance_rest)
+            .unwrap_or(0.0);
+        let agreements = data
+            .get("agreements")
+            .map(parse_client_agreements)
+            .unwrap_or_default();
+        let orders = parse_client_orders(&data);
+        Ok((advance, agreements, orders))
     }
 
     /// Validates `input` with `build_agreement_payload` and creates a new

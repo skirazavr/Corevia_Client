@@ -110,6 +110,14 @@ type WebhooksLoadBundle = (
     Option<corevia_core::growth::RabbitMqOverview>,
 );
 
+type ClientDetailsBundle = (f64, Vec<ClientAgreementEntry>, Vec<ClientOrderEntry>);
+type OrderCreateRefsBundle = (
+    Vec<CompanyEntry>,
+    Vec<ClientEntry>,
+    Vec<ProductEntry>,
+    Vec<OrderManagerOption>,
+);
+
 /// Aggregated tag and custom-field payload loaded for an opened client detail modal.
 type ClientFlexibilityBundle = (
     Vec<corevia_core::flexibility::TagEntry>,
@@ -418,9 +426,8 @@ pub enum Message {
     ClientCreated(Result<ClientEntry, String>),
     ClientOpenDetail(String),
     ClientCloseDetail,
-    ClientAdvanceLoaded(String, Result<f64, String>),
+    ClientDetailsBundleLoaded(String, Result<ClientDetailsBundle, String>),
     ClientAgreementsLoaded(String, Result<Vec<ClientAgreementEntry>, String>),
-    ClientOrdersLoaded(String, Result<Vec<ClientOrderEntry>, String>),
     ClientStartEdit,
     ClientCancelEdit,
     ClientEditFieldChanged(ClientFieldId, String),
@@ -473,9 +480,7 @@ pub enum Message {
     OrderActionDone(OrderConfirmKind, Result<(), String>),
     OrdersOpenCreateView,
     OrdersBackToList,
-    OrderCreateCompaniesLoaded(Result<Vec<CompanyEntry>, String>),
-    OrderCreateClientsLoaded(Result<Vec<ClientEntry>, String>),
-    OrderCreateManagersLoaded(Result<Vec<OrderManagerOption>, String>),
+    OrderCreateRefsLoaded(Result<OrderCreateRefsBundle, String>),
     OrderManagerAvatarLoaded(String, Option<Vec<u8>>),
     OrderCreateToggleCompanyDropdown,
     OrderCreateCompanySelected(String),
@@ -1541,32 +1546,17 @@ impl App {
     }
 
     fn load_client_details_tasks(&self, client_id: String) -> Task<Message> {
-        let api_adv = self.api.clone();
-        let id_adv = client_id.clone();
-        let advance_task = Task::perform(
+        let api_bundle = self.api.clone();
+        let id_bundle = client_id.clone();
+        let bundle_task = Task::perform(
             async move {
-                let res = api_adv
-                    .client_advance_eur(&id_adv)
+                let res = api_bundle
+                    .client_details_bundle(&id_bundle)
                     .await
                     .map_err(|e| e.to_string());
-                (id_adv, res)
+                (id_bundle, res)
             },
-            |(id, res)| Message::ClientAdvanceLoaded(id, res),
-        );
-
-        let agreements_task = self.load_client_agreements_task(client_id.clone());
-
-        let api_ord = self.api.clone();
-        let id_ord = client_id.clone();
-        let orders_task = Task::perform(
-            async move {
-                let res = api_ord
-                    .client_orders(&id_ord)
-                    .await
-                    .map_err(|e| e.to_string());
-                (id_ord, res)
-            },
-            |(id, res)| Message::ClientOrdersLoaded(id, res),
+            |(id, res)| Message::ClientDetailsBundleLoaded(id, res),
         );
 
         let api_flex = self.api.clone();
@@ -1593,7 +1583,7 @@ impl App {
             |(id, res)| Message::ClientFlexibilityLoaded(id, res),
         );
 
-        Task::batch([advance_task, agreements_task, orders_task, flex_task])
+        Task::batch([bundle_task, flex_task])
     }
 
     fn load_orders_page_task(&mut self, now: Instant) -> Task<Message> {
@@ -1629,31 +1619,11 @@ impl App {
     }
 
     fn load_create_order_refs_task(&self) -> Task<Message> {
-        let api_comp = self.api.clone();
-        let companies_task = Task::perform(
-            async move { api_comp.companies().await.map_err(|e| e.to_string()) },
-            Message::OrderCreateCompaniesLoaded,
-        );
-
-        let api_cli = self.api.clone();
-        let clients_task = Task::perform(
-            async move { api_cli.clients().await.map_err(|e| e.to_string()) },
-            Message::OrderCreateClientsLoaded,
-        );
-
-        let api_prod = self.api.clone();
-        let products_task = Task::perform(
-            async move { api_prod.products().await.map_err(|e| e.to_string()) },
-            Message::OrdersProductsLoaded,
-        );
-
-        let api_mgr = self.api.clone();
-        let managers_task = Task::perform(
-            async move { api_mgr.order_managers().await.map_err(|e| e.to_string()) },
-            Message::OrderCreateManagersLoaded,
-        );
-
-        Task::batch([companies_task, clients_task, products_task, managers_task])
+        let api = self.api.clone();
+        Task::perform(
+            async move { api.create_order_refs().await.map_err(|e| e.to_string()) },
+            Message::OrderCreateRefsLoaded,
+        )
     }
 
     fn sync_current_user_name(&mut self, users: &[User]) {
@@ -4855,7 +4825,7 @@ impl App {
             Message::ClientCloseDetail => {
                 self.shell.clients.close_detail(now);
             }
-            Message::ClientAdvanceLoaded(client_id, result) => {
+            Message::ClientDetailsBundleLoaded(client_id, result) => {
                 if !self.authenticated
                     || self.shell.clients.selected.as_ref().map(|c| c.id.as_str())
                         != Some(client_id.as_str())
@@ -4863,14 +4833,30 @@ impl App {
                     return Task::none();
                 }
                 self.shell.clients.advance_loading = false;
+                self.shell.clients.agreements_loading = false;
+                self.shell.clients.orders_loading = false;
                 match result {
-                    Ok(amount) => {
+                    Ok((amount, agreements, orders)) => {
                         self.shell.clients.advance_amount = Some(amount);
                         self.shell.clients.advance_error = false;
+                        self.shell.clients.agreements = agreements;
+                        self.shell.clients.agreements_error = false;
+                        self.shell.clients.orders = orders;
+                        self.shell.clients.orders_error = false;
                     }
-                    Err(_) => {
+                    Err(error) => {
                         self.shell.clients.advance_amount = None;
                         self.shell.clients.advance_error = true;
+                        self.shell.clients.agreements.clear();
+                        self.shell.clients.agreements_error = true;
+                        self.shell.clients.orders.clear();
+                        self.shell.clients.orders_error = true;
+                        return self.show_notice(
+                            format!("{}: {error}", i18n::t("app.failed_to_load_client_agreements")),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
                     }
                 }
             }
@@ -4896,25 +4882,6 @@ impl App {
                             Some(Duration::from_secs(6)),
                             now,
                         );
-                    }
-                }
-            }
-            Message::ClientOrdersLoaded(client_id, result) => {
-                if !self.authenticated
-                    || self.shell.clients.selected.as_ref().map(|c| c.id.as_str())
-                        != Some(client_id.as_str())
-                {
-                    return Task::none();
-                }
-                self.shell.clients.orders_loading = false;
-                match result {
-                    Ok(list) => {
-                        self.shell.clients.orders = list;
-                        self.shell.clients.orders_error = false;
-                    }
-                    Err(_) => {
-                        self.shell.clients.orders.clear();
-                        self.shell.clients.orders_error = true;
                     }
                 }
             }
@@ -5534,13 +5501,43 @@ impl App {
             Message::OrdersBackToList => {
                 self.shell.orders.back_to_list(now);
             }
-            Message::OrderCreateCompaniesLoaded(result) => {
+            Message::OrderCreateRefsLoaded(result) => {
                 if !self.authenticated {
                     return Task::none();
                 }
                 self.shell.orders.create_refs_loading = false;
                 match result {
-                    Ok(list) => self.shell.orders.create_companies = list,
+                    Ok((companies, clients, products, managers)) => {
+                        self.shell.orders.create_companies = companies;
+                        self.shell.orders.create_clients = clients;
+                        self.shell.orders.products = products;
+                        let avatar_ids: Vec<String> = managers
+                            .iter()
+                            .filter(|m| {
+                                m.has_avatar
+                                    && !self.shell.orders.manager_avatars.contains_key(&m.id)
+                            })
+                            .map(|m| m.id.clone())
+                            .collect();
+                        self.shell.orders.create_managers = managers;
+                        let tasks: Vec<Task<Message>> = avatar_ids
+                            .into_iter()
+                            .map(|id| {
+                                let api = self.api.clone();
+                                let key = id.clone();
+                                Task::perform(
+                                    async move {
+                                        let rgba = api.get_user_avatar_rgba(&id).await.ok().flatten();
+                                        (key, rgba)
+                                    },
+                                    |(k, data)| Message::OrderManagerAvatarLoaded(k, data),
+                                )
+                            })
+                            .collect();
+                        if !tasks.is_empty() {
+                            return Task::batch(tasks);
+                        }
+                    }
                     Err(error) => {
                         return self.show_notice(
                             format!("{}: {error}", i18n::t("common.failed_to_load_companies")),
@@ -5548,53 +5545,6 @@ impl App {
                             Some(Duration::from_secs(6)),
                             now,
                         );
-                    }
-                }
-            }
-            Message::OrderCreateClientsLoaded(result) => {
-                if !self.authenticated {
-                    return Task::none();
-                }
-                self.shell.orders.create_refs_loading = false;
-                match result {
-                    Ok(list) => self.shell.orders.create_clients = list,
-                    Err(error) => {
-                        return self.show_notice(
-                            format!("{}: {error}", i18n::t("app.failed_to_load_clients")),
-                            NoticeKind::Error,
-                            Some(Duration::from_secs(6)),
-                            now,
-                        );
-                    }
-                }
-            }
-            Message::OrderCreateManagersLoaded(result) => {
-                if !self.authenticated {
-                    return Task::none();
-                }
-                if let Ok(list) = result {
-                    let avatar_ids: Vec<String> = list
-                        .iter()
-                        .filter(|m| m.has_avatar && !self.shell.orders.manager_avatars.contains_key(&m.id))
-                        .map(|m| m.id.clone())
-                        .collect();
-                    self.shell.orders.create_managers = list;
-                    let tasks: Vec<Task<Message>> = avatar_ids
-                        .into_iter()
-                        .map(|id| {
-                            let api = self.api.clone();
-                            let key = id.clone();
-                            Task::perform(
-                                async move {
-                                    let rgba = api.get_user_avatar_rgba(&id).await.ok().flatten();
-                                    (key, rgba)
-                                },
-                                |(k, data)| Message::OrderManagerAvatarLoaded(k, data),
-                            )
-                        })
-                        .collect();
-                    if !tasks.is_empty() {
-                        return Task::batch(tasks);
                     }
                 }
             }

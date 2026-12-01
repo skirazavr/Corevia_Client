@@ -11,19 +11,17 @@ use corevia_core::reports::{server_message, AnnualReportData, GenerateOutcome};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-/// GraphQL query fetching the top-level annual report summary for a given `year`.
-const ANNUAL_QUERY: &str = "query($year: Int!) { annualReport(year: $year) { id year totalClients newClients totalOrders completedOrders cancelledOrders openOrders totalOrderAmount completedOrderAmount averageOrderAmount mostExpensiveOrderNumber mostExpensiveOrderAmount cheapestOrderNumber cheapestOrderAmount createdAt updatedAt } }";
-/// GraphQL query fetching the 12-month breakdown rows for an existing annual report `year`.
-const MONTHLY_QUERY: &str = "query($year: Int!) { annualMonthlyReports(year: $year) { id annualReportId year month totalClients newClients totalOrders newOrders completedOrders cancelledOrders openOrders totalOrderAmount completedOrderAmount averageOrderAmount mostExpensiveOrderNumber mostExpensiveOrderAmount cheapestOrderNumber cheapestOrderAmount createdAt updatedAt } }";
+/// Composite GraphQL query fetching both the annual report summary and its 12-month breakdown in a
+/// single round trip.
+const ANNUAL_BUNDLE_QUERY: &str = "query AnnualReportBundle($year: Int!) { annualReport(year: $year) { id year totalClients newClients totalOrders completedOrders cancelledOrders openOrders totalOrderAmount completedOrderAmount averageOrderAmount mostExpensiveOrderNumber mostExpensiveOrderAmount cheapestOrderNumber cheapestOrderAmount createdAt updatedAt } annualMonthlyReports(year: $year) { id annualReportId year month totalClients newClients totalOrders newOrders completedOrders cancelledOrders openOrders totalOrderAmount completedOrderAmount averageOrderAmount mostExpensiveOrderNumber mostExpensiveOrderAmount cheapestOrderNumber cheapestOrderAmount createdAt updatedAt } }";
 
 impl ApiClient {
-    /// Loads the annual report and its monthly breakdowns for `year` via GraphQL.
-    ///
-    /// Queries `ANNUAL_QUERY` first; if `annualReport` is missing or `null`, returns
-    /// `AnnualReportData::default()` without issuing the monthly query. Otherwise queries
-    /// `MONTHLY_QUERY` and combines both into `AnnualReportData`.
+    /// Loads the annual report and its monthly breakdowns for `year` via a single composite
+    /// GraphQL query.
     pub async fn load_annual_report(&self, year: i32) -> Result<AnnualReportData> {
-        let data = self.graphql(ANNUAL_QUERY, json!({ "year": year })).await?;
+        let data = self
+            .graphql(ANNUAL_BUNDLE_QUERY, json!({ "year": year }))
+            .await?;
 
         let annual = data
             .get("annualReport")
@@ -34,9 +32,7 @@ impl ApiClient {
             return Ok(AnnualReportData::default());
         };
 
-        let monthly = self.graphql(MONTHLY_QUERY, json!({ "year": year })).await?;
-
-        let monthly = monthly
+        let monthly = data
             .get("annualMonthlyReports")
             .and_then(Value::as_array)
             .cloned()
