@@ -59,7 +59,7 @@ impl ButtonKind {
         } else {
             match self {
                 ButtonKind::Primary => rgb(0x211815),
-                ButtonKind::Danger => rgb(0xe18b79),
+                ButtonKind::Danger => rgb(0x211815),
                 ButtonKind::Default => rgb(0xd8d4cf),
             }
         }
@@ -103,10 +103,21 @@ pub fn action_button<'a, M: Clone + 'a>(
                 (ButtonKind::Primary, button::Status::Pressed) => rgb(0xb85f46),
                 (ButtonKind::Primary, button::Status::Hovered) => rgb(0xe48768),
                 (ButtonKind::Primary, _) => rgb(0xd97757),
-                (ButtonKind::Danger, button::Status::Hovered | button::Status::Pressed) => {
-                    rgb(0x3b2926)
+                (ButtonKind::Danger, button::Status::Pressed) => {
+                    if is_light() {
+                        raw_rgb(0x9f1239)
+                    } else {
+                        raw_rgb(0xbe123c)
+                    }
                 }
-                (ButtonKind::Danger, _) => rgb(0x292322),
+                (ButtonKind::Danger, button::Status::Hovered) => {
+                    if is_light() {
+                        raw_rgb(0xbe123c)
+                    } else {
+                        raw_rgb(0xf43f5e)
+                    }
+                }
+                (ButtonKind::Danger, _) => rgb(0xa35b50),
                 (ButtonKind::Default, button::Status::Hovered | button::Status::Pressed) => {
                     if is_light() {
                         rgb(0x282b30)
@@ -130,8 +141,14 @@ pub fn action_button<'a, M: Clone + 'a>(
             match (kind, hovered) {
                 (ButtonKind::Primary, true) => rgb(0xe48768),
                 (ButtonKind::Primary, false) => rgb(0xd97757),
-                (ButtonKind::Danger, true) => rgb(0xa35b50),
-                (ButtonKind::Danger, false) => rgb(0x75443d),
+                (ButtonKind::Danger, true) => {
+                    if is_light() {
+                        raw_rgb(0xbe123c)
+                    } else {
+                        raw_rgb(0xf43f5e)
+                    }
+                }
+                (ButtonKind::Danger, false) => rgb(0xa35b50),
                 (ButtonKind::Default, true) => rgb(0x6b5d56),
                 (ButtonKind::Default, false) => rgb(0x49403c),
             }

@@ -103,8 +103,6 @@ const SKY: Color = hex_rgb(0xe89b72);
 const MINT: Color = hex_rgb(0x8faf9a);
 const AMBER: Color = hex_rgb(0xfbbf24);
 const ROSE: Color = hex_rgb(0xfb7185);
-const DANGER_BG: Color = hex_rgb(0x2a1219);
-const DANGER_BORDER: Color = hex_rgb(0x9f1239);
 
 fn main() -> iced::Result {
     iced::application(StressApp::new, StressApp::update, StressApp::view)
@@ -1273,7 +1271,7 @@ fn action_btn<'a>(
     let text_col = match kind {
         BtnKind::Primary => BG_CANVAS,
         BtnKind::Secondary => TEXT_PRIMARY,
-        BtnKind::Danger => ROSE,
+        BtnKind::Danger => BG_CANVAS,
     };
     let mut b = button(
         text(label)
@@ -1291,8 +1289,10 @@ fn action_btn<'a>(
             (BtnKind::Primary, button::Status::Disabled) => (BG_ELEVATED, BORDER_SUBTLE),
             (BtnKind::Primary, _) => (TEAL, TEAL),
 
-            (BtnKind::Danger, button::Status::Hovered) => (hex_rgb(0x3f1422), ROSE),
-            (BtnKind::Danger, _) => (DANGER_BG, DANGER_BORDER),
+            (BtnKind::Danger, button::Status::Hovered) => (hex_rgb(0xf43f5e), hex_rgb(0xf43f5e)),
+            (BtnKind::Danger, button::Status::Pressed) => (hex_rgb(0xbe123c), hex_rgb(0xbe123c)),
+            (BtnKind::Danger, button::Status::Disabled) => (BG_ELEVATED, BORDER_SUBTLE),
+            (BtnKind::Danger, _) => (hex_rgb(0xe11d48), hex_rgb(0xe11d48)),
 
             (BtnKind::Secondary, button::Status::Hovered) => (BG_ELEVATED, BORDER_STRONG),
             (BtnKind::Secondary, button::Status::Disabled) => (BG_INPUT, BORDER_DIVIDER),
