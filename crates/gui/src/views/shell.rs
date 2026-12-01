@@ -13,8 +13,8 @@
 //!   on both sidebar rendering and `Shell::navigate`.
 
 use crate::components::controls::{
-    action_button, app_scroll, chip, divider, page_scroll, reset_all_page_scrolls,
-    get_page_scroll_overflow, get_page_scroll_y, set_page_scroll_y, ButtonKind,
+    action_button, app_scroll, chip, divider, get_page_scroll_draw_gen, get_page_scroll_overflow,
+    get_page_scroll_y, page_scroll, reset_all_page_scrolls, set_page_scroll_y, ButtonKind,
 };
 use crate::theme::{
     at, card_shadow, faded, is_light, mix, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM,
@@ -328,6 +328,7 @@ pub struct Shell {
     scroll_top_anim: Animation<bool>,
     scroll_glide: Option<ScrollGlide>,
     bottom_glide: Option<BottomGlide>,
+    search_scroll_check: Option<(Page, u32)>,
     pub logout_busy: bool,
     pub ws_connected: bool,
     pub online_users: Vec<OnlineUserPresence>,
@@ -373,6 +374,7 @@ impl Shell {
             scroll_top_anim: anim_out(false, 260),
             scroll_glide: None,
             bottom_glide: None,
+            search_scroll_check: None,
             logout_busy: false,
             ws_connected: false,
             online_users: Vec::new(),
@@ -412,6 +414,7 @@ impl Shell {
         self.scroll_top_anim = anim_out(false, 260);
         self.scroll_glide = None;
         self.bottom_glide = None;
+        self.search_scroll_check = None;
         self.logout_busy = false;
     }
 
@@ -432,7 +435,7 @@ impl Shell {
     }
 
     /// Resets the tracked scroll position and immediately hides the floating back-to-top button
-    /// for the currently active page (e.g., when a search query, filter, or page number changes).
+    /// for the currently active page (e.g., when a filter or page number changes).
     pub fn reset_current_page_scroll(&mut self, now: Instant) {
         let idx = self.current_page.index();
         self.scroll_glide = None;
@@ -440,6 +443,49 @@ impl Shell {
         self.page_scroll_rel_y[idx] = 0.0;
         set_page_scroll_y(idx, 0.0);
         self.scroll_top_anim.go_mut(false, now);
+    }
+
+    /// Arms a one-shot post-layout check for the active page after a search query
+    /// changes or search results finish loading.
+    pub fn arm_search_scroll_check(&mut self) {
+        let page = self.current_page;
+        let draw_gen = get_page_scroll_draw_gen(page.index());
+        self.search_scroll_check = Some((page, draw_gen));
+    }
+
+    /// Polls the armed post-search scroll check once the page has redrawn with
+    /// updated results.
+    ///
+    /// Returns `Some(page)` only when all search items fit on screen with nothing
+    /// below (`overflow <= 1.0`), resetting scroll to the top. When content still
+    /// overflows below the viewport, preserves the scroll position (clamped to
+    /// the new overflow) without snapping to top.
+    pub fn poll_search_scroll_check(&mut self, now: Instant) -> Option<Page> {
+        let (page, armed_gen) = self.search_scroll_check?;
+        if page != self.current_page {
+            self.search_scroll_check = None;
+            return None;
+        }
+        let idx = page.index();
+        if get_page_scroll_draw_gen(idx) == armed_gen {
+            return None;
+        }
+        self.search_scroll_check = None;
+
+        let overflow = get_page_scroll_overflow(idx);
+        if overflow <= 1.0 {
+            self.reset_current_page_scroll(now);
+            return Some(page);
+        }
+
+        let clamped_y = get_page_scroll_y(idx).clamp(0.0, overflow);
+        self.page_scroll_y[idx] = clamped_y;
+        self.page_scroll_rel_y[idx] = (clamped_y / overflow).clamp(0.0, 1.0);
+        self.scroll_top_anim.go_mut(
+            page != Page::Assistant && overflow > 200.0 && clamped_y > 200.0,
+            now,
+        );
+        None
     }
 
     /// Initiates a smooth quartic scroll-to-top glide for `current_page` if it
@@ -539,6 +585,7 @@ impl Shell {
         let prev = self.current_page;
         self.scroll_glide = None;
         self.bottom_glide = None;
+        self.search_scroll_check = None;
         self.nav_selected[prev.index()].go_mut(false, now);
         self.current_page = page;
         self.nav_selected[page.index()].go_mut(true, now);
@@ -618,6 +665,7 @@ impl Shell {
             || self.scroll_top_anim.is_animating(now)
             || self.scroll_glide.is_some()
             || self.bottom_glide.is_some()
+            || self.search_scroll_check.is_some()
             || self.notifications.animating(now)
             || self.profile.animating(now)
             || self.users.animating(now)

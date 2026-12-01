@@ -1762,17 +1762,7 @@ impl App {
 
         if matches!(
             &message,
-            Message::UsersSearchChanged(_)
-                | Message::TasksSearchChanged(_)
-                | Message::DocumentsSearchChanged(_)
-                | Message::PaymentsSearchChanged(_)
-                | Message::ProductsSearchChanged(_)
-                | Message::CompaniesSearchChanged(_)
-                | Message::ClientsSearchChanged(_)
-                | Message::OrdersSearchChanged(_)
-                | Message::AuditSearchChanged(_)
-                | Message::LeadSearchChanged(_)
-                | Message::PaymentsFilterSelected(_)
+            Message::PaymentsFilterSelected(_)
                 | Message::OrdersStatusSelected(_)
                 | Message::QuoteFilterStatus(_)
                 | Message::LeadFilterStage(_)
@@ -1788,6 +1778,30 @@ impl App {
                 | Message::QuotesPageSelected(_)
         ) {
             self.shell.reset_current_page_scroll(now);
+        } else if matches!(
+            &message,
+            Message::UsersSearchChanged(_)
+                | Message::TasksSearchChanged(_)
+                | Message::DocumentsSearchChanged(_)
+                | Message::PaymentsSearchChanged(_)
+                | Message::ProductsSearchChanged(_)
+                | Message::CompaniesSearchChanged(_)
+                | Message::ClientsSearchChanged(_)
+                | Message::OrdersSearchChanged(_)
+                | Message::AuditSearchChanged(_)
+                | Message::LeadSearchChanged(_)
+                | Message::UsersLoaded(_)
+                | Message::TasksLoaded(_)
+                | Message::DocumentsLoaded(_)
+                | Message::PaymentsLoaded(_, _)
+                | Message::ProductsLoaded(_)
+                | Message::CompaniesLoaded(_)
+                | Message::ClientsLoaded(_)
+                | Message::OrdersLoaded(_)
+                | Message::AuditLoaded(_)
+                | Message::LeadsLoaded(_)
+        ) {
+            self.shell.arm_search_scroll_check();
         }
 
         match message {
@@ -1939,6 +1953,13 @@ impl App {
                 {
                     self.focus_login_pending = false;
                     tasks.push(operation::focus(login::USERNAME_ID));
+                }
+
+                if let Some(reset_page) = self.shell.poll_search_scroll_check(now) {
+                    tasks.push(operation::snap_to(
+                        reset_page.scroll_id(),
+                        scrollable::RelativeOffset { x: 0.0, y: 0.0 },
+                    ));
                 }
 
                 if let Some(step) = self.shell.tick_scroll_glide(now) {

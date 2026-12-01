@@ -531,6 +531,28 @@ static PAGE_SCROLL_OVERFLOW: [AtomicU32; 19] = [
     AtomicU32::new(0),
 ];
 
+static PAGE_SCROLL_DRAW_GEN: [AtomicU32; 19] = [
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+];
+
 /// Records the current vertical scroll offset `y` (clamped `>= 0.0`) for `page_idx`.
 pub fn set_page_scroll_y(page_idx: usize, y: f32) {
     if let Some(slot) = PAGE_SCROLL_Y.get(page_idx) {
@@ -543,6 +565,21 @@ fn set_page_scroll_overflow(page_idx: usize, overflow: f32) {
     if let Some(slot) = PAGE_SCROLL_OVERFLOW.get(page_idx) {
         slot.store(overflow.max(0.0).to_bits(), Ordering::Relaxed);
     }
+}
+
+/// Increments the layout/draw generation counter for `page_idx`.
+fn bump_page_scroll_draw_gen(page_idx: usize) {
+    if let Some(slot) = PAGE_SCROLL_DRAW_GEN.get(page_idx) {
+        slot.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Reads the latest layout/draw generation counter for `page_idx`.
+pub fn get_page_scroll_draw_gen(page_idx: usize) -> u32 {
+    PAGE_SCROLL_DRAW_GEN
+        .get(page_idx)
+        .map(|slot| slot.load(Ordering::Relaxed))
+        .unwrap_or(0)
 }
 
 /// Resets all cached page scroll offsets and overflows to `0.0` (e.g., on sign-out).
@@ -628,6 +665,7 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
         let content_h = content_node.bounds().height;
         let overflow = (content_h - bounds.height).max(0.0);
         set_page_scroll_overflow(self.page_idx, overflow);
+        bump_page_scroll_draw_gen(self.page_idx);
         let raw_y = get_page_scroll_y(self.page_idx);
         if raw_y > overflow {
             set_page_scroll_y(self.page_idx, overflow);
