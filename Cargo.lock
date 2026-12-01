@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "corevia-api"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "corevia-core",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "corevia-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "corevia-i18n",
@@ -536,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "corevia-gui"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "corevia-api",
@@ -550,11 +550,11 @@ dependencies = [
 
 [[package]]
 name = "corevia-i18n"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "corevia-stress"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4663,7 +4663,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "yazi"
