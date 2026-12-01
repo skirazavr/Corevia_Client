@@ -80,27 +80,27 @@ const fn hex_rgba(hex: u32) -> Color {
     }
 }
 
-const BG_CANVAS: Color = hex_rgb(0x090d13);
-const BG_SIDEBAR: Color = hex_rgb(0x0d131c);
-const BG_CARD: Color = hex_rgb(0x111822);
-const BG_ELEVATED: Color = hex_rgb(0x161f2c);
-const BG_INPUT: Color = hex_rgb(0x0c121a);
-const BG_INPUT_FOCUS: Color = hex_rgb(0x141f2d);
+const BG_CANVAS: Color = hex_rgb(0x111010);
+const BG_SIDEBAR: Color = hex_rgb(0x161413);
+const BG_CARD: Color = hex_rgb(0x1b1817);
+const BG_ELEVATED: Color = hex_rgb(0x231f1d);
+const BG_INPUT: Color = hex_rgb(0x141211);
+const BG_INPUT_FOCUS: Color = hex_rgb(0x28221f);
 
-const BORDER_SUBTLE: Color = hex_rgba(0xffffff14);
-const BORDER_STRONG: Color = hex_rgba(0xffffff24);
-const BORDER_DIVIDER: Color = hex_rgba(0xffffff0e);
+const BORDER_SUBTLE: Color = hex_rgba(0xfff0e814);
+const BORDER_STRONG: Color = hex_rgba(0xfff0e824);
+const BORDER_DIVIDER: Color = hex_rgba(0xfff0e80e);
 
-const TEXT_PRIMARY: Color = hex_rgb(0xf1f5f9);
-const TEXT_SECONDARY: Color = hex_rgb(0xcbd5e1);
-const TEXT_MUTED: Color = hex_rgb(0x64748b);
-const TEXT_DIM: Color = hex_rgb(0x475569);
+const TEXT_PRIMARY: Color = hex_rgb(0xf5f0ec);
+const TEXT_SECONDARY: Color = hex_rgb(0xd6ccc4);
+const TEXT_MUTED: Color = hex_rgb(0x8a7d75);
+const TEXT_DIM: Color = hex_rgb(0x665c56);
 
-const TEAL: Color = hex_rgb(0x22b8a6);
-const TEAL_BRIGHT: Color = hex_rgb(0x2dd4bf);
-const TEAL_DARK: Color = hex_rgb(0x0f766e);
-const SKY: Color = hex_rgb(0x38bdf8);
-const MINT: Color = hex_rgb(0x34d399);
+const TEAL: Color = hex_rgb(0xd97757);
+const TEAL_BRIGHT: Color = hex_rgb(0xe88c6d);
+const TEAL_DARK: Color = hex_rgb(0xa84828);
+const SKY: Color = hex_rgb(0xe89b72);
+const MINT: Color = hex_rgb(0x8faf9a);
 const AMBER: Color = hex_rgb(0xfbbf24);
 const ROSE: Color = hex_rgb(0xfb7185);
 const DANGER_BG: Color = hex_rgb(0x2a1219);
@@ -852,7 +852,7 @@ impl StressApp {
                     background: None,
                     border: Border::default(),
                     scroller: scrollable::Scroller {
-                        background: Background::Color(hex_rgba(0x22b8a645)),
+                        background: Background::Color(hex_rgba(0xd9775745)),
                         border: Border {
                             radius: 999.0.into(),
                             ..Border::default()
@@ -863,7 +863,7 @@ impl StressApp {
                     background: None,
                     border: Border::default(),
                     scroller: scrollable::Scroller {
-                        background: Background::Color(hex_rgba(0x22b8a645)),
+                        background: Background::Color(hex_rgba(0xd9775745)),
                         border: Border {
                             radius: 999.0.into(),
                             ..Border::default()
@@ -1357,7 +1357,7 @@ fn labeled_input<'a>(
                     icon: Color::TRANSPARENT,
                     placeholder: TEXT_DIM,
                     value: TEXT_PRIMARY,
-                    selection: hex_rgba(0x22b8a655),
+                    selection: hex_rgba(0xd9775755),
                 }
             }),
     ]
