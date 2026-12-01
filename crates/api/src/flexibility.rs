@@ -500,4 +500,141 @@ impl ApiClient {
             .await
             .map_err(|e| format!("Invalid module flag response: {e}"))
     }
+
+    /// Lists all available granular RBAC permissions (`GET /api/admin/rbac/permissions`).
+    pub async fn list_rbac_permissions(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::PermissionDescriptor>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/admin/rbac/permissions", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load permissions: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load permissions (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::PermissionDescriptor>>()
+            .await
+            .map_err(|e| format!("Invalid permissions response: {e}"))
+    }
+
+    /// Lists all system and custom RBAC roles (`GET /api/admin/rbac/roles`).
+    pub async fn list_rbac_roles(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::CustomRoleEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/admin/rbac/roles", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load roles: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load roles (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::CustomRoleEntry>>()
+            .await
+            .map_err(|e| format!("Invalid roles response: {e}"))
+    }
+
+    /// Creates a custom RBAC role (`POST /api/admin/rbac/roles`).
+    pub async fn create_rbac_role(
+        &self,
+        code: &str,
+        name: &str,
+        description: &str,
+        permissions: &[String],
+    ) -> Result<corevia_core::flexibility::CustomRoleEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/admin/rbac/roles", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "code": code,
+                        "name": name,
+                        "description": description,
+                        "permissions": permissions,
+                    })),
+            )
+            .await
+            .map_err(|e| format!("Failed to create role: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to create role (HTTP {status}): {text}"));
+        }
+        resp.json::<corevia_core::flexibility::CustomRoleEntry>()
+            .await
+            .map_err(|e| format!("Invalid role response: {e}"))
+    }
+
+    /// Deletes a custom RBAC role (`DELETE /api/admin/rbac/roles/{id}`).
+    pub async fn delete_rbac_role(&self, id: i64) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!("{}/api/admin/rbac/roles/{id}", self.base_url))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to delete role: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to delete role (HTTP {status}): {text}"));
+        }
+        Ok(())
+    }
+
+    /// Lists all document and email templates (`GET /api/admin/templates`).
+    pub async fn list_templates(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::DocumentTemplateEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/admin/templates", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load templates: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load templates (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::DocumentTemplateEntry>>()
+            .await
+            .map_err(|e| format!("Invalid templates response: {e}"))
+    }
+
+    /// Resets a binary DOCX/XLSX template back to its built-in default
+    /// (`DELETE /api/admin/templates/{code}/binary`).
+    pub async fn reset_template_binary(&self, code: &str) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!("{}/api/admin/templates/{code}/binary", self.base_url))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to reset template: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to reset template (HTTP {})", resp.status()));
+        }
+        Ok(())
+    }
 }

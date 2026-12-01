@@ -20,7 +20,8 @@ use crate::theme::{
 use crate::views::shell::Page;
 use crate::Message;
 use corevia_core::flexibility::{
-    parse_hex_color, CustomFieldDefinitionEntry, ModuleFlagEntry, TagEntry, TrashItemEntry,
+    parse_hex_color, CustomFieldDefinitionEntry, CustomRoleEntry, DocumentTemplateEntry,
+    ModuleFlagEntry, PermissionDescriptor, TagEntry, TrashItemEntry,
 };
 use iced::alignment::Vertical;
 use iced::widget::{button, column, container, row, text_input};
@@ -38,6 +39,10 @@ pub enum CustomizationTab {
     Trash,
     /// Runtime optional platform module toggles.
     Modules,
+    /// Flexible RBAC custom roles and permission matrix.
+    Roles,
+    /// Document (DOCX/XLSX) and email template manager.
+    Templates,
 }
 
 /// Curated preset colors offered when creating a new tag.
@@ -88,6 +93,17 @@ pub struct Customization {
     pub trash: Vec<TrashItemEntry>,
     /// All configurable module flags loaded from `GET /api/admin/features`.
     pub modules: Vec<ModuleFlagEntry>,
+    /// All system and custom RBAC roles loaded from `GET /api/admin/rbac/roles`.
+    pub roles: Vec<CustomRoleEntry>,
+    /// Catalog of available granular permissions.
+    pub available_permissions: Vec<PermissionDescriptor>,
+    /// All customizable document & email templates.
+    pub templates: Vec<DocumentTemplateEntry>,
+    /// Draft custom role inputs.
+    pub new_role_code: String,
+    pub new_role_name: String,
+    pub new_role_desc: String,
+    pub new_role_perms: Vec<String>,
     /// `true` while an initial or manual refresh request is in flight.
     pub loading: bool,
     /// `true` while a create/delete/restore mutation is in flight.
@@ -120,6 +136,13 @@ impl Customization {
             definitions: Vec::new(),
             trash: Vec::new(),
             modules: Vec::new(),
+            roles: Vec::new(),
+            available_permissions: Vec::new(),
+            templates: Vec::new(),
+            new_role_code: String::new(),
+            new_role_name: String::new(),
+            new_role_desc: String::new(),
+            new_role_perms: Vec::new(),
             loading: false,
             busy: false,
             error: String::new(),
@@ -216,6 +239,18 @@ pub fn view(
             Message::CustomSelectTab(CustomizationTab::Modules),
             body_alpha,
         ),
+        tab_button(
+            "custom.tab_roles",
+            c.tab == CustomizationTab::Roles,
+            Message::CustomSelectTab(CustomizationTab::Roles),
+            body_alpha,
+        ),
+        tab_button(
+            "custom.tab_templates",
+            c.tab == CustomizationTab::Templates,
+            Message::CustomSelectTab(CustomizationTab::Templates),
+            body_alpha,
+        ),
     ]
     .spacing(8.0);
 
@@ -244,6 +279,8 @@ pub fn view(
         CustomizationTab::Fields => body = body.push(fields_section(c, body_alpha)),
         CustomizationTab::Trash => body = body.push(trash_section(c, body_alpha)),
         CustomizationTab::Modules => body = body.push(modules_section(c, body_alpha)),
+        CustomizationTab::Roles => body = body.push(roles_section(c, body_alpha)),
+        CustomizationTab::Templates => body = body.push(templates_section(c, body_alpha)),
     }
 
     let scroll = page_scroll(
@@ -744,6 +781,262 @@ fn modules_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         .width(Length::Fill)
         .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha));
         list = list.push(row_card);
+    }
+
+    container(list)
+        .padding([16, 18])
+        .width(Length::Fill)
+        .style(surface_card_style(alpha))
+        .into()
+}
+
+fn roles_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
+    let mut perm_rows = column![].spacing(6.0).width(Length::Fill);
+    for chunk in c.available_permissions.chunks(4) {
+        let mut r = row![].spacing(6.0).align_y(Vertical::Center);
+        for perm in chunk {
+            let active = c.new_role_perms.iter().any(|p| p == &perm.code);
+            let bg = if active { rgb(0x30231f) } else { rgb(0x212428) };
+            let bd = if active { rgb(0xd97757) } else { rgba(0xffffff16) };
+            let fg = if active { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
+            let code = perm.code.clone();
+            let pill = button(
+                text(&perm.code)
+                    .size(10.0)
+                    .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+                    .color(faded(fg, alpha)),
+            )
+            .padding([5, 9])
+            .style(move |_, _| button::Style {
+                background: Some(Background::Color(faded(bg, alpha))),
+                border: Border {
+                    color: faded(bd, alpha),
+                    width: 1.0,
+                    radius: 8.0.into(),
+                },
+                ..Default::default()
+            })
+            .on_press(Message::CustomRoleTogglePerm(code));
+            r = r.push(pill);
+        }
+        perm_rows = perm_rows.push(r);
+    }
+
+    let create_card = container(
+        column![
+            text("custom.roles_title")
+                .size(13.5)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            text("custom.roles_hint")
+                .size(10.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+            row![
+                text_input(crate::i18n::t("custom.role_code"), &c.new_role_code)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::CustomRoleCodeChanged)
+                    .style(form_input_style(alpha)),
+                text_input(crate::i18n::t("custom.role_name"), &c.new_role_name)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::CustomRoleNameChanged)
+                    .style(form_input_style(alpha)),
+                text_input(crate::i18n::t("custom.role_desc"), &c.new_role_desc)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::CustomRoleDescChanged)
+                    .style(form_input_style(alpha)),
+            ]
+            .spacing(8.0),
+            text("custom.role_permissions")
+                .size(10.5)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xa8a39e), alpha)),
+            perm_rows,
+            container(action_button(
+                "custom.role_create",
+                ButtonKind::Primary,
+                34.0,
+                c.busy || c.new_role_code.trim().is_empty() || c.new_role_name.trim().is_empty(),
+                Message::CustomCreateRole,
+                alpha,
+            ))
+            .width(148.0),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding([16, 18])
+    .width(Length::Fill)
+    .style(surface_card_style(alpha));
+
+    let mut roles_list = column![].spacing(8.0).width(Length::Fill);
+    for role in &c.roles {
+        let kind_chip = if role.system_role {
+            chip("custom.role_system", rgb(0x898d91), alpha)
+        } else {
+            chip("custom.role_custom", rgb(0xd97757), alpha)
+        };
+        let perms_preview = if role.permissions.is_empty() {
+            "—".to_string()
+        } else {
+            role.permissions.join(", ")
+        };
+        let mut r = row![
+            column![
+                row![
+                    text(&role.name)
+                        .size(12.5)
+                        .font(FONT_SEMIBOLD)
+                        .color(faded(rgb(0xf0ece8), alpha)),
+                    text(format!("({})", role.code))
+                        .size(10.5)
+                        .font(FONT_LIGHT)
+                        .color(faded(rgb(0x898d91), alpha)),
+                    kind_chip,
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+                text(&role.description)
+                    .size(10.0)
+                    .font(FONT_LIGHT)
+                    .color(faded(rgb(0x898d91), alpha)),
+                text(perms_preview)
+                    .size(9.5)
+                    .font(FONT_LIGHT)
+                    .color(faded(rgb(0xa8a39e), alpha)),
+            ]
+            .spacing(3.0)
+            .width(Length::Fill),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center);
+
+        if !role.system_role {
+            r = r.push(
+                container(action_button(
+                    "common.delete",
+                    ButtonKind::Danger,
+                    28.0,
+                    c.busy,
+                    Message::CustomDeleteRole(role.id),
+                    alpha,
+                ))
+                .width(92.0),
+            );
+        }
+
+        roles_list = roles_list.push(
+            container(r)
+                .padding([10, 14])
+                .width(Length::Fill)
+                .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha)),
+        );
+    }
+
+    column![
+        create_card,
+        container(roles_list)
+            .padding([16, 18])
+            .width(Length::Fill)
+            .style(surface_card_style(alpha)),
+    ]
+    .spacing(14.0)
+    .width(Length::Fill)
+    .into()
+}
+
+fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
+    let mut list = column![
+        text("custom.templates_title")
+            .size(13.5)
+            .font(FONT_BOLD)
+            .color(faded(rgb(0xf0ece8), alpha)),
+        text("custom.templates_hint")
+            .size(10.5)
+            .font(FONT_LIGHT)
+            .color(faded(rgb(0x898d91), alpha)),
+        divider(rgba(0xffffff12), alpha),
+    ]
+    .spacing(10.0)
+    .width(Length::Fill);
+
+    for tpl in &c.templates {
+        let kind_chip = chip(&tpl.kind, rgb(0xd97757), alpha);
+        let source_chip = if tpl.kind == "DOCX" || tpl.kind == "XLSX" {
+            if tpl.has_custom_binary {
+                Some(chip("custom.tpl_custom", rgb(0x8faf9a), alpha))
+            } else {
+                Some(chip("custom.tpl_builtin", rgb(0x898d91), alpha))
+            }
+        } else {
+            None
+        };
+
+        let mut title_row = row![
+            text(&tpl.name)
+                .size(12.5)
+                .font(FONT_SEMIBOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            text(format!("({})", tpl.code))
+                .size(10.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+            kind_chip,
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center);
+
+        if let Some(sc) = source_chip {
+            title_row = title_row.push(sc);
+        }
+
+        let mut info = column![title_row].spacing(3.0).width(Length::Fill);
+        if let Some(subj) = &tpl.subject_template {
+            if !subj.is_empty() {
+                info = info.push(
+                    text(subj)
+                        .size(10.5)
+                        .font(FONT_MEDIUM)
+                        .color(faded(rgb(0xa8a39e), alpha)),
+                );
+            }
+        }
+        if !tpl.available_variables.is_empty() {
+            info = info.push(
+                text(format!("{{{{ {} }}}}", tpl.available_variables))
+                    .size(9.5)
+                    .font(FONT_LIGHT)
+                    .color(faded(rgb(0x898d91), alpha)),
+            );
+        }
+
+        let mut r = row![info].spacing(10.0).align_y(Vertical::Center);
+        if tpl.has_custom_binary {
+            r = r.push(
+                container(action_button(
+                    "custom.tpl_reset",
+                    ButtonKind::Default,
+                    28.0,
+                    c.busy,
+                    Message::CustomResetTemplateBinary(tpl.code.clone()),
+                    alpha,
+                ))
+                .width(116.0),
+            );
+        }
+
+        list = list.push(
+            container(r)
+                .padding([10, 14])
+                .width(Length::Fill)
+                .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha)),
+        );
     }
 
     container(list)

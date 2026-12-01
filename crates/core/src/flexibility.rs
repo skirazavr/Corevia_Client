@@ -141,6 +141,62 @@ fn default_true() -> bool {
     true
 }
 
+/// Granular RBAC permission descriptor returned by `GET /api/admin/rbac/permissions`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionDescriptor {
+    pub code: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// Custom or system RBAC role returned by `GET /api/admin/rbac/roles`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomRoleEntry {
+    pub id: i64,
+    pub code: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub system_role: bool,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    #[serde(default)]
+    pub assigned_users: i64,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+/// Customizable document (DOCX/XLSX) or email template returned by `GET /api/admin/templates`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentTemplateEntry {
+    pub id: i64,
+    pub code: String,
+    pub name: String,
+    pub kind: String,
+    #[serde(default)]
+    pub subject_template: Option<String>,
+    #[serde(default)]
+    pub body_template: Option<String>,
+    #[serde(default)]
+    pub file_name: Option<String>,
+    #[serde(default)]
+    pub has_custom_binary: bool,
+    #[serde(default)]
+    pub available_variables: String,
+    #[serde(default = "default_true")]
+    pub active: bool,
+    #[serde(default)]
+    pub updated_by: Option<String>,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
 /// Parses a CSS hex color string (such as `"#22b8a6"`) into a `u32` `0xRRGGBB` value.
 ///
 /// Falls back to emerald teal (`0x22b8a6`) when the input is malformed.

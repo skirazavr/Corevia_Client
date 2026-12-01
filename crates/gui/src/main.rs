@@ -102,6 +102,9 @@ type CustomizationLoadBundle = (
     Vec<corevia_core::flexibility::CustomFieldDefinitionEntry>,
     Vec<corevia_core::flexibility::TrashItemEntry>,
     Vec<corevia_core::flexibility::ModuleFlagEntry>,
+    Vec<corevia_core::flexibility::CustomRoleEntry>,
+    Vec<corevia_core::flexibility::PermissionDescriptor>,
+    Vec<corevia_core::flexibility::DocumentTemplateEntry>,
 );
 
 /// Aggregated payload loaded for the Webhooks, Deliveries & RabbitMQ administration page.
@@ -752,6 +755,13 @@ pub enum Message {
     FeaturesLoaded(Result<std::collections::HashMap<String, bool>, String>),
     CustomToggleModule(String, bool),
     CustomModuleToggled(Result<corevia_core::flexibility::ModuleFlagEntry, String>),
+    CustomRoleCodeChanged(String),
+    CustomRoleNameChanged(String),
+    CustomRoleDescChanged(String),
+    CustomRoleTogglePerm(String),
+    CustomCreateRole,
+    CustomDeleteRole(i64),
+    CustomResetTemplateBinary(String),
     CustomTagNameChanged(String),
     CustomTagColorChanged(String),
     CustomCreateTag,
@@ -1357,7 +1367,10 @@ impl App {
                 let defs = api.list_custom_field_definitions(None).await?;
                 let trash = api.list_trash().await?;
                 let modules = api.list_module_flags().await.unwrap_or_default();
-                Ok((tags, defs, trash, modules))
+                let roles = api.list_rbac_roles().await.unwrap_or_default();
+                let perms = api.list_rbac_permissions().await.unwrap_or_default();
+                let templates = api.list_templates().await.unwrap_or_default();
+                Ok((tags, defs, trash, modules, roles, perms, templates))
             },
             Message::CustomLoaded,
         )
@@ -8072,7 +8085,7 @@ impl App {
             Message::CustomLoaded(res) => {
                 self.shell.customization.loading = false;
                 match res {
-                    Ok((tags, defs, trash, modules)) => {
+                    Ok((tags, defs, trash, modules, roles, perms, templates)) => {
                         for m in &modules {
                             self.shell
                                 .enabled_features
@@ -8082,6 +8095,9 @@ impl App {
                         self.shell.customization.definitions = defs;
                         self.shell.customization.trash = trash;
                         self.shell.customization.modules = modules;
+                        self.shell.customization.roles = roles;
+                        self.shell.customization.available_permissions = perms;
+                        self.shell.customization.templates = templates;
                     }
                     Err(e) => self.shell.customization.error = e,
                 }
@@ -8125,6 +8141,67 @@ impl App {
                     }
                     Err(e) => self.shell.customization.error = e,
                 }
+            }
+            Message::CustomRoleCodeChanged(v) => self.shell.customization.new_role_code = v,
+            Message::CustomRoleNameChanged(v) => self.shell.customization.new_role_name = v,
+            Message::CustomRoleDescChanged(v) => self.shell.customization.new_role_desc = v,
+            Message::CustomRoleTogglePerm(code) => {
+                if let Some(pos) = self
+                    .shell
+                    .customization
+                    .new_role_perms
+                    .iter()
+                    .position(|p| p == &code)
+                {
+                    self.shell.customization.new_role_perms.remove(pos);
+                } else {
+                    self.shell.customization.new_role_perms.push(code);
+                }
+            }
+            Message::CustomCreateRole => {
+                let code = self.shell.customization.new_role_code.trim().to_string();
+                let name = self.shell.customization.new_role_name.trim().to_string();
+                let desc = self.shell.customization.new_role_desc.trim().to_string();
+                let perms = self.shell.customization.new_role_perms.clone();
+                if !code.is_empty() && !name.is_empty() {
+                    self.shell.customization.busy = true;
+                    self.shell.customization.error.clear();
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.create_rbac_role(&code, &name, &desc, &perms)
+                                .await
+                                .map(|_| "custom.role_created")
+                        },
+                        Message::CustomMutated,
+                    );
+                }
+            }
+            Message::CustomDeleteRole(id) => {
+                self.shell.customization.busy = true;
+                self.shell.customization.error.clear();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.delete_rbac_role(id)
+                            .await
+                            .map(|_| "custom.role_deleted")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomResetTemplateBinary(code) => {
+                self.shell.customization.busy = true;
+                self.shell.customization.error.clear();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.reset_template_binary(&code)
+                            .await
+                            .map(|_| "custom.tpl_reset_done")
+                    },
+                    Message::CustomMutated,
+                );
             }
             Message::CustomSelectTab(tab) => {
                 self.shell.customization.tab = tab;
