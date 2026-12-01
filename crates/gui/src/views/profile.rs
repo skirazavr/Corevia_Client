@@ -646,13 +646,13 @@ fn profile_card<'a>(
 fn profile_field<'a>(
     id: &'static str,
     caption: &str,
-    placeholder: &'a str,
+    placeholder: &'static str,
     hint: Option<&'a str>,
     value: &'a str,
     on_input: fn(String) -> Message,
     alpha: f32,
 ) -> Element<'a, Message> {
-    let input = text_input(placeholder, value)
+    let input = text_input(crate::i18n::t(placeholder), value)
         .id(id)
         .secure(true)
         .on_input(on_input)
