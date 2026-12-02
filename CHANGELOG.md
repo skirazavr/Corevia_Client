@@ -2,6 +2,28 @@
 
 All notable changes to **Corevia Client** are automatically documented in this file on every release.
 
+## [v1.0.3] — 2026-12-02
+
+### ✨ New Features
+- **Currency:** Make MANUAL rate mode adaptive with highlighted editor, auto base sync, and rate deletion ([`af1c6bf`](https://github.com/skirazavr/Corevia_Client/commit/af1c6bf2e7fbaafb48f2e6474b41815b3963dadc))
+- **Users,gui,i18n:** Add custom RBAC role picker on user creation and help tooltips across all new sections ([`ed5a64c`](https://github.com/skirazavr/Corevia_Client/commit/ed5a64c670d11b3e53796bd9401af9b1eaeb8efc))
+- **Gui,i18n:** Add order revisions/attachments, RAG/OIDC/templates, inventory/currency/calendar tabs, Kanban, bulk actions, and live sync ([`89d042c`](https://github.com/skirazavr/Corevia_Client/commit/89d042cb80f2589eb2cc1aa8f1719b8ac5e5c035))
+- **Core,api:** Add inventory, multi-currency, calendar, portal, RAG, template, and cache APIs ([`c25f65f`](https://github.com/skirazavr/Corevia_Client/commit/c25f65fbfa0b4d2327dacbee1a22f81cff5e84a0))
+- **UI:** Add per-user toggleable help tooltips across all views and animated Appearance subview ([`517a65a`](https://github.com/skirazavr/Corevia_Client/commit/517a65ad7c254129ef4079cd82b3a72dbd1a9603))
+
+### 🐛 Bug Fixes
+- **Release,macos:** Import Theme unconditionally on macOS and use standard release profile in release workflow ([`2815e3b`](https://github.com/skirazavr/Corevia_Client/commit/2815e3b9ca6fc0d31b9f718d7feb749e7bf3d761))
+- **Currency:** Persist selected base currency and rate source before syncing rates ([`eb8cad6`](https://github.com/skirazavr/Corevia_Client/commit/eb8cad6f24075f01790b5dff829aa2afc55fe7b5))
+
+### ⚡ Performance & Refactoring
+- **UI:** Extract shared attachments, revisions, pill_toggle, segmented_toggle_button, and bordered_button_style helpers ([`a2e8a97`](https://github.com/skirazavr/Corevia_Client/commit/a2e8a97e85edb43b0b64ece86ed44cc2caea12b4))
+
+### 📦 Maintenance & Docs
+- **Release:** Build Windows/Linux/macOS bundles and publish GitHub Releases with CHANGELOG notes ([`2de5d67`](https://github.com/skirazavr/Corevia_Client/commit/2de5d679ae21e2cb3a3f6cfdb1df143d5aaa6235))
+- **API:** Add loopback HTTP contract tests for inventory, currency, calendar, portal, and revisions ([`2d3140b`](https://github.com/skirazavr/Corevia_Client/commit/2d3140b0296c204b81ee1fb6ee3f5a32ee163ea1))
+
+**Full Changelog:** [`v1.0.2...v1.0.3`](https://github.com/skirazavr/Corevia_Client/compare/v1.0.2...v1.0.3)
+
 ## [v1.0.2] — 2026-12-02
 
 ### ✨ New Features
