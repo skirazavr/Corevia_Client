@@ -18,8 +18,8 @@ use corevia_core::notifications::badge_text;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
 use iced::widget::{button, container, image, mouse_area, row, space, stack, text};
 #[cfg(not(target_os = "macos"))]
-use iced::{mouse, Point, Rectangle, Renderer, Size, Theme};
-use iced::{alignment, Background, Border, Color, ContentFit, Element, Length, Padding};
+use iced::{mouse, Point, Rectangle, Renderer, Size};
+use iced::{alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Theme};
 use std::sync::LazyLock;
 
 /// Embedded dark-mode title bar and window icon PNG bytes.
