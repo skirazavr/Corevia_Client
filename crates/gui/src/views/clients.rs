@@ -2012,88 +2012,13 @@ fn client_attachments_section(
     let Some(cid) = client_id else {
         return space().height(0.0).into();
     };
-    let mut rows = column![
-        row![
-            row![
-                text("clients.attachments_title")
-                    .size(11.5)
-                    .font(FONT_SEMIBOLD)
-                    .color(faded(rgb(0xf0ece8), alpha)),
-                help_icon("help.card.attachments", alpha),
-            ]
-            .spacing(6.0)
-            .align_y(Vertical::Center)
-            .width(Length::Fill),
-            container(action_button(
-                "clients.attachment_upload",
-                ButtonKind::Default,
-                26.0,
-                c.attachment_busy,
-                Message::ClientUploadAttachmentPick(cid),
-                alpha,
-            ))
-            .width(126.0),
-        ]
-        .spacing(8.0)
-        .align_y(Vertical::Center),
-    ]
-    .spacing(6.0)
-    .width(Length::Fill);
-
-    if c.attachments.is_empty() {
-        rows = rows.push(
-            text("clients.attachments_empty")
-                .size(10.0)
-                .font(FONT_LIGHT)
-                .color(faded(rgb(0x898d91), alpha)),
-        );
-    } else {
-        for att in &c.attachments {
-            let kb = (att.size_bytes + 1023) / 1024;
-            rows = rows.push(
-                row![
-                    column![
-                        text(&att.file_name)
-                            .size(10.5)
-                            .font(FONT_SEMIBOLD)
-                            .color(faded(rgb(0xf0ece8), alpha)),
-                        text(format!("{} KB · {}", kb, att.content_type))
-                            .size(9.5)
-                            .font(FONT_LIGHT)
-                            .color(faded(rgb(0x898d91), alpha)),
-                    ]
-                    .spacing(1.0)
-                    .width(Length::Fill),
-                    container(action_button(
-                        "common.download",
-                        ButtonKind::Default,
-                        24.0,
-                        c.attachment_busy,
-                        Message::EntityDownloadAttachment(att.id, att.file_name.clone()),
-                        alpha,
-                    ))
-                    .width(92.0),
-                    container(action_button(
-                        "common.delete",
-                        ButtonKind::Danger,
-                        24.0,
-                        c.attachment_busy,
-                        Message::ClientDeleteAttachment(cid, att.id),
-                        alpha,
-                    ))
-                    .width(84.0),
-                ]
-                .spacing(8.0)
-                .align_y(Vertical::Center),
-            );
-        }
-    }
-
-    container(rows)
-        .padding([10, 12])
-        .width(Length::Fill)
-        .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha))
-        .into()
+    crate::components::controls::entity_attachments_section(
+        &c.attachments,
+        c.attachment_busy,
+        Message::ClientUploadAttachmentPick(cid),
+        move |att_id| Message::ClientDeleteAttachment(cid, att_id),
+        alpha,
+    )
 }
 
 fn client_revisions_section(
@@ -2123,7 +2048,6 @@ fn client_revisions_section(
     .width(Length::Fill);
 
     for (idx, rev) in c.revisions.iter().take(8).enumerate() {
-        let ts = rev.timestamp.get(..16).unwrap_or(&rev.timestamp).replace('T', " ");
         let detail = format!(
             "{} · {} {}",
             rev.name,
@@ -2157,42 +2081,15 @@ fn client_revisions_section(
                 ));
             }
         }
-        let mut info_col = column![
-            text(format!("{} #{} · {}", crate::i18n::t("clients.revision_label"), rev.revision, ts))
-                .size(10.5)
-                .font(FONT_SEMIBOLD)
-                .color(faded(rgb(0xf0ece8), alpha)),
-            text(detail.trim().to_string())
-                .size(9.5)
-                .font(FONT_LIGHT)
-                .color(faded(rgb(0x898d91), alpha)),
-        ]
-        .spacing(2.0)
-        .width(Length::Fill);
-        if !diffs.is_empty() {
-            info_col = info_col.push(
-                text(diffs.join(" · "))
-                    .size(9.0)
-                    .font(FONT_MEDIUM)
-                    .color(faded(rgb(0xd97757), alpha)),
-            );
-        }
-        rows = rows.push(
-            row![
-                info_col,
-                container(action_button(
-                    "clients.revision_restore",
-                    ButtonKind::Default,
-                    26.0,
-                    c.restoring_revision,
-                    Message::ClientRestoreRevision(cid, rev.revision),
-                    alpha,
-                ))
-                .width(108.0),
-            ]
-            .spacing(8.0)
-            .align_y(Vertical::Center),
-        );
+        rows = rows.push(crate::components::controls::revision_entry_row(
+            rev.revision,
+            &rev.timestamp,
+            detail.trim().to_string(),
+            &diffs,
+            Some(Message::ClientRestoreRevision(cid, rev.revision)),
+            c.restoring_revision,
+            alpha,
+        ));
     }
 
     container(rows)

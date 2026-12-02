@@ -925,15 +925,7 @@ fn toggle_chip_style(
         } else {
             rgba(0xffffff1a)
         };
-        button::Style {
-            background: Some(Background::Color(faded(bg, alpha))),
-            border: Border {
-                color: faded(border_c, alpha),
-                width: 1.0,
-                radius: 8.0.into(),
-            },
-            ..button::Style::default()
-        }
+        crate::components::styles::bordered_button_style(bg, border_c, 8.0, alpha)
     }
 }
 
@@ -1044,18 +1036,13 @@ fn theme_selector_card<'a>(mode: ThemeMode, alpha: f32) -> Element<'a, Message> 
     .into()
 }
 
-fn language_segment(
+fn segmented_toggle_button(
     caption: &str,
-    lang: Language,
     active: bool,
+    on_press: Message,
     alpha: f32,
 ) -> Element<'_, Message> {
-    let text_color = if active {
-        rgb(0x211815)
-    } else {
-        rgb(0xb8b3ae)
-    };
-
+    let text_color = if active { rgb(0x211815) } else { rgb(0xb8b3ae) };
     button(
         text(caption)
             .font(if active { FONT_BOLD } else { FONT_MEDIUM })
@@ -1074,9 +1061,18 @@ fn language_segment(
         left: 6.0,
         right: 6.0,
     })
-    .on_press(Message::SettingsSetLanguage(lang))
+    .on_press(on_press)
     .style(segment_button_style(active, alpha))
     .into()
+}
+
+fn language_segment(
+    caption: &str,
+    lang: Language,
+    active: bool,
+    alpha: f32,
+) -> Element<'_, Message> {
+    segmented_toggle_button(caption, active, Message::SettingsSetLanguage(lang), alpha)
 }
 
 fn language_selector_card<'a>(current: Language, alpha: f32) -> Element<'a, Message> {
@@ -1128,32 +1124,7 @@ fn language_selector_card<'a>(current: Language, alpha: f32) -> Element<'a, Mess
 
 fn help_hints_selector_card<'a>(enabled: bool, alpha: f32) -> Element<'a, Message> {
     let seg = |caption: &'static str, value: bool, active: bool| -> Element<'a, Message> {
-        let text_color = if active {
-            rgb(0x211815)
-        } else {
-            rgb(0xb8b3ae)
-        };
-        button(
-            text(caption)
-                .font(if active { FONT_BOLD } else { FONT_MEDIUM })
-                .size(10.0)
-                .color(faded(text_color, alpha))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_x(Horizontal::Center)
-                .align_y(Vertical::Center),
-        )
-        .width(Length::Fill)
-        .height(28.0)
-        .padding(Padding {
-            top: 0.0,
-            bottom: 0.0,
-            left: 6.0,
-            right: 6.0,
-        })
-        .on_press(Message::SettingsSetHelpHints(value))
-        .style(segment_button_style(active, alpha))
-        .into()
+        segmented_toggle_button(caption, active, Message::SettingsSetHelpHints(value), alpha)
     };
 
     let segments = container(
@@ -1251,7 +1222,7 @@ fn back_button_with_msg<'a>(msg: Message, alpha: f32) -> Element<'a, Message> {
     .into()
 }
 
-fn appearance_card_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
+fn appearance_card_body(s: &Settings, alpha: f32) -> Element<'_, Message> {
     let title_block = column![
         text(i18n::t("settings.appearance_menu"))
             .font(FONT_BOLD)
@@ -1286,13 +1257,13 @@ fn appearance_card_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message>
     .into()
 }
 
-fn settings_card_body<'a>(
-    s: &'a Settings,
+fn settings_card_body(
+    s: &Settings,
     show_back: bool,
     can_configure_ai: bool,
     alpha: f32,
     now: Instant,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     let app_t = s.appearance_anim.interpolate(0.0, 1.0, now);
     if app_t >= 0.99 {
         return appearance_card_body(s, alpha);

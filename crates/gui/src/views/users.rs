@@ -663,28 +663,12 @@ fn custom_roles_picker<'a>(u: &'a Users, alpha: f32) -> Element<'a, Message> {
     let mut pills = row![].spacing(6.0).align_y(Vertical::Center);
     for role in custom {
         let selected = u.selected_custom_role_ids.contains(&role.id);
-        let bg = if selected { rgb(0x30231f) } else { rgb(0x212428) };
-        let bd = if selected { rgb(0xd97757) } else { rgba(0xffffff16) };
-        let fg = if selected { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
-        pills = pills.push(
-            button(
-                text(&role.name)
-                    .size(10.5)
-                    .font(FONT_SEMIBOLD)
-                    .color(faded(fg, alpha)),
-            )
-            .padding([6, 12])
-            .on_press(Message::UsersToggleCustomRole(role.id))
-            .style(move |_, _| button::Style {
-                background: Some(Background::Color(faded(bg, alpha))),
-                border: Border {
-                    color: faded(bd, alpha),
-                    width: 1.0,
-                    radius: 8.0.into(),
-                },
-                ..button::Style::default()
-            }),
-        );
+        pills = pills.push(crate::components::controls::pill_toggle(
+            &role.name,
+            selected,
+            Message::UsersToggleCustomRole(role.id),
+            alpha,
+        ));
     }
     column![
         row![

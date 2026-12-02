@@ -2648,3 +2648,172 @@ pub fn popover_overlay<'a, M: Clone + 'a>(
     .height(Length::Fill)
     .into()
 }
+
+/// Shared entity attachments card (upload, download, delete) used by Client and Order detail modals.
+pub fn entity_attachments_section(
+    attachments: &[corevia_core::flexibility::AttachmentEntry],
+    busy: bool,
+    on_upload: Message,
+    on_delete: impl Fn(i64) -> Message,
+    alpha: f32,
+) -> Element<'_, Message> {
+    let mut rows = column![
+        row![
+            row![
+                text("clients.attachments_title")
+                    .size(11.5)
+                    .font(FONT_SEMIBOLD)
+                    .color(faded(rgb(0xf0ece8), alpha)),
+                help_icon("help.card.attachments", alpha),
+            ]
+            .spacing(6.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            container(action_button(
+                "clients.attachment_upload",
+                ButtonKind::Default,
+                26.0,
+                busy,
+                on_upload,
+                alpha,
+            ))
+            .width(126.0),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
+    ]
+    .spacing(6.0)
+    .width(Length::Fill);
+
+    if attachments.is_empty() {
+        rows = rows.push(
+            text("clients.attachments_empty")
+                .size(10.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for att in attachments {
+            let kb = (att.size_bytes + 1023) / 1024;
+            rows = rows.push(
+                row![
+                    column![
+                        text(&att.file_name)
+                            .size(10.5)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        text(format!("{} KB · {}", kb, att.content_type))
+                            .size(9.5)
+                            .font(FONT_LIGHT)
+                            .color(faded(rgb(0x898d91), alpha)),
+                    ]
+                    .spacing(1.0)
+                    .width(Length::Fill),
+                    container(action_button(
+                        "common.download",
+                        ButtonKind::Default,
+                        24.0,
+                        busy,
+                        Message::EntityDownloadAttachment(att.id, att.file_name.clone()),
+                        alpha,
+                    ))
+                    .width(92.0),
+                    container(action_button(
+                        "common.delete",
+                        ButtonKind::Danger,
+                        24.0,
+                        busy,
+                        on_delete(att.id),
+                        alpha,
+                    ))
+                    .width(84.0),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+            );
+        }
+    }
+
+    container(rows)
+        .padding([10, 12])
+        .width(Length::Fill)
+        .style(crate::components::styles::bordered_surface_style(
+            rgb(0x1f2226),
+            rgb(0x2c2f33),
+            10.0,
+            alpha,
+        ))
+        .into()
+}
+
+/// Shared Envers revision history row with optional visual diff and Restore action.
+pub fn revision_entry_row<'a>(
+    revision: i64,
+    timestamp: &str,
+    summary: String,
+    diffs: &[String],
+    restore_msg: Option<Message>,
+    busy: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let ts = timestamp.get(..16).unwrap_or(timestamp).replace('T', " ");
+    let mut info_col = column![
+        text(format!("{} #{} · {}", crate::i18n::t("clients.revision_label"), revision, ts))
+            .size(10.5)
+            .font(FONT_SEMIBOLD)
+            .color(faded(rgb(0xf0ece8), alpha)),
+        text(summary)
+            .size(9.5)
+            .font(FONT_LIGHT)
+            .color(faded(rgb(0x898d91), alpha)),
+    ]
+    .spacing(2.0)
+    .width(Length::Fill);
+
+    if !diffs.is_empty() {
+        info_col = info_col.push(
+            text(diffs.join(" · "))
+                .size(9.0)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xd97757), alpha)),
+        );
+    }
+
+    let mut r = row![info_col].spacing(8.0).align_y(Vertical::Center);
+    if let Some(msg) = restore_msg {
+        r = r.push(
+            container(action_button(
+                "clients.revision_restore",
+                ButtonKind::Default,
+                26.0,
+                busy,
+                msg,
+                alpha,
+            ))
+            .width(108.0),
+        );
+    }
+    r.into()
+}
+
+/// Shared selectable terracotta pill button used for permissions, actions, currencies, and roles.
+pub fn pill_toggle(
+    label: &str,
+    active: bool,
+    on_press: Message,
+    alpha: f32,
+) -> Element<'_, Message> {
+    let bg = if active { rgb(0x30231f) } else { rgb(0x212428) };
+    let bd = if active { rgb(0xd97757) } else { rgba(0xffffff16) };
+    let fg = if active { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
+    button(
+        text(label)
+            .size(10.5)
+            .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+            .color(faded(fg, alpha)),
+    )
+    .padding([6, 12])
+    .on_press(on_press)
+    .style(move |_, _| crate::components::styles::bordered_button_style(bg, bd, 8.0, alpha))
+    .into()
+}

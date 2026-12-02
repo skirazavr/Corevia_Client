@@ -992,27 +992,13 @@ fn roles_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         let mut r = row![].spacing(6.0).align_y(Vertical::Center);
         for perm in chunk {
             let active = c.new_role_perms.iter().any(|p| p == &perm.code);
-            let bg = if active { rgb(0x30231f) } else { rgb(0x212428) };
-            let bd = if active { rgb(0xd97757) } else { rgba(0xffffff16) };
-            let fg = if active { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
             let code = perm.code.clone();
-            let pill = button(
-                text(permission_label(&perm.code))
-                    .size(10.0)
-                    .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
-                    .color(faded(fg, alpha)),
-            )
-            .padding([5, 9])
-            .style(move |_, _| button::Style {
-                background: Some(Background::Color(faded(bg, alpha))),
-                border: Border {
-                    color: faded(bd, alpha),
-                    width: 1.0,
-                    radius: 8.0.into(),
-                },
-                ..Default::default()
-            })
-            .on_press(Message::CustomRoleTogglePerm(code));
+            let pill = crate::components::controls::pill_toggle(
+                permission_label(&perm.code),
+                active,
+                Message::CustomRoleTogglePerm(code),
+                alpha,
+            );
             r = r.push(pill);
         }
         perm_rows = perm_rows.push(r);
@@ -1320,27 +1306,12 @@ fn automation_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     let mut action_row = row![].spacing(6.0).align_y(Vertical::Center);
     for &act in AUTO_ACTIONS {
         let active = c.new_auto_action == act;
-        let bg = if active { rgb(0x30231f) } else { rgb(0x212428) };
-        let bd = if active { rgb(0xd97757) } else { rgba(0xffffff16) };
-        let fg = if active { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
-        let pill = button(
-            text(auto_action_label(act))
-                .size(10.0)
-                .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
-                .color(faded(fg, alpha)),
-        )
-        .padding([5, 10])
-        .style(move |_, _| button::Style {
-            background: Some(Background::Color(faded(bg, alpha))),
-            border: Border {
-                color: faded(bd, alpha),
-                width: 1.0,
-                radius: 8.0.into(),
-            },
-            ..Default::default()
-        })
-        .on_press(Message::CustomAutoActionChanged(act.to_string()));
-        action_row = action_row.push(pill);
+        action_row = action_row.push(crate::components::controls::pill_toggle(
+            auto_action_label(act),
+            active,
+            Message::CustomAutoActionChanged(act.to_string()),
+            alpha,
+        ));
     }
 
     let create_card = container(
@@ -1928,24 +1899,12 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     .spacing(6.0)
     .align_y(Vertical::Center);
     for &code in CURRENCY_CODES {
-        let active = c.currency_settings.base_currency == code;
-        let bg = if active { rgb(0x30231f) } else { rgb(0x212428) };
-        let bd = if active { rgb(0xd97757) } else { rgba(0xffffff16) };
-        let fg = if active { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
-        base_row = base_row.push(
-            button(text(code).size(10.5).font(FONT_SEMIBOLD).color(faded(fg, alpha)))
-                .padding([6, 12])
-                .on_press(Message::CustomCurrencyBaseChanged(code.to_string()))
-                .style(move |_, _| button::Style {
-                    background: Some(Background::Color(faded(bg, alpha))),
-                    border: Border {
-                        color: faded(bd, alpha),
-                        width: 1.0,
-                        radius: 8.0.into(),
-                    },
-                    ..button::Style::default()
-                }),
-        );
+        base_row = base_row.push(crate::components::controls::pill_toggle(
+            code,
+            c.currency_settings.base_currency == code,
+            Message::CustomCurrencyBaseChanged(code.to_string()),
+            alpha,
+        ));
     }
 
     let mut source_row = row![
@@ -1957,24 +1916,12 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     .spacing(6.0)
     .align_y(Vertical::Center);
     for &(code, label) in RATE_SOURCES {
-        let active = c.currency_settings.rate_source == code;
-        let bg = if active { rgb(0x30231f) } else { rgb(0x212428) };
-        let bd = if active { rgb(0xd97757) } else { rgba(0xffffff16) };
-        let fg = if active { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
-        source_row = source_row.push(
-            button(text(label).size(10.5).font(FONT_SEMIBOLD).color(faded(fg, alpha)))
-                .padding([6, 12])
-                .on_press(Message::CustomCurrencySourceChanged(code.to_string()))
-                .style(move |_, _| button::Style {
-                    background: Some(Background::Color(faded(bg, alpha))),
-                    border: Border {
-                        color: faded(bd, alpha),
-                        width: 1.0,
-                        radius: 8.0.into(),
-                    },
-                    ..button::Style::default()
-                }),
-        );
+        source_row = source_row.push(crate::components::controls::pill_toggle(
+            label,
+            c.currency_settings.rate_source == code,
+            Message::CustomCurrencySourceChanged(code.to_string()),
+            alpha,
+        ));
     }
 
     let auto_sync = c.currency_settings.auto_sync_enabled;

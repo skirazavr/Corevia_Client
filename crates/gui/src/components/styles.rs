@@ -26,6 +26,25 @@ pub fn bordered_surface_style(
     }
 }
 
+/// Builds a `button::Style` with a `1.0 px` border, rounded corners (`radius`), and
+/// `bg` / `border` colors scaled by `alpha`.
+pub fn bordered_button_style(
+    bg: Color,
+    border: Color,
+    radius: f32,
+    alpha: f32,
+) -> button::Style {
+    button::Style {
+        background: Some(Background::Color(faded(bg, alpha))),
+        border: Border {
+            color: faded(border, alpha),
+            width: 1.0,
+            radius: radius.into(),
+        },
+        ..button::Style::default()
+    }
+}
+
 /// Returns the primary outer card surface style (`12.0 px` radius) used for page panels.
 pub fn surface_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style {
     bordered_surface_style(rgb(0x1b1d20), rgba(0xffffff20), 12.0, alpha)
