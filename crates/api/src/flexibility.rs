@@ -909,4 +909,186 @@ impl ApiClient {
             .await
             .map_err(|e| format!("Invalid RAG status response: {e}"))
     }
+
+    /// Initiates TOTP 2FA setup (`POST /api/account/mfa/setup`).
+    pub async fn begin_mfa_setup(
+        &self,
+    ) -> Result<corevia_core::flexibility::MfaSetupResponse, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/account/mfa/setup", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to start 2FA setup: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to start 2FA setup (HTTP {})", resp.status()));
+        }
+        resp.json::<corevia_core::flexibility::MfaSetupResponse>()
+            .await
+            .map_err(|e| format!("Invalid 2FA setup response: {e}"))
+    }
+
+    /// Confirms TOTP 2FA setup (`POST /api/account/mfa/confirm`).
+    pub async fn confirm_mfa_setup(
+        &self,
+        code: &str,
+    ) -> Result<corevia_core::flexibility::MfaConfirmResponse, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/account/mfa/confirm", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({ "code": code.trim() })),
+            )
+            .await
+            .map_err(|e| format!("Failed to confirm 2FA: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Invalid 2FA code (HTTP {status}): {text}"));
+        }
+        resp.json::<corevia_core::flexibility::MfaConfirmResponse>()
+            .await
+            .map_err(|e| format!("Invalid 2FA confirm response: {e}"))
+    }
+
+    /// Disables TOTP 2FA (`POST /api/account/mfa/disable`).
+    pub async fn disable_mfa(&self, code: &str) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/account/mfa/disable", self.base_url))
+                    .header(h_name, h_val)
+                    .json(&json!({ "code": code.trim() })),
+            )
+            .await
+            .map_err(|e| format!("Failed to disable 2FA: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Invalid 2FA code (HTTP {})", resp.status()));
+        }
+        Ok(())
+    }
+
+    /// Lists all configured OIDC/SSO providers (`GET /api/admin/security/oidc`).
+    pub async fn list_admin_oidc_providers(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::AdminOidcProviderEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/admin/security/oidc", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load OIDC providers: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load OIDC providers (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::AdminOidcProviderEntry>>()
+            .await
+            .map_err(|e| format!("Invalid OIDC providers response: {e}"))
+    }
+
+    /// Upserts an OIDC/SSO provider (`POST /api/admin/security/oidc`).
+    pub async fn upsert_oidc_provider(
+        &self,
+        code: &str,
+        display_name: &str,
+        issuer_uri: &str,
+        client_id: &str,
+        enabled: bool,
+    ) -> Result<corevia_core::flexibility::AdminOidcProviderEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/admin/security/oidc", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "code": code,
+                        "displayName": display_name,
+                        "issuerUri": issuer_uri,
+                        "clientId": client_id,
+                        "scopes": "openid profile email",
+                        "enabled": enabled,
+                        "autoProvisionUsers": false,
+                    })),
+            )
+            .await
+            .map_err(|e| format!("Failed to save OIDC provider: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to save OIDC provider (HTTP {status}): {text}"));
+        }
+        resp.json::<corevia_core::flexibility::AdminOidcProviderEntry>()
+            .await
+            .map_err(|e| format!("Invalid OIDC provider response: {e}"))
+    }
+
+    /// Deletes an OIDC/SSO provider (`DELETE /api/admin/security/oidc/{id}`).
+    pub async fn delete_oidc_provider(&self, id: i64) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!("{}/api/admin/security/oidc/{id}", self.base_url))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to delete OIDC provider: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to delete OIDC provider (HTTP {})", resp.status()));
+        }
+        Ok(())
+    }
+
+    /// Uploads a file attachment for an entity (`POST /api/attachments`).
+    pub async fn upload_attachment(
+        &self,
+        entity_type: &str,
+        entity_id: i64,
+        file_name: String,
+        bytes: Vec<u8>,
+    ) -> Result<corevia_core::flexibility::AttachmentEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let part = reqwest::multipart::Part::bytes(bytes).file_name(file_name);
+        let form = reqwest::multipart::Form::new()
+            .text("entityType", entity_type.to_string())
+            .text("entityId", entity_id.to_string())
+            .part("file", part);
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/attachments", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .multipart(form),
+            )
+            .await
+            .map_err(|e| format!("Failed to upload attachment: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to upload attachment (HTTP {status}): {text}"));
+        }
+        resp.json::<corevia_core::flexibility::AttachmentEntry>()
+            .await
+            .map_err(|e| format!("Invalid attachment response: {e}"))
+    }
 }

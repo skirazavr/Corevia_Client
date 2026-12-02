@@ -30,6 +30,7 @@ mod updater;
 mod users;
 
 pub use auth::LoginLocked;
+pub use auth::MfaRequired;
 pub use client::{default_base_url, ApiClient, SessionEvent, SessionSubscription};
 pub use notifications::{RealtimePageSender, RealtimeSubscription};
 pub use updater::UpdateInfo;

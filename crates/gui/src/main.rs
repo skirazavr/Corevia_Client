@@ -106,6 +106,8 @@ type CustomizationLoadBundle = (
     Vec<corevia_core::flexibility::PermissionDescriptor>,
     Vec<corevia_core::flexibility::DocumentTemplateEntry>,
     Vec<corevia_core::flexibility::AutomationRuleEntry>,
+    Vec<corevia_core::flexibility::AdminOidcProviderEntry>,
+    Option<corevia_core::flexibility::RagStatus>,
 );
 
 /// Aggregated payload loaded for the Webhooks, Deliveries & RabbitMQ administration page.
@@ -131,6 +133,7 @@ type ClientFlexibilityBundle = (
     Vec<corevia_core::flexibility::TagEntry>,
     Vec<corevia_core::flexibility::CustomFieldValueEntry>,
     Vec<corevia_core::flexibility::ClientRevisionEntry>,
+    Vec<corevia_core::flexibility::AttachmentEntry>,
 );
 
 #[derive(Debug, Clone)]
@@ -153,6 +156,7 @@ pub enum Message {
     Maximized(bool),
     UsernameChanged(String),
     PasswordChanged(String),
+    LoginTotpChanged(String),
     LoginPasswordFocus(bool),
     TogglePassword,
     ToggleRememberMe,
@@ -643,6 +647,14 @@ pub enum Message {
     ExportFinished(Result<String, String>),
 
     ProfileSessionsLoaded(Result<Vec<corevia_core::platform::UserSessionEntry>, String>),
+    ProfileMfaStatusLoaded(Result<corevia_core::flexibility::MfaStatus, String>),
+    ProfileMfaBeginSetup,
+    ProfileMfaSetupLoaded(Result<corevia_core::flexibility::MfaSetupResponse, String>),
+    ProfileMfaCodeChanged(String),
+    ProfileMfaConfirm,
+    ProfileMfaConfirmed(Result<corevia_core::flexibility::MfaConfirmResponse, String>),
+    ProfileMfaDisable,
+    ProfileMfaDisabled(Result<(), String>),
     ProfileRevokeSession(String),
     ProfileRevokeOtherSessions,
     ProfileSessionRevoked(Result<(), String>),
@@ -772,6 +784,12 @@ pub enum Message {
     CustomToggleAutoRule(i64, bool),
     CustomTestAutoRule(i64),
     CustomDeleteAutoRule(i64),
+    CustomOidcCodeChanged(String),
+    CustomOidcNameChanged(String),
+    CustomOidcIssuerChanged(String),
+    CustomOidcClientIdChanged(String),
+    CustomSaveOidcProvider,
+    CustomDeleteOidcProvider(i64),
     CustomTagNameChanged(String),
     CustomTagColorChanged(String),
     CustomCreateTag,
@@ -793,6 +811,10 @@ pub enum Message {
     ClientFlexibilityLoaded(String, Result<ClientFlexibilityBundle, String>),
     ClientRestoreRevision(i64, i64),
     ClientRevisionRestored(i64, Result<(), String>),
+    ClientUploadAttachmentPick(i64),
+    ClientAttachmentUploaded(i64, Result<corevia_core::flexibility::AttachmentEntry, String>),
+    ClientDeleteAttachment(i64, i64),
+    ClientAttachmentDeleted(i64, Result<(), String>),
     ClientAssignTag(i64, i64),
     ClientUnassignTag(i64, i64),
     ClientTagsUpdated(i64, Result<Vec<corevia_core::flexibility::TagEntry>, String>),
@@ -1383,7 +1405,9 @@ impl App {
                 let perms = api.list_rbac_permissions().await.unwrap_or_default();
                 let templates = api.list_templates().await.unwrap_or_default();
                 let auto_rules = api.list_automation_rules().await.unwrap_or_default();
-                Ok((tags, defs, trash, modules, roles, perms, templates, auto_rules))
+                let oidc = api.list_admin_oidc_providers().await.unwrap_or_default();
+                let rag = api.get_rag_status().await.ok();
+                Ok((tags, defs, trash, modules, roles, perms, templates, auto_rules, oidc, rag))
             },
             Message::CustomLoaded,
         )
@@ -1701,7 +1725,11 @@ impl App {
                             .list_client_revisions(cid)
                             .await
                             .unwrap_or_default();
-                        Ok((all_tags, assigned, values, revisions))
+                        let attachments = api_flex
+                            .list_attachments("CLIENT", cid)
+                            .await
+                            .unwrap_or_default();
+                        Ok((all_tags, assigned, values, revisions, attachments))
                     }
                     Err(_) => Err("Invalid client id".to_string()),
                 };
@@ -2060,6 +2088,10 @@ impl App {
                 self.login.password_focused = true;
                 self.login.sync_mascot(now);
             }
+            Message::LoginTotpChanged(value) => {
+                self.login.totp_code = value;
+                self.login.set_error("", now);
+            }
             Message::LoginPasswordFocus(focused) => {
                 if self.login.password_focused != focused {
                     self.login.password_focused = focused;
@@ -2170,17 +2202,24 @@ impl App {
                 let api = self.api.clone();
                 let username = self.login.username.clone();
                 let password = self.login.password.clone();
+                let totp = self.login.totp_code.clone();
 
                 return Task::perform(
                     async move {
-                        api.login(&username, &password).await.map_err(|error| {
-                            LoginFailure {
+                        let totp_opt = if totp.trim().is_empty() {
+                            None
+                        } else {
+                            Some(totp.as_str())
+                        };
+                        api.login_with_mfa(&username, &password, totp_opt)
+                            .await
+                            .map_err(|error| LoginFailure {
                                 retry_after_secs: error
                                     .downcast_ref::<corevia_api::LoginLocked>()
                                     .map(|locked| locked.retry_after_secs.unwrap_or(30)),
+                                mfa_required: error.is::<corevia_api::MfaRequired>(),
                                 message: error.to_string(),
-                            }
-                        })
+                            })
                     },
                     Message::LoggedIn,
                 );
@@ -2191,6 +2230,8 @@ impl App {
                 match result {
                     Ok(session) => {
                         self.login.clear_lock();
+                        self.login.mfa_required = false;
+                        self.login.totp_code.clear();
                         if self.login.remember_me {
                             corevia_core::credentials::save(
                                 self.login.username.trim(),
@@ -2206,6 +2247,9 @@ impl App {
                         Some(secs) => self.login.lock(secs, now),
                         None => {
                             self.login.clear_lock();
+                            if failure.mfa_required {
+                                self.login.mfa_required = true;
+                            }
                             self.login.set_error(failure.message, now);
                         }
                     },
@@ -2223,10 +2267,17 @@ impl App {
                     if page == Page::Profile {
                         self.shell.profile.sessions_loading = true;
                         let api = self.api.clone();
-                        return Task::perform(
-                            async move { api.account_sessions().await.map_err(|e| e.to_string()) },
-                            Message::ProfileSessionsLoaded,
-                        );
+                        let api_mfa = self.api.clone();
+                        return Task::batch([
+                            Task::perform(
+                                async move { api.account_sessions().await.map_err(|e| e.to_string()) },
+                                Message::ProfileSessionsLoaded,
+                            ),
+                            Task::perform(
+                                async move { api_mfa.get_mfa_status().await },
+                                Message::ProfileMfaStatusLoaded,
+                            ),
+                        ]);
                     }
 
                     if page == Page::Users && self.shell.session.can_administer {
@@ -7298,6 +7349,95 @@ impl App {
                     self.shell.profile.sessions = list;
                 }
             }
+            Message::ProfileMfaStatusLoaded(res) => {
+                if let Ok(st) = res {
+                    self.shell.profile.mfa_enabled = st.enabled;
+                    self.shell.profile.mfa_remaining_codes = st.remaining_recovery_codes;
+                }
+            }
+            Message::ProfileMfaBeginSetup => {
+                self.shell.profile.mfa_busy = true;
+                self.shell.profile.mfa_error.clear();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.begin_mfa_setup().await },
+                    Message::ProfileMfaSetupLoaded,
+                );
+            }
+            Message::ProfileMfaSetupLoaded(res) => {
+                self.shell.profile.mfa_busy = false;
+                match res {
+                    Ok(setup) => {
+                        self.shell.profile.mfa_setup_secret = Some(setup.secret);
+                        self.shell.profile.mfa_setup_uri = Some(setup.otpauth_uri);
+                        self.shell.profile.mfa_code_input.clear();
+                    }
+                    Err(e) => self.shell.profile.mfa_error = e,
+                }
+            }
+            Message::ProfileMfaCodeChanged(v) => self.shell.profile.mfa_code_input = v,
+            Message::ProfileMfaConfirm => {
+                let code = self.shell.profile.mfa_code_input.trim().to_string();
+                if !code.is_empty() {
+                    self.shell.profile.mfa_busy = true;
+                    self.shell.profile.mfa_error.clear();
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move { api.confirm_mfa_setup(&code).await },
+                        Message::ProfileMfaConfirmed,
+                    );
+                }
+            }
+            Message::ProfileMfaConfirmed(res) => {
+                self.shell.profile.mfa_busy = false;
+                match res {
+                    Ok(confirmed) => {
+                        self.shell.profile.mfa_enabled = confirmed.enabled;
+                        self.shell.profile.mfa_remaining_codes = confirmed.recovery_codes.len() as i64;
+                        self.shell.profile.mfa_recovery_codes = confirmed.recovery_codes;
+                        self.shell.profile.mfa_setup_secret = None;
+                        self.shell.profile.mfa_setup_uri = None;
+                        self.shell.profile.mfa_code_input.clear();
+                        return self.show_notice(
+                            i18n::t("profile.mfa_enabled_ok").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                    }
+                    Err(e) => self.shell.profile.mfa_error = e,
+                }
+            }
+            Message::ProfileMfaDisable => {
+                let code = self.shell.profile.mfa_code_input.trim().to_string();
+                if !code.is_empty() {
+                    self.shell.profile.mfa_busy = true;
+                    self.shell.profile.mfa_error.clear();
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move { api.disable_mfa(&code).await },
+                        Message::ProfileMfaDisabled,
+                    );
+                }
+            }
+            Message::ProfileMfaDisabled(res) => {
+                self.shell.profile.mfa_busy = false;
+                match res {
+                    Ok(()) => {
+                        self.shell.profile.mfa_enabled = false;
+                        self.shell.profile.mfa_remaining_codes = 0;
+                        self.shell.profile.mfa_recovery_codes.clear();
+                        self.shell.profile.mfa_code_input.clear();
+                        return self.show_notice(
+                            i18n::t("profile.mfa_disabled_ok").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                    }
+                    Err(e) => self.shell.profile.mfa_error = e,
+                }
+            }
             Message::ProfileRevokeSession(session_id) => {
                 self.shell.profile.sessions_loading = true;
                 let api = self.api.clone();
@@ -8102,7 +8242,7 @@ impl App {
             Message::CustomLoaded(res) => {
                 self.shell.customization.loading = false;
                 match res {
-                    Ok((tags, defs, trash, modules, roles, perms, templates, auto_rules)) => {
+                    Ok((tags, defs, trash, modules, roles, perms, templates, auto_rules, oidc, rag)) => {
                         for m in &modules {
                             self.shell
                                 .enabled_features
@@ -8116,6 +8256,8 @@ impl App {
                         self.shell.customization.available_permissions = perms;
                         self.shell.customization.templates = templates;
                         self.shell.customization.automation_rules = auto_rules;
+                        self.shell.customization.oidc_providers = oidc;
+                        self.shell.customization.rag_status = rag;
                     }
                     Err(e) => self.shell.customization.error = e,
                 }
@@ -8290,6 +8432,42 @@ impl App {
                     Message::CustomMutated,
                 );
             }
+            Message::CustomOidcCodeChanged(v) => self.shell.customization.new_oidc_code = v,
+            Message::CustomOidcNameChanged(v) => self.shell.customization.new_oidc_name = v,
+            Message::CustomOidcIssuerChanged(v) => self.shell.customization.new_oidc_issuer = v,
+            Message::CustomOidcClientIdChanged(v) => self.shell.customization.new_oidc_client_id = v,
+            Message::CustomSaveOidcProvider => {
+                let code = self.shell.customization.new_oidc_code.trim().to_string();
+                let name = self.shell.customization.new_oidc_name.trim().to_string();
+                let issuer = self.shell.customization.new_oidc_issuer.trim().to_string();
+                let cid = self.shell.customization.new_oidc_client_id.trim().to_string();
+                if !code.is_empty() && !name.is_empty() && !issuer.is_empty() && !cid.is_empty() {
+                    self.shell.customization.busy = true;
+                    self.shell.customization.error.clear();
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.upsert_oidc_provider(&code, &name, &issuer, &cid, true)
+                                .await
+                                .map(|_| "custom.oidc_saved")
+                        },
+                        Message::CustomMutated,
+                    );
+                }
+            }
+            Message::CustomDeleteOidcProvider(id) => {
+                self.shell.customization.busy = true;
+                self.shell.customization.error.clear();
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.delete_oidc_provider(id)
+                            .await
+                            .map(|_| "custom.oidc_deleted")
+                    },
+                    Message::CustomMutated,
+                );
+            }
             Message::CustomSelectTab(tab) => {
                 self.shell.customization.tab = tab;
             }
@@ -8436,6 +8614,11 @@ impl App {
                         } else if key == "custom.auto_created" {
                             self.shell.customization.new_auto_name.clear();
                             self.shell.customization.new_auto_condition.clear();
+                        } else if key == "custom.oidc_saved" {
+                            self.shell.customization.new_oidc_code.clear();
+                            self.shell.customization.new_oidc_name.clear();
+                            self.shell.customization.new_oidc_issuer.clear();
+                            self.shell.customization.new_oidc_client_id.clear();
                         }
                         let notice = self.show_notice(
                             key,
@@ -8461,12 +8644,80 @@ impl App {
                 if self.authenticated
                     && self.shell.clients.selected.as_ref().map(|c| c.id.as_str())
                         == Some(client_id.as_str())
-                    && let Ok((all_tags, assigned, values, revisions)) = res
+                    && let Ok((all_tags, assigned, values, revisions, attachments)) = res
                 {
                     self.shell.clients.all_tags = all_tags;
                     self.shell.clients.assigned_tags = assigned;
                     self.shell.clients.custom_fields = values;
                     self.shell.clients.revisions = revisions;
+                    self.shell.clients.attachments = attachments;
+                }
+            }
+            Message::ClientUploadAttachmentPick(client_id) => {
+                self.shell.clients.attachment_busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let handle = rfd::AsyncFileDialog::new().pick_file().await;
+                        let Some(file) = handle else {
+                            return (client_id, Err(String::new()));
+                        };
+                        let name = file.file_name();
+                        let bytes = file.read().await;
+                        let res = api.upload_attachment("CLIENT", client_id, name, bytes).await;
+                        (client_id, res)
+                    },
+                    |(cid, res)| Message::ClientAttachmentUploaded(cid, res),
+                );
+            }
+            Message::ClientAttachmentUploaded(client_id, res) => {
+                self.shell.clients.attachment_busy = false;
+                match res {
+                    Ok(att) => {
+                        if self.shell.clients.selected.as_ref().and_then(|c| c.id.parse::<i64>().ok())
+                            == Some(client_id)
+                        {
+                            self.shell.clients.attachments.insert(0, att);
+                        }
+                        return self.show_notice(
+                            i18n::t("clients.attachment_uploaded").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        );
+                    }
+                    Err(e) if !e.is_empty() => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                    Err(_) => {}
+                }
+            }
+            Message::ClientDeleteAttachment(client_id, att_id) => {
+                self.shell.clients.attachment_busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let res = api.delete_attachment(att_id).await;
+                        (client_id, res)
+                    },
+                    |(cid, res)| Message::ClientAttachmentDeleted(cid, res),
+                );
+            }
+            Message::ClientAttachmentDeleted(client_id, res) => {
+                self.shell.clients.attachment_busy = false;
+                match res {
+                    Ok(()) => {
+                        let notice = self.show_notice(
+                            i18n::t("clients.attachment_deleted").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        );
+                        return Task::batch([notice, self.load_client_details_tasks(client_id.to_string())]);
+                    }
+                    Err(e) => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
                 }
             }
             Message::ClientRestoreRevision(client_id, revision) => {

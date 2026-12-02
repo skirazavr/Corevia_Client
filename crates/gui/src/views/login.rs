@@ -36,6 +36,10 @@ pub struct Login {
     pub username: String,
     /// Current password text.
     pub password: String,
+    /// Optional 2FA TOTP or recovery code shown when the server requests MFA.
+    pub totp_code: String,
+    /// `true` after credentials succeed and the server replies with `mfaRequired: true`.
+    pub mfa_required: bool,
     /// Whether credentials should be persisted via OS-native secure storage on login.
     pub remember_me: bool,
     /// Whether the password input is currently revealed in plaintext.
@@ -68,6 +72,8 @@ pub struct LoginFailure {
     pub message: String,
     /// Optional server-enforced rate-limit cooldown in seconds.
     pub retry_after_secs: Option<u64>,
+    /// `true` when the server requests a 2FA TOTP or recovery code.
+    pub mfa_required: bool,
 }
 
 use crate::components::animation::{anim_in_out, anim_out};
@@ -115,6 +121,8 @@ impl Login {
         Self {
             username,
             password,
+            totp_code: String::new(),
+            mfa_required: false,
             remember_me,
             show_password: false,
             password_focused: false,
@@ -1066,6 +1074,35 @@ fn login_card<'a>(
         ))
         .width(Length::Fill)
         .height(48.0),
+        if s.mfa_required {
+            column![
+                space().height(12.0),
+                container(
+                    text(crate::i18n::t("login.mfa_code"))
+                        .font(FONT_MEDIUM)
+                        .size(10.5)
+                        .color(f(rgb(0xd97757))),
+                )
+                .height(16.0)
+                .align_y(Vertical::Center),
+                space().height(7.0),
+                container(plain_input(
+                    "login-totp",
+                    &s.totp_code,
+                    crate::i18n::t("login.mfa_placeholder"),
+                    false,
+                    12.0,
+                    Message::LoginTotpChanged,
+                    k,
+                ))
+                .width(Length::Fill)
+                .height(48.0),
+            ]
+            .width(Length::Fill)
+            .into()
+        } else {
+            Element::from(space().height(0.0))
+        },
     ]
     .width(Length::Fill);
 

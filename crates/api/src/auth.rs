@@ -15,10 +15,25 @@ use serde_json::Value;
 
 /// Request body serialized for `POST /api/auth/login`.
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct LoginRequest<'a> {
     username: &'a str,
     password: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    totp_code: Option<&'a str>,
 }
+
+/// Error returned when credentials succeeded but the user must supply a 2FA TOTP or recovery code.
+#[derive(Debug, Clone)]
+pub struct MfaRequired;
+
+impl std::fmt::Display for MfaRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", corevia_core::i18n::t("auth.mfa_required"))
+    }
+}
+
+impl std::error::Error for MfaRequired {}
 
 /// Error returned when login is rate-limited or temporarily locked (`HTTP 429`).
 ///
@@ -62,6 +77,16 @@ impl ApiClient {
     ///   returns `LoginLocked` wrapped in `anyhow::Error`.
     /// - Non-`application/json` 2xx responses are rejected as invalid login responses.
     pub async fn login(&self, username: &str, password: &str) -> Result<Session> {
+        self.login_with_mfa(username, password, None).await
+    }
+
+    /// Authenticates a user via `POST /api/auth/login` with an optional 2FA TOTP/recovery code.
+    pub async fn login_with_mfa(
+        &self,
+        username: &str,
+        password: &str,
+        totp_code: Option<&str>,
+    ) -> Result<Session> {
         if username.trim().is_empty() || password.is_empty() {
             return Err(anyhow!("{}", corevia_core::i18n::t("app.enter_username_and_password")));
         }
@@ -69,6 +94,7 @@ impl ApiClient {
         let (header_name, header_value) = self.csrf_header().await?;
         let client = self.client()?;
 
+        let code = totp_code.map(str::trim).filter(|s| !s.is_empty());
         let response = self
             .dispatch(
                 client
@@ -79,6 +105,7 @@ impl ApiClient {
                     .json(&LoginRequest {
                         username: username.trim(),
                         password,
+                        totp_code: code,
                     }),
             )
             .await?;
@@ -86,6 +113,14 @@ impl ApiClient {
         let status = response.status();
 
         if status.as_u16() == 401 {
+            let body = response.text().await.unwrap_or_default();
+            if serde_json::from_str::<Value>(&body)
+                .ok()
+                .and_then(|v| v.get("mfaRequired").and_then(Value::as_bool))
+                .unwrap_or(false)
+            {
+                return Err(anyhow::Error::new(MfaRequired));
+            }
             return Err(anyhow!("{}", corevia_core::i18n::t("auth.invalid_username_or_password")));
         }
 

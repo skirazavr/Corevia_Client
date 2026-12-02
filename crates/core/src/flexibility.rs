@@ -257,6 +257,27 @@ pub struct OidcProviderEntry {
     pub issuer_uri: String,
 }
 
+/// Administrative OIDC/SSO provider configuration returned by `GET /api/admin/security/oidc`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminOidcProviderEntry {
+    pub id: i64,
+    pub code: String,
+    pub display_name: String,
+    pub issuer_uri: String,
+    pub client_id: String,
+    #[serde(default)]
+    pub client_secret_hint: Option<String>,
+    #[serde(default)]
+    pub scopes: String,
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub auto_provision_users: bool,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
 /// Event-driven automation rule returned by `GET /api/admin/automation/rules`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

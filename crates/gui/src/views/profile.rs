@@ -159,6 +159,15 @@ pub struct Profile {
     pub sessions: Vec<UserSessionEntry>,
     pub sessions_loading: bool,
 
+    pub mfa_enabled: bool,
+    pub mfa_remaining_codes: i64,
+    pub mfa_setup_secret: Option<String>,
+    pub mfa_setup_uri: Option<String>,
+    pub mfa_recovery_codes: Vec<String>,
+    pub mfa_code_input: String,
+    pub mfa_busy: bool,
+    pub mfa_error: String,
+
     card_hover: [Animation<bool>; 3],
     btn_hover: [Animation<bool>; ProfileButton::COUNT],
     btn_press: [Animation<bool>; ProfileButton::COUNT],
@@ -198,6 +207,15 @@ impl Profile {
             sessions: Vec::new(),
             sessions_loading: false,
 
+            mfa_enabled: false,
+            mfa_remaining_codes: 0,
+            mfa_setup_secret: None,
+            mfa_setup_uri: None,
+            mfa_recovery_codes: Vec::new(),
+            mfa_code_input: String::new(),
+            mfa_busy: false,
+            mfa_error: String::new(),
+
             card_hover: std::array::from_fn(|_| anim_in_out(false, 150)),
             btn_hover: std::array::from_fn(|_| anim_in_out(false, 150)),
             btn_press: std::array::from_fn(|_| anim_in_out(false, 120)),
@@ -234,6 +252,14 @@ impl Profile {
         self.strength_anim = anim_out(true, 200);
         self.sessions.clear();
         self.sessions_loading = false;
+        self.mfa_enabled = false;
+        self.mfa_remaining_codes = 0;
+        self.mfa_setup_secret = None;
+        self.mfa_setup_uri = None;
+        self.mfa_recovery_codes.clear();
+        self.mfa_code_input.clear();
+        self.mfa_busy = false;
+        self.mfa_error.clear();
         self.card_hover = std::array::from_fn(|_| anim_in_out(false, 150));
         self.btn_hover = std::array::from_fn(|_| anim_in_out(false, 150));
         self.btn_press = std::array::from_fn(|_| anim_in_out(false, 120));
@@ -1154,6 +1180,162 @@ pub fn view<'a>(
         }
     }
 
+    let mut mfa_items: Vec<Element<'_, Message>> = vec![
+        row![
+            column![
+                text("profile.mfa_title")
+                    .font(FONT_BOLD)
+                    .size(14.0)
+                    .color(faded(rgb(0xf0ece8), alpha)),
+                text("profile.mfa_desc")
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), alpha)),
+            ]
+            .spacing(3.0)
+            .width(Length::Fill),
+            if p.mfa_enabled {
+                chip("profile.mfa_enabled", rgb(0x8faf9a), alpha)
+            } else {
+                chip("profile.mfa_disabled", rgb(0x898d91), alpha)
+            },
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .into(),
+        hairline(rgba(0xffffff12), alpha),
+    ];
+
+    if !p.mfa_error.is_empty() {
+        mfa_items.push(
+            text(&p.mfa_error)
+                .font(FONT_MEDIUM)
+                .size(10.5)
+                .color(faded(rgb(0xe18b79), alpha))
+                .into(),
+        );
+    }
+
+    if !p.mfa_recovery_codes.is_empty() {
+        mfa_items.push(
+            container(
+                column![
+                    text("profile.mfa_recovery_once")
+                        .font(FONT_SEMIBOLD)
+                        .size(10.5)
+                        .color(faded(rgb(0xd97757), alpha)),
+                    text(p.mfa_recovery_codes.join("   "))
+                        .font(FONT_BOLD)
+                        .size(11.5)
+                        .color(faded(rgb(0xf0ece8), alpha)),
+                ]
+                .spacing(4.0),
+            )
+            .padding([10, 12])
+            .width(Length::Fill)
+            .style(crate::components::styles::bordered_surface_style(
+                rgb(0x30231f),
+                rgb(0xd97757),
+                10.0,
+                alpha,
+            ))
+            .into(),
+        );
+    }
+
+    if p.mfa_enabled {
+        mfa_items.push(
+            text(format!(
+                "{}: {}",
+                crate::i18n::t("profile.mfa_recovery_left"),
+                p.mfa_remaining_codes
+            ))
+            .font(FONT_LIGHT)
+            .size(10.5)
+            .color(faded(rgb(0xa8a39e), alpha))
+            .into(),
+        );
+        mfa_items.push(
+            row![
+                text_input(crate::i18n::t("login.mfa_placeholder"), &p.mfa_code_input)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::ProfileMfaCodeChanged)
+                    .style(crate::components::styles::form_input_style(alpha))
+                    .width(Length::Fill),
+                container(action_button(
+                    "profile.mfa_disable",
+                    ButtonKind::Danger,
+                    36.0,
+                    p.mfa_busy || p.mfa_code_input.trim().is_empty(),
+                    Message::ProfileMfaDisable,
+                    alpha,
+                ))
+                .width(140.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center)
+            .into(),
+        );
+    } else if let Some(secret) = &p.mfa_setup_secret {
+        mfa_items.push(
+            column![
+                text("profile.mfa_secret_label")
+                    .font(FONT_LIGHT)
+                    .size(10.0)
+                    .color(faded(rgb(0x898d91), alpha)),
+                text(secret)
+                    .font(FONT_BOLD)
+                    .size(13.0)
+                    .color(faded(rgb(0xd97757), alpha)),
+            ]
+            .spacing(3.0)
+            .into(),
+        );
+        mfa_items.push(
+            row![
+                text_input(crate::i18n::t("login.mfa_placeholder"), &p.mfa_code_input)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::ProfileMfaCodeChanged)
+                    .style(crate::components::styles::form_input_style(alpha))
+                    .width(Length::Fill),
+                container(action_button(
+                    "profile.mfa_confirm",
+                    ButtonKind::Primary,
+                    36.0,
+                    p.mfa_busy || p.mfa_code_input.trim().is_empty(),
+                    Message::ProfileMfaConfirm,
+                    alpha,
+                ))
+                .width(176.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center)
+            .into(),
+        );
+    } else {
+        mfa_items.push(
+            container(action_button(
+                "profile.mfa_enable",
+                ButtonKind::Primary,
+                34.0,
+                p.mfa_busy,
+                Message::ProfileMfaBeginSetup,
+                alpha,
+            ))
+            .width(150.0)
+            .into(),
+        );
+    }
+
+    let mfa_card = container(column(mfa_items).spacing(10.0).width(Length::Fill))
+        .padding(card_padding)
+        .width(Length::Fill)
+        .style(crate::components::styles::surface_card_style(alpha));
+
     let sessions_card = profile_card(
         p,
         ProfileCardId::Sessions,
@@ -1165,7 +1347,7 @@ pub fn view<'a>(
 
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(Page::Profile, 
-        column![avatar_card, password_card, sessions_card]
+        column![avatar_card, password_card, mfa_card, sessions_card]
             .spacing(20.0)
             .width(Length::Fill),
         4.0,

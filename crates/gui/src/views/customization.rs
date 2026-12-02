@@ -20,8 +20,9 @@ use crate::theme::{
 use crate::views::shell::Page;
 use crate::Message;
 use corevia_core::flexibility::{
-    parse_hex_color, AutomationRuleEntry, CustomFieldDefinitionEntry, CustomRoleEntry,
-    DocumentTemplateEntry, ModuleFlagEntry, PermissionDescriptor, TagEntry, TrashItemEntry,
+    parse_hex_color, AdminOidcProviderEntry, AutomationRuleEntry, CustomFieldDefinitionEntry,
+    CustomRoleEntry, DocumentTemplateEntry, ModuleFlagEntry, PermissionDescriptor, RagStatus,
+    TagEntry, TrashItemEntry,
 };
 use iced::alignment::Vertical;
 use iced::widget::{button, column, container, row, text_input};
@@ -45,6 +46,8 @@ pub enum CustomizationTab {
     Templates,
     /// Event-condition-action automation rules.
     Automation,
+    /// OIDC/SSO identity providers and Spring platform capabilities (MCP, RAG, Passkeys).
+    Security,
 }
 
 /// Curated preset colors offered when creating a new tag.
@@ -107,6 +110,13 @@ pub struct Customization {
     pub new_auto_trigger: String,
     pub new_auto_condition: String,
     pub new_auto_action: String,
+    /// Configured OIDC/SSO providers and PGVector RAG status.
+    pub oidc_providers: Vec<AdminOidcProviderEntry>,
+    pub rag_status: Option<RagStatus>,
+    pub new_oidc_code: String,
+    pub new_oidc_name: String,
+    pub new_oidc_issuer: String,
+    pub new_oidc_client_id: String,
     /// Draft custom role inputs.
     pub new_role_code: String,
     pub new_role_name: String,
@@ -152,6 +162,12 @@ impl Customization {
             new_auto_trigger: "crm.payment.*".to_string(),
             new_auto_condition: String::new(),
             new_auto_action: "NOTIFY_ADMINS".to_string(),
+            oidc_providers: Vec::new(),
+            rag_status: None,
+            new_oidc_code: String::new(),
+            new_oidc_name: String::new(),
+            new_oidc_issuer: String::new(),
+            new_oidc_client_id: String::new(),
             new_role_code: String::new(),
             new_role_name: String::new(),
             new_role_desc: String::new(),
@@ -270,6 +286,12 @@ pub fn view(
             Message::CustomSelectTab(CustomizationTab::Automation),
             body_alpha,
         ),
+        tab_button(
+            "custom.tab_security",
+            c.tab == CustomizationTab::Security,
+            Message::CustomSelectTab(CustomizationTab::Security),
+            body_alpha,
+        ),
     ]
     .spacing(8.0);
 
@@ -301,6 +323,7 @@ pub fn view(
         CustomizationTab::Roles => body = body.push(roles_section(c, body_alpha)),
         CustomizationTab::Templates => body = body.push(templates_section(c, body_alpha)),
         CustomizationTab::Automation => body = body.push(automation_section(c, body_alpha)),
+        CustomizationTab::Security => body = body.push(security_section(c, body_alpha)),
     }
 
     let scroll = page_scroll(
@@ -1319,6 +1342,175 @@ fn automation_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     column![
         create_card,
         container(rules_list)
+            .padding([16, 18])
+            .width(Length::Fill)
+            .style(surface_card_style(alpha)),
+    ]
+    .spacing(14.0)
+    .width(Length::Fill)
+    .into()
+}
+
+fn security_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
+    let rag_on = c.rag_status.as_ref().is_some_and(|s| s.available);
+    let rag_chip = if rag_on {
+        chip("custom.platform_rag_on", rgb(0x8faf9a), alpha)
+    } else {
+        chip("custom.platform_rag_off", rgb(0x898d91), alpha)
+    };
+
+    let platform_card = container(
+        column![
+            row![
+                text("custom.platform_title")
+                    .size(13.5)
+                    .font(FONT_BOLD)
+                    .color(faded(rgb(0xf0ece8), alpha))
+                    .width(Length::Fill),
+                text("custom.platform_rag")
+                    .size(10.5)
+                    .font(FONT_MEDIUM)
+                    .color(faded(rgb(0xa8a39e), alpha)),
+                rag_chip,
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
+            text("custom.platform_mcp_hint")
+                .size(10.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill),
+    )
+    .padding([16, 18])
+    .width(Length::Fill)
+    .style(surface_card_style(alpha));
+
+    let oidc_form = container(
+        column![
+            text("custom.oidc_title")
+                .size(13.5)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            text("custom.oidc_hint")
+                .size(10.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+            row![
+                text_input(crate::i18n::t("custom.oidc_code"), &c.new_oidc_code)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::CustomOidcCodeChanged)
+                    .style(form_input_style(alpha)),
+                text_input(crate::i18n::t("custom.oidc_name"), &c.new_oidc_name)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::CustomOidcNameChanged)
+                    .style(form_input_style(alpha)),
+            ]
+            .spacing(8.0),
+            row![
+                text_input(crate::i18n::t("custom.oidc_issuer"), &c.new_oidc_issuer)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::CustomOidcIssuerChanged)
+                    .style(form_input_style(alpha)),
+                text_input(crate::i18n::t("custom.oidc_client_id"), &c.new_oidc_client_id)
+                    .font(FONT)
+                    .size(11.5)
+                    .padding(10.0)
+                    .on_input(Message::CustomOidcClientIdChanged)
+                    .style(form_input_style(alpha)),
+                container(action_button(
+                    "custom.oidc_save",
+                    ButtonKind::Primary,
+                    36.0,
+                    c.busy
+                        || c.new_oidc_code.trim().is_empty()
+                        || c.new_oidc_name.trim().is_empty()
+                        || c.new_oidc_issuer.trim().is_empty()
+                        || c.new_oidc_client_id.trim().is_empty(),
+                    Message::CustomSaveOidcProvider,
+                    alpha,
+                ))
+                .width(156.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding([16, 18])
+    .width(Length::Fill)
+    .style(surface_card_style(alpha));
+
+    let mut providers_list = column![].spacing(8.0).width(Length::Fill);
+    if c.oidc_providers.is_empty() {
+        providers_list = providers_list.push(
+            text("custom.oidc_empty")
+                .size(11.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for p in &c.oidc_providers {
+            let status_chip = if p.enabled {
+                chip("custom.module_enabled", rgb(0x8faf9a), alpha)
+            } else {
+                chip("custom.module_disabled", rgb(0x898d91), alpha)
+            };
+            let r = row![
+                column![
+                    row![
+                        text(&p.display_name)
+                            .size(12.5)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        text(format!("({})", p.code))
+                            .size(10.0)
+                            .font(FONT_LIGHT)
+                            .color(faded(rgb(0x898d91), alpha)),
+                        status_chip,
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center),
+                    text(format!("{} · client_id={}", p.issuer_uri, p.client_id))
+                        .size(10.0)
+                        .font(FONT_LIGHT)
+                        .color(faded(rgb(0x898d91), alpha)),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+                container(action_button(
+                    "common.delete",
+                    ButtonKind::Danger,
+                    28.0,
+                    c.busy,
+                    Message::CustomDeleteOidcProvider(p.id),
+                    alpha,
+                ))
+                .width(92.0),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center);
+            providers_list = providers_list.push(
+                container(r)
+                    .padding([10, 14])
+                    .width(Length::Fill)
+                    .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha)),
+            );
+        }
+    }
+
+    column![
+        platform_card,
+        oidc_form,
+        container(providers_list)
             .padding([16, 18])
             .width(Length::Fill)
             .style(surface_card_style(alpha)),

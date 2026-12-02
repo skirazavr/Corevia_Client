@@ -16,7 +16,8 @@ use crate::components::styles::{bordered_surface_style, form_input_style};
 use crate::theme::{at, faded, label, raw_rgb, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::Message;
 use corevia_core::flexibility::{
-    parse_hex_color, ClientAiSummary, ClientRevisionEntry, CustomFieldValueEntry, TagEntry,
+    parse_hex_color, AttachmentEntry, ClientAiSummary, ClientRevisionEntry, CustomFieldValueEntry,
+    TagEntry,
 };
 use corevia_core::clients::{
     format_advance, format_date_ru, format_order_amount, order_status_label, AgreementFormInput,
@@ -155,6 +156,10 @@ pub struct Clients {
     pub revisions: Vec<ClientRevisionEntry>,
     /// `true` while restoring a client to a previous Envers revision.
     pub restoring_revision: bool,
+    /// Unified file attachments for `Self::selected`.
+    pub attachments: Vec<AttachmentEntry>,
+    /// `true` while uploading or deleting an attachment.
+    pub attachment_busy: bool,
 
     /// Whether the delete-confirmation modal is open.
     pub delete_open: bool,
@@ -244,6 +249,8 @@ impl Clients {
             ai_summary_error: String::new(),
             revisions: Vec::new(),
             restoring_revision: false,
+            attachments: Vec::new(),
+            attachment_busy: false,
 
             delete_open: false,
             delete_anim: modal_anim(),
@@ -309,6 +316,8 @@ impl Clients {
         self.ai_summary_error.clear();
         self.revisions.clear();
         self.restoring_revision = false;
+        self.attachments.clear();
+        self.attachment_busy = false;
 
         self.detail_open = true;
         self.detail_anim.go_mut(true, now);
@@ -1398,6 +1407,7 @@ fn detail_modal<'a>(
             column(agreements_col).spacing(8.0).width(Length::Fill),
             divider(rgba(0xffffff16), alpha),
             column(orders_col).spacing(8.0).width(Length::Fill),
+            client_attachments_section(c, client.id.parse::<i64>().ok(), alpha),
             client_revisions_section(c, client.id.parse::<i64>().ok(), alpha),
         ]
         .spacing(10.0)
@@ -1980,6 +1990,84 @@ fn client_custom_fields_section(
             .spacing(10.0)
             .align_y(Vertical::Center),
         );
+    }
+
+    container(rows)
+        .padding([10, 12])
+        .width(Length::Fill)
+        .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha))
+        .into()
+}
+
+fn client_attachments_section(
+    c: &Clients,
+    client_id: Option<i64>,
+    alpha: f32,
+) -> Element<'_, Message> {
+    let Some(cid) = client_id else {
+        return space().height(0.0).into();
+    };
+    let mut rows = column![
+        row![
+            text("clients.attachments_title")
+                .size(11.5)
+                .font(FONT_SEMIBOLD)
+                .color(faded(rgb(0xf0ece8), alpha))
+                .width(Length::Fill),
+            container(action_button(
+                "clients.attachment_upload",
+                ButtonKind::Default,
+                26.0,
+                c.attachment_busy,
+                Message::ClientUploadAttachmentPick(cid),
+                alpha,
+            ))
+            .width(126.0),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
+    ]
+    .spacing(6.0)
+    .width(Length::Fill);
+
+    if c.attachments.is_empty() {
+        rows = rows.push(
+            text("clients.attachments_empty")
+                .size(10.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for att in &c.attachments {
+            let kb = (att.size_bytes + 1023) / 1024;
+            rows = rows.push(
+                row![
+                    column![
+                        text(&att.file_name)
+                            .size(10.5)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        text(format!("{} KB · {}", kb, att.content_type))
+                            .size(9.5)
+                            .font(FONT_LIGHT)
+                            .color(faded(rgb(0x898d91), alpha)),
+                    ]
+                    .spacing(1.0)
+                    .width(Length::Fill),
+                    container(action_button(
+                        "common.delete",
+                        ButtonKind::Danger,
+                        24.0,
+                        c.attachment_busy,
+                        Message::ClientDeleteAttachment(cid, att.id),
+                        alpha,
+                    ))
+                    .width(84.0),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+            );
+        }
     }
 
     container(rows)
