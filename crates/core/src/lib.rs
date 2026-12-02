@@ -16,6 +16,8 @@ pub mod ai;
 pub mod audit;
 /// Avatar image validation, circular RGBA masking, and upload size optimization.
 pub mod avatar;
+/// Local JSON reference cache for instant warm-start and offline read-only fallback.
+pub mod cache;
 /// Internal team chat peers, summaries, messages, and WebSocket event models.
 pub mod chat;
 /// Client directory models, search/sort helpers, agreement builders, and validation.

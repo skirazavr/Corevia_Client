@@ -1091,4 +1091,497 @@ impl ApiClient {
             .await
             .map_err(|e| format!("Invalid attachment response: {e}"))
     }
+
+    /// Downloads an attachment's raw bytes (`GET /api/attachments/{id}/download`).
+    pub async fn download_attachment(&self, id: i64) -> Result<Vec<u8>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(client.get(format!("{}/api/attachments/{id}/download", self.base_url)))
+            .await
+            .map_err(|e| format!("Failed to download attachment: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to download attachment (HTTP {})", resp.status()));
+        }
+        resp.bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|e| format!("Failed to read attachment bytes: {e}"))
+    }
+
+    /// Restores an order to a specific Hibernate Envers revision
+    /// (`POST /api/admin/revisions/orders/{order_id}/restore/{revision}`).
+    pub async fn restore_order_revision(&self, order_id: i64, revision: i64) -> Result<String, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!(
+                        "{}/api/admin/revisions/orders/{order_id}/restore/{revision}",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to restore order revision: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to restore order revision (HTTP {status}): {text}"));
+        }
+        Ok(format!("Restored order #{order_id} to revision #{revision}"))
+    }
+
+    /// Uploads a custom binary DOCX/XLSX template (`POST /api/admin/templates/{code}/upload`).
+    pub async fn upload_template_binary(
+        &self,
+        code: &str,
+        file_name: String,
+        bytes: Vec<u8>,
+    ) -> Result<corevia_core::flexibility::DocumentTemplateEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let part = reqwest::multipart::Part::bytes(bytes).file_name(file_name);
+        let form = reqwest::multipart::Form::new().part("file", part);
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/admin/templates/{code}/upload", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .multipart(form),
+            )
+            .await
+            .map_err(|e| format!("Failed to upload template: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to upload template (HTTP {status}): {text}"));
+        }
+        resp.json::<corevia_core::flexibility::DocumentTemplateEntry>()
+            .await
+            .map_err(|e| format!("Invalid template response: {e}"))
+    }
+
+    /// Renders a template preview with sample variables (`POST /api/admin/templates/{code}/preview`).
+    pub async fn preview_template(
+        &self,
+        code: &str,
+        variables: &std::collections::HashMap<String, String>,
+    ) -> Result<corevia_core::flexibility::RenderedTemplatePreview, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/admin/templates/{code}/preview", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(variables),
+            )
+            .await
+            .map_err(|e| format!("Failed to preview template: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to preview template (HTTP {status}): {text}"));
+        }
+        resp.json::<corevia_core::flexibility::RenderedTemplatePreview>()
+            .await
+            .map_err(|e| format!("Invalid template preview response: {e}"))
+    }
+
+    /// Uploads and chunks a knowledge-base text/markdown file into PGVector RAG
+    /// (`POST /api/ai/rag/upload`).
+    pub async fn rag_upload_file(
+        &self,
+        file_name: String,
+        bytes: Vec<u8>,
+        title: Option<String>,
+    ) -> Result<String, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let part = reqwest::multipart::Part::bytes(bytes).file_name(file_name.clone());
+        let mut form = reqwest::multipart::Form::new().part("file", part);
+        if let Some(t) = title.filter(|s| !s.trim().is_empty()) {
+            form = form.text("title", t);
+        }
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/ai/rag/upload", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .multipart(form),
+            )
+            .await
+            .map_err(|e| format!("Failed to upload RAG document: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to upload RAG document (HTTP {status}): {text}"));
+        }
+        Ok(file_name)
+    }
+
+    /// Runs semantic search across PGVector RAG documents (`POST /api/ai/rag/search`).
+    pub async fn rag_search(
+        &self,
+        query: &str,
+        top_k: u32,
+    ) -> Result<Vec<corevia_core::flexibility::RagSearchHit>, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/ai/rag/search", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({ "query": query, "topK": top_k })),
+            )
+            .await
+            .map_err(|e| format!("Failed to search RAG: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("RAG search failed (HTTP {status}): {text}"));
+        }
+        resp.json::<Vec<corevia_core::flexibility::RagSearchHit>>()
+            .await
+            .map_err(|e| format!("Invalid RAG search response: {e}"))
+    }
+
+    /// Lists enabled public OIDC/SSO providers for the login screen
+    /// (`GET /api/auth/oidc/providers`).
+    pub async fn list_public_oidc_providers(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::OidcProviderEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/auth/oidc/providers", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load OIDC providers: {e}"))?;
+        if !resp.status().is_success() {
+            return Ok(Vec::new());
+        }
+        resp.json::<Vec<corevia_core::flexibility::OidcProviderEntry>>()
+            .await
+            .map_err(|e| format!("Invalid public OIDC providers response: {e}"))
+    }
+
+    /// Lists inventory balances for all catalog products (`GET /api/inventory/summary`).
+    pub async fn list_inventory_summary(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::InventoryItemEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/inventory/summary", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load inventory: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load inventory (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::InventoryItemEntry>>()
+            .await
+            .map_err(|e| format!("Invalid inventory response: {e}"))
+    }
+
+    /// Adjusts stock quantity for a product (`POST /api/inventory/products/{id}/adjust`).
+    pub async fn adjust_stock(
+        &self,
+        product_id: i64,
+        delta: f64,
+        movement_type: &str,
+        reason: &str,
+    ) -> Result<corevia_core::flexibility::InventoryItemEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/inventory/products/{product_id}/adjust", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "delta": delta,
+                        "type": movement_type,
+                        "reason": reason,
+                    })),
+            )
+            .await
+            .map_err(|e| format!("Failed to adjust stock: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to adjust stock (HTTP {status}): {text}"));
+        }
+        resp.json::<corevia_core::flexibility::InventoryItemEntry>()
+            .await
+            .map_err(|e| format!("Invalid inventory adjust response: {e}"))
+    }
+
+    /// Updates inventory tracking settings for a product (`PUT /api/inventory/products/{id}/settings`).
+    pub async fn update_inventory_settings(
+        &self,
+        product_id: i64,
+        track_inventory: bool,
+        low_stock_threshold: f64,
+    ) -> Result<corevia_core::flexibility::InventoryItemEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .put(format!("{}/api/inventory/products/{product_id}/settings", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "trackInventory": track_inventory,
+                        "lowStockThreshold": low_stock_threshold,
+                    })),
+            )
+            .await
+            .map_err(|e| format!("Failed to update inventory settings: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to update inventory settings (HTTP {})", resp.status()));
+        }
+        resp.json::<corevia_core::flexibility::InventoryItemEntry>()
+            .await
+            .map_err(|e| format!("Invalid inventory settings response: {e}"))
+    }
+
+    /// Retrieves active multi-currency settings (`GET /api/currency/settings`).
+    pub async fn get_currency_settings(
+        &self,
+    ) -> Result<corevia_core::flexibility::CurrencySettingsEntry, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/currency/settings", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load currency settings: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load currency settings (HTTP {})", resp.status()));
+        }
+        resp.json::<corevia_core::flexibility::CurrencySettingsEntry>()
+            .await
+            .map_err(|e| format!("Invalid currency settings response: {e}"))
+    }
+
+    /// Updates base currency and selectable exchange rate source (`PUT /api/currency/settings`).
+    pub async fn update_currency_settings(
+        &self,
+        base_currency: &str,
+        rate_source: &str,
+        auto_sync_enabled: bool,
+    ) -> Result<corevia_core::flexibility::CurrencySettingsEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .put(format!("{}/api/currency/settings", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "baseCurrency": base_currency,
+                        "rateSource": rate_source,
+                        "autoSyncEnabled": auto_sync_enabled,
+                    })),
+            )
+            .await
+            .map_err(|e| format!("Failed to save currency settings: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to save currency settings (HTTP {status}): {text}"));
+        }
+        resp.json::<corevia_core::flexibility::CurrencySettingsEntry>()
+            .await
+            .map_err(|e| format!("Invalid currency settings response: {e}"))
+    }
+
+    /// Lists all stored exchange rate pairs (`GET /api/currency/rates`).
+    pub async fn list_exchange_rates(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::ExchangeRateEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/currency/rates", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load exchange rates: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load exchange rates (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::ExchangeRateEntry>>()
+            .await
+            .map_err(|e| format!("Invalid exchange rates response: {e}"))
+    }
+
+    /// Upserts a manual exchange rate pair (`POST /api/currency/rates`).
+    pub async fn upsert_manual_rate(
+        &self,
+        base_currency: &str,
+        target_currency: &str,
+        rate: f64,
+    ) -> Result<corevia_core::flexibility::ExchangeRateEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/currency/rates", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "baseCurrency": base_currency,
+                        "targetCurrency": target_currency,
+                        "rate": rate,
+                    })),
+            )
+            .await
+            .map_err(|e| format!("Failed to save exchange rate: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to save exchange rate (HTTP {status}): {text}"));
+        }
+        resp.json::<corevia_core::flexibility::ExchangeRateEntry>()
+            .await
+            .map_err(|e| format!("Invalid exchange rate response: {e}"))
+    }
+
+    /// Triggers immediate rate sync from the configured provider (`POST /api/currency/sync`).
+    pub async fn sync_currency_rates(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::ExchangeRateEntry>, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/currency/sync", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to sync exchange rates: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Rate sync failed (HTTP {status}): {text}"));
+        }
+        resp.json::<Vec<corevia_core::flexibility::ExchangeRateEntry>>()
+            .await
+            .map_err(|e| format!("Invalid sync rates response: {e}"))
+    }
+
+    /// Converts an amount between currencies (`GET /api/currency/convert`).
+    pub async fn convert_currency(
+        &self,
+        amount: f64,
+        from: &str,
+        to: &str,
+    ) -> Result<corevia_core::flexibility::ConvertedAmountEntry, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!(
+                        "{}/api/currency/convert?amount={amount}&from={from}&to={to}",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to convert currency: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Currency conversion failed (HTTP {})", resp.status()));
+        }
+        resp.json::<corevia_core::flexibility::ConvertedAmountEntry>()
+            .await
+            .map_err(|e| format!("Invalid conversion response: {e}"))
+    }
+
+    /// Lists recent automation rule executions (`GET /api/admin/automation/executions`).
+    pub async fn list_automation_executions(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::AutomationExecutionEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/admin/automation/executions", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load automation executions: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load automation executions (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::AutomationExecutionEntry>>()
+            .await
+            .map_err(|e| format!("Invalid automation executions response: {e}"))
+    }
+
+    /// Lists unified deadlines across tasks, unpaid invoices, and active quotes
+    /// (`GET /api/calendar/deadlines`).
+    pub async fn list_calendar_deadlines(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::DeadlineEventEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/calendar/deadlines", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load calendar deadlines: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load calendar deadlines (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::DeadlineEventEntry>>()
+            .await
+            .map_err(|e| format!("Invalid calendar deadlines response: {e}"))
+    }
+
+    /// Lists customer portal comments for an order (`GET /api/portal/orders/{orderId}/comments`).
+    pub async fn list_order_portal_comments(
+        &self,
+        order_id: i64,
+    ) -> Result<Vec<corevia_core::flexibility::PortalCommentEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/portal/orders/{order_id}/comments", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load portal comments: {e}"))?;
+        if !resp.status().is_success() {
+            return Ok(Vec::new());
+        }
+        resp.json::<Vec<corevia_core::flexibility::PortalCommentEntry>>()
+            .await
+            .map_err(|e| format!("Invalid portal comments response: {e}"))
+    }
 }

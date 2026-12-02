@@ -358,6 +358,18 @@ pub struct RagStatus {
     pub backend: String,
 }
 
+/// Rendered template preview returned by `POST /api/admin/templates/{code}/preview`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenderedTemplatePreview {
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub subject: Option<String>,
+    #[serde(default)]
+    pub body: Option<String>,
+}
+
 /// Semantic search hit returned by `POST /api/ai/rag/search`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -366,6 +378,138 @@ pub struct RagSearchHit {
     pub id: String,
     #[serde(default)]
     pub content: String,
+}
+
+/// Inventory balance summary for a catalog product (`GET /api/inventory/summary`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryItemEntry {
+    pub product_id: i64,
+    #[serde(default)]
+    pub sku: Option<String>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub unit: String,
+    #[serde(default)]
+    pub track_inventory: bool,
+    #[serde(default)]
+    pub stock_quantity: f64,
+    #[serde(default)]
+    pub reserved_quantity: f64,
+    #[serde(default)]
+    pub available_quantity: f64,
+    #[serde(default)]
+    pub low_stock_threshold: f64,
+    #[serde(default)]
+    pub low_stock: bool,
+}
+
+/// Stock movement ledger record (`GET /api/inventory/products/{id}/movements`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StockMovementEntry {
+    pub id: i64,
+    pub product_id: i64,
+    #[serde(default)]
+    pub order_id: Option<i64>,
+    #[serde(default)]
+    pub movement_type: String,
+    #[serde(default)]
+    pub quantity_delta: f64,
+    #[serde(default)]
+    pub balance_after: f64,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub actor: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+/// Multi-currency configuration with selectable exchange rate source (`GET /api/currency/settings`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurrencySettingsEntry {
+    #[serde(default)]
+    pub base_currency: String,
+    #[serde(default)]
+    pub rate_source: String,
+    #[serde(default)]
+    pub auto_sync_enabled: bool,
+    #[serde(default)]
+    pub last_synced_at: Option<String>,
+    #[serde(default)]
+    pub last_sync_error: Option<String>,
+}
+
+/// Stored exchange rate pair (`GET /api/currency/rates`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExchangeRateEntry {
+    pub id: i64,
+    pub base_currency: String,
+    pub target_currency: String,
+    pub rate: f64,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub effective_date: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// Converted monetary amount returned by `GET /api/currency/convert`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvertedAmountEntry {
+    pub original_amount: f64,
+    pub from_currency: String,
+    pub converted_amount: f64,
+    pub to_currency: String,
+    pub rate_used: f64,
+}
+
+/// Automation rule execution log entry (`GET /api/admin/automation/executions`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationExecutionEntry {
+    pub id: i64,
+    pub rule_id: i64,
+    #[serde(default)]
+    pub event_type: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub executed_at: String,
+}
+
+/// Unified deadline event returned by `GET /api/calendar/deadlines`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeadlineEventEntry {
+    pub kind: String,
+    pub entity_id: i64,
+    pub title: String,
+    pub due_date: String,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub overdue: bool,
+}
+
+/// Customer portal comment entry (`GET /api/portal/orders/{orderId}/comments`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalCommentEntry {
+    pub id: i64,
+    pub order_id: i64,
+    pub author_name: String,
+    pub message: String,
+    #[serde(default)]
+    pub created_at: String,
 }
 
 /// Parses a CSS hex color string (such as `"#22b8a6"`) into a `u32` `0xRRGGBB` value.
