@@ -964,7 +964,12 @@ pub fn view<'a>(
         column![
             container(
                 column![
-                    container(label("common.tasks", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                    container(crate::components::controls::page_title_with_help(
+                        "common.tasks",
+                        "help.page.tasks",
+                        title_size,
+                        alpha,
+                    ))
                         .width(Length::Fill)
                         .height(38.0),
                     container(

@@ -9,7 +9,7 @@
 use crate::views::shell::Page;
 use crate::components::controls::{
     action_button, anchored_popup, page_scroll, chip, confirm_modal, divider, dropdown_menu,
-    dropdown_option, dropdown_trigger, field_caption, form_field, highlighted_chip,
+    dropdown_option, dropdown_trigger, field_caption, form_field, help_icon, highlighted_chip,
     highlighted_text, interactive_card, modal_dialog, search_box, ButtonKind,
 };
 use crate::components::styles::{bordered_surface_style, form_input_style};
@@ -863,7 +863,12 @@ pub fn view<'a>(
                 column![
                     row![
                         column![
-                            container(label("common.clients", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                            container(crate::components::controls::page_title_with_help(
+                                "common.clients",
+                                "help.page.clients",
+                                title_size,
+                                alpha,
+                            ))
                                 .width(Length::Fill)
                                 .height(38.0),
                             container(
@@ -2009,11 +2014,16 @@ fn client_attachments_section(
     };
     let mut rows = column![
         row![
-            text("clients.attachments_title")
-                .size(11.5)
-                .font(FONT_SEMIBOLD)
-                .color(faded(rgb(0xf0ece8), alpha))
-                .width(Length::Fill),
+            row![
+                text("clients.attachments_title")
+                    .size(11.5)
+                    .font(FONT_SEMIBOLD)
+                    .color(faded(rgb(0xf0ece8), alpha)),
+                help_icon("help.card.attachments", alpha),
+            ]
+            .spacing(6.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
             container(action_button(
                 "clients.attachment_upload",
                 ButtonKind::Default,
@@ -2090,10 +2100,15 @@ fn client_revisions_section(
     };
 
     let mut rows = column![
-        text("clients.revisions_title")
-            .size(11.5)
-            .font(FONT_SEMIBOLD)
-            .color(faded(rgb(0xf0ece8), alpha)),
+        row![
+            text("clients.revisions_title")
+                .size(11.5)
+                .font(FONT_SEMIBOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            help_icon("help.card.revisions", alpha),
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center),
     ]
     .spacing(6.0)
     .width(Length::Fill);

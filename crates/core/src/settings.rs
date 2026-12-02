@@ -13,6 +13,7 @@
 //!   compile-time `COREVIA_API_URL`, then `server_url`, then `http://localhost:8080`.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Returns the default UI theme mode (`"system"`).
@@ -51,6 +52,9 @@ pub struct AppSettings {
     /// Selected UI language code (`"en"`, `"ru"`, or `"be"`).
     #[serde(default = "default_language")]
     pub language: String,
+    /// Per-user visibility toggle for `?` contextual help tooltips (defaults to `true`).
+    #[serde(default)]
+    pub help_hints_by_user: HashMap<String, bool>,
 }
 
 impl Default for AppSettings {
@@ -60,6 +64,7 @@ impl Default for AppSettings {
             server_url: default_server_url(),
             sound_enabled: default_sound_enabled(),
             language: default_language(),
+            help_hints_by_user: HashMap::new(),
         }
     }
 }
@@ -202,6 +207,35 @@ impl AppSettings {
         } else {
             trimmed.to_string()
         }
+    }
+
+    /// Returns whether `?` help tooltips are enabled for `username` (defaults to `true`).
+    pub fn help_hints_for(&self, username: &str) -> bool {
+        let key = username.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            return true;
+        }
+        self.help_hints_by_user.get(&key).copied().unwrap_or(true)
+    }
+
+    /// Updates and persists the `?` help tooltip preference for `username`.
+    pub fn set_help_hints_for(&mut self, username: &str, enabled: bool) {
+        let key = username.trim().to_ascii_lowercase();
+        if !key.is_empty() {
+            self.help_hints_by_user.insert(key, enabled);
+        }
+    }
+
+    /// Loads `settings.json` and returns the per-user `?` help tooltip preference.
+    pub fn load_help_hints_for(username: &str) -> bool {
+        Self::load_or_create().help_hints_for(username)
+    }
+
+    /// Saves the per-user `?` help tooltip preference to `settings.json`.
+    pub fn save_help_hints_for(username: &str, enabled: bool) {
+        let mut s = Self::load_or_create();
+        s.set_help_hints_for(username, enabled);
+        s.save();
     }
 }
 

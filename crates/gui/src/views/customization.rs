@@ -10,7 +10,7 @@
 
 use crate::components::animation::{content_anim, restart_content_anim};
 use crate::components::controls::{
-    action_button, chip, divider, page_scroll, paged_header_layout, ButtonKind,
+    action_button, chip, divider, help_icon, page_scroll, paged_header_layout, ButtonKind,
 };
 use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
 use crate::i18n::text;
@@ -218,9 +218,12 @@ pub fn view(
 
     let header = row![
         column![
-            container(
-                label("custom.title", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD)
-            )
+            container(crate::components::controls::page_title_with_help(
+                "custom.title",
+                "help.page.customization",
+                title_size,
+                alpha,
+            ))
             .width(Length::Fill)
             .height(38.0),
             container(
@@ -840,10 +843,15 @@ fn auto_action_label(act: &str) -> &str {
 
 fn modules_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     let mut list = column![
-        text("custom.modules_title")
-            .size(13.5)
-            .font(FONT_BOLD)
-            .color(faded(rgb(0xf0ece8), alpha)),
+        row![
+            text("custom.modules_title")
+                .size(13.5)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            help_icon("help.card.modules", alpha),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
         text("custom.modules_hint")
             .size(10.5)
             .font(FONT_LIGHT)
@@ -945,10 +953,15 @@ fn roles_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
 
     let create_card = container(
         column![
-            text("custom.roles_title")
-                .size(13.5)
-                .font(FONT_BOLD)
-                .color(faded(rgb(0xf0ece8), alpha)),
+            row![
+                text("custom.roles_title")
+                    .size(13.5)
+                    .font(FONT_BOLD)
+                    .color(faded(rgb(0xf0ece8), alpha)),
+                help_icon("help.card.roles", alpha),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
             text("custom.roles_hint")
                 .size(10.5)
                 .font(FONT_LIGHT)
@@ -1078,10 +1091,15 @@ fn roles_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
 
 fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     let mut list = column![
-        text("custom.templates_title")
-            .size(13.5)
-            .font(FONT_BOLD)
-            .color(faded(rgb(0xf0ece8), alpha)),
+        row![
+            text("custom.templates_title")
+                .size(13.5)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            help_icon("help.card.templates", alpha),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
         text("custom.templates_hint")
             .size(10.5)
             .font(FONT_LIGHT)
@@ -1202,10 +1220,15 @@ fn automation_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
 
     let create_card = container(
         column![
-            text("custom.auto_title")
-                .size(13.5)
-                .font(FONT_BOLD)
-                .color(faded(rgb(0xf0ece8), alpha)),
+            row![
+                text("custom.auto_title")
+                    .size(13.5)
+                    .font(FONT_BOLD)
+                    .color(faded(rgb(0xf0ece8), alpha)),
+                help_icon("help.card.automation", alpha),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
             text("custom.auto_hint")
                 .size(10.5)
                 .font(FONT_LIGHT)
@@ -1389,10 +1412,15 @@ fn security_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
 
     let oidc_form = container(
         column![
-            text("custom.oidc_title")
-                .size(13.5)
-                .font(FONT_BOLD)
-                .color(faded(rgb(0xf0ece8), alpha)),
+            row![
+                text("custom.oidc_title")
+                    .size(13.5)
+                    .font(FONT_BOLD)
+                    .color(faded(rgb(0xf0ece8), alpha)),
+                help_icon("help.card.sso", alpha),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
             text("custom.oidc_hint")
                 .size(10.5)
                 .font(FONT_LIGHT)

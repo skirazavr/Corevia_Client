@@ -17,7 +17,7 @@ use crate::components::controls::{
     dropdown_trigger, form_field, highlighted_chip, highlighted_owned, highlighted_text,
     interactive_card, modal_dialog, search_box, ButtonKind,
 };
-use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT};
+use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_LIGHT};
 use crate::Message;
 use corevia_core::products::{
     format_product_price, unique_categories, ProductEntry, ProductFormInput, ProductSearchField,
@@ -585,7 +585,12 @@ pub fn view<'a>(
         column![
             container(
                 column![
-                    container(label("common.products", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                    container(crate::components::controls::page_title_with_help(
+                        "common.products",
+                        "help.page.products",
+                        title_size,
+                        alpha,
+                    ))
                         .width(Length::Fill)
                         .height(38.0),
                     container(

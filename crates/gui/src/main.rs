@@ -188,10 +188,13 @@ pub enum Message {
     SettingsClosePanel,
     SettingsSetTheme(ThemeMode),
     SettingsSetLanguage(i18n::Language),
+    SettingsSetHelpHints(bool),
     SystemThemeChanged(bool),
     SettingsOpenProfile,
     SettingsOpenSubview,
     SettingsBackToAccount,
+    SettingsOpenAppearance,
+    SettingsBackFromAppearance,
     SettingsOpenAbout,
     SettingsCloseAbout,
     SettingsRefreshServerVersion,
@@ -1167,6 +1170,10 @@ impl App {
         let is_admin = session.can_administer;
         let can_finance = session.can_view_finance;
         self.shell.enter(session);
+        let hints_enabled =
+            corevia_core::settings::AppSettings::load_help_hints_for(&self.shell.session.username);
+        self.settings.help_hints_enabled = hints_enabled;
+        components::controls::set_help_hints_enabled(hints_enabled);
         self.authenticated = true;
         self.ws_session_epoch = self.ws_session_epoch.wrapping_add(1);
         self.auth_progress.go_mut(true, now);
@@ -2733,6 +2740,14 @@ impl App {
                 i18n::set(lang);
                 i18n::save(lang);
             }
+            Message::SettingsSetHelpHints(enabled) => {
+                self.settings.help_hints_enabled = enabled;
+                components::controls::set_help_hints_enabled(enabled);
+                corevia_core::settings::AppSettings::save_help_hints_for(
+                    &self.shell.session.username,
+                    enabled,
+                );
+            }
             Message::SystemThemeChanged(light) => {
                 if self.settings.theme_mode == ThemeMode::System {
                     return self.apply_theme(light, now);
@@ -2749,6 +2764,12 @@ impl App {
             }
             Message::SettingsBackToAccount => {
                 self.settings.close_settings_subview(now);
+            }
+            Message::SettingsOpenAppearance => {
+                self.settings.open_appearance_subview(now);
+            }
+            Message::SettingsBackFromAppearance => {
+                self.settings.close_appearance_subview(now);
             }
             Message::SettingsOpenAbout => {
                 self.settings.open_about(now);

@@ -10,7 +10,8 @@
 
 use crate::components::animation::{content_anim, restart_content_anim};
 use crate::components::controls::{
-    action_button, chip, divider, inline_error, page_scroll, paged_header_layout, ButtonKind,
+    action_button, chip, divider, help_icon, inline_error, page_scroll, paged_header_layout,
+    ButtonKind,
 };
 use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
 use crate::i18n::text;
@@ -104,9 +105,14 @@ pub fn view<'a>(
 
     let header = row![
         column![
-            container(label("webhooks.title", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
-                .width(Length::Fill)
-                .height(38.0),
+            container(crate::components::controls::page_title_with_help(
+                "webhooks.title",
+                "help.page.webhooks",
+                title_size,
+                alpha,
+            ))
+            .width(Length::Fill)
+            .height(38.0),
             container(label("webhooks.subtitle", 10.0, faded(rgb(0x898d91), alpha)).font(FONT_LIGHT))
                 .width(Length::Fill)
                 .height(22.0),
@@ -177,11 +183,16 @@ pub fn view<'a>(
 
     // ── Section 1: API Keys ──
     let mut key_items: Vec<Element<'a, Message>> = vec![
-        text("webhooks.api_keys")
-            .font(FONT_BOLD)
-            .size(14.0)
-            .color(faded(rgb(0xf0ece8), body_alpha))
-            .into(),
+        row![
+            text("webhooks.api_keys")
+                .font(FONT_BOLD)
+                .size(14.0)
+                .color(faded(rgb(0xf0ece8), body_alpha)),
+            help_icon("help.card.api_keys", body_alpha),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center)
+        .into(),
         text("webhooks.endpoint_hint")
             .font(FONT_LIGHT)
             .size(10.0)
@@ -274,11 +285,16 @@ pub fn view<'a>(
 
     // ── Section 2: Outgoing Webhooks ──
     let mut sub_items: Vec<Element<'a, Message>> = vec![
-        text("webhooks.subscriptions")
-            .font(FONT_BOLD)
-            .size(14.0)
-            .color(faded(rgb(0xf0ece8), body_alpha))
-            .into(),
+        row![
+            text("webhooks.subscriptions")
+                .font(FONT_BOLD)
+                .size(14.0)
+                .color(faded(rgb(0xf0ece8), body_alpha)),
+            help_icon("help.card.webhooks", body_alpha),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center)
+        .into(),
         row![
             text_input(crate::i18n::t("webhooks.sub_name"), &w.new_sub_name)
                 .font(FONT)
@@ -389,11 +405,16 @@ pub fn view<'a>(
     // ── Section 2.5: Webhook Event Catalog & OpenAPI ──
     if let Some(catalog) = &w.event_catalog {
         let mut catalog_items: Vec<Element<'a, Message>> = vec![
-            text("webhooks.event_catalog")
-                .font(FONT_BOLD)
-                .size(14.0)
-                .color(faded(rgb(0xf0ece8), body_alpha))
-                .into(),
+            row![
+                text("webhooks.event_catalog")
+                    .font(FONT_BOLD)
+                    .size(14.0)
+                    .color(faded(rgb(0xf0ece8), body_alpha)),
+                help_icon("help.card.event_catalog", body_alpha),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center)
+            .into(),
             text("webhooks.event_catalog_hint")
                 .font(FONT_LIGHT)
                 .size(10.0)
@@ -483,11 +504,16 @@ pub fn view<'a>(
 
     // ── Section 3: Recent Webhook Deliveries ──
     let mut delivery_items: Vec<Element<'a, Message>> = vec![
-        text("webhooks.deliveries")
-            .font(FONT_BOLD)
-            .size(14.0)
-            .color(faded(rgb(0xf0ece8), body_alpha))
-            .into(),
+        row![
+            text("webhooks.deliveries")
+                .font(FONT_BOLD)
+                .size(14.0)
+                .color(faded(rgb(0xf0ece8), body_alpha)),
+            help_icon("help.card.deliveries", body_alpha),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center)
+        .into(),
         divider(rgba(0xffffff12), body_alpha),
     ];
 

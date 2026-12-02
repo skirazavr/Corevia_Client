@@ -917,7 +917,12 @@ pub fn view<'a>(
                 column![
                     row![
                         column![
-                            container(label("common.payments", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                            container(crate::components::controls::page_title_with_help(
+                                "common.payments",
+                                "help.page.payments",
+                                title_size,
+                                alpha,
+                            ))
                                 .width(Length::Fill)
                                 .height(38.0),
                             container(

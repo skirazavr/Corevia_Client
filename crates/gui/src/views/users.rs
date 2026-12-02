@@ -11,7 +11,7 @@ use crate::components::controls::{
     dropdown_option, dropdown_trigger, field_caption, form_field, highlighted_owned,
     highlighted_text, item_card_surface, modal_dialog, search_box, ButtonKind,
 };
-use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::Message;
 use corevia_core::pagination::PageResult;
 use corevia_core::session::User;
@@ -578,7 +578,12 @@ pub fn view<'a>(
     let mut page_rows: Vec<Element<'a, Message>> = vec![
         container(
             column![
-                container(label("common.users", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                container(crate::components::controls::page_title_with_help(
+                    "common.users",
+                    "help.page.users",
+                    title_size,
+                    alpha,
+                ))
                     .width(Length::Fill)
                     .height(38.0),
                 container(

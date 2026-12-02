@@ -1284,7 +1284,12 @@ pub fn view<'a>(
     }
 
     let heading_text = column![
-        container(label("common.ai_assistant", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+        container(crate::components::controls::page_title_with_help(
+            "common.ai_assistant",
+            "help.page.ai",
+            title_size,
+            alpha,
+        ))
             .width(Length::Fill)
             .height(38.0),
         container(

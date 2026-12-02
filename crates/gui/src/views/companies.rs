@@ -11,7 +11,7 @@ use crate::components::controls::{
     dropdown_trigger, form_field, highlighted_chip, highlighted_text, interactive_card,
     modal_dialog, search_box, ButtonKind,
 };
-use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_SEMIBOLD};
+use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT_LIGHT, FONT_SEMIBOLD};
 use crate::Message;
 use corevia_core::companies::{
     CompanyEntry, CompanyFormInput, CompanySearchField, CompanySort,
@@ -496,7 +496,12 @@ pub fn view<'a>(
         column![
             container(
                 column![
-                    container(label("common.companies", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+                    container(crate::components::controls::page_title_with_help(
+                        "common.companies",
+                        "help.page.companies",
+                        title_size,
+                        alpha,
+                    ))
                         .width(Length::Fill)
                         .height(38.0),
                     container(

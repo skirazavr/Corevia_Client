@@ -12,7 +12,7 @@ use crate::components::controls::{
 use crate::components::list_view::pagination_bar;
 use crate::components::styles::{bordered_surface_style, surface_card_style};
 use crate::theme::{
-    at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
+    at, faded, label, rgb, rgba, FONT, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
 };
 use crate::views::shell::Page;
 use crate::Message;
@@ -261,9 +261,12 @@ pub fn view<'a>(
 
     let heading = row![
         column![
-            container(
-                label("audit.audit_log", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD)
-            )
+            container(crate::components::controls::page_title_with_help(
+                "audit.audit_log",
+                "help.page.audit",
+                title_size,
+                alpha,
+            ))
             .width(Length::Fill)
             .height(38.0),
             container(

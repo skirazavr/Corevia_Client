@@ -1443,10 +1443,15 @@ fn dashboard_layer<'a>(
     let header = container(
         row![
             column![
-                text("shell.dashboard")
-                    .font(FONT_BOLD)
-                    .size(title_size)
-                    .color(faded(rgb(0xf0ece8), alpha)),
+                row![
+                    text("shell.dashboard")
+                        .font(FONT_BOLD)
+                        .size(title_size)
+                        .color(faded(rgb(0xf0ece8), alpha)),
+                    crate::components::controls::help_icon("help.page.dashboard", alpha),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
                 row![
                     text(format!("{}, {}", crate::i18n::t("common.welcome"), s.session.display_name))
                         .font(FONT_LIGHT)

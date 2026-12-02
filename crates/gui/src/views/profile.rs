@@ -11,7 +11,8 @@
 
 use crate::views::shell::Page;
 use crate::components::controls::{
-    action_button, chip, confirm_modal, divider as hairline, field_caption, page_scroll, ButtonKind,
+    action_button, chip, confirm_modal, divider as hairline, field_caption, help_icon, page_scroll,
+    ButtonKind,
 };
 use crate::theme::{at, faded, label, mix, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::Message;
@@ -633,11 +634,27 @@ impl canvas::Program<Message> for StrengthBar {
     }
 }
 
-fn card_header<'a>(title: &'a str, subtitle: &'a str, alpha: f32) -> Element<'a, Message> {
+fn card_header<'a>(
+    title: &'a str,
+    subtitle: &'a str,
+    help_key: &'static str,
+    alpha: f32,
+) -> Element<'a, Message> {
     column![
-        container(label(title, 17.0, faded(rgb(0xf5f2ee), alpha)).font(FONT_BOLD))
-            .width(Length::Fill)
-            .height(28.0),
+        container(
+            row![
+                text(title)
+                    .font(FONT_BOLD)
+                    .size(17.0)
+                    .color(faded(rgb(0xf5f2ee), alpha)),
+                help_icon(help_key, alpha),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
+        )
+        .width(Length::Fill)
+        .height(28.0)
+        .align_y(Vertical::Center),
         space().height(2.0),
         container(label(subtitle, 10.0, faded(rgb(0x898d91), alpha)).font(FONT_LIGHT))
             .width(Length::Fill)
@@ -888,7 +905,7 @@ pub fn view<'a>(
     };
 
     let mut avatar_items: Vec<Element<'a, Message>> = vec![
-        card_header("common.profile", "profile.your_account_settings", alpha),
+        card_header("common.profile", "profile.your_account_settings", "help.card.avatar", alpha),
         divider(alpha),
         column![
             container(label("profile.profile_photo", 13.0, faded(rgb(0xf0ece8), alpha)).font(FONT_SEMIBOLD))
@@ -980,6 +997,7 @@ pub fn view<'a>(
         card_header(
             "profile.change_password",
             "profile.update_your_password_periodically_to_keep_your_a",
+            "help.card.password",
             alpha,
         ),
         divider(alpha),
@@ -1080,6 +1098,7 @@ pub fn view<'a>(
             card_header(
                 "profile.active_sessions",
                 "profile.devices_currently_signed_in_to_your_account",
+                "help.card.sessions",
                 alpha,
             ),
             container(action_button(
@@ -1183,10 +1202,15 @@ pub fn view<'a>(
     let mut mfa_items: Vec<Element<'_, Message>> = vec![
         row![
             column![
-                text("profile.mfa_title")
-                    .font(FONT_BOLD)
-                    .size(14.0)
-                    .color(faded(rgb(0xf0ece8), alpha)),
+                row![
+                    text("profile.mfa_title")
+                        .font(FONT_BOLD)
+                        .size(14.0)
+                        .color(faded(rgb(0xf0ece8), alpha)),
+                    help_icon("help.card.mfa", alpha),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
                 text("profile.mfa_desc")
                     .font(FONT_LIGHT)
                     .size(10.5)

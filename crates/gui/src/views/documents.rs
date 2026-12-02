@@ -563,7 +563,12 @@ pub fn view<'a>(
     let orders: Vec<&DocumentEntry> = order_indices.into_iter().map(|i| &d.raw[i]).collect();
 
     let heading_text = column![
-        container(label("common.documents", title_size, faded(rgb(0xf0ece8), alpha)).font(FONT_BOLD))
+        container(crate::components::controls::page_title_with_help(
+            "common.documents",
+            "help.page.documents",
+            title_size,
+            alpha,
+        ))
             .width(Length::Fill)
             .height(38.0),
         container(

@@ -866,10 +866,12 @@ pub fn view<'a>(
     );
 
     let title_col = column![
-        container(
-            label("scheduler.schedule_settings", title_size, faded(rgb(0xf0ece8), alpha))
-                .font(FONT_BOLD),
-        )
+        container(crate::components::controls::page_title_with_help(
+            "scheduler.schedule_settings",
+            "help.page.scheduler",
+            title_size,
+            alpha,
+        ))
         .width(Length::Fill)
         .height(34.0),
         text("scheduler.automated_system_jobs_and_execution_schedules")

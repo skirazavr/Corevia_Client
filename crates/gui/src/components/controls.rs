@@ -30,15 +30,152 @@ use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, Path, Stroke}
 use iced::widget::text::LineHeight;
 use iced::widget::{
     button, column, container, image, mouse_area, pin, row, scrollable, space, stack, text,
-    text_input,
+    text_input, tooltip,
 };
 use iced::gradient;
 use iced::{
     Animation, Background, Border, Color, ContentFit, Element, Event, Gradient, Length, Padding,
     Point, Radians, Rectangle, Renderer, Shadow, Size, Theme, Vector,
 };
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
+
+static HELP_HINTS_ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Updates the active user's visibility flag for `?` contextual help tooltips.
+pub fn set_help_hints_enabled(enabled: bool) {
+    HELP_HINTS_ENABLED.store(enabled, Ordering::Relaxed);
+}
+
+/// Returns `true` when `?` contextual help tooltips are visible for the signed-in user.
+pub fn help_hints_enabled() -> bool {
+    HELP_HINTS_ENABLED.load(Ordering::Relaxed)
+}
+
+struct HelpQuestionGlyph {
+    color: Color,
+}
+
+impl<M> canvas::Program<M> for HelpQuestionGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let cx = bounds.width * 0.5;
+        let cy = bounds.height * 0.5;
+        let stroke = Stroke::default()
+            .with_color(self.color)
+            .with_width(1.55)
+            .with_line_cap(LineCap::Round);
+
+        // Top hook of '?' centered around (cx, cy)
+        let hook = Path::new(|b| {
+            b.move_to(Point::new(cx - 2.3, cy - 2.1));
+            b.bezier_curve_to(
+                Point::new(cx - 2.3, cy - 4.5),
+                Point::new(cx + 2.4, cy - 4.5),
+                Point::new(cx + 2.4, cy - 1.9),
+            );
+            b.bezier_curve_to(
+                Point::new(cx + 2.4, cy - 0.3),
+                Point::new(cx, cy - 0.2),
+                Point::new(cx, cy + 1.3),
+            );
+        });
+        frame.stroke(&hook, stroke);
+
+        // Bottom dot of '?'
+        let dot = Path::circle(Point::new(cx, cy + 3.7), 0.95);
+        frame.fill(&dot, self.color);
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Renders a compact circular `?` badge with a detailed hover tooltip explaining a page or card.
+///
+/// Returns a zero-sized spacer when the current user has disabled help tooltips in Settings.
+pub fn help_icon<'a, M: 'a>(help_key: &'static str, alpha: f32) -> Element<'a, M> {
+    if !help_hints_enabled() {
+        return space().width(0.0).height(0.0).into();
+    }
+    let badge = container(
+        Canvas::new(HelpQuestionGlyph {
+            color: faded(rgb(0xa8a39e), alpha),
+        })
+        .width(18.0)
+        .height(18.0),
+    )
+    .width(18.0)
+    .height(18.0)
+    .align_x(Horizontal::Center)
+    .align_y(Vertical::Center)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x23262a), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff22), alpha),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..Default::default()
+    });
+
+    let tip_body = container(
+        text(crate::i18n::t(help_key))
+            .font(FONT)
+            .size(11.0)
+            .line_height(LineHeight::Relative(1.38))
+            .color(faded(rgb(0xf0ece8), alpha)),
+    )
+    .max_width(340.0)
+    .padding([10, 12])
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x1f2226), alpha))),
+        border: Border {
+            color: faded(rgb(0x76503f), alpha),
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        shadow: card_shadow(alpha),
+        ..Default::default()
+    });
+
+    tooltip(badge, tip_body, tooltip::Position::Bottom)
+        .gap(6.0)
+        .padding(8.0)
+        .into()
+}
+
+/// Renders a page header title with a vertically centered `?` help badge directly beside the text.
+pub fn page_title_with_help<'a, M: 'a>(
+    title_key: &'static str,
+    help_key: &'static str,
+    size: f32,
+    alpha: f32,
+) -> Element<'a, M> {
+    container(
+        row![
+            text(crate::i18n::t(title_key))
+                .font(FONT_BOLD)
+                .size(size)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            help_icon(help_key, alpha),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .align_y(Vertical::Center)
+    .into()
+}
 
 /// Semantic visual style variant for `action_button` and `confirm_modal`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

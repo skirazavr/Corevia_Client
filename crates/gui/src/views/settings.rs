@@ -91,6 +91,7 @@ pub enum ServerVersionState {
 pub struct Settings {
     pub panel_open: bool,
     pub in_settings_subview: bool,
+    pub in_appearance_subview: bool,
     pub about_open: bool,
     pub ai_modal_open: bool,
     pub ai_loading: bool,
@@ -127,9 +128,11 @@ pub struct Settings {
     pub mail_logs: Vec<EmailLogEntry>,
     pub theme_mode: ThemeMode,
     pub language: Language,
+    pub help_hints_enabled: bool,
     pub server_version: ServerVersionState,
     panel_anim: Animation<bool>,
     subview_anim: Animation<bool>,
+    appearance_anim: Animation<bool>,
     about_anim: Animation<bool>,
     ai_modal_anim: Animation<bool>,
     mail_modal_anim: Animation<bool>,
@@ -142,6 +145,7 @@ impl Settings {
         Self {
             panel_open: false,
             in_settings_subview: false,
+            in_appearance_subview: false,
             about_open: false,
             ai_modal_open: false,
             ai_loading: false,
@@ -178,11 +182,15 @@ impl Settings {
             mail_logs: Vec::new(),
             theme_mode,
             language: i18n::current(),
+            help_hints_enabled: true,
             server_version: ServerVersionState::Idle,
             panel_anim: Animation::new(false)
                 .easing(Easing::EaseOutQuart)
                 .duration(Duration::from_millis(260)),
             subview_anim: Animation::new(false)
+                .easing(Easing::EaseInOutCubic)
+                .duration(Duration::from_millis(280)),
+            appearance_anim: Animation::new(false)
                 .easing(Easing::EaseInOutCubic)
                 .duration(Duration::from_millis(280)),
             about_anim: Animation::new(false)
@@ -203,7 +211,11 @@ impl Settings {
         self.panel_open = !self.panel_open;
         if self.panel_open {
             self.in_settings_subview = false;
+            self.in_appearance_subview = false;
             self.subview_anim = Animation::new(false)
+                .easing(Easing::EaseInOutCubic)
+                .duration(Duration::from_millis(280));
+            self.appearance_anim = Animation::new(false)
                 .easing(Easing::EaseInOutCubic)
                 .duration(Duration::from_millis(280));
         }
@@ -230,7 +242,25 @@ impl Settings {
     pub fn close_settings_subview(&mut self, now: Instant) {
         if self.in_settings_subview {
             self.in_settings_subview = false;
+            self.in_appearance_subview = false;
             self.subview_anim.go_mut(false, now);
+            self.appearance_anim.go_mut(false, now);
+        }
+    }
+
+    /// Slides into the Appearance subview (Theme, Language, Help Tooltips).
+    pub fn open_appearance_subview(&mut self, now: Instant) {
+        if !self.in_appearance_subview {
+            self.in_appearance_subview = true;
+            self.appearance_anim.go_mut(true, now);
+        }
+    }
+
+    /// Slides back from the Appearance subview to the Settings list.
+    pub fn close_appearance_subview(&mut self, now: Instant) {
+        if self.in_appearance_subview {
+            self.in_appearance_subview = false;
+            self.appearance_anim.go_mut(false, now);
         }
     }
 
@@ -394,6 +424,7 @@ impl Settings {
     pub fn animating(&self, now: Instant) -> bool {
         self.panel_anim.is_animating(now)
             || self.subview_anim.is_animating(now)
+            || self.appearance_anim.is_animating(now)
             || self.about_anim.is_animating(now)
             || self.ai_modal_anim.is_animating(now)
             || self.mail_modal_anim.is_animating(now)
@@ -414,6 +445,10 @@ impl Settings {
         }
         if self.about_open {
             self.close_about(now);
+            return true;
+        }
+        if self.panel_open && self.in_appearance_subview {
+            self.close_appearance_subview(now);
             return true;
         }
         if self.panel_open && self.in_settings_subview {
@@ -1091,7 +1126,88 @@ fn language_selector_card<'a>(current: Language, alpha: f32) -> Element<'a, Mess
     .into()
 }
 
-fn back_button<'a>(alpha: f32) -> Element<'a, Message> {
+fn help_hints_selector_card<'a>(enabled: bool, alpha: f32) -> Element<'a, Message> {
+    let seg = |caption: &'static str, value: bool, active: bool| -> Element<'a, Message> {
+        let text_color = if active {
+            rgb(0x211815)
+        } else {
+            rgb(0xb8b3ae)
+        };
+        button(
+            text(caption)
+                .font(if active { FONT_BOLD } else { FONT_MEDIUM })
+                .size(10.0)
+                .color(faded(text_color, alpha))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Horizontal::Center)
+                .align_y(Vertical::Center),
+        )
+        .width(Length::Fill)
+        .height(28.0)
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: 6.0,
+            right: 6.0,
+        })
+        .on_press(Message::SettingsSetHelpHints(value))
+        .style(segment_button_style(active, alpha))
+        .into()
+    };
+
+    let segments = container(
+        row![
+            seg(i18n::t("settings.help_hints_on"), true, enabled),
+            seg(i18n::t("settings.help_hints_off"), false, !enabled),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+    )
+    .padding(3.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x1a1d20), rgba(0xffffff14), 9.0, alpha));
+
+    let status_label = if enabled {
+        i18n::t("settings.help_hints_on")
+    } else {
+        i18n::t("settings.help_hints_off")
+    };
+
+    container(
+        column![
+            row![
+                glyph_badge(MenuGlyphKind::About, rgb(0xd97757), alpha),
+                column![
+                    text(i18n::t("settings.help_hints"))
+                        .font(FONT_SEMIBOLD)
+                        .size(11.5)
+                        .color(faded(rgb(0xf5f2ee), alpha))
+                        .width(Length::Fill),
+                    text(status_label)
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(rgb(0x898d91), alpha))
+                        .width(Length::Fill),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            segments,
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(10.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x1f2226), rgba(0xffffff12), 10.0, alpha))
+    .into()
+}
+
+fn back_button_with_msg<'a>(msg: Message, alpha: f32) -> Element<'a, Message> {
     button(
         text("←")
             .font(FONT)
@@ -1105,7 +1221,7 @@ fn back_button<'a>(alpha: f32) -> Element<'a, Message> {
     .width(28.0)
     .height(28.0)
     .padding(0.0)
-    .on_press(Message::SettingsBackToAccount)
+    .on_press(msg)
     .style(move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
@@ -1135,12 +1251,82 @@ fn back_button<'a>(alpha: f32) -> Element<'a, Message> {
     .into()
 }
 
+fn appearance_card_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
+    let title_block = column![
+        text(i18n::t("settings.appearance_menu"))
+            .font(FONT_BOLD)
+            .size(14.5)
+            .color(faded(rgb(0xf5f2ee), alpha))
+            .width(Length::Fill),
+        text(i18n::t("settings.appearance_desc"))
+            .font(FONT_LIGHT)
+            .size(10.0)
+            .color(faded(rgb(0x898d91), alpha)),
+    ]
+    .spacing(3.0)
+    .width(Length::Fill);
+
+    let header = row![
+        back_button_with_msg(Message::SettingsBackFromAppearance, alpha),
+        title_block,
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    column![
+        header,
+        divider(rgba(0xffffff12), alpha),
+        theme_selector_card(s.theme_mode, alpha),
+        language_selector_card(s.language, alpha),
+        help_hints_selector_card(s.help_hints_enabled, alpha),
+    ]
+    .spacing(10.0)
+    .width(Length::Fill)
+    .into()
+}
+
 fn settings_card_body<'a>(
     s: &'a Settings,
     show_back: bool,
     can_configure_ai: bool,
     alpha: f32,
+    now: Instant,
 ) -> Element<'a, Message> {
+    let app_t = s.appearance_anim.interpolate(0.0, 1.0, now);
+    if app_t >= 0.99 {
+        return appearance_card_body(s, alpha);
+    }
+    if app_t > 0.01 {
+        let main_alpha = alpha * (1.0 - app_t);
+        let app_alpha = alpha * app_t;
+        let main_layer = container(settings_main_body(show_back, can_configure_ai, main_alpha))
+            .width(Length::Fill)
+            .padding(Padding {
+                top: app_t * 6.0,
+                ..Padding::ZERO
+            });
+        let app_layer = container(appearance_card_body(s, app_alpha))
+            .width(Length::Fill)
+            .padding(Padding {
+                top: (1.0 - app_t) * 6.0,
+                ..Padding::ZERO
+            });
+        return if s.in_appearance_subview {
+            stack![main_layer, app_layer].width(Length::Fill).into()
+        } else {
+            stack![app_layer, main_layer].width(Length::Fill).into()
+        };
+    }
+    settings_main_body(show_back, can_configure_ai, alpha)
+}
+
+fn settings_main_body<'a>(
+    show_back: bool,
+    can_configure_ai: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+
     let title_block = column![
         text(i18n::t("settings.settings"))
             .font(FONT_BOLD)
@@ -1156,21 +1342,34 @@ fn settings_card_body<'a>(
     .width(Length::Fill);
 
     let header: Element<'a, Message> = if show_back {
-        row![back_button(alpha), title_block]
-            .spacing(10.0)
-            .align_y(Vertical::Center)
-            .width(Length::Fill)
-            .into()
+        row![
+            back_button_with_msg(Message::SettingsBackToAccount, alpha),
+            title_block,
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into()
     } else {
         title_block.into()
     };
 
     let coming_soon = Some((i18n::t("settings.soon"), rgb(0x898d91)));
 
-    let mut item_list: Vec<Element<'a, Message>> = vec![
-        theme_selector_card(s.theme_mode, alpha),
-        language_selector_card(s.language, alpha),
-    ];
+    let appearance_glyph = if is_light() {
+        MenuGlyphKind::ThemeLight
+    } else {
+        MenuGlyphKind::ThemeDark
+    };
+    let mut item_list: Vec<Element<'a, Message>> = vec![settings_menu_item(
+        appearance_glyph,
+        rgb(0xd97757),
+        i18n::t("settings.appearance_menu"),
+        i18n::t("settings.appearance_desc").to_string(),
+        None,
+        Some(Message::SettingsOpenAppearance),
+        alpha,
+    )];
 
     if can_configure_ai {
         item_list.push(settings_menu_item(
@@ -1257,7 +1456,7 @@ pub fn panel_view(
     let panel_y = title_bar::HEIGHT + 8.0 - (1.0 - progress) * 10.0;
 
     popover_overlay(
-        settings_card_body(s, false, false, alpha),
+        settings_card_body(s, false, false, alpha, now),
         panel_w,
         panel_x,
         panel_y,
@@ -1418,7 +1617,7 @@ pub fn account_panel_view<'a>(
     let body: Element<'a, Message> = if sub_t <= 0.01 {
         account_card_body(session, avatar, logout_busy, alpha)
     } else if sub_t >= 0.99 {
-        settings_card_body(s, true, session.can_manage_ai(), alpha)
+        settings_card_body(s, true, session.can_manage_ai(), alpha, now)
     } else {
         let acc_alpha = alpha * (1.0 - sub_t);
         let set_alpha = alpha * sub_t;
@@ -1435,6 +1634,7 @@ pub fn account_panel_view<'a>(
             true,
             session.can_manage_ai(),
             set_alpha,
+            now,
         ))
             .width(Length::Fill)
             .padding(Padding {
