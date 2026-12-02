@@ -1924,7 +1924,54 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         ));
     }
 
+    let is_manual = c.currency_settings.rate_source == "MANUAL";
     let auto_sync = c.currency_settings.auto_sync_enabled;
+    let mut action_bar = row![].spacing(8.0).align_y(Vertical::Center);
+    if !is_manual {
+        action_bar = action_bar.push(
+            container(action_button(
+                if auto_sync { "custom.currency_autosync_on" } else { "custom.currency_autosync_off" },
+                if auto_sync { ButtonKind::Primary } else { ButtonKind::Default },
+                34.0,
+                c.busy,
+                Message::CustomCurrencyToggleAutoSync,
+                alpha,
+            ))
+            .width(168.0),
+        );
+    }
+    action_bar = action_bar.push(
+        container(action_button(
+            "common.save",
+            if is_manual { ButtonKind::Primary } else { ButtonKind::Default },
+            34.0,
+            c.busy,
+            Message::CustomCurrencySaveSettings,
+            alpha,
+        ))
+        .width(110.0),
+    );
+    if !is_manual {
+        action_bar = action_bar.push(
+            container(action_button(
+                "custom.currency_sync_now",
+                ButtonKind::Primary,
+                34.0,
+                c.busy,
+                Message::CustomCurrencySyncNow,
+                alpha,
+            ))
+            .width(156.0),
+        );
+    } else {
+        action_bar = action_bar.push(
+            text("custom.currency_manual_active_hint")
+                .size(10.5)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xd97757), alpha)),
+        );
+    }
+
     let mut cfg_col = column![
         row![
             text("custom.currency_title")
@@ -1941,37 +1988,7 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
             .color(faded(rgb(0x898d91), alpha)),
         base_row,
         source_row,
-        row![
-            container(action_button(
-                if auto_sync { "custom.currency_autosync_on" } else { "custom.currency_autosync_off" },
-                if auto_sync { ButtonKind::Primary } else { ButtonKind::Default },
-                34.0,
-                c.busy,
-                Message::CustomCurrencyToggleAutoSync,
-                alpha,
-            ))
-            .width(168.0),
-            container(action_button(
-                "common.save",
-                ButtonKind::Default,
-                34.0,
-                c.busy,
-                Message::CustomCurrencySaveSettings,
-                alpha,
-            ))
-            .width(110.0),
-            container(action_button(
-                "custom.currency_sync_now",
-                ButtonKind::Primary,
-                34.0,
-                c.busy || c.currency_settings.rate_source == "MANUAL",
-                Message::CustomCurrencySyncNow,
-                alpha,
-            ))
-            .width(156.0),
-        ]
-        .spacing(8.0)
-        .align_y(Vertical::Center),
+        action_bar,
     ]
     .spacing(10.0)
     .width(Length::Fill);
@@ -2048,7 +2065,11 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     )
     .padding([16, 18])
     .width(Length::Fill)
-    .style(surface_card_style(alpha));
+    .style(if is_manual {
+        bordered_surface_style(rgb(0x1f1d1c), rgb(0xd97757), 12.0, alpha)
+    } else {
+        bordered_surface_style(rgb(0x1b1d20), rgba(0xffffff20), 12.0, alpha)
+    });
 
     let mut rates_col = column![
         text("custom.currency_rates_title")
@@ -2083,6 +2104,15 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
                             .size(10.0)
                             .font(FONT_LIGHT)
                             .color(faded(rgb(0x898d91), alpha)),
+                        container(action_button(
+                            "common.delete",
+                            ButtonKind::Danger,
+                            24.0,
+                            c.busy,
+                            Message::CustomCurrencyDeleteRate(r.id),
+                            alpha,
+                        ))
+                        .width(84.0),
                     ]
                     .spacing(8.0)
                     .align_y(Vertical::Center),

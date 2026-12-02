@@ -824,6 +824,7 @@ pub enum Message {
     CustomCurrencyManualTargetChanged(String),
     CustomCurrencyManualRateChanged(String),
     CustomCurrencySaveManualRate,
+    CustomCurrencyDeleteRate(i64),
     CustomAutoExecutionsLoaded(Result<Vec<corevia_core::flexibility::AutomationExecutionEntry>, String>),
     CustomDeadlinesLoaded(Result<Vec<corevia_core::flexibility::DeadlineEventEntry>, String>),
     LeadsToggleKanban,
@@ -8881,9 +8882,13 @@ impl App {
                 }
             }
             Message::CustomCurrencyBaseChanged(code) => {
-                self.shell.customization.currency_settings.base_currency = code;
+                self.shell.customization.currency_settings.base_currency = code.clone();
+                self.shell.customization.manual_rate_base = code;
             }
             Message::CustomCurrencySourceChanged(src) => {
+                if src == "MANUAL" {
+                    self.shell.customization.currency_settings.auto_sync_enabled = false;
+                }
                 self.shell.customization.currency_settings.rate_source = src;
             }
             Message::CustomCurrencyToggleAutoSync => {
@@ -8951,6 +8956,18 @@ impl App {
                         api.upsert_manual_rate(&base, &target, rate)
                             .await
                             .map(|_| "custom.currency_rate_saved")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomCurrencyDeleteRate(rate_id) => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.delete_exchange_rate(rate_id)
+                            .await
+                            .map(|_| "custom.currency_rate_deleted")
                     },
                     Message::CustomMutated,
                 );

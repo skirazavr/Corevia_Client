@@ -1624,6 +1624,8 @@ pub fn lookup_raw(lang_id: u8, key: &str) -> Option<&'static str> {
         "custom.currency_saved" => ("Currency settings saved", "Настройки валют сохранены", "Налады валют захаваны"),
         "custom.currency_synced" => ("Exchange rates synchronized", "Курсы валют обновлены", "Курсы валют абноўлены"),
         "custom.currency_rate_saved" => ("Exchange rate saved", "Курс валюты сохранён", "Курс валюты захаваны"),
+        "custom.currency_rate_deleted" => ("Exchange rate deleted", "Курс валюты удалён", "Курс валюты выдалены"),
+        "custom.currency_manual_active_hint" => ("Manual mode active — manage currency pairs below", "Ручной режим — управляйте курсами валют ниже", "Ручны рэжым — кіруйце курсамі валют ніжэй"),
         "custom.currency_invalid_rate" => ("Enter a positive exchange rate", "Введите положительный курс", "Увядзіце дадатны курс"),
         "custom.tab_deadlines" => ("Deadlines", "Календарь", "Каляндар"),
         "custom.deadlines_title" => ("Unified Deadlines Calendar", "Единый календарь дедлайнов", "Адзіны каляндар дэдлайнаў"),

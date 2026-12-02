@@ -1468,6 +1468,24 @@ impl ApiClient {
             .map_err(|e| format!("Invalid exchange rate response: {e}"))
     }
 
+    /// Deletes a stored exchange rate pair (`DELETE /api/currency/rates/{id}`).
+    pub async fn delete_exchange_rate(&self, id: i64) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!("{}/api/currency/rates/{id}", self.base_url))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to delete exchange rate: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to delete exchange rate (HTTP {})", resp.status()));
+        }
+        Ok(())
+    }
+
     /// Triggers immediate rate sync from the configured provider (`POST /api/currency/sync`).
     pub async fn sync_currency_rates(
         &self,
