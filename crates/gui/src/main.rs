@@ -8906,10 +8906,14 @@ impl App {
                 );
             }
             Message::CustomCurrencySyncNow => {
+                let base = self.shell.customization.currency_settings.base_currency.clone();
+                let source = self.shell.customization.currency_settings.rate_source.clone();
+                let auto = self.shell.customization.currency_settings.auto_sync_enabled;
                 self.shell.customization.busy = true;
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
+                        api.update_currency_settings(&base, &source, auto).await?;
                         api.sync_currency_rates()
                             .await
                             .map(|_| "custom.currency_synced")
