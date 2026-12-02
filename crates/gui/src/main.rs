@@ -130,6 +130,7 @@ type ClientFlexibilityBundle = (
     Vec<corevia_core::flexibility::TagEntry>,
     Vec<corevia_core::flexibility::TagEntry>,
     Vec<corevia_core::flexibility::CustomFieldValueEntry>,
+    Vec<corevia_core::flexibility::ClientRevisionEntry>,
 );
 
 #[derive(Debug, Clone)]
@@ -790,6 +791,8 @@ pub enum Message {
 
     // Client Flexibility (Tags, Custom Fields) & AI 360° Brief
     ClientFlexibilityLoaded(String, Result<ClientFlexibilityBundle, String>),
+    ClientRestoreRevision(i64, i64),
+    ClientRevisionRestored(i64, Result<(), String>),
     ClientAssignTag(i64, i64),
     ClientUnassignTag(i64, i64),
     ClientTagsUpdated(i64, Result<Vec<corevia_core::flexibility::TagEntry>, String>),
@@ -1694,7 +1697,11 @@ impl App {
                             .list_custom_field_values("CLIENT", cid)
                             .await
                             .unwrap_or_default();
-                        Ok((all_tags, assigned, values))
+                        let revisions = api_flex
+                            .list_client_revisions(cid)
+                            .await
+                            .unwrap_or_default();
+                        Ok((all_tags, assigned, values, revisions))
                     }
                     Err(_) => Err("Invalid client id".to_string()),
                 };
@@ -8454,11 +8461,47 @@ impl App {
                 if self.authenticated
                     && self.shell.clients.selected.as_ref().map(|c| c.id.as_str())
                         == Some(client_id.as_str())
-                    && let Ok((all_tags, assigned, values)) = res
+                    && let Ok((all_tags, assigned, values, revisions)) = res
                 {
                     self.shell.clients.all_tags = all_tags;
                     self.shell.clients.assigned_tags = assigned;
                     self.shell.clients.custom_fields = values;
+                    self.shell.clients.revisions = revisions;
+                }
+            }
+            Message::ClientRestoreRevision(client_id, revision) => {
+                self.shell.clients.restoring_revision = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let res = api.restore_client_revision(client_id, revision).await;
+                        (client_id, res)
+                    },
+                    |(cid, res)| Message::ClientRevisionRestored(cid, res),
+                );
+            }
+            Message::ClientRevisionRestored(client_id, res) => {
+                self.shell.clients.restoring_revision = false;
+                match res {
+                    Ok(()) => {
+                        let notice = self.show_notice(
+                            i18n::t("clients.revision_restored").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                        let reload_page = self.load_clients_task(now);
+                        let reload_detail = self.load_client_details_tasks(client_id.to_string());
+                        return Task::batch([notice, reload_page, reload_detail]);
+                    }
+                    Err(e) => {
+                        return self.show_notice(
+                            e,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
                 }
             }
             Message::ClientAssignTag(client_id, tag_id) => {

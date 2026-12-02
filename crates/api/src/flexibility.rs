@@ -814,4 +814,99 @@ impl ApiClient {
         }
         Ok(())
     }
+
+    /// Lists Hibernate Envers historical revisions for a client
+    /// (`GET /api/admin/revisions/clients/{id}`).
+    pub async fn list_client_revisions(
+        &self,
+        client_id: i64,
+    ) -> Result<Vec<corevia_core::flexibility::ClientRevisionEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!(
+                        "{}/api/admin/revisions/clients/{client_id}",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load client revisions: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load client revisions (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::ClientRevisionEntry>>()
+            .await
+            .map_err(|e| format!("Invalid client revisions response: {e}"))
+    }
+
+    /// Restores a client to a historical Envers revision
+    /// (`POST /api/admin/revisions/clients/{id}/restore/{rev}`).
+    pub async fn restore_client_revision(&self, client_id: i64, revision: i64) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!(
+                        "{}/api/admin/revisions/clients/{client_id}/restore/{revision}",
+                        self.base_url
+                    ))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| format!("Failed to restore client revision: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("Failed to restore client revision (HTTP {status}): {text}"));
+        }
+        Ok(())
+    }
+
+    /// Lists Hibernate Envers historical revisions for an order
+    /// (`GET /api/admin/revisions/orders/{id}`).
+    pub async fn list_order_revisions(
+        &self,
+        order_id: i64,
+    ) -> Result<Vec<corevia_core::flexibility::OrderRevisionEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!(
+                        "{}/api/admin/revisions/orders/{order_id}",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to load order revisions: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to load order revisions (HTTP {})", resp.status()));
+        }
+        resp.json::<Vec<corevia_core::flexibility::OrderRevisionEntry>>()
+            .await
+            .map_err(|e| format!("Invalid order revisions response: {e}"))
+    }
+
+    /// Checks whether PGVector RAG semantic search is active (`GET /api/ai/rag/status`).
+    pub async fn get_rag_status(&self) -> Result<corevia_core::flexibility::RagStatus, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/ai/rag/status", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| format!("Failed to check RAG status: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to check RAG status (HTTP {})", resp.status()));
+        }
+        resp.json::<corevia_core::flexibility::RagStatus>()
+            .await
+            .map_err(|e| format!("Invalid RAG status response: {e}"))
+    }
 }

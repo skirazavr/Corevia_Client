@@ -283,6 +283,70 @@ pub struct AutomationRuleEntry {
     pub created_at: String,
 }
 
+/// Historical Hibernate Envers snapshot of a `Client` returned by
+/// `GET /api/admin/revisions/clients/{id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientRevisionEntry {
+    pub revision: i64,
+    #[serde(default)]
+    pub timestamp: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub vat_id: Option<String>,
+    #[serde(default)]
+    pub registration_number: Option<String>,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
+    pub signatory: Option<String>,
+}
+
+/// Historical Hibernate Envers snapshot of an `Order` returned by
+/// `GET /api/admin/revisions/orders/{id}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderRevisionEntry {
+    pub revision: i64,
+    #[serde(default)]
+    pub timestamp: String,
+    #[serde(default)]
+    pub order_number: String,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub total_amount: Option<f64>,
+    #[serde(default)]
+    pub closed: bool,
+}
+
+/// Availability status of the optional PGVector RAG store (`GET /api/ai/rag/status`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RagStatus {
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default)]
+    pub backend: String,
+}
+
+/// Semantic search hit returned by `POST /api/ai/rag/search`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RagSearchHit {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub content: String,
+}
+
 /// Parses a CSS hex color string (such as `"#22b8a6"`) into a `u32` `0xRRGGBB` value.
 ///
 /// Falls back to emerald teal (`0x22b8a6`) when the input is malformed.

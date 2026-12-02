@@ -16,7 +16,7 @@ use crate::components::styles::{bordered_surface_style, form_input_style};
 use crate::theme::{at, faded, label, raw_rgb, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::Message;
 use corevia_core::flexibility::{
-    parse_hex_color, ClientAiSummary, CustomFieldValueEntry, TagEntry,
+    parse_hex_color, ClientAiSummary, ClientRevisionEntry, CustomFieldValueEntry, TagEntry,
 };
 use corevia_core::clients::{
     format_advance, format_date_ru, format_order_amount, order_status_label, AgreementFormInput,
@@ -151,6 +151,10 @@ pub struct Clients {
     pub ai_summary: Option<ClientAiSummary>,
     /// Error text from the last failed AI summary request.
     pub ai_summary_error: String,
+    /// Historical Hibernate Envers revisions for `Self::selected`.
+    pub revisions: Vec<ClientRevisionEntry>,
+    /// `true` while restoring a client to a previous Envers revision.
+    pub restoring_revision: bool,
 
     /// Whether the delete-confirmation modal is open.
     pub delete_open: bool,
@@ -238,6 +242,8 @@ impl Clients {
             ai_summary_loading: false,
             ai_summary: None,
             ai_summary_error: String::new(),
+            revisions: Vec::new(),
+            restoring_revision: false,
 
             delete_open: false,
             delete_anim: modal_anim(),
@@ -301,6 +307,8 @@ impl Clients {
         self.ai_summary_loading = false;
         self.ai_summary = None;
         self.ai_summary_error.clear();
+        self.revisions.clear();
+        self.restoring_revision = false;
 
         self.detail_open = true;
         self.detail_anim.go_mut(true, now);
@@ -1390,6 +1398,7 @@ fn detail_modal<'a>(
             column(agreements_col).spacing(8.0).width(Length::Fill),
             divider(rgba(0xffffff16), alpha),
             column(orders_col).spacing(8.0).width(Length::Fill),
+            client_revisions_section(c, client.id.parse::<i64>().ok(), alpha),
         ]
         .spacing(10.0)
         .width(Length::Fill)
@@ -1969,6 +1978,71 @@ fn client_custom_fields_section(
                     .style(form_input_style(alpha)),
             ]
             .spacing(10.0)
+            .align_y(Vertical::Center),
+        );
+    }
+
+    container(rows)
+        .padding([10, 12])
+        .width(Length::Fill)
+        .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha))
+        .into()
+}
+
+fn client_revisions_section(
+    c: &Clients,
+    client_id: Option<i64>,
+    alpha: f32,
+) -> Element<'_, Message> {
+    if c.revisions.is_empty() {
+        return space().height(0.0).into();
+    }
+    let Some(cid) = client_id else {
+        return space().height(0.0).into();
+    };
+
+    let mut rows = column![
+        text("clients.revisions_title")
+            .size(11.5)
+            .font(FONT_SEMIBOLD)
+            .color(faded(rgb(0xf0ece8), alpha)),
+    ]
+    .spacing(6.0)
+    .width(Length::Fill);
+
+    for rev in c.revisions.iter().take(8) {
+        let ts = rev.timestamp.get(..16).unwrap_or(&rev.timestamp).replace('T', " ");
+        let detail = format!(
+            "{} · {} {}",
+            rev.name,
+            rev.country.as_deref().unwrap_or(""),
+            rev.email.as_deref().unwrap_or("")
+        );
+        rows = rows.push(
+            row![
+                column![
+                    text(format!("{} #{} · {}", crate::i18n::t("clients.revision_label"), rev.revision, ts))
+                        .size(10.5)
+                        .font(FONT_SEMIBOLD)
+                        .color(faded(rgb(0xf0ece8), alpha)),
+                    text(detail.trim().to_string())
+                        .size(9.5)
+                        .font(FONT_LIGHT)
+                        .color(faded(rgb(0x898d91), alpha)),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+                container(action_button(
+                    "clients.revision_restore",
+                    ButtonKind::Default,
+                    26.0,
+                    c.restoring_revision,
+                    Message::ClientRestoreRevision(cid, rev.revision),
+                    alpha,
+                ))
+                .width(108.0),
+            ]
+            .spacing(8.0)
             .align_y(Vertical::Center),
         );
     }
