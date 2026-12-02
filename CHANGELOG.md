@@ -2,6 +2,35 @@
 
 All notable changes to **Corevia Client** are automatically documented in this file on every release.
 
+## [v1.0.2] — 2026-12-02
+
+### ✨ New Features
+- **Platform:** Add 2FA TOTP UI on profile/login, OIDC/SSO & RAG status tab, and client attachments ([`1536c83`](https://github.com/skirazavr/Corevia_Client/commit/1536c83d07fff5f603c6d8a3ae4bd873e51c8bdc))
+- **Clients:** Add Envers revision history with 1-click restore and RAG client API ([`62f8462`](https://github.com/skirazavr/Corevia_Client/commit/62f8462c15f485f89aae42c88b1330dcbfba4e42))
+- **Platform:** Sync attachments, 2FA/OIDC, automation rules, and full EN/RU/BE localization ([`ca00e0e`](https://github.com/skirazavr/Corevia_Client/commit/ca00e0ed3412087c13c22a514b85a4cccceda757))
+- **Platform:** Sync custom RBAC roles and template manager UI ([`1fb9fcb`](https://github.com/skirazavr/Corevia_Client/commit/1fb9fcb42c7bb2372f40c6030761e73e893fe27d))
+- **Platform:** Sync webhook event catalog and runtime module feature flags ([`bc67102`](https://github.com/skirazavr/Corevia_Client/commit/bc67102e3ddddc4dadd01ff00230ef62677e51e3))
+
+### 🐛 Bug Fixes
+- **UI:** Clear custom role and automation draft fields after creation ([`98bda27`](https://github.com/skirazavr/Corevia_Client/commit/98bda271d66e14aa9d094014b16f655e1d15b86d))
+- **Scroll:** Reset search scroll to top only when all results fit on screen ([`93c81ee`](https://github.com/skirazavr/Corevia_Client/commit/93c81ee43dbbd0634a9f039943a5158674c3886b))
+- **Scroll:** Hide back-to-top button globally when search, filters, or pagination shrink content ([`eae13e2`](https://github.com/skirazavr/Corevia_Client/commit/eae13e25feac2f61bedd8f6754384e0ef7b7decb))
+- **Notifications,theme,settings:** Fix unread badge & dismiss pagination, warm terracotta backdrop, and unified minimalist settings icons ([`9f95845`](https://github.com/skirazavr/Corevia_Client/commit/9f9584504b555dbe479b18cc9d960acdd96f5ced))
+
+### ⚡ Performance & Refactoring
+- **UI:** Extract shared UI helpers and deduplicate view styles ([`fded571`](https://github.com/skirazavr/Corevia_Client/commit/fded5713448a3b2cb449fecef6d88f0fadfd1a29))
+- **UI:** Apply clippy lifetime and style cleanups across views ([`621ea01`](https://github.com/skirazavr/Corevia_Client/commit/621ea01311ba0fc2b3757fe6ca1f5fbd80ab4581))
+
+### 📦 Maintenance & Docs
+- **Splash:** Remove vertical divider line between mascot and brand column ([`28b6b4e`](https://github.com/skirazavr/Corevia_Client/commit/28b6b4e66d73322eec5c16368ee3008ac03121db))
+- **Scheduler:** Redesign Scheduler view with top action bar, 2x2 bento grid, and unified terracotta cards ([`283a2b8`](https://github.com/skirazavr/Corevia_Client/commit/283a2b8ec66aa6ccd01800aac5f2119f34cea83e))
+- **Login:** Redesign colorful warm aurora mascot backdrop matching terracotta palette ([`78fbb24`](https://github.com/skirazavr/Corevia_Client/commit/78fbb24ea7d4a8c0399331fa4dbb1d755875681f))
+- **Ui,stress:** Soften danger button crimson to match warm terracotta palette ([`f98b2b8`](https://github.com/skirazavr/Corevia_Client/commit/f98b2b87766d5cd84ff3e95d8462f0d1ee3d6c11))
+- **Ui,stress:** Make danger buttons solid crimson with theme-matched text ([`3d17f8d`](https://github.com/skirazavr/Corevia_Client/commit/3d17f8de145e59bcb465d123f6034925dd99732f))
+- **Stress:** Switch Corevia Stress Lab UI palette to warm charcoal & terracotta ([`d604320`](https://github.com/skirazavr/Corevia_Client/commit/d604320ec214ff102c258961c7791f496400b035))
+
+**Full Changelog:** [`v1.0.1...v1.0.2`](https://github.com/skirazavr/Corevia_Client/compare/v1.0.1...v1.0.2)
+
 ## [v1.0.1] — 2026-12-01
 
 ### ✨ New Features
