@@ -1,0 +1,221 @@
+name: Release
+
+# Builds the Corevia desktop client for every supported platform and publishes a GitHub
+# Release whose notes are the matching section of CHANGELOG.md.
+#
+# Triggers:
+#   * push of a tag `vX.Y.Z` (manual tags);
+#   * workflow_dispatch with an existing tag — used by `changelog.yml` right after it creates
+#     a tag (tags pushed with GITHUB_TOKEN never trigger `on: push`), and to backfill old
+#     versions:  gh workflow run release.yml --ref main -f tag=v1.0.0
+#
+# Asset names follow the convention expected by the in-app updater
+# (crates/api/src/updater.rs): `corevia-<windows|macos|linux>-<x64|arm64>.<zip|tar.gz>`
+# plus `SHA256SUMS.txt` covering every archive.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish (for example v1.0.2)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Validate tag and extract release notes
+    runs-on: ubuntu-latest
+    outputs:
+      is_latest: ${{ steps.meta.outputs.is_latest }}
+    steps:
+      - name: Checkout default branch (scripts + latest CHANGELOG.md) with all tags
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Validate tag
+        id: meta
+        run: |
+          set -euo pipefail
+          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '${TAG}' is not a valid vX.Y.Z version."
+            exit 1
+          fi
+          git fetch --quiet --tags origin
+          if ! git rev-parse -q --verify "refs/tags/${TAG}^{commit}" > /dev/null; then
+            echo "::error::Tag '${TAG}' does not exist in this repository."
+            exit 1
+          fi
+          # GitHub's /releases/latest (used by the in-app updater) must point at the highest version.
+          highest="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)"
+          if [ "${highest}" = "${TAG}" ]; then
+            echo "is_latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_latest=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          notes=release_notes.md
+
+          # 1) The changelog bot commits CHANGELOG.md *before* tagging, so the tagged commit
+          #    normally already contains the section.
+          git show "refs/tags/${TAG}:CHANGELOG.md" > tagged_changelog.md 2>/dev/null || : > tagged_changelog.md
+          bash .github/scripts/extract_release_notes.sh "${TAG}" tagged_changelog.md > "${notes}" || true
+
+          # 2) Manually pushed tags: the bot adds the section to main shortly after the tag.
+          if [ ! -s "${notes}" ]; then
+            echo "Section for ${TAG} is not in the tagged CHANGELOG.md — waiting for main..."
+            for attempt in $(seq 1 30); do
+              git fetch --quiet origin "${{ github.event.repository.default_branch }}"
+              git show "origin/${{ github.event.repository.default_branch }}:CHANGELOG.md" > main_changelog.md
+              bash .github/scripts/extract_release_notes.sh "${TAG}" main_changelog.md > "${notes}" || true
+              [ -s "${notes}" ] && break
+              sleep 10
+            done
+          fi
+
+          if [ ! -s "${notes}" ]; then
+            echo "::error::No '## [${TAG}]' section found in CHANGELOG.md."
+            exit 1
+          fi
+
+          echo "----- release notes for ${TAG} -----"
+          cat "${notes}"
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release_notes.md
+          if-no-files-found: error
+
+  build:
+    name: Build ${{ matrix.platform }}-${{ matrix.arch }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            arch: x64
+          - os: ubuntu-latest
+            platform: linux
+            arch: x64
+          - os: macos-latest
+            platform: macos
+            arch: arm64
+
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev \
+            libvulkan-dev libgl1-mesa-dev libfontconfig1-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.platform }}-${{ matrix.arch }}
+
+      - name: Build release bundle (cargo xtask dist --dist-profile)
+        run: cargo xtask dist --dist-profile
+
+      - name: Package archive (Unix)
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="corevia-${{ matrix.platform }}-${{ matrix.arch }}"
+          rm -rf stage
+          mkdir -p stage/corevia
+          cp -R dist/. stage/corevia/
+          tar -czf "${name}.tar.gz" -C stage corevia
+          ls -lh "${name}.tar.gz"
+
+      - name: Package archive (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $name = "corevia-${{ matrix.platform }}-${{ matrix.arch }}"
+          if (Test-Path stage) { Remove-Item stage -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path stage/corevia | Out-Null
+          Copy-Item dist/* stage/corevia -Recurse
+          Compress-Archive -Path stage/corevia -DestinationPath "$name.zip" -Force
+          Get-Item "$name.zip" | Format-List Name, Length
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: corevia-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            corevia-${{ matrix.platform }}-${{ matrix.arch }}.zip
+            corevia-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: corevia-*
+          path: assets
+          merge-multiple: true
+
+      - name: Download release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: .
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          sha256sum corevia-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Corevia ${{ env.TAG }}
+          body_path: release_notes.md
+          make_latest: ${{ needs.prepare.outputs.is_latest }}
+          fail_on_unmatched_files: true
+          files: |
+            assets/corevia-*
+            assets/SHA256SUMS.txt

@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: changelog-main
@@ -262,3 +263,12 @@ jobs:
             git tag -a "${NEW_TAG}" -m "Version ${NEW_TAG}"
             git push origin "refs/tags/${NEW_TAG}"
           fi
+
+      # Tags pushed with GITHUB_TOKEN do not trigger `on: push` workflows, but
+      # workflow_dispatch is allowed — start the release build explicitly.
+      - name: Dispatch release build for the new tag
+        if: steps.ver.outputs.create_tag == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_TAG: ${{ steps.ver.outputs.tag }}
+        run: gh workflow run release.yml --ref main -f tag="${NEW_TAG}"
