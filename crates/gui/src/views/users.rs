@@ -61,6 +61,10 @@ pub struct Users {
     pub first_name_input: String,
     pub last_name_input: String,
     pub categories_input: String,
+    /// Available custom RBAC roles loaded from the server.
+    pub custom_roles: Vec<corevia_core::flexibility::CustomRoleEntry>,
+    /// Custom RBAC role IDs selected in the Create User modal.
+    pub selected_custom_role_ids: Vec<i64>,
 }
 
 impl Users {
@@ -94,6 +98,8 @@ impl Users {
             first_name_input: String::new(),
             last_name_input: String::new(),
             categories_input: String::new(),
+            custom_roles: Vec::new(),
+            selected_custom_role_ids: Vec::new(),
         }
     }
 
@@ -157,6 +163,7 @@ impl Users {
         self.first_name_input.clear();
         self.last_name_input.clear();
         self.categories_input.clear();
+        self.selected_custom_role_ids.clear();
         self.modal_open = true;
         self.modal_anim.go_mut(true, now);
     }
@@ -644,6 +651,58 @@ pub fn view<'a>(
     at(wx, wy, ww, ph, body)
 }
 
+fn custom_roles_picker<'a>(u: &'a Users, alpha: f32) -> Element<'a, Message> {
+    let custom: Vec<&corevia_core::flexibility::CustomRoleEntry> = u
+        .custom_roles
+        .iter()
+        .filter(|r| !r.system_role)
+        .collect();
+    if custom.is_empty() {
+        return space().height(0.0).into();
+    }
+    let mut pills = row![].spacing(6.0).align_y(Vertical::Center);
+    for role in custom {
+        let selected = u.selected_custom_role_ids.contains(&role.id);
+        let bg = if selected { rgb(0x30231f) } else { rgb(0x212428) };
+        let bd = if selected { rgb(0xd97757) } else { rgba(0xffffff16) };
+        let fg = if selected { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
+        pills = pills.push(
+            button(
+                text(&role.name)
+                    .size(10.5)
+                    .font(FONT_SEMIBOLD)
+                    .color(faded(fg, alpha)),
+            )
+            .padding([6, 12])
+            .on_press(Message::UsersToggleCustomRole(role.id))
+            .style(move |_, _| button::Style {
+                background: Some(Background::Color(faded(bg, alpha))),
+                border: Border {
+                    color: faded(bd, alpha),
+                    width: 1.0,
+                    radius: 8.0.into(),
+                },
+                ..button::Style::default()
+            }),
+        );
+    }
+    column![
+        row![
+            text("users.custom_roles")
+                .size(10.5)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xa8a39e), alpha)),
+            crate::components::controls::help_icon("help.card.roles", alpha),
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center),
+        pills,
+    ]
+    .spacing(6.0)
+    .width(Length::Fill)
+    .into()
+}
+
 /// Renders the role dropdown selector used when creating a new user account.
 fn role_field(selected: &str, expanded: bool, alpha: f32) -> Element<'_, Message> {
     let trigger = button(
@@ -765,6 +824,7 @@ pub fn modal_view<'a>(
                 alpha,
             ),
             role_field(&u.role_input, u.role_expanded, alpha),
+            custom_roles_picker(u, alpha),
         ]
         .spacing(12.0)
         .width(Length::Fill)

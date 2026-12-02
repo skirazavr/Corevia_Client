@@ -2132,11 +2132,16 @@ fn order_attachments_section<'a>(
 ) -> Element<'a, Message> {
     let mut rows = column![
         row![
-            text("clients.attachments_title")
-                .size(11.5)
-                .font(FONT_SEMIBOLD)
-                .color(faded(rgb(0xf0ece8), alpha))
-                .width(Length::Fill),
+            row![
+                text("clients.attachments_title")
+                    .size(11.5)
+                    .font(FONT_SEMIBOLD)
+                    .color(faded(rgb(0xf0ece8), alpha)),
+                crate::components::controls::help_icon("help.card.attachments", alpha),
+            ]
+            .spacing(6.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
             container(action_button(
                 "clients.attachment_upload",
                 ButtonKind::Default,
@@ -2219,10 +2224,15 @@ fn order_revisions_section<'a>(
         return space().height(0.0).into();
     }
     let mut rows = column![
-        text("clients.revisions_title")
-            .size(11.5)
-            .font(FONT_SEMIBOLD)
-            .color(faded(rgb(0xf0ece8), alpha)),
+        row![
+            text("clients.revisions_title")
+                .size(11.5)
+                .font(FONT_SEMIBOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            crate::components::controls::help_icon("help.card.revisions", alpha),
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center),
     ]
     .spacing(6.0)
     .width(Length::Fill);

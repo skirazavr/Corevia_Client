@@ -833,6 +833,8 @@ pub enum Message {
     LeadBulkDelete,
     LeadBulkDone(Result<usize, String>),
     PaletteQuickAction(&'static str),
+    UsersCustomRolesLoaded(Result<Vec<corevia_core::flexibility::CustomRoleEntry>, String>),
+    UsersToggleCustomRole(i64),
     CustomAutoNameChanged(String),
     CustomAutoTriggerChanged(String),
     CustomAutoConditionChanged(String),
@@ -1524,14 +1526,21 @@ impl App {
         };
         let page = self.shell.users.page + 1;
 
-        Task::perform(
-            async move {
-                api.users_page(Some(&q), Some(field), page, 18)
-                    .await
-                    .map_err(|e| e.to_string())
-            },
-            Message::UsersLoaded,
-        )
+        let api_roles = self.api.clone();
+        Task::batch([
+            Task::perform(
+                async move {
+                    api.users_page(Some(&q), Some(field), page, 18)
+                        .await
+                        .map_err(|e| e.to_string())
+                },
+                Message::UsersLoaded,
+            ),
+            Task::perform(
+                async move { api_roles.list_rbac_roles().await },
+                Message::UsersCustomRolesLoaded,
+            ),
+        ])
     }
 
     fn load_tasks_task(&mut self) -> Task<Message> {
@@ -3289,10 +3298,11 @@ impl App {
                         let username = self.shell.users.username_input.clone();
                         let password = self.shell.users.password_input.clone();
                         let role = self.shell.users.role_input.clone();
+                        let custom_role_ids = self.shell.users.selected_custom_role_ids.clone();
 
                         return Task::perform(
                             async move {
-                                api.create_user(&username, &password, &role)
+                                api.create_user_with_custom_roles(&username, &password, &role, &custom_role_ids)
                                     .await
                                     .map_err(|e| e.to_string())?;
                                 api.users().await.map_err(|e| {
@@ -9043,6 +9053,24 @@ impl App {
                         return self.update(Message::Navigate(Page::Customization));
                     }
                     _ => {}
+                }
+            }
+            Message::UsersCustomRolesLoaded(res) => {
+                if let Ok(roles) = res {
+                    self.shell.users.custom_roles = roles;
+                }
+            }
+            Message::UsersToggleCustomRole(role_id) => {
+                if let Some(pos) = self
+                    .shell
+                    .users
+                    .selected_custom_role_ids
+                    .iter()
+                    .position(|id| *id == role_id)
+                {
+                    self.shell.users.selected_custom_role_ids.remove(pos);
+                } else {
+                    self.shell.users.selected_custom_role_ids.push(role_id);
                 }
             }
             Message::CustomAutoNameChanged(v) => self.shell.customization.new_auto_name = v,

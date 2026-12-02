@@ -16,10 +16,12 @@ use serde_json::Value;
 
 /// JSON request payload for `POST /api/users`.
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct CreateUserRequest<'a> {
     username: &'a str,
     password: &'a str,
     role: &'a str,
+    custom_role_ids: &'a [i64],
 }
 
 /// JSON request payload (camelCase) for `PUT /api/users/{id}`.
@@ -184,6 +186,18 @@ impl ApiClient {
     /// characters, and `role` in `{"USER", "MANAGER", "ADMIN"}` with localized error messages
     /// before issuing the request.
     pub async fn create_user(&self, username: &str, password: &str, role: &str) -> Result<()> {
+        self.create_user_with_custom_roles(username, password, role, &[])
+            .await
+    }
+
+    /// Creates a user with optional custom RBAC role IDs (`POST /api/users`).
+    pub async fn create_user_with_custom_roles(
+        &self,
+        username: &str,
+        password: &str,
+        role: &str,
+        custom_role_ids: &[i64],
+    ) -> Result<()> {
         let username = username.trim();
 
         if !(3..=100).contains(&username.chars().count()) {
@@ -205,6 +219,7 @@ impl ApiClient {
                 username,
                 password,
                 role,
+                custom_role_ids,
             })?),
         )
         .await?;

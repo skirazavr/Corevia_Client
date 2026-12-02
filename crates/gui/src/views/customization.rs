@@ -1488,10 +1488,15 @@ fn automation_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     }
 
     let mut exec_col = column![
-        text("custom.auto_executions_title")
-            .size(12.5)
-            .font(FONT_BOLD)
-            .color(faded(rgb(0xf0ece8), alpha)),
+        row![
+            text("custom.auto_executions_title")
+                .size(12.5)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            help_icon("help.card.auto_executions", alpha),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
         divider(rgba(0xffffff12), alpha),
     ]
     .spacing(6.0)
@@ -1571,6 +1576,7 @@ fn security_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
                     .size(10.5)
                     .font(FONT_MEDIUM)
                     .color(faded(rgb(0xa8a39e), alpha)),
+                help_icon("help.card.rag", alpha),
                 rag_chip,
             ]
             .spacing(8.0)
@@ -1786,10 +1792,15 @@ const RATE_SOURCES: &[(&str, &str)] = &[
 
 fn inventory_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     let mut rows = column![
-        text("custom.inventory_title")
-            .size(13.5)
-            .font(FONT_BOLD)
-            .color(faded(rgb(0xf0ece8), alpha)),
+        row![
+            text("custom.inventory_title")
+                .size(13.5)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            help_icon("help.card.inventory", alpha),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
         text("custom.inventory_hint")
             .size(10.5)
             .font(FONT_LIGHT)
@@ -1968,10 +1979,15 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
 
     let auto_sync = c.currency_settings.auto_sync_enabled;
     let mut cfg_col = column![
-        text("custom.currency_title")
-            .size(13.5)
-            .font(FONT_BOLD)
-            .color(faded(rgb(0xf0ece8), alpha)),
+        row![
+            text("custom.currency_title")
+                .size(13.5)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            help_icon("help.card.currency", alpha),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
         text("custom.currency_hint")
             .size(10.5)
             .font(FONT_LIGHT)
@@ -2035,10 +2051,15 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
 
     let manual_card = container(
         column![
-            text("custom.currency_manual_title")
-                .size(12.5)
-                .font(FONT_BOLD)
-                .color(faded(rgb(0xf0ece8), alpha)),
+            row![
+                text("custom.currency_manual_title")
+                    .size(12.5)
+                    .font(FONT_BOLD)
+                    .color(faded(rgb(0xf0ece8), alpha)),
+                help_icon("help.card.currency_manual", alpha),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
             row![
                 text_input("EUR", &c.manual_rate_base)
                     .font(FONT)
@@ -2144,10 +2165,15 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
 
 fn deadlines_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     let mut rows = column![
-        text("custom.deadlines_title")
-            .size(13.5)
-            .font(FONT_BOLD)
-            .color(faded(rgb(0xf0ece8), alpha)),
+        row![
+            text("custom.deadlines_title")
+                .size(13.5)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            help_icon("help.card.deadlines", alpha),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
         text("custom.deadlines_hint")
             .size(10.5)
             .font(FONT_LIGHT)
