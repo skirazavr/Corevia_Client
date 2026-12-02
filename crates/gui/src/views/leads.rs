@@ -44,6 +44,10 @@ pub struct Leads {
     pub stage_filter: Option<&'static str>,
     /// Free-text search query matching title, company, contact, or email.
     pub search: String,
+    /// When `true`, renders the leads pipeline as a multi-column Kanban board.
+    pub kanban_view: bool,
+    /// Selected lead IDs for bulk operations (bulk advance, bulk delete).
+    pub selected_ids: std::collections::HashSet<i64>,
     /// Whether the create-lead modal dialog is logically open.
     pub create_open: bool,
     /// Open/close interpolation animation for the create-lead modal.
@@ -85,6 +89,8 @@ impl Leads {
             error: String::new(),
             stage_filter: None,
             search: String::new(),
+            kanban_view: false,
+            selected_ids: std::collections::HashSet::new(),
             create_open: false,
             create_anim: modal_anim(),
             form_title: String::new(),
@@ -218,6 +224,15 @@ pub fn view<'a>(
         ]
         .width(Length::Fill),
         container(action_button(
+            if l.kanban_view { "leads.view_list" } else { "leads.view_kanban" },
+            ButtonKind::Default,
+            36.0,
+            false,
+            Message::LeadsToggleKanban,
+            alpha,
+        ))
+        .width(108.0),
+        container(action_button(
             "common.refresh",
             ButtonKind::Default,
             36.0,
@@ -305,6 +320,54 @@ pub fn view<'a>(
         rows.push(inline_error(&l.error, body_alpha));
     }
 
+    if !l.selected_ids.is_empty() {
+        let count = l.selected_ids.len();
+        rows.push(
+            container(
+                row![
+                    text(format!("{} {}", crate::i18n::t("common.selected"), count))
+                        .size(11.0)
+                        .font(FONT_SEMIBOLD)
+                        .color(faded(rgb(0xf0ece8), body_alpha))
+                        .width(Length::Fill),
+                    container(action_button(
+                        "leads.bulk_qualified",
+                        ButtonKind::Default,
+                        28.0,
+                        l.busy,
+                        Message::LeadBulkSetStage("QUALIFIED"),
+                        body_alpha,
+                    ))
+                    .width(122.0),
+                    container(action_button(
+                        "common.delete",
+                        ButtonKind::Danger,
+                        28.0,
+                        l.busy,
+                        Message::LeadBulkDelete,
+                        body_alpha,
+                    ))
+                    .width(92.0),
+                    container(action_button(
+                        "common.clear",
+                        ButtonKind::Default,
+                        28.0,
+                        false,
+                        Message::LeadClearSelection,
+                        body_alpha,
+                    ))
+                    .width(88.0),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+            )
+            .padding([8, 12])
+            .width(Length::Fill)
+            .style(bordered_surface_style(rgb(0x28211f), rgb(0xd97757), 10.0, body_alpha))
+            .into(),
+        );
+    }
+
     if filtered.is_empty() {
         rows.push(
             container(
@@ -318,9 +381,70 @@ pub fn view<'a>(
             .style(surface_card_style(body_alpha))
             .into(),
         );
+    } else if l.kanban_view {
+        let mut columns: Vec<Element<'a, Message>> = Vec::new();
+        for stage in LEAD_STAGES {
+            let mut col_items: Vec<Element<'a, Message>> = vec![
+                row![
+                    text(lead_stage_label(stage))
+                        .size(11.5)
+                        .font(FONT_BOLD)
+                        .color(faded(rgb(0xf0ece8), body_alpha))
+                        .width(Length::Fill),
+                ]
+                .into(),
+            ];
+            for item in filtered.iter().filter(|x| x.stage == stage) {
+                let next_stage = match item.stage.as_str() {
+                    "NEW" => Some("CONTACTED"),
+                    "CONTACTED" => Some("QUALIFIED"),
+                    "QUALIFIED" => Some("PROPOSAL"),
+                    "PROPOSAL" => Some("WON"),
+                    _ => None,
+                };
+                let mut card_col = column![
+                    text(&item.title)
+                        .size(11.0)
+                        .font(FONT_SEMIBOLD)
+                        .color(faded(rgb(0xf0ece8), body_alpha)),
+                    text(format_price(item.expected_value, &item.currency))
+                        .size(10.0)
+                        .font(FONT_SEMIBOLD)
+                        .color(faded(rgb(0xd97757), body_alpha)),
+                ]
+                .spacing(4.0)
+                .width(Length::Fill);
+                if let Some(ns) = next_stage {
+                    card_col = card_col.push(action_button(
+                        "leads.advance_stage",
+                        ButtonKind::Default,
+                        24.0,
+                        l.busy,
+                        Message::LeadAdvanceStage(item.id, ns),
+                        body_alpha,
+                    ));
+                }
+                col_items.push(
+                    container(card_col)
+                        .padding([8, 10])
+                        .width(Length::Fill)
+                        .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 8.0, body_alpha))
+                        .into(),
+                );
+            }
+            columns.push(
+                container(column(col_items).spacing(8.0).width(Length::Fill))
+                    .padding([10, 10])
+                    .width(Length::FillPortion(1))
+                    .style(surface_card_style(body_alpha))
+                    .into(),
+            );
+        }
+        rows.push(row(columns).spacing(10.0).width(Length::Fill).into());
     } else {
         for item in filtered {
-            rows.push(lead_card(item, l.busy, body_alpha));
+            let checked = l.selected_ids.contains(&item.id);
+            rows.push(lead_card(item, checked, l.busy, body_alpha));
         }
         crate::components::list_view::push_pagination(
             &mut rows,
@@ -347,7 +471,7 @@ pub fn view<'a>(
 
 /// Renders an individual lead card showing title, stage chip, contact metadata,
 /// expected deal value, and stage-advance / convert-to-client / delete actions.
-fn lead_card<'a>(item: &'a LeadEntry, busy: bool, alpha: f32) -> Element<'a, Message> {
+fn lead_card<'a>(item: &'a LeadEntry, selected: bool, busy: bool, alpha: f32) -> Element<'a, Message> {
     let mut meta_parts: Vec<String> = Vec::new();
     if let Some(c) = &item.company_name
         && !c.is_empty()
@@ -370,7 +494,18 @@ fn lead_card<'a>(item: &'a LeadEntry, busy: bool, alpha: f32) -> Element<'a, Mes
         meta_parts.push(format!("{}: {s}", crate::i18n::t("leads.source")));
     }
 
-    let mut actions: Vec<Element<'a, Message>> = Vec::new();
+    let mut actions: Vec<Element<'a, Message>> = vec![
+        container(action_button(
+            if selected { "✓" } else { "☐" },
+            if selected { ButtonKind::Primary } else { ButtonKind::Default },
+            28.0,
+            false,
+            Message::LeadToggleSelect(item.id),
+            alpha,
+        ))
+        .width(34.0)
+        .into(),
+    ];
     if let Some(next_stage) = next_lead_stage(&item.stage) {
         actions.push(
             container(action_button(

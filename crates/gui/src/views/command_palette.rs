@@ -197,6 +197,59 @@ pub fn modal_view<'a>(
                     .into(),
             );
         } else if p.query.trim().len() < 2 {
+            items.push(
+                text("command_palette.quick_actions")
+                    .font(FONT_SEMIBOLD)
+                    .size(9.5)
+                    .color(faded(rgb(0xd97757), alpha))
+                    .into(),
+            );
+            items.push(
+                row![
+                    action_button(
+                        "command_palette.act_new_order",
+                        ButtonKind::Default,
+                        28.0,
+                        false,
+                        Message::PaletteQuickAction("NEW_ORDER"),
+                        alpha,
+                    ),
+                    action_button(
+                        "command_palette.act_new_lead",
+                        ButtonKind::Default,
+                        28.0,
+                        false,
+                        Message::PaletteQuickAction("NEW_LEAD"),
+                        alpha,
+                    ),
+                    action_button(
+                        "custom.tab_inventory",
+                        ButtonKind::Default,
+                        28.0,
+                        false,
+                        Message::PaletteQuickAction("OPEN_INVENTORY"),
+                        alpha,
+                    ),
+                    action_button(
+                        "custom.tab_currency",
+                        ButtonKind::Default,
+                        28.0,
+                        false,
+                        Message::PaletteQuickAction("OPEN_CURRENCY"),
+                        alpha,
+                    ),
+                    action_button(
+                        "custom.tab_deadlines",
+                        ButtonKind::Default,
+                        28.0,
+                        false,
+                        Message::PaletteQuickAction("OPEN_DEADLINES"),
+                        alpha,
+                    ),
+                ]
+                .spacing(6.0)
+                .into(),
+            );
             if !p.pins.is_empty() {
                 items.push(
                     text("common.favorites")

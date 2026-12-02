@@ -779,6 +779,60 @@ pub enum Message {
     CustomCreateRole,
     CustomDeleteRole(i64),
     CustomResetTemplateBinary(String),
+    CustomUploadTemplatePick(String),
+    CustomTemplateUploaded(Result<corevia_core::flexibility::DocumentTemplateEntry, String>),
+    CustomPreviewTemplate(String),
+    CustomTemplatePreviewLoaded(Result<corevia_core::flexibility::RenderedTemplatePreview, String>),
+    CustomRagQueryChanged(String),
+    CustomRagSearch,
+    CustomRagSearchLoaded(Result<Vec<corevia_core::flexibility::RagSearchHit>, String>),
+    CustomRagUploadPick,
+    CustomRagUploaded(Result<String, String>),
+    AiToggleUseRag,
+    LoginOidcProvidersLoaded(Vec<corevia_core::flexibility::OidcProviderEntry>),
+    LoginOidcStart(String),
+    EntityUploadAttachmentPick(String, i64),
+    EntityAttachmentUploaded(String, i64, Result<corevia_core::flexibility::AttachmentEntry, String>),
+    EntityDeleteAttachment(String, i64, i64),
+    EntityAttachmentDeleted(String, i64, Result<(), String>),
+    EntityAttachmentsLoaded(String, i64, Result<Vec<corevia_core::flexibility::AttachmentEntry>, String>),
+    EntityDownloadAttachment(i64, String),
+    EntityAttachmentDownloaded(Result<String, String>),
+    OrderRevisionsLoaded(i64, Result<Vec<corevia_core::flexibility::OrderRevisionEntry>, String>),
+    OrderRestoreRevision(i64, i64),
+    OrderRevisionRestored(i64, Result<String, String>),
+    CustomInventoryLoaded(Result<Vec<corevia_core::flexibility::InventoryItemEntry>, String>),
+    CustomInventoryDeltaChanged(String),
+    CustomInventoryReasonChanged(String),
+    CustomInventoryAdjust(i64),
+    CustomInventoryToggleTrack(i64, bool, f64),
+    CustomCurrencyLoaded(
+        Result<
+            (
+                corevia_core::flexibility::CurrencySettingsEntry,
+                Vec<corevia_core::flexibility::ExchangeRateEntry>,
+            ),
+            String,
+        >,
+    ),
+    CustomCurrencyBaseChanged(String),
+    CustomCurrencySourceChanged(String),
+    CustomCurrencyToggleAutoSync,
+    CustomCurrencySaveSettings,
+    CustomCurrencySyncNow,
+    CustomCurrencyManualBaseChanged(String),
+    CustomCurrencyManualTargetChanged(String),
+    CustomCurrencyManualRateChanged(String),
+    CustomCurrencySaveManualRate,
+    CustomAutoExecutionsLoaded(Result<Vec<corevia_core::flexibility::AutomationExecutionEntry>, String>),
+    CustomDeadlinesLoaded(Result<Vec<corevia_core::flexibility::DeadlineEventEntry>, String>),
+    LeadsToggleKanban,
+    LeadToggleSelect(i64),
+    LeadClearSelection,
+    LeadBulkSetStage(&'static str),
+    LeadBulkDelete,
+    LeadBulkDone(Result<usize, String>),
+    PaletteQuickAction(&'static str),
     CustomAutoNameChanged(String),
     CustomAutoTriggerChanged(String),
     CustomAutoConditionChanged(String),
@@ -852,11 +906,21 @@ fn spawn_ai_stream(
     history: Vec<(String, String)>,
     session_id: Option<String>,
 ) -> Task<Message> {
+    spawn_ai_stream_with_rag(api, prompt, history, session_id, false)
+}
+
+fn spawn_ai_stream_with_rag(
+    api: ApiClient,
+    prompt: String,
+    history: Vec<(String, String)>,
+    session_id: Option<String>,
+    use_rag: bool,
+) -> Task<Message> {
     Task::stream(stream::channel(
         64,
         move |mut output: mpsc::Sender<Message>| async move {
             let res = api
-                .ai_chat_stream(&prompt, &history, session_id.as_deref(), |ev| {
+                .ai_chat_stream_with_rag(&prompt, &history, session_id.as_deref(), use_rag, |ev| {
                     let _ = output.try_send(Message::AiStreamEvent(ev));
                 })
                 .await;
@@ -1402,22 +1466,48 @@ impl App {
         self.shell.customization.loading = true;
         self.shell.customization.error.clear();
         let api = self.api.clone();
-        Task::perform(
-            async move {
-                let tags = api.list_tags().await?;
-                let defs = api.list_custom_field_definitions(None).await?;
-                let trash = api.list_trash().await?;
-                let modules = api.list_module_flags().await.unwrap_or_default();
-                let roles = api.list_rbac_roles().await.unwrap_or_default();
-                let perms = api.list_rbac_permissions().await.unwrap_or_default();
-                let templates = api.list_templates().await.unwrap_or_default();
-                let auto_rules = api.list_automation_rules().await.unwrap_or_default();
-                let oidc = api.list_admin_oidc_providers().await.unwrap_or_default();
-                let rag = api.get_rag_status().await.ok();
-                Ok((tags, defs, trash, modules, roles, perms, templates, auto_rules, oidc, rag))
-            },
-            Message::CustomLoaded,
-        )
+        let api_inv = self.api.clone();
+        let api_cur = self.api.clone();
+        let api_exec = self.api.clone();
+        let api_cal = self.api.clone();
+        Task::batch([
+            Task::perform(
+                async move {
+                    let tags = api.list_tags().await?;
+                    let defs = api.list_custom_field_definitions(None).await?;
+                    let trash = api.list_trash().await?;
+                    let modules = api.list_module_flags().await.unwrap_or_default();
+                    let roles = api.list_rbac_roles().await.unwrap_or_default();
+                    let perms = api.list_rbac_permissions().await.unwrap_or_default();
+                    let templates = api.list_templates().await.unwrap_or_default();
+                    let auto_rules = api.list_automation_rules().await.unwrap_or_default();
+                    let oidc = api.list_admin_oidc_providers().await.unwrap_or_default();
+                    let rag = api.get_rag_status().await.ok();
+                    Ok((tags, defs, trash, modules, roles, perms, templates, auto_rules, oidc, rag))
+                },
+                Message::CustomLoaded,
+            ),
+            Task::perform(
+                async move { api_inv.list_inventory_summary().await },
+                Message::CustomInventoryLoaded,
+            ),
+            Task::perform(
+                async move {
+                    let settings = api_cur.get_currency_settings().await?;
+                    let rates = api_cur.list_exchange_rates().await.unwrap_or_default();
+                    Ok((settings, rates))
+                },
+                Message::CustomCurrencyLoaded,
+            ),
+            Task::perform(
+                async move { api_exec.list_automation_executions().await },
+                Message::CustomAutoExecutionsLoaded,
+            ),
+            Task::perform(
+                async move { api_cal.list_calendar_deadlines().await },
+                Message::CustomDeadlinesLoaded,
+            ),
+        ])
     }
 
     fn load_users_task(&mut self) -> Task<Message> {
@@ -2582,15 +2672,20 @@ impl App {
                         let entity = crm.entity.as_str();
                         let should_refresh = match page {
                             Page::Audit => true,
-                            Page::Deals => matches!(entity, "ORDER" | "PAYMENT" | "INVOICE"),
+                            Page::Deals => matches!(entity, "ORDER" | "PAYMENT" | "INVOICE" | "PORTAL_COMMENT" | "INVENTORY"),
                             Page::Payments => matches!(entity, "PAYMENT" | "INVOICE" | "ORDER"),
                             Page::Documents => matches!(entity, "INVOICE" | "ORDER" | "DOCUMENT"),
                             Page::Clients => entity == "CLIENT",
                             Page::Tasks => entity == "TASK",
-                            Page::Products => entity == "PRODUCT",
+                            Page::Products => matches!(entity, "PRODUCT" | "INVENTORY"),
                             Page::Companies => entity == "COMPANY",
+                            Page::Leads => entity == "LEAD",
+                            Page::Quotes => entity == "QUOTE",
+                            Page::Customization => {
+                                matches!(entity, "AUTOMATION" | "INVENTORY" | "CURRENCY" | "PORTAL_COMMENT")
+                            }
                             Page::Dashboard => {
-                                matches!(entity, "ORDER" | "PAYMENT" | "INVOICE" | "CLIENT" | "TASK")
+                                matches!(entity, "ORDER" | "PAYMENT" | "INVOICE" | "CLIENT" | "TASK" | "LEAD" | "QUOTE")
                             }
                             _ => false,
                         };
@@ -5685,7 +5780,30 @@ impl App {
                     .find(|o| o.id == id)
                     .cloned()
                 {
+                    let oid = order.id.parse::<i64>().ok();
+                    self.shell.orders.revisions.clear();
+                    self.shell.orders.attachments.clear();
                     self.shell.orders.open_detail(order, now);
+                    if let Some(order_id) = oid {
+                        let api1 = self.api.clone();
+                        let api2 = self.api.clone();
+                        return Task::batch([
+                            Task::perform(
+                                async move {
+                                    let res = api1.list_attachments("ORDER", order_id).await;
+                                    ("ORDER".to_string(), order_id, res)
+                                },
+                                |(et, eid, res)| Message::EntityAttachmentsLoaded(et, eid, res),
+                            ),
+                            Task::perform(
+                                async move {
+                                    let res = api2.list_order_revisions(order_id).await;
+                                    (order_id, res)
+                                },
+                                |(eid, res)| Message::OrderRevisionsLoaded(eid, res),
+                            ),
+                        ]);
+                    }
                 }
             }
             Message::OrderCloseDetail => {
@@ -6798,10 +6916,17 @@ impl App {
                     if !prompt.is_empty() {
                         let history = self.shell.ai.history_for_api();
                         let session_id = self.shell.ai.active_session_id.clone();
+                        let use_rag = self.shell.ai.use_rag;
                         self.shell.ai.input.clear();
                         self.shell.ai.push_user_message(prompt.clone());
                         self.shell.start_scroll_bottom(Page::Assistant, true, now);
-                        return spawn_ai_stream(self.api.clone(), prompt, history, session_id);
+                        return spawn_ai_stream_with_rag(
+                            self.api.clone(),
+                            prompt,
+                            history,
+                            session_id,
+                            use_rag,
+                        );
                     }
                 }
             }
@@ -8383,6 +8508,542 @@ impl App {
                     },
                     Message::CustomMutated,
                 );
+            }
+            Message::CustomUploadTemplatePick(code) => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let handle = rfd::AsyncFileDialog::new()
+                            .add_filter("Templates", &["docx", "xlsx", "html"])
+                            .pick_file()
+                            .await;
+                        let Some(file) = handle else {
+                            return Err(String::new());
+                        };
+                        let name = file.file_name();
+                        let bytes = file.read().await;
+                        api.upload_template_binary(&code, name, bytes).await
+                    },
+                    Message::CustomTemplateUploaded,
+                );
+            }
+            Message::CustomTemplateUploaded(res) => {
+                self.shell.customization.busy = false;
+                match res {
+                    Ok(_) => {
+                        let notice = self.show_notice(
+                            i18n::t("custom.tpl_uploaded").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        );
+                        return Task::batch([notice, self.load_customization_task()]);
+                    }
+                    Err(e) if !e.is_empty() => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                    Err(_) => {}
+                }
+            }
+            Message::CustomPreviewTemplate(code) => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let mut vars = std::collections::HashMap::new();
+                        vars.insert("clientName".to_string(), "Acme Corp".to_string());
+                        vars.insert("orderNumber".to_string(), "ORD-2026-0001".to_string());
+                        vars.insert("totalAmount".to_string(), "1 250.00 EUR".to_string());
+                        api.preview_template(&code, &vars).await
+                    },
+                    Message::CustomTemplatePreviewLoaded,
+                );
+            }
+            Message::CustomTemplatePreviewLoaded(res) => {
+                self.shell.customization.busy = false;
+                match res {
+                    Ok(prev) => self.shell.customization.template_preview = Some(prev),
+                    Err(e) => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                }
+            }
+            Message::CustomRagQueryChanged(v) => self.shell.customization.rag_query = v,
+            Message::CustomRagSearch => {
+                let query = self.shell.customization.rag_query.trim().to_string();
+                if query.is_empty() {
+                    return Task::none();
+                }
+                self.shell.customization.rag_busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.rag_search(&query, 5).await },
+                    Message::CustomRagSearchLoaded,
+                );
+            }
+            Message::CustomRagSearchLoaded(res) => {
+                self.shell.customization.rag_busy = false;
+                match res {
+                    Ok(hits) => self.shell.customization.rag_hits = hits,
+                    Err(e) => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                }
+            }
+            Message::CustomRagUploadPick => {
+                self.shell.customization.rag_busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let handle = rfd::AsyncFileDialog::new()
+                            .add_filter("Knowledge Base", &["txt", "md", "csv", "json"])
+                            .pick_file()
+                            .await;
+                        let Some(file) = handle else {
+                            return Err(String::new());
+                        };
+                        let name = file.file_name();
+                        let bytes = file.read().await;
+                        api.rag_upload_file(name, bytes, None).await
+                    },
+                    Message::CustomRagUploaded,
+                );
+            }
+            Message::CustomRagUploaded(res) => {
+                self.shell.customization.rag_busy = false;
+                match res {
+                    Ok(name) => {
+                        return self.show_notice(
+                            format!("{} ({name})", i18n::t("custom.rag_indexed")),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                    }
+                    Err(e) if !e.is_empty() => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                    Err(_) => {}
+                }
+            }
+            Message::AiToggleUseRag => {
+                self.shell.ai.use_rag = !self.shell.ai.use_rag;
+            }
+            Message::LoginOidcProvidersLoaded(providers) => {
+                self.login.oidc_providers = providers;
+            }
+            Message::LoginOidcStart(code) => {
+                let url = format!("{}/oauth2/authorization/{code}", self.api.base_url());
+                #[cfg(target_os = "windows")]
+                let _ = std::process::Command::new("cmd")
+                    .args(["/C", "start", "", &url])
+                    .spawn();
+                #[cfg(target_os = "macos")]
+                let _ = std::process::Command::new("open").arg(&url).spawn();
+                #[cfg(target_os = "linux")]
+                let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+            }
+            Message::EntityUploadAttachmentPick(entity_type, entity_id) => {
+                if entity_type == "ORDER" {
+                    self.shell.orders.attachment_busy = true;
+                }
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let handle = rfd::AsyncFileDialog::new().pick_file().await;
+                        let Some(file) = handle else {
+                            return (entity_type, entity_id, Err(String::new()));
+                        };
+                        let name = file.file_name();
+                        let bytes = file.read().await;
+                        let res = api.upload_attachment(&entity_type, entity_id, name, bytes).await;
+                        (entity_type, entity_id, res)
+                    },
+                    |(et, eid, res)| Message::EntityAttachmentUploaded(et, eid, res),
+                );
+            }
+            Message::EntityAttachmentUploaded(entity_type, entity_id, res) => {
+                if entity_type == "ORDER" {
+                    self.shell.orders.attachment_busy = false;
+                }
+                match res {
+                    Ok(att) => {
+                        if entity_type == "ORDER"
+                            && self.shell.orders.selected.as_ref().and_then(|o| o.id.parse::<i64>().ok())
+                                == Some(entity_id)
+                        {
+                            self.shell.orders.attachments.insert(0, att);
+                        }
+                        return self.show_notice(
+                            i18n::t("clients.attachment_uploaded").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        );
+                    }
+                    Err(e) if !e.is_empty() => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                    Err(_) => {}
+                }
+            }
+            Message::EntityDeleteAttachment(entity_type, entity_id, att_id) => {
+                if entity_type == "ORDER" {
+                    self.shell.orders.attachment_busy = true;
+                }
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let res = api.delete_attachment(att_id).await;
+                        (entity_type, entity_id, res)
+                    },
+                    |(et, eid, res)| Message::EntityAttachmentDeleted(et, eid, res),
+                );
+            }
+            Message::EntityAttachmentDeleted(entity_type, entity_id, res) => {
+                if entity_type == "ORDER" {
+                    self.shell.orders.attachment_busy = false;
+                }
+                match res {
+                    Ok(()) => {
+                        let api = self.api.clone();
+                        let reload = Task::perform(
+                            async move {
+                                let res = api.list_attachments(&entity_type, entity_id).await;
+                                (entity_type, entity_id, res)
+                            },
+                            |(et, eid, res)| Message::EntityAttachmentsLoaded(et, eid, res),
+                        );
+                        let notice = self.show_notice(
+                            i18n::t("clients.attachment_deleted").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        );
+                        return Task::batch([notice, reload]);
+                    }
+                    Err(e) => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                }
+            }
+            Message::EntityAttachmentsLoaded(entity_type, entity_id, res) => {
+                if let Ok(list) = res {
+                    if entity_type == "ORDER"
+                        && self.shell.orders.selected.as_ref().and_then(|o| o.id.parse::<i64>().ok())
+                            == Some(entity_id)
+                    {
+                        self.shell.orders.attachments = list;
+                    }
+                }
+            }
+            Message::EntityDownloadAttachment(att_id, file_name) => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let bytes = api.download_attachment(att_id).await?;
+                        let handle = rfd::AsyncFileDialog::new()
+                            .set_file_name(&file_name)
+                            .save_file()
+                            .await;
+                        let Some(path) = handle else {
+                            return Err(String::new());
+                        };
+                        std::fs::write(path.path(), bytes)
+                            .map_err(|e| format!("Failed to save file: {e}"))?;
+                        Ok(file_name)
+                    },
+                    Message::EntityAttachmentDownloaded,
+                );
+            }
+            Message::EntityAttachmentDownloaded(res) => match res {
+                Ok(name) => {
+                    return self.show_notice(
+                        format!("{} ({name})", i18n::t("common.download")),
+                        NoticeKind::Success,
+                        Some(Duration::from_secs(3)),
+                        now,
+                    );
+                }
+                Err(e) if !e.is_empty() => {
+                    return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                }
+                Err(_) => {}
+            },
+            Message::OrderRevisionsLoaded(order_id, res) => {
+                if let Ok(revs) = res {
+                    if self.shell.orders.selected.as_ref().and_then(|o| o.id.parse::<i64>().ok())
+                        == Some(order_id)
+                    {
+                        self.shell.orders.revisions = revs;
+                    }
+                }
+            }
+            Message::OrderRestoreRevision(order_id, revision) => {
+                self.shell.orders.restoring_revision = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let res = api.restore_order_revision(order_id, revision).await;
+                        (order_id, res)
+                    },
+                    |(oid, res)| Message::OrderRevisionRestored(oid, res),
+                );
+            }
+            Message::OrderRevisionRestored(order_id, res) => {
+                self.shell.orders.restoring_revision = false;
+                match res {
+                    Ok(msg) => {
+                        let notice = self.show_notice(
+                            msg,
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                        let api = self.api.clone();
+                        let reload_revs = Task::perform(
+                            async move {
+                                let r = api.list_order_revisions(order_id).await;
+                                (order_id, r)
+                            },
+                            |(oid, r)| Message::OrderRevisionsLoaded(oid, r),
+                        );
+                        return Task::batch([notice, reload_revs, self.load_orders_task()]);
+                    }
+                    Err(e) => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                }
+            }
+            Message::CustomInventoryLoaded(res) => {
+                if let Ok(items) = res {
+                    self.shell.customization.inventory = items;
+                }
+            }
+            Message::CustomInventoryDeltaChanged(v) => {
+                self.shell.customization.inventory_delta = v;
+            }
+            Message::CustomInventoryReasonChanged(v) => {
+                self.shell.customization.inventory_reason = v;
+            }
+            Message::CustomInventoryAdjust(product_id) => {
+                let delta: f64 = match self.shell.customization.inventory_delta.trim().parse() {
+                    Ok(v) if v != 0.0 => v,
+                    _ => {
+                        return self.show_notice(
+                            i18n::t("custom.inventory_invalid_delta").to_string(),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                    }
+                };
+                let reason = self.shell.customization.inventory_reason.trim().to_string();
+                let kind = if delta > 0.0 { "RESTOCK" } else { "ADJUSTMENT" };
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.adjust_stock(product_id, delta, kind, &reason)
+                            .await
+                            .map(|_| "custom.inventory_updated")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomInventoryToggleTrack(product_id, track, threshold) => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.update_inventory_settings(product_id, track, threshold)
+                            .await
+                            .map(|_| "custom.inventory_updated")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomCurrencyLoaded(res) => {
+                if let Ok((settings, rates)) = res {
+                    self.shell.customization.currency_settings = settings;
+                    self.shell.customization.exchange_rates = rates;
+                }
+            }
+            Message::CustomCurrencyBaseChanged(code) => {
+                self.shell.customization.currency_settings.base_currency = code;
+            }
+            Message::CustomCurrencySourceChanged(src) => {
+                self.shell.customization.currency_settings.rate_source = src;
+            }
+            Message::CustomCurrencyToggleAutoSync => {
+                self.shell.customization.currency_settings.auto_sync_enabled =
+                    !self.shell.customization.currency_settings.auto_sync_enabled;
+            }
+            Message::CustomCurrencySaveSettings => {
+                let base = self.shell.customization.currency_settings.base_currency.clone();
+                let source = self.shell.customization.currency_settings.rate_source.clone();
+                let auto = self.shell.customization.currency_settings.auto_sync_enabled;
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.update_currency_settings(&base, &source, auto)
+                            .await
+                            .map(|_| "custom.currency_saved")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomCurrencySyncNow => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.sync_currency_rates()
+                            .await
+                            .map(|_| "custom.currency_synced")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomCurrencyManualBaseChanged(v) => {
+                self.shell.customization.manual_rate_base = v;
+            }
+            Message::CustomCurrencyManualTargetChanged(v) => {
+                self.shell.customization.manual_rate_target = v;
+            }
+            Message::CustomCurrencyManualRateChanged(v) => {
+                self.shell.customization.manual_rate_value = v;
+            }
+            Message::CustomCurrencySaveManualRate => {
+                let base = self.shell.customization.manual_rate_base.trim().to_uppercase();
+                let target = self.shell.customization.manual_rate_target.trim().to_uppercase();
+                let rate: f64 = match self.shell.customization.manual_rate_value.trim().parse() {
+                    Ok(v) if v > 0.0 => v,
+                    _ => {
+                        return self.show_notice(
+                            i18n::t("custom.currency_invalid_rate").to_string(),
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                    }
+                };
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.upsert_manual_rate(&base, &target, rate)
+                            .await
+                            .map(|_| "custom.currency_rate_saved")
+                    },
+                    Message::CustomMutated,
+                );
+            }
+            Message::CustomAutoExecutionsLoaded(res) => {
+                if let Ok(list) = res {
+                    self.shell.customization.automation_executions = list;
+                }
+            }
+            Message::CustomDeadlinesLoaded(res) => {
+                if let Ok(list) = res {
+                    self.shell.customization.deadlines = list;
+                }
+            }
+            Message::LeadsToggleKanban => {
+                self.shell.leads.kanban_view = !self.shell.leads.kanban_view;
+            }
+            Message::LeadToggleSelect(id) => {
+                if !self.shell.leads.selected_ids.remove(&id) {
+                    self.shell.leads.selected_ids.insert(id);
+                }
+            }
+            Message::LeadClearSelection => {
+                self.shell.leads.selected_ids.clear();
+            }
+            Message::LeadBulkSetStage(stage) => {
+                let ids: Vec<i64> = self.shell.leads.selected_ids.iter().copied().collect();
+                if ids.is_empty() {
+                    return Task::none();
+                }
+                self.shell.leads.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let mut updated = 0usize;
+                        for id in ids {
+                            api.update_lead_stage(id, stage)
+                                .await
+                                .map_err(|e| e.to_string())?;
+                            updated += 1;
+                        }
+                        Ok(updated)
+                    },
+                    Message::LeadBulkDone,
+                );
+            }
+            Message::LeadBulkDelete => {
+                let ids: Vec<i64> = self.shell.leads.selected_ids.iter().copied().collect();
+                if ids.is_empty() {
+                    return Task::none();
+                }
+                self.shell.leads.busy = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let mut deleted = 0usize;
+                        for id in ids {
+                            api.delete_lead(id).await.map_err(|e| e.to_string())?;
+                            deleted += 1;
+                        }
+                        Ok(deleted)
+                    },
+                    Message::LeadBulkDone,
+                );
+            }
+            Message::LeadBulkDone(res) => {
+                self.shell.leads.busy = false;
+                self.shell.leads.selected_ids.clear();
+                match res {
+                    Ok(count) => {
+                        let notice = self.show_notice(
+                            format!("{} ({count})", i18n::t("common.bulk_done")),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        );
+                        return Task::batch([notice, self.load_leads_task()]);
+                    }
+                    Err(e) => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                }
+            }
+            Message::PaletteQuickAction(action) => {
+                self.shell.palette.close_search(now);
+                match action {
+                    "NEW_ORDER" => {
+                        return self.update(Message::Navigate(Page::Deals));
+                    }
+                    "NEW_LEAD" => {
+                        self.shell.leads.open_create(now);
+                        return self.update(Message::Navigate(Page::Leads));
+                    }
+                    "OPEN_INVENTORY" => {
+                        self.shell.customization.tab = views::customization::CustomizationTab::Inventory;
+                        return self.update(Message::Navigate(Page::Customization));
+                    }
+                    "OPEN_CURRENCY" => {
+                        self.shell.customization.tab = views::customization::CustomizationTab::Currency;
+                        return self.update(Message::Navigate(Page::Customization));
+                    }
+                    "OPEN_DEADLINES" => {
+                        self.shell.customization.tab = views::customization::CustomizationTab::Deadlines;
+                        return self.update(Message::Navigate(Page::Customization));
+                    }
+                    _ => {}
+                }
             }
             Message::CustomAutoNameChanged(v) => self.shell.customization.new_auto_name = v,
             Message::CustomAutoTriggerChanged(v) => self.shell.customization.new_auto_trigger = v,

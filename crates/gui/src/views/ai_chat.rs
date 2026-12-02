@@ -54,6 +54,8 @@ pub struct AiChat {
     pub streaming: bool,
     /// Current text inside the prompt composer input.
     pub input: String,
+    /// When `true`, enriches AI prompts with PGVector RAG knowledge-base context.
+    pub use_rag: bool,
     /// Ordered messages in the active conversation.
     pub messages: Vec<AiMessage>,
     /// Saved conversation summaries shown in the history modal.
@@ -102,6 +104,7 @@ impl AiChat {
             busy: false,
             streaming: false,
             input: String::new(),
+            use_rag: false,
             messages: Vec::new(),
             sessions: Vec::new(),
             sessions_loading: false,
@@ -1501,7 +1504,18 @@ pub fn view<'a>(
     ))
     .width(126.0);
 
+    let rag_btn = container(action_button(
+        if a.use_rag { "ai_chat.rag_on" } else { "ai_chat.rag_off" },
+        if a.use_rag { ButtonKind::Primary } else { ButtonKind::Default },
+        48.0,
+        !can_chat,
+        Message::AiToggleUseRag,
+        alpha,
+    ))
+    .width(116.0);
+
     let composer = row![
+        rag_btn,
         container(input_field).width(Length::Fill).height(48.0),
         send_btn,
     ]

@@ -2065,6 +2065,15 @@ fn client_attachments_section(
                     .spacing(1.0)
                     .width(Length::Fill),
                     container(action_button(
+                        "common.download",
+                        ButtonKind::Default,
+                        24.0,
+                        c.attachment_busy,
+                        Message::EntityDownloadAttachment(att.id, att.file_name.clone()),
+                        alpha,
+                    ))
+                    .width(92.0),
+                    container(action_button(
                         "common.delete",
                         ButtonKind::Danger,
                         24.0,
@@ -2113,7 +2122,7 @@ fn client_revisions_section(
     .spacing(6.0)
     .width(Length::Fill);
 
-    for rev in c.revisions.iter().take(8) {
+    for (idx, rev) in c.revisions.iter().take(8).enumerate() {
         let ts = rev.timestamp.get(..16).unwrap_or(&rev.timestamp).replace('T', " ");
         let detail = format!(
             "{} · {} {}",
@@ -2121,20 +2130,56 @@ fn client_revisions_section(
             rev.country.as_deref().unwrap_or(""),
             rev.email.as_deref().unwrap_or("")
         );
+        let mut diffs: Vec<String> = Vec::new();
+        if let Some(prev) = c.revisions.get(idx + 1) {
+            if prev.name != rev.name {
+                diffs.push(format!("{} → {}", prev.name, rev.name));
+            }
+            if prev.email != rev.email {
+                diffs.push(format!(
+                    "{} → {}",
+                    prev.email.as_deref().unwrap_or("—"),
+                    rev.email.as_deref().unwrap_or("—")
+                ));
+            }
+            if prev.phone != rev.phone {
+                diffs.push(format!(
+                    "{} → {}",
+                    prev.phone.as_deref().unwrap_or("—"),
+                    rev.phone.as_deref().unwrap_or("—")
+                ));
+            }
+            if prev.vat_id != rev.vat_id {
+                diffs.push(format!(
+                    "VAT: {} → {}",
+                    prev.vat_id.as_deref().unwrap_or("—"),
+                    rev.vat_id.as_deref().unwrap_or("—")
+                ));
+            }
+        }
+        let mut info_col = column![
+            text(format!("{} #{} · {}", crate::i18n::t("clients.revision_label"), rev.revision, ts))
+                .size(10.5)
+                .font(FONT_SEMIBOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            text(detail.trim().to_string())
+                .size(9.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        ]
+        .spacing(2.0)
+        .width(Length::Fill);
+        if !diffs.is_empty() {
+            info_col = info_col.push(
+                text(diffs.join(" · "))
+                    .size(9.0)
+                    .font(FONT_MEDIUM)
+                    .color(faded(rgb(0xd97757), alpha)),
+            );
+        }
         rows = rows.push(
             row![
-                column![
-                    text(format!("{} #{} · {}", crate::i18n::t("clients.revision_label"), rev.revision, ts))
-                        .size(10.5)
-                        .font(FONT_SEMIBOLD)
-                        .color(faded(rgb(0xf0ece8), alpha)),
-                    text(detail.trim().to_string())
-                        .size(9.5)
-                        .font(FONT_LIGHT)
-                        .color(faded(rgb(0x898d91), alpha)),
-                ]
-                .spacing(2.0)
-                .width(Length::Fill),
+                info_col,
                 container(action_button(
                     "clients.revision_restore",
                     ButtonKind::Default,

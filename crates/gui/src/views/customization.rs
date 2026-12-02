@@ -48,6 +48,12 @@ pub enum CustomizationTab {
     Automation,
     /// OIDC/SSO identity providers and Spring platform capabilities (MCP, RAG, Passkeys).
     Security,
+    /// Product warehouse stock tracking, reservations, and low-stock monitoring.
+    Inventory,
+    /// Multi-currency settings, selectable exchange rate provider (NBRB/CBR/ECB/MANUAL), and rates.
+    Currency,
+    /// Unified deadlines calendar across tasks, unpaid invoices, and active quotes.
+    Deadlines,
 }
 
 /// Curated preset colors offered when creating a new tag.
@@ -104,8 +110,28 @@ pub struct Customization {
     pub available_permissions: Vec<PermissionDescriptor>,
     /// All customizable document & email templates.
     pub templates: Vec<DocumentTemplateEntry>,
+    /// Last rendered template preview, if requested.
+    pub template_preview: Option<corevia_core::flexibility::RenderedTemplatePreview>,
+    /// Semantic RAG search query & results.
+    pub rag_query: String,
+    pub rag_hits: Vec<corevia_core::flexibility::RagSearchHit>,
+    pub rag_busy: bool,
+    /// Warehouse inventory items and stock adjustment draft.
+    pub inventory: Vec<corevia_core::flexibility::InventoryItemEntry>,
+    pub inventory_delta: String,
+    pub inventory_reason: String,
+    /// Multi-currency settings, selectable rate source, and stored rates.
+    pub currency_settings: corevia_core::flexibility::CurrencySettingsEntry,
+    pub exchange_rates: Vec<corevia_core::flexibility::ExchangeRateEntry>,
+    pub manual_rate_base: String,
+    pub manual_rate_target: String,
+    pub manual_rate_value: String,
     /// All event-driven automation rules.
     pub automation_rules: Vec<AutomationRuleEntry>,
+    /// Recent automation rule execution logs.
+    pub automation_executions: Vec<corevia_core::flexibility::AutomationExecutionEntry>,
+    /// Unified deadlines calendar events (tasks, invoices, quotes).
+    pub deadlines: Vec<corevia_core::flexibility::DeadlineEventEntry>,
     pub new_auto_name: String,
     pub new_auto_trigger: String,
     pub new_auto_condition: String,
@@ -157,7 +183,27 @@ impl Customization {
             roles: Vec::new(),
             available_permissions: Vec::new(),
             templates: Vec::new(),
+            template_preview: None,
+            rag_query: String::new(),
+            rag_hits: Vec::new(),
+            rag_busy: false,
+            inventory: Vec::new(),
+            inventory_delta: "10".to_string(),
+            inventory_reason: String::new(),
+            currency_settings: corevia_core::flexibility::CurrencySettingsEntry {
+                base_currency: "EUR".to_string(),
+                rate_source: "ECB".to_string(),
+                auto_sync_enabled: false,
+                last_synced_at: None,
+                last_sync_error: None,
+            },
+            exchange_rates: Vec::new(),
+            manual_rate_base: "EUR".to_string(),
+            manual_rate_target: "USD".to_string(),
+            manual_rate_value: "1.08".to_string(),
             automation_rules: Vec::new(),
+            automation_executions: Vec::new(),
+            deadlines: Vec::new(),
             new_auto_name: String::new(),
             new_auto_trigger: "crm.payment.*".to_string(),
             new_auto_condition: String::new(),
@@ -295,6 +341,24 @@ pub fn view(
             Message::CustomSelectTab(CustomizationTab::Security),
             body_alpha,
         ),
+        tab_button(
+            "custom.tab_inventory",
+            c.tab == CustomizationTab::Inventory,
+            Message::CustomSelectTab(CustomizationTab::Inventory),
+            body_alpha,
+        ),
+        tab_button(
+            "custom.tab_currency",
+            c.tab == CustomizationTab::Currency,
+            Message::CustomSelectTab(CustomizationTab::Currency),
+            body_alpha,
+        ),
+        tab_button(
+            "custom.tab_deadlines",
+            c.tab == CustomizationTab::Deadlines,
+            Message::CustomSelectTab(CustomizationTab::Deadlines),
+            body_alpha,
+        ),
     ]
     .spacing(8.0);
 
@@ -327,6 +391,9 @@ pub fn view(
         CustomizationTab::Templates => body = body.push(templates_section(c, body_alpha)),
         CustomizationTab::Automation => body = body.push(automation_section(c, body_alpha)),
         CustomizationTab::Security => body = body.push(security_section(c, body_alpha)),
+        CustomizationTab::Inventory => body = body.push(inventory_section(c, body_alpha)),
+        CustomizationTab::Currency => body = body.push(currency_section(c, body_alpha)),
+        CustomizationTab::Deadlines => body = body.push(deadlines_section(c, body_alpha)),
     }
 
     let scroll = page_scroll(
@@ -1160,6 +1227,30 @@ fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         }
 
         let mut r = row![info].spacing(10.0).align_y(Vertical::Center);
+        if tpl.kind == "DOCX" || tpl.kind == "XLSX" {
+            r = r.push(
+                container(action_button(
+                    "custom.tpl_upload",
+                    ButtonKind::Default,
+                    28.0,
+                    c.busy,
+                    Message::CustomUploadTemplatePick(tpl.code.clone()),
+                    alpha,
+                ))
+                .width(104.0),
+            );
+        }
+        r = r.push(
+            container(action_button(
+                "custom.tpl_preview",
+                ButtonKind::Default,
+                28.0,
+                c.busy,
+                Message::CustomPreviewTemplate(tpl.code.clone()),
+                alpha,
+            ))
+            .width(104.0),
+        );
         if tpl.has_custom_binary {
             r = r.push(
                 container(action_button(
@@ -1179,6 +1270,40 @@ fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
                 .padding([10, 14])
                 .width(Length::Fill)
                 .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha)),
+        );
+    }
+
+    if let Some(prev) = &c.template_preview {
+        let mut prev_col = column![
+            text(format!("{} — {}", crate::i18n::t("custom.tpl_preview"), prev.code))
+                .size(11.5)
+                .font(FONT_SEMIBOLD)
+                .color(faded(rgb(0xd97757), alpha)),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill);
+        if let Some(subj) = &prev.subject {
+            prev_col = prev_col.push(
+                text(subj)
+                    .size(10.5)
+                    .font(FONT_MEDIUM)
+                    .color(faded(rgb(0xf0ece8), alpha)),
+            );
+        }
+        if let Some(body) = &prev.body {
+            let snippet: String = body.chars().take(600).collect();
+            prev_col = prev_col.push(
+                text(snippet)
+                    .size(9.5)
+                    .font(FONT_LIGHT)
+                    .color(faded(rgb(0xc8c4bf), alpha)),
+            );
+        }
+        list = list.push(
+            container(prev_col)
+                .padding([10, 14])
+                .width(Length::Fill)
+                .style(bordered_surface_style(rgb(0x1b1e22), rgb(0xd97757), 10.0, alpha)),
         );
     }
 
@@ -1362,9 +1487,61 @@ fn automation_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         }
     }
 
+    let mut exec_col = column![
+        text("custom.auto_executions_title")
+            .size(12.5)
+            .font(FONT_BOLD)
+            .color(faded(rgb(0xf0ece8), alpha)),
+        divider(rgba(0xffffff12), alpha),
+    ]
+    .spacing(6.0)
+    .width(Length::Fill);
+
+    if c.automation_executions.is_empty() {
+        exec_col = exec_col.push(
+            text("custom.auto_executions_empty")
+                .size(10.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for ex in c.automation_executions.iter().take(12) {
+            let ts = ex.executed_at.get(..16).unwrap_or(&ex.executed_at).replace('T', " ");
+            let status_color = if ex.status == "SUCCESS" { rgb(0x8faf9a) } else { rgb(0xd96050) };
+            exec_col = exec_col.push(
+                container(
+                    row![
+                        column![
+                            text(format!("#{} · {} · {ts}", ex.rule_id, ex.event_type))
+                                .size(10.5)
+                                .font(FONT_SEMIBOLD)
+                                .color(faded(rgb(0xf0ece8), alpha)),
+                            text(ex.summary.as_deref().unwrap_or("—"))
+                                .size(9.5)
+                                .font(FONT_LIGHT)
+                                .color(faded(rgb(0x898d91), alpha)),
+                        ]
+                        .spacing(2.0)
+                        .width(Length::Fill),
+                        chip(&ex.status, status_color, alpha),
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center),
+                )
+                .padding([8, 12])
+                .width(Length::Fill)
+                .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 8.0, alpha)),
+            );
+        }
+    }
+
     column![
         create_card,
         container(rules_list)
+            .padding([16, 18])
+            .width(Length::Fill)
+            .style(surface_card_style(alpha)),
+        container(exec_col)
             .padding([16, 18])
             .width(Length::Fill)
             .style(surface_card_style(alpha)),
@@ -1402,6 +1579,57 @@ fn security_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
                 .size(10.0)
                 .font(FONT_LIGHT)
                 .color(faded(rgb(0x898d91), alpha)),
+            row![
+                text_input(crate::i18n::t("custom.rag_search_placeholder"), &c.rag_query)
+                    .font(FONT)
+                    .size(11.0)
+                    .padding([8, 12])
+                    .on_input(Message::CustomRagQueryChanged)
+                    .on_submit(Message::CustomRagSearch)
+                    .width(Length::Fill)
+                    .style(form_input_style(alpha)),
+                container(action_button(
+                    "custom.rag_search_btn",
+                    ButtonKind::Default,
+                    34.0,
+                    c.rag_busy || !rag_on || c.rag_query.trim().is_empty(),
+                    Message::CustomRagSearch,
+                    alpha,
+                ))
+                .width(104.0),
+                container(action_button(
+                    "custom.rag_upload_btn",
+                    ButtonKind::Primary,
+                    34.0,
+                    c.rag_busy || !rag_on,
+                    Message::CustomRagUploadPick,
+                    alpha,
+                ))
+                .width(136.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
+            column(
+                c.rag_hits
+                    .iter()
+                    .take(5)
+                    .map(|hit| {
+                        let snippet: String = hit.content.chars().take(180).collect();
+                        container(
+                            text(snippet)
+                                .size(10.0)
+                                .font(FONT_LIGHT)
+                                .color(faded(rgb(0xc8c4bf), alpha)),
+                        )
+                        .padding([6, 10])
+                        .width(Length::Fill)
+                        .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 8.0, alpha))
+                        .into()
+                    })
+                    .collect::<Vec<Element<'_, Message>>>(),
+            )
+            .spacing(6.0)
+            .width(Length::Fill),
         ]
         .spacing(8.0)
         .width(Length::Fill),
@@ -1546,4 +1774,438 @@ fn security_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     .spacing(14.0)
     .width(Length::Fill)
     .into()
+}
+
+const CURRENCY_CODES: &[&str] = &["EUR", "USD", "BYN", "RUB", "PLN", "GBP"];
+const RATE_SOURCES: &[(&str, &str)] = &[
+    ("NBRB", "NBRB (Belarus)"),
+    ("CBR", "CBR (Russia)"),
+    ("ECB", "ECB (Europe)"),
+    ("MANUAL", "Manual"),
+];
+
+fn inventory_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
+    let mut rows = column![
+        text("custom.inventory_title")
+            .size(13.5)
+            .font(FONT_BOLD)
+            .color(faded(rgb(0xf0ece8), alpha)),
+        text("custom.inventory_hint")
+            .size(10.5)
+            .font(FONT_LIGHT)
+            .color(faded(rgb(0x898d91), alpha)),
+        row![
+            text_input(crate::i18n::t("custom.inventory_delta"), &c.inventory_delta)
+                .font(FONT)
+                .size(11.0)
+                .padding([8, 12])
+                .on_input(Message::CustomInventoryDeltaChanged)
+                .width(120.0)
+                .style(form_input_style(alpha)),
+            text_input(crate::i18n::t("custom.inventory_reason"), &c.inventory_reason)
+                .font(FONT)
+                .size(11.0)
+                .padding([8, 12])
+                .on_input(Message::CustomInventoryReasonChanged)
+                .width(Length::Fill)
+                .style(form_input_style(alpha)),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
+        divider(rgba(0xffffff12), alpha),
+    ]
+    .spacing(10.0)
+    .width(Length::Fill);
+
+    if c.inventory.is_empty() {
+        rows = rows.push(
+            text("custom.inventory_empty")
+                .size(10.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for item in &c.inventory {
+            let status_chip = if !item.track_inventory {
+                chip("custom.inventory_untracked", rgb(0x898d91), alpha)
+            } else if item.low_stock {
+                chip("custom.inventory_low", rgb(0xd96050), alpha)
+            } else {
+                chip("custom.inventory_ok", rgb(0x8faf9a), alpha)
+            };
+            let title = format!(
+                "{} {}",
+                item.name,
+                item.sku.as_deref().map(|s| format!("({s})")).unwrap_or_default()
+            );
+            let stock_line = format!(
+                "{}: {:.2} {} · {}: {:.2} · {}: {:.2}",
+                crate::i18n::t("custom.inventory_stock"),
+                item.stock_quantity,
+                item.unit,
+                crate::i18n::t("custom.inventory_reserved"),
+                item.reserved_quantity,
+                crate::i18n::t("custom.inventory_available"),
+                item.available_quantity
+            );
+            let pid = item.product_id;
+            let next_track = !item.track_inventory;
+            let threshold = item.low_stock_threshold;
+            let r = row![
+                column![
+                    row![
+                        text(title)
+                            .size(12.0)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        status_chip,
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center),
+                    text(stock_line)
+                        .size(10.0)
+                        .font(FONT_LIGHT)
+                        .color(faded(rgb(0x898d91), alpha)),
+                ]
+                .spacing(3.0)
+                .width(Length::Fill),
+                container(action_button(
+                    if item.track_inventory { "custom.inventory_untrack" } else { "custom.inventory_track" },
+                    ButtonKind::Default,
+                    28.0,
+                    c.busy,
+                    Message::CustomInventoryToggleTrack(pid, next_track, threshold),
+                    alpha,
+                ))
+                .width(106.0),
+                container(action_button(
+                    "custom.inventory_apply_delta",
+                    ButtonKind::Primary,
+                    28.0,
+                    c.busy,
+                    Message::CustomInventoryAdjust(pid),
+                    alpha,
+                ))
+                .width(108.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center);
+
+            rows = rows.push(
+                container(r)
+                    .padding([10, 14])
+                    .width(Length::Fill)
+                    .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha)),
+            );
+        }
+    }
+
+    container(rows)
+        .padding([16, 18])
+        .width(Length::Fill)
+        .style(surface_card_style(alpha))
+        .into()
+}
+
+fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
+    let mut base_row = row![
+        text("custom.currency_base")
+            .size(11.0)
+            .font(FONT_MEDIUM)
+            .color(faded(rgb(0xa8a39e), alpha)),
+    ]
+    .spacing(6.0)
+    .align_y(Vertical::Center);
+    for &code in CURRENCY_CODES {
+        let active = c.currency_settings.base_currency == code;
+        let bg = if active { rgb(0x30231f) } else { rgb(0x212428) };
+        let bd = if active { rgb(0xd97757) } else { rgba(0xffffff16) };
+        let fg = if active { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
+        base_row = base_row.push(
+            button(text(code).size(10.5).font(FONT_SEMIBOLD).color(faded(fg, alpha)))
+                .padding([6, 12])
+                .on_press(Message::CustomCurrencyBaseChanged(code.to_string()))
+                .style(move |_, _| button::Style {
+                    background: Some(Background::Color(faded(bg, alpha))),
+                    border: Border {
+                        color: faded(bd, alpha),
+                        width: 1.0,
+                        radius: 8.0.into(),
+                    },
+                    ..button::Style::default()
+                }),
+        );
+    }
+
+    let mut source_row = row![
+        text("custom.currency_source")
+            .size(11.0)
+            .font(FONT_MEDIUM)
+            .color(faded(rgb(0xa8a39e), alpha)),
+    ]
+    .spacing(6.0)
+    .align_y(Vertical::Center);
+    for &(code, label) in RATE_SOURCES {
+        let active = c.currency_settings.rate_source == code;
+        let bg = if active { rgb(0x30231f) } else { rgb(0x212428) };
+        let bd = if active { rgb(0xd97757) } else { rgba(0xffffff16) };
+        let fg = if active { rgb(0xf2dcd3) } else { rgb(0xa8a39e) };
+        source_row = source_row.push(
+            button(text(label).size(10.5).font(FONT_SEMIBOLD).color(faded(fg, alpha)))
+                .padding([6, 12])
+                .on_press(Message::CustomCurrencySourceChanged(code.to_string()))
+                .style(move |_, _| button::Style {
+                    background: Some(Background::Color(faded(bg, alpha))),
+                    border: Border {
+                        color: faded(bd, alpha),
+                        width: 1.0,
+                        radius: 8.0.into(),
+                    },
+                    ..button::Style::default()
+                }),
+        );
+    }
+
+    let auto_sync = c.currency_settings.auto_sync_enabled;
+    let mut cfg_col = column![
+        text("custom.currency_title")
+            .size(13.5)
+            .font(FONT_BOLD)
+            .color(faded(rgb(0xf0ece8), alpha)),
+        text("custom.currency_hint")
+            .size(10.5)
+            .font(FONT_LIGHT)
+            .color(faded(rgb(0x898d91), alpha)),
+        base_row,
+        source_row,
+        row![
+            container(action_button(
+                if auto_sync { "custom.currency_autosync_on" } else { "custom.currency_autosync_off" },
+                if auto_sync { ButtonKind::Primary } else { ButtonKind::Default },
+                34.0,
+                c.busy,
+                Message::CustomCurrencyToggleAutoSync,
+                alpha,
+            ))
+            .width(168.0),
+            container(action_button(
+                "common.save",
+                ButtonKind::Default,
+                34.0,
+                c.busy,
+                Message::CustomCurrencySaveSettings,
+                alpha,
+            ))
+            .width(110.0),
+            container(action_button(
+                "custom.currency_sync_now",
+                ButtonKind::Primary,
+                34.0,
+                c.busy || c.currency_settings.rate_source == "MANUAL",
+                Message::CustomCurrencySyncNow,
+                alpha,
+            ))
+            .width(156.0),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
+    ]
+    .spacing(10.0)
+    .width(Length::Fill);
+
+    if let Some(synced) = &c.currency_settings.last_synced_at {
+        let ts = synced.get(..16).unwrap_or(synced).replace('T', " ");
+        cfg_col = cfg_col.push(
+            text(format!("{}: {ts}", crate::i18n::t("custom.currency_last_sync")))
+                .size(10.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x8faf9a), alpha)),
+        );
+    }
+    if let Some(err) = &c.currency_settings.last_sync_error {
+        if !err.is_empty() {
+            cfg_col = cfg_col.push(
+                text(err)
+                    .size(10.0)
+                    .font(FONT_MEDIUM)
+                    .color(faded(rgb(0xe18b79), alpha)),
+            );
+        }
+    }
+
+    let manual_card = container(
+        column![
+            text("custom.currency_manual_title")
+                .size(12.5)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            row![
+                text_input("EUR", &c.manual_rate_base)
+                    .font(FONT)
+                    .size(11.0)
+                    .padding([8, 12])
+                    .on_input(Message::CustomCurrencyManualBaseChanged)
+                    .width(90.0)
+                    .style(form_input_style(alpha)),
+                text("→").size(12.0).color(faded(rgb(0xa8a39e), alpha)),
+                text_input("USD", &c.manual_rate_target)
+                    .font(FONT)
+                    .size(11.0)
+                    .padding([8, 12])
+                    .on_input(Message::CustomCurrencyManualTargetChanged)
+                    .width(90.0)
+                    .style(form_input_style(alpha)),
+                text_input("1.08", &c.manual_rate_value)
+                    .font(FONT)
+                    .size(11.0)
+                    .padding([8, 12])
+                    .on_input(Message::CustomCurrencyManualRateChanged)
+                    .width(120.0)
+                    .style(form_input_style(alpha)),
+                container(action_button(
+                    "custom.currency_save_rate",
+                    ButtonKind::Primary,
+                    34.0,
+                    c.busy,
+                    Message::CustomCurrencySaveManualRate,
+                    alpha,
+                ))
+                .width(136.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill),
+    )
+    .padding([16, 18])
+    .width(Length::Fill)
+    .style(surface_card_style(alpha));
+
+    let mut rates_col = column![
+        text("custom.currency_rates_title")
+            .size(12.5)
+            .font(FONT_BOLD)
+            .color(faded(rgb(0xf0ece8), alpha)),
+        divider(rgba(0xffffff12), alpha),
+    ]
+    .spacing(8.0)
+    .width(Length::Fill);
+
+    if c.exchange_rates.is_empty() {
+        rates_col = rates_col.push(
+            text("custom.currency_rates_empty")
+                .size(10.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for r in &c.exchange_rates {
+            let line = format!("1 {} = {:.4} {}", r.base_currency, r.rate, r.target_currency);
+            let meta = format!("{} · {}", r.source, r.effective_date);
+            rates_col = rates_col.push(
+                container(
+                    row![
+                        text(line)
+                            .size(11.5)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xf0ece8), alpha))
+                            .width(Length::Fill),
+                        text(meta)
+                            .size(10.0)
+                            .font(FONT_LIGHT)
+                            .color(faded(rgb(0x898d91), alpha)),
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center),
+                )
+                .padding([8, 12])
+                .width(Length::Fill)
+                .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 8.0, alpha)),
+            );
+        }
+    }
+
+    column![
+        container(cfg_col)
+            .padding([16, 18])
+            .width(Length::Fill)
+            .style(surface_card_style(alpha)),
+        manual_card,
+        container(rates_col)
+            .padding([16, 18])
+            .width(Length::Fill)
+            .style(surface_card_style(alpha)),
+    ]
+    .spacing(14.0)
+    .width(Length::Fill)
+    .into()
+}
+
+fn deadlines_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
+    let mut rows = column![
+        text("custom.deadlines_title")
+            .size(13.5)
+            .font(FONT_BOLD)
+            .color(faded(rgb(0xf0ece8), alpha)),
+        text("custom.deadlines_hint")
+            .size(10.5)
+            .font(FONT_LIGHT)
+            .color(faded(rgb(0x898d91), alpha)),
+        divider(rgba(0xffffff12), alpha),
+    ]
+    .spacing(8.0)
+    .width(Length::Fill);
+
+    if c.deadlines.is_empty() {
+        rows = rows.push(
+            text("custom.deadlines_empty")
+                .size(10.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for ev in &c.deadlines {
+            let kind_color = match ev.kind.as_str() {
+                "INVOICE" => rgb(0xd97757),
+                "QUOTE" => rgb(0x7fa8d1),
+                _ => rgb(0x8faf9a),
+            };
+            let due_color = if ev.overdue { rgb(0xd96050) } else { rgb(0xf0ece8) };
+            rows = rows.push(
+                container(
+                    row![
+                        chip(&ev.kind, kind_color, alpha),
+                        column![
+                            text(&ev.title)
+                                .size(11.5)
+                                .font(FONT_SEMIBOLD)
+                                .color(faded(rgb(0xf0ece8), alpha)),
+                            text(ev.status.as_deref().unwrap_or("—"))
+                                .size(9.5)
+                                .font(FONT_LIGHT)
+                                .color(faded(rgb(0x898d91), alpha)),
+                        ]
+                        .spacing(2.0)
+                        .width(Length::Fill),
+                        text(&ev.due_date)
+                            .size(11.0)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(due_color, alpha)),
+                    ]
+                    .spacing(10.0)
+                    .align_y(Vertical::Center),
+                )
+                .padding([10, 14])
+                .width(Length::Fill)
+                .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha)),
+            );
+        }
+    }
+
+    container(rows)
+        .padding([16, 18])
+        .width(Length::Fill)
+        .style(surface_card_style(alpha))
+        .into()
 }

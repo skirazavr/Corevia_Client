@@ -46,6 +46,8 @@ pub struct Login {
     pub show_password: bool,
     /// Whether the password input currently holds keyboard focus (`operation::is_focused`).
     pub password_focused: bool,
+    /// Enabled public OIDC/SSO providers offered on the login screen.
+    pub oidc_providers: Vec<corevia_core::flexibility::OidcProviderEntry>,
     /// Localized authentication or lockout error message shown in the banner.
     pub error: String,
     /// Whether a login HTTP request is currently in flight.
@@ -126,6 +128,7 @@ impl Login {
             remember_me,
             show_password: false,
             password_focused: false,
+            oidc_providers: Vec::new(),
             error: String::new(),
             busy: false,
             eye_hover: false,
@@ -1313,6 +1316,52 @@ fn login_card<'a>(
     }
 
     card_rows.push(submit.into());
+
+    if !s.oidc_providers.is_empty() {
+        for provider in &s.oidc_providers {
+            let code = provider.code.clone();
+            let label_text = format!(
+                "{} {}",
+                crate::i18n::t("login.sso_with"),
+                provider.display_name
+            );
+            let sso_btn = button(
+                container(
+                    text(label_text)
+                        .font(FONT_MEDIUM)
+                        .size(11.5)
+                        .color(f(rgb(0xf0ece8)))
+                        .align_x(Horizontal::Center),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Horizontal::Center)
+                .align_y(Vertical::Center),
+            )
+            .width(Length::Fill)
+            .height(40.0)
+            .padding(0)
+            .on_press_maybe((!disabled).then_some(Message::LoginOidcStart(code)))
+            .style(move |_, status| {
+                let bg = match status {
+                    button::Status::Hovered => f(rgb(0x2d3138)),
+                    button::Status::Pressed => f(rgb(0x24282e)),
+                    _ => f(rgb(0x22252a)),
+                };
+                button::Style {
+                    background: Some(Background::Color(bg)),
+                    text_color: f(rgb(0xf0ece8)),
+                    border: Border {
+                        color: f(rgba(0xffffff1f)),
+                        width: 1.0,
+                        radius: 10.0.into(),
+                    },
+                    ..button::Style::default()
+                }
+            });
+            card_rows.push(sso_btn.into());
+        }
+    }
 
     container(column(card_rows).spacing(20.0).width(Length::Fill))
         .padding(Padding {

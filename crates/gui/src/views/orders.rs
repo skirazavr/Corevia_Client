@@ -14,6 +14,7 @@ use crate::components::controls::{
     interactive_card, modal_dialog, panel_card_surface, person_avatar, search_box, ButtonKind,
 };
 use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::components::styles::bordered_surface_style;
 use crate::Message;
 use corevia_core::clients::{format_date_ru, ClientEntry};
 use corevia_core::companies::CompanyEntry;
@@ -114,6 +115,14 @@ pub struct Orders {
     pub selected: Option<OrderEntry>,
     /// Document download in progress: `Some(false)` = proforma, `Some(true)` = final invoice.
     pub doc_downloading: Option<bool>,
+    /// Historical Hibernate Envers revisions for `Self::selected`.
+    pub revisions: Vec<corevia_core::flexibility::OrderRevisionEntry>,
+    /// `true` while restoring an order to a previous Envers revision.
+    pub restoring_revision: bool,
+    /// Unified file attachments for `Self::selected`.
+    pub attachments: Vec<corevia_core::flexibility::AttachmentEntry>,
+    /// `true` while uploading or deleting an order attachment.
+    pub attachment_busy: bool,
 
     /// Whether the line-item edit modal is open.
     pub edit_open: bool,
@@ -205,6 +214,10 @@ impl Orders {
             detail_anim: modal_anim(),
             selected: None,
             doc_downloading: None,
+            revisions: Vec::new(),
+            restoring_revision: false,
+            attachments: Vec::new(),
+            attachment_busy: false,
 
             edit_open: false,
             edit_anim: modal_anim(),
@@ -2084,6 +2097,11 @@ fn detail_modal<'a>(
         .into(),
     );
 
+    if let Ok(oid) = order.id.parse::<i64>() {
+        body_items.push(order_attachments_section(o, oid, alpha));
+        body_items.push(order_revisions_section(o, oid, can_manage, alpha));
+    }
+
     let footer = row(footer_items)
         .spacing(8.0)
         .height(44.0)
@@ -2105,6 +2123,176 @@ fn detail_modal<'a>(
         Message::OrderCloseDetail,
         Message::Noop,
     )
+}
+
+fn order_attachments_section<'a>(
+    o: &'a Orders,
+    order_id: i64,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let mut rows = column![
+        row![
+            text("clients.attachments_title")
+                .size(11.5)
+                .font(FONT_SEMIBOLD)
+                .color(faded(rgb(0xf0ece8), alpha))
+                .width(Length::Fill),
+            container(action_button(
+                "clients.attachment_upload",
+                ButtonKind::Default,
+                26.0,
+                o.attachment_busy,
+                Message::EntityUploadAttachmentPick("ORDER".to_string(), order_id),
+                alpha,
+            ))
+            .width(126.0),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center),
+    ]
+    .spacing(6.0)
+    .width(Length::Fill);
+
+    if o.attachments.is_empty() {
+        rows = rows.push(
+            text("clients.attachments_empty")
+                .size(10.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        );
+    } else {
+        for att in &o.attachments {
+            let kb = (att.size_bytes + 1023) / 1024;
+            rows = rows.push(
+                row![
+                    column![
+                        text(&att.file_name)
+                            .size(10.5)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        text(format!("{} KB · {}", kb, att.content_type))
+                            .size(9.5)
+                            .font(FONT_LIGHT)
+                            .color(faded(rgb(0x898d91), alpha)),
+                    ]
+                    .spacing(1.0)
+                    .width(Length::Fill),
+                    container(action_button(
+                        "common.download",
+                        ButtonKind::Default,
+                        24.0,
+                        o.attachment_busy,
+                        Message::EntityDownloadAttachment(att.id, att.file_name.clone()),
+                        alpha,
+                    ))
+                    .width(92.0),
+                    container(action_button(
+                        "common.delete",
+                        ButtonKind::Danger,
+                        24.0,
+                        o.attachment_busy,
+                        Message::EntityDeleteAttachment("ORDER".to_string(), order_id, att.id),
+                        alpha,
+                    ))
+                    .width(84.0),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+            );
+        }
+    }
+
+    container(rows)
+        .padding([10, 12])
+        .width(Length::Fill)
+        .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha))
+        .into()
+}
+
+fn order_revisions_section<'a>(
+    o: &'a Orders,
+    order_id: i64,
+    can_manage: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    if o.revisions.is_empty() {
+        return space().height(0.0).into();
+    }
+    let mut rows = column![
+        text("clients.revisions_title")
+            .size(11.5)
+            .font(FONT_SEMIBOLD)
+            .color(faded(rgb(0xf0ece8), alpha)),
+    ]
+    .spacing(6.0)
+    .width(Length::Fill);
+
+    for (idx, rev) in o.revisions.iter().take(8).enumerate() {
+        let ts = rev.timestamp.get(..16).unwrap_or(&rev.timestamp).replace('T', " ");
+        let status = rev.status.as_deref().unwrap_or("—");
+        let total = rev.total_amount.map(|v| format!("{v:.2}")).unwrap_or_else(|| "—".to_string());
+        let mut diffs: Vec<String> = Vec::new();
+        if let Some(prev) = o.revisions.get(idx + 1) {
+            if prev.status != rev.status {
+                diffs.push(format!(
+                    "{} → {}",
+                    prev.status.as_deref().unwrap_or("—"),
+                    status
+                ));
+            }
+            if prev.total_amount != rev.total_amount {
+                diffs.push(format!(
+                    "{} → {}",
+                    prev.total_amount.map(|v| format!("{v:.2}")).unwrap_or_else(|| "—".to_string()),
+                    total
+                ));
+            }
+            if prev.closed != rev.closed {
+                diffs.push(format!("closed: {} → {}", prev.closed, rev.closed));
+            }
+        }
+        let mut info_col = column![
+            text(format!("{} #{} · {}", crate::i18n::t("clients.revision_label"), rev.revision, ts))
+                .size(10.5)
+                .font(FONT_SEMIBOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            text(format!("{} · {} · {}", rev.order_number, status, total))
+                .size(9.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        ]
+        .spacing(2.0)
+        .width(Length::Fill);
+        if !diffs.is_empty() {
+            info_col = info_col.push(
+                text(diffs.join(" · "))
+                    .size(9.0)
+                    .font(FONT_MEDIUM)
+                    .color(faded(rgb(0xd97757), alpha)),
+            );
+        }
+        let mut r = row![info_col].spacing(8.0).align_y(Vertical::Center);
+        if can_manage {
+            r = r.push(
+                container(action_button(
+                    "clients.revision_restore",
+                    ButtonKind::Default,
+                    26.0,
+                    o.restoring_revision,
+                    Message::OrderRestoreRevision(order_id, rev.revision),
+                    alpha,
+                ))
+                .width(108.0),
+            );
+        }
+        rows = rows.push(r);
+    }
+
+    container(rows)
+        .padding([10, 12])
+        .width(Length::Fill)
+        .style(bordered_surface_style(rgb(0x1f2226), rgb(0x2c2f33), 10.0, alpha))
+        .into()
 }
 
 /// Renders the modal for editing an active deal's line items and recalculating totals.
