@@ -844,30 +844,21 @@ impl StressApp {
         content = content.push(chart_card).push(detail_card);
 
         let scroll = scrollable(container(content).padding(20).width(Length::Fill)).style(|_, _| {
+            let rail = scrollable::Rail {
+                background: None,
+                border: Border::default(),
+                scroller: scrollable::Scroller {
+                    background: Background::Color(hex_rgba(0xd9775745)),
+                    border: Border {
+                        radius: 999.0.into(),
+                        ..Border::default()
+                    },
+                },
+            };
             scrollable::Style {
                 container: container::Style::default(),
-                vertical_rail: scrollable::Rail {
-                    background: None,
-                    border: Border::default(),
-                    scroller: scrollable::Scroller {
-                        background: Background::Color(hex_rgba(0xd9775745)),
-                        border: Border {
-                            radius: 999.0.into(),
-                            ..Border::default()
-                        },
-                    },
-                },
-                horizontal_rail: scrollable::Rail {
-                    background: None,
-                    border: Border::default(),
-                    scroller: scrollable::Scroller {
-                        background: Background::Color(hex_rgba(0xd9775745)),
-                        border: Border {
-                            radius: 999.0.into(),
-                            ..Border::default()
-                        },
-                    },
-                },
+                vertical_rail: rail,
+                horizontal_rail: rail,
                 gap: None,
                 auto_scroll: scrollable::AutoScroll {
                     background: Background::Color(BG_CARD),
@@ -966,15 +957,7 @@ impl StressApp {
                 container(row_content)
                     .padding([8, 10])
                     .width(Length::Fill)
-                    .style(|_| container::Style {
-                        background: Some(Background::Color(BG_ELEVATED)),
-                        border: Border {
-                            color: BORDER_DIVIDER,
-                            width: 1.0,
-                            radius: 8.0.into(),
-                        },
-                        ..container::Style::default()
-                    }),
+                    .style(bordered_box_style(BG_ELEVATED, 8.0)),
             );
         }
 
@@ -1020,15 +1003,7 @@ impl StressApp {
                     )
                     .padding(10)
                     .width(Length::FillPortion(1))
-                    .style(|_| container::Style {
-                        background: Some(Background::Color(BG_ELEVATED)),
-                        border: Border {
-                            color: BORDER_DIVIDER,
-                            width: 1.0,
-                            radius: 9.0.into(),
-                        },
-                        ..container::Style::default()
-                    }),
+                    .style(bordered_box_style(BG_ELEVATED, 9.0)),
                 );
             }
             if chunk.len() == 1 {
@@ -1054,20 +1029,24 @@ impl StressApp {
         container(lines)
             .padding(12)
             .width(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(BG_INPUT)),
-                border: Border {
-                    color: BORDER_DIVIDER,
-                    width: 1.0,
-                    radius: 8.0.into(),
-                },
-                ..container::Style::default()
-            })
+            .style(bordered_box_style(BG_INPUT, 8.0))
             .into()
     }
 }
 
-fn section_label<'a>(label: &'a str) -> Element<'a, Message> {
+fn bordered_box_style(bg: Color, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border {
+            color: BORDER_DIVIDER,
+            width: 1.0,
+            radius: radius.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+fn section_label(label: &str) -> Element<'_, Message> {
     text(label).font(SANS_BOLD).size(10).color(TEXT_MUTED).into()
 }
 
@@ -1092,12 +1071,12 @@ fn card<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         .into()
 }
 
-fn metric_card<'a>(
-    label: &'a str,
+fn metric_card(
+    label: &str,
     value: String,
     sub: String,
     accent: Color,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     let accent_strip = container(space().height(2))
         .width(Length::Fill)
         .style(move |_| container::Style {
@@ -1172,7 +1151,32 @@ fn profile_btn<'a>(profile: LoadProfile, active: LoadProfile) -> Element<'a, Mes
     .padding([6, 8])
     .width(Length::Fill)
     .on_press(Message::SelectProfile(profile))
-    .style(move |_, status| {
+    .style(selectable_btn_style(selected, accent, text_active))
+    .into()
+}
+
+fn preset_btn(label: &str, preset: Preset, active: Option<Preset>) -> Element<'_, Message> {
+    let selected = active == Some(preset);
+    button(
+        text(label)
+            .font(SANS_SEMIBOLD)
+            .size(11.5)
+            .align_x(Horizontal::Center)
+            .width(Length::Fill),
+    )
+    .padding([7, 8])
+    .width(Length::Fill)
+    .on_press(Message::ApplyPreset(preset))
+    .style(selectable_btn_style(selected, TEAL, TEAL_BRIGHT))
+    .into()
+}
+
+fn selectable_btn_style(
+    selected: bool,
+    accent: Color,
+    text_active: Color,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
         let hovered = matches!(status, button::Status::Hovered);
         button::Style {
             background: Some(Background::Color(if selected {
@@ -1190,42 +1194,7 @@ fn profile_btn<'a>(profile: LoadProfile, active: LoadProfile) -> Element<'a, Mes
             },
             ..button::Style::default()
         }
-    })
-    .into()
-}
-
-fn preset_btn<'a>(label: &'a str, preset: Preset, active: Option<Preset>) -> Element<'a, Message> {
-    let selected = active == Some(preset);
-    button(
-        text(label)
-            .font(SANS_SEMIBOLD)
-            .size(11.5)
-            .align_x(Horizontal::Center)
-            .width(Length::Fill),
-    )
-    .padding([7, 8])
-    .width(Length::Fill)
-    .on_press(Message::ApplyPreset(preset))
-    .style(move |_, status| {
-        let hovered = matches!(status, button::Status::Hovered);
-        button::Style {
-            background: Some(Background::Color(if selected {
-                Color { a: 0.18, ..TEAL }
-            } else if hovered {
-                BG_ELEVATED
-            } else {
-                BG_INPUT
-            })),
-            text_color: if selected { TEAL_BRIGHT } else { TEXT_SECONDARY },
-            border: Border {
-                color: if selected { TEAL } else { BORDER_SUBTLE },
-                width: 1.0,
-                radius: 8.0.into(),
-            },
-            ..button::Style::default()
-        }
-    })
-    .into()
+    }
 }
 
 fn tab_btn<'a>(
@@ -1263,11 +1232,11 @@ fn tab_btn<'a>(
         .into()
 }
 
-fn action_btn<'a>(
-    label: &'a str,
+fn action_btn(
+    label: &str,
     kind: BtnKind,
     on_press: Option<Message>,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     let text_col = match kind {
         BtnKind::Primary => BG_CANVAS,
         BtnKind::Secondary => TEXT_PRIMARY,
@@ -1366,11 +1335,11 @@ fn labeled_input<'a>(
     .into()
 }
 
-fn styled_checkbox<'a>(
-    label_txt: &'a str,
+fn styled_checkbox(
+    label_txt: &str,
     checked: bool,
     on_toggle: fn(bool) -> Message,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     checkbox(checked)
         .label(label_txt)
         .font(SANS)
