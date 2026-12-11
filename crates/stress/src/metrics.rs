@@ -80,7 +80,7 @@ impl MetricsCollector {
     pub async fn measure<T, E, Fut>(&self, op_name: &str, fut: Fut) -> Result<T, E>
     where
         E: std::fmt::Display,
-        Fut: std::future::Future<Output = Result<T, E>>,
+        Fut: Future<Output = Result<T, E>>,
     {
         let start = Instant::now();
         let res = fut.await;
@@ -92,23 +92,28 @@ impl MetricsCollector {
         res
     }
 
-    pub fn record_ok(&self, op_name: &str, elapsed: Duration) {
+    fn record(&self, op_name: &str, elapsed: Duration, error: Option<&str>) {
         let ms = elapsed.as_secs_f64() * 1000.0;
         let mut guard = self.buckets.lock().expect("metrics mutex poisoned");
         let b = guard.entry(op_name.to_string()).or_default();
-        b.ok += 1;
         b.latencies_ms.push(ms);
+        match error {
+            None => b.ok += 1,
+            Some(err) => {
+                b.errors += 1;
+                if b.sample_error.is_none() {
+                    b.sample_error = Some(err.chars().take(180).collect());
+                }
+            }
+        }
+    }
+
+    pub fn record_ok(&self, op_name: &str, elapsed: Duration) {
+        self.record(op_name, elapsed, None);
     }
 
     pub fn record_err(&self, op_name: &str, elapsed: Duration, error: &str) {
-        let ms = elapsed.as_secs_f64() * 1000.0;
-        let mut guard = self.buckets.lock().expect("metrics mutex poisoned");
-        let b = guard.entry(op_name.to_string()).or_default();
-        b.errors += 1;
-        b.latencies_ms.push(ms);
-        if b.sample_error.is_none() {
-            b.sample_error = Some(error.chars().take(180).collect());
-        }
+        self.record(op_name, elapsed, Some(error));
     }
 
     pub fn inc_ws_event(&self) {
