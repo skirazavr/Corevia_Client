@@ -13,7 +13,7 @@
 
 use crate::components::backdrop;
 use crate::components::title_bar::current_logo;
-use crate::theme::{faded, is_light, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::theme::{faded, is_light, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::views::login::splash_mascot;
 use crate::Message;
 use iced::alignment::{Horizontal, Vertical};
@@ -427,8 +427,38 @@ pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
             ..container::Style::default()
         });
 
+    // Pre-warm GPU glyph atlas for all 5 Merriweather weights (Latin, Cyrillic, digits)
+    // during splash so the first main-window animations never stutter on cold glyph rasterization.
+    static WARMUP_CHARS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut s = String::from(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:-+%$()/\u{20AC}\u{0401}\u{0451}",
+        );
+        for cp in 0x0410u32..=0x044Fu32 {
+            if let Some(ch) = char::from_u32(cp) {
+                s.push(ch);
+            }
+        }
+        s
+    });
+    let ghost = Color {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 0.004,
+    };
+    let glyph_warmup = container(column![
+        text(WARMUP_CHARS.as_str()).font(FONT_LIGHT).size(10.0).color(ghost),
+        text(WARMUP_CHARS.as_str()).font(FONT).size(11.0).color(ghost),
+        text(WARMUP_CHARS.as_str()).font(FONT_MEDIUM).size(12.0).color(ghost),
+        text(WARMUP_CHARS.as_str()).font(FONT_SEMIBOLD).size(13.0).color(ghost),
+        text(WARMUP_CHARS.as_str()).font(FONT_BOLD).size(16.0).color(ghost),
+    ])
+    .width(1.0)
+    .height(1.0)
+    .clip(true);
+
     mouse_area(
-        stack![bg_layer, layout, outer_frame]
+        stack![bg_layer, glyph_warmup, layout, outer_frame]
             .width(Length::Fill)
             .height(Length::Fill),
     )

@@ -12,7 +12,9 @@ use iced::font::Weight;
 use iced::widget::text::IntoFragment;
 use iced::widget::{container, pin, space, text, Text};
 use iced::{Background, Border, Color, Element, Font, Length, Shadow, Vector};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{LazyLock, Mutex};
 
 /// Light-weight body font (`Merriweather 24pt`, Light).
 pub const FONT_LIGHT: Font = Font {
@@ -131,9 +133,9 @@ pub fn card_shadow(alpha: f32) -> Shadow {
     let k = light_blend() * alpha.clamp(0.0, 1.0);
     if k > 0.001 {
         Shadow {
-            color: Color::from_rgba8(0x28, 0x18, 0x12, 0.085 * k),
-            offset: Vector::new(0.0, 6.0),
-            blur_radius: 22.0,
+            color: Color::from_rgba8(0x28, 0x18, 0x12, 0.075 * k),
+            offset: Vector::new(0.0, 4.0),
+            blur_radius: 12.0,
         }
     } else {
         Shadow::default()
@@ -546,18 +548,40 @@ pub fn mix(a: Color, b: Color, t: f32) -> Color {
     }
 }
 
+type SpacedCacheMap = HashMap<(String, u32, u32), String>;
+
+/// Cache for `spaced(...)` outputs keyed by `(resolved_text, spacing_bits, size_bits)`
+/// to avoid per-frame Unicode hair-space allocations during 60–144 FPS animations.
+static SPACED_CACHE: LazyLock<Mutex<SpacedCacheMap>> =
+    LazyLock::new(|| Mutex::new(HashMap::with_capacity(64)));
+
 /// Resolves `content` via `crate::i18n::t_str` and inserts Unicode hair-spaces (`U+200A`)
 /// between characters to simulate letter-spacing / tracking in Iced text widgets.
 pub fn spaced(content: &str, spacing: f32, size: f32) -> String {
     let resolved = crate::i18n::t_str(content);
+    let key = (resolved.to_string(), spacing.to_bits(), size.to_bits());
+    if let Ok(cache) = SPACED_CACHE.lock()
+        && let Some(hit) = cache.get(&key)
+    {
+        return hit.clone();
+    }
+
     let count = (spacing / (size * 0.1)).round().max(1.0) as usize;
     let gap = "\u{200A}".repeat(count);
 
-    resolved
+    let out = resolved
         .chars()
         .map(String::from)
         .collect::<Vec<_>>()
-        .join(&gap)
+        .join(&gap);
+
+    if let Ok(mut cache) = SPACED_CACHE.lock() {
+        if cache.len() > 512 {
+            cache.clear();
+        }
+        cache.insert(key, out.clone());
+    }
+    out
 }
 
 /// Creates a vertically centered, full-size localized `Text` widget with `size` and `color`.

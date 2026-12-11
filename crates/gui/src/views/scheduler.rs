@@ -984,7 +984,7 @@ pub fn view<'a>(
         3,
         CardIcon::Outbox,
         accent,
-        "Outbox Publisher",
+        "scheduler.outbox_publisher",
         "scheduler.configure_event_outbox_polling_frequency",
         "scheduler.polling_interval",
         "scheduler.interval_between_consecutive_outbox_event_pollin",

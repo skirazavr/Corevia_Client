@@ -66,10 +66,16 @@ fn color_at(stops: &[(f32, u32)], t: f32) -> Color {
 }
 
 /// Rasterizes a `TEX_SIZE × TEX_SIZE` RGBA radial gradient image with Bayer 4×4 dithering.
+/// Uses translucent alpha on Windows/macOS so native DWM Acrylic / macOS glass shines through.
 fn build_radial_tex(stops: &[(f32, u32)]) -> image::Handle {
     let mut pixels = vec![0u8; (TEX_SIZE * TEX_SIZE * 4) as usize];
     let half = TEX_SIZE as f32 * 0.5;
     let norm = 1.0_f32.hypot(9.0 / 16.0);
+    let tex_alpha: u8 = if cfg!(any(windows, target_os = "macos")) {
+        196
+    } else {
+        255
+    };
 
     for y in 0..TEX_SIZE {
         let v = (y as f32 + 0.5 - half) / half;
@@ -83,7 +89,7 @@ fn build_radial_tex(stops: &[(f32, u32)]) -> image::Handle {
             pixels[idx] = ((c.r + dither).clamp(0.0, 1.0) * 255.0).round() as u8;
             pixels[idx + 1] = ((c.g + dither).clamp(0.0, 1.0) * 255.0).round() as u8;
             pixels[idx + 2] = ((c.b + dither).clamp(0.0, 1.0) * 255.0).round() as u8;
-            pixels[idx + 3] = 255;
+            pixels[idx + 3] = tex_alpha;
         }
     }
 

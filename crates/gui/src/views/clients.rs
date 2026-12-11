@@ -630,7 +630,7 @@ fn client_card<'a>(
             .align_y(Vertical::Center)
             .width(Length::Fill),
         kv_line(
-            "VAT ID:",
+            "common.vat_id_2",
             &client.vat_id,
             query_lower,
             is_hl(ClientSearchField::VatId),

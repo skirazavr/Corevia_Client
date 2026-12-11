@@ -1000,6 +1000,7 @@ fn main_window_settings() -> window::Settings {
         size: Size::new(1440.0, 900.0),
         maximized: true,
         visible: false,
+        transparent: cfg!(any(windows, target_os = "macos")),
         min_size: Some(Size::new(360.0, 560.0)),
         decorations: false,
         exit_on_close_request: false,
@@ -1838,7 +1839,7 @@ impl App {
                             .unwrap_or_default();
                         Ok((all_tags, assigned, values, revisions, attachments))
                     }
-                    Err(_) => Err("Invalid client id".to_string()),
+                    Err(_) => Err(crate::i18n::t("clients.invalid_client_id").to_string()),
                 };
                 (id_flex, res)
             },
@@ -8608,7 +8609,7 @@ impl App {
                 return Task::perform(
                     async move {
                         let handle = rfd::AsyncFileDialog::new()
-                            .add_filter("Knowledge Base", &["txt", "md", "csv", "json"])
+                            .add_filter(crate::i18n::t("custom.knowledge_base"), &["txt", "md", "csv", "json"])
                             .pick_file()
                             .await;
                         let Some(file) = handle else {
@@ -8740,13 +8741,12 @@ impl App {
                 }
             }
             Message::EntityAttachmentsLoaded(entity_type, entity_id, res) => {
-                if let Ok(list) = res {
-                    if entity_type == "ORDER"
-                        && self.shell.orders.selected.as_ref().and_then(|o| o.id.parse::<i64>().ok())
-                            == Some(entity_id)
-                    {
-                        self.shell.orders.attachments = list;
-                    }
+                if let Ok(list) = res
+                    && entity_type == "ORDER"
+                    && self.shell.orders.selected.as_ref().and_then(|o| o.id.parse::<i64>().ok())
+                        == Some(entity_id)
+                {
+                    self.shell.orders.attachments = list;
                 }
             }
             Message::EntityDownloadAttachment(att_id, file_name) => {
@@ -8783,12 +8783,11 @@ impl App {
                 Err(_) => {}
             },
             Message::OrderRevisionsLoaded(order_id, res) => {
-                if let Ok(revs) = res {
-                    if self.shell.orders.selected.as_ref().and_then(|o| o.id.parse::<i64>().ok())
+                if let Ok(revs) = res
+                    && self.shell.orders.selected.as_ref().and_then(|o| o.id.parse::<i64>().ok())
                         == Some(order_id)
-                    {
-                        self.shell.orders.revisions = revs;
-                    }
+                {
+                    self.shell.orders.revisions = revs;
                 }
             }
             Message::OrderRestoreRevision(order_id, revision) => {
@@ -10014,10 +10013,7 @@ fn main() -> iced::Result {
     #[cfg(windows)]
     {
         if std::env::var_os("WGPU_BACKEND").is_none() {
-            unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
-        }
-        if std::env::var_os("ICED_PRESENT_MODE").is_none() {
-            unsafe { std::env::set_var("ICED_PRESENT_MODE", "mailbox") };
+            unsafe { std::env::set_var("WGPU_BACKEND", "vulkan,dx12") };
         }
     }
 
@@ -10025,7 +10021,9 @@ fn main() -> iced::Result {
         .title(App::title)
         .subscription(App::subscription)
         .style(|app, _| iced::theme::Style {
-            background_color: if cfg!(target_os = "linux") && app.splash.is_fading_out() {
+            background_color: if cfg!(any(windows, target_os = "macos"))
+                || (cfg!(target_os = "linux") && app.splash.is_fading_out())
+            {
                 iced::Color::TRANSPARENT
             } else {
                 rgb(0x111315)

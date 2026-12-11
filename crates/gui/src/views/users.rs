@@ -651,7 +651,7 @@ pub fn view<'a>(
     at(wx, wy, ww, ph, body)
 }
 
-fn custom_roles_picker<'a>(u: &'a Users, alpha: f32) -> Element<'a, Message> {
+fn custom_roles_picker(u: &Users, alpha: f32) -> Element<'_, Message> {
     let custom: Vec<&corevia_core::flexibility::CustomRoleEntry> = u
         .custom_roles
         .iter()

@@ -295,16 +295,95 @@ pub fn apply_window_theme(handle: &dyn window::Window, light: bool) {
     }
 }
 
-/// Prepares a newly opened window by applying the active theme and cloaking it on Windows
-/// until the first rendered frames are ready.
+/// Enables native Windows 11 Acrylic frosted-glass backdrop (`DWMWA_SYSTEMBACKDROP_TYPE`)
+/// and extends the DWM frame across the full client area. Safe no-op on Windows 10.
+#[cfg(windows)]
+fn apply_hwnd_acrylic(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW,
+        DWMWCP_ROUND, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWM_SYSTEMBACKDROP_TYPE, DWM_WINDOW_CORNER_PREFERENCE,
+    };
+    use windows_sys::Win32::UI::Controls::MARGINS;
+
+    let margins = MARGINS {
+        cxLeftWidth: -1,
+        cxRightWidth: -1,
+        cyTopHeight: -1,
+        cyBottomHeight: -1,
+    };
+    let backdrop: DWM_SYSTEMBACKDROP_TYPE = DWMSBT_TRANSIENTWINDOW;
+    let corners: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
+
+    unsafe {
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE as _,
+            (&backdrop as *const DWM_SYSTEMBACKDROP_TYPE).cast(),
+            size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as _,
+            (&corners as *const DWM_WINDOW_CORNER_PREFERENCE).cast(),
+            size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+        );
+    }
+}
+
+/// Prepares a newly opened window by applying the active theme, native frosted-glass backdrop,
+/// and cloaking it on Windows until the first rendered frames are ready.
 pub fn prepare(handle: &dyn window::Window) {
     #[cfg(windows)]
     if let Some(hwnd) = hwnd(handle) {
         apply_hwnd_theme(hwnd, crate::theme::is_light());
+        apply_hwnd_acrylic(hwnd);
         set_cloak(hwnd, true);
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{c_char, c_void};
+        use window::raw_window_handle::RawWindowHandle;
+
+        #[link(name = "objc")]
+        unsafe extern "C" {
+            fn sel_registerName(name: *const c_char) -> *mut c_void;
+            fn objc_getClass(name: *const c_char) -> *mut c_void;
+            fn objc_msgSend();
+        }
+
+        if let Ok(raw) = handle.window_handle()
+            && let RawWindowHandle::AppKit(appkit) = raw.as_raw()
+        {
+            unsafe {
+                let msg_id: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+                    std::mem::transmute(objc_msgSend as *const ());
+                let msg_set_bool: unsafe extern "C" fn(*mut c_void, *mut c_void, bool) =
+                    std::mem::transmute(objc_msgSend as *const ());
+                let msg_set_id: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) =
+                    std::mem::transmute(objc_msgSend as *const ());
+
+                let sel_window = sel_registerName(c"window".as_ptr());
+                let ns_window = msg_id(appkit.ns_view.as_ptr(), sel_window);
+                if !ns_window.is_null() {
+                    let sel_set_opaque = sel_registerName(c"setOpaque:".as_ptr());
+                    msg_set_bool(ns_window, sel_set_opaque, false);
+
+                    let ns_color_cls = objc_getClass(c"NSColor".as_ptr());
+                    if !ns_color_cls.is_null() {
+                        let sel_clear = sel_registerName(c"clearColor".as_ptr());
+                        let clear_color = msg_id(ns_color_cls, sel_clear);
+                        let sel_set_bg = sel_registerName(c"setBackgroundColor:".as_ptr());
+                        msg_set_id(ns_window, sel_set_bg, clear_color);
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = handle;
 }
 

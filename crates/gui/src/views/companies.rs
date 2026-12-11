@@ -269,7 +269,7 @@ fn company_card<'a>(
             alpha,
         ),
         kv_line(
-            "VAT ID:",
+            "common.vat_id_2",
             &company.vat_id,
             query_lower,
             is_hl(CompanySearchField::VatId),

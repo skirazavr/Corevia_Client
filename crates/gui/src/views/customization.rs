@@ -1193,15 +1193,15 @@ fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         }
 
         let mut info = column![title_row].spacing(3.0).width(Length::Fill);
-        if let Some(subj) = &tpl.subject_template {
-            if !subj.is_empty() {
-                info = info.push(
-                    text(subj)
-                        .size(10.5)
-                        .font(FONT_MEDIUM)
-                        .color(faded(rgb(0xa8a39e), alpha)),
-                );
-            }
+        if let Some(subj) = &tpl.subject_template
+            && !subj.is_empty()
+        {
+            info = info.push(
+                text(subj)
+                    .size(10.5)
+                    .font(FONT_MEDIUM)
+                    .color(faded(rgb(0xa8a39e), alpha)),
+            );
         }
         if !tpl.available_variables.is_empty() {
             info = info.push(
@@ -1755,10 +1755,10 @@ fn security_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
 
 const CURRENCY_CODES: &[&str] = &["EUR", "USD", "BYN", "RUB", "PLN", "GBP"];
 const RATE_SOURCES: &[(&str, &str)] = &[
-    ("NBRB", "NBRB (Belarus)"),
-    ("CBR", "CBR (Russia)"),
-    ("ECB", "ECB (Europe)"),
-    ("MANUAL", "Manual"),
+    ("NBRB", "custom.rate_source_nbrb"),
+    ("CBR", "custom.rate_source_cbr"),
+    ("ECB", "custom.rate_source_ecb"),
+    ("MANUAL", "custom.rate_source_manual"),
 ];
 
 fn inventory_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
@@ -2002,15 +2002,15 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
                 .color(faded(rgb(0x8faf9a), alpha)),
         );
     }
-    if let Some(err) = &c.currency_settings.last_sync_error {
-        if !err.is_empty() {
-            cfg_col = cfg_col.push(
-                text(err)
-                    .size(10.0)
-                    .font(FONT_MEDIUM)
-                    .color(faded(rgb(0xe18b79), alpha)),
-            );
-        }
+    if let Some(err) = &c.currency_settings.last_sync_error
+        && !err.is_empty()
+    {
+        cfg_col = cfg_col.push(
+            text(err)
+                .size(10.0)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xe18b79), alpha)),
+        );
     }
 
     let manual_card = container(
