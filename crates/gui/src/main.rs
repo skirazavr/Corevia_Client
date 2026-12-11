@@ -6964,7 +6964,7 @@ impl App {
                         desktop_notify::play_notification_sound();
                         desktop_notify::show_desktop_notification(
                             self.main_hwnd,
-                            "app.ai_assistant_replied",
+                            i18n::t("app.ai_assistant_replied"),
                             &preview,
                         );
                         let notice_task = self.show_notice(

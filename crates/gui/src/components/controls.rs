@@ -1023,7 +1023,7 @@ pub fn filter_pill<'a, M: Clone + 'a>(
     alpha: f32,
 ) -> Element<'a, M> {
     button(
-        text(label_str)
+        text(crate::i18n::t_str(label_str))
             .font(if active { FONT_SEMIBOLD } else { FONT })
             .size(10.0)
             .color(faded(
