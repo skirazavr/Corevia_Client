@@ -45,17 +45,47 @@ pub fn bordered_button_style(
     }
 }
 
-/// Returns the primary outer card surface style (`12.0 px` radius) used for page panels.
+/// Returns the platform-aware frosted-glass opacity multiplier for translucent surfaces.
+///
+/// On Windows and macOS, where native window backdrop blur is available, returns
+/// `light_alpha` in light theme or `dark_alpha` in dark theme; on other platforms returns `1.0`.
+pub fn glass_opacity(light_alpha: f32, dark_alpha: f32) -> f32 {
+    if cfg!(any(windows, target_os = "macos")) {
+        if is_light() { light_alpha } else { dark_alpha }
+    } else {
+        1.0
+    }
+}
+
+/// Returns the primary outer frosted-glass card surface style (`12.0 px` radius) used for page panels.
 pub fn surface_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style {
-    bordered_surface_style(rgb(0x1b1d20), rgba(0xffffff20), 12.0, alpha)
+    let glass_k = glass_opacity(0.86, 0.82);
+    move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x1b1d20), glass_k * alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff26), alpha),
+            width: 1.0,
+            radius: 12.0.into(),
+        },
+        ..container::Style::default()
+    }
 }
 
-/// Returns a slightly elevated inset card style (`10.0 px` radius) for nested blocks and code.
+/// Returns a slightly elevated inset frosted-glass card style (`10.0 px` radius) for nested blocks and code.
 pub fn inset_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style {
-    bordered_surface_style(rgb(0x212428), rgba(0xffffff16), 10.0, alpha)
+    let glass_k = glass_opacity(0.84, 0.78);
+    move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x212428), glass_k * alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff1a), alpha),
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..container::Style::default()
+    }
 }
 
-/// Wraps `content` in a bordered card whose background and border interpolate with `hover_t`
+/// Wraps `content` in a bordered frosted-glass card whose background and border interpolate with `hover_t`
 /// and emits `on_enter` / `on_exit` pointer events via `mouse_area`.
 pub fn hover_surface_card<'a, M: Clone + 'a>(
     content: Element<'a, M>,
@@ -65,8 +95,9 @@ pub fn hover_surface_card<'a, M: Clone + 'a>(
     on_enter: M,
     on_exit: M,
 ) -> Element<'a, M> {
-    let bg = mix(rgb(0x1b1d20), rgb(0x23262a), hover_t);
-    let border = mix(rgba(0xffffff20), rgba(0xffffff38), hover_t);
+    let glass_k = glass_opacity(0.86, 0.82);
+    let bg = faded(mix(rgb(0x1b1d20), rgb(0x23262a), hover_t), glass_k);
+    let border = mix(rgba(0xffffff26), rgba(0xffffff40), hover_t);
 
     let card = container(content)
         .width(Length::Fill)

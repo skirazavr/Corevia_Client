@@ -17,6 +17,7 @@ use crate::components::controls::{
     get_page_scroll_y, page_scroll, reset_all_page_scrolls, set_page_scroll_y, unread_badge,
     ButtonKind,
 };
+use crate::components::styles::glass_opacity;
 use crate::theme::{
     at, card_shadow, faded, is_light, mix, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM,
     FONT_SEMIBOLD,
@@ -1107,6 +1108,8 @@ fn sidebar<'a>(
         })
         .width(Length::Fill);
 
+    let sidebar_glass_k = glass_opacity(0.84, 0.78);
+
     let panel = container(
         column![
             brand_header,
@@ -1136,9 +1139,9 @@ fn sidebar<'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .style(move |_| container::Style {
-            background: Some(Background::Color(f(rgb(0x1b1d20)))),
+            background: Some(Background::Color(faded(rgb(0x1b1d20), sidebar_glass_k * alpha))),
             border: Border {
-                color: f(rgba(0xffffff1e)),
+                color: f(rgba(0xffffff26)),
                 width: 1.0,
                 radius: radius.into(),
             },

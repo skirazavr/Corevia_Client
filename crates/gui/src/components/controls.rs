@@ -233,6 +233,11 @@ pub fn action_button<'a, M: Clone + 'a>(
     .on_press_maybe((!disabled).then_some(on_press))
     .style(move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let danger_hover = if is_light() {
+            raw_rgb(0xa3333a)
+        } else {
+            raw_rgb(0xd45c62)
+        };
         let bg = if disabled {
             rgb(0x292b2e)
         } else {
@@ -247,13 +252,7 @@ pub fn action_button<'a, M: Clone + 'a>(
                         raw_rgb(0xa83b41)
                     }
                 }
-                (ButtonKind::Danger, button::Status::Hovered) => {
-                    if is_light() {
-                        raw_rgb(0xa3333a)
-                    } else {
-                        raw_rgb(0xd45c62)
-                    }
-                }
+                (ButtonKind::Danger, button::Status::Hovered) => danger_hover,
                 (ButtonKind::Danger, _) => rgb(0xa35b50),
                 (ButtonKind::Default, button::Status::Hovered | button::Status::Pressed) => {
                     if is_light() {
@@ -278,13 +277,7 @@ pub fn action_button<'a, M: Clone + 'a>(
             match (kind, hovered) {
                 (ButtonKind::Primary, true) => rgb(0xe48768),
                 (ButtonKind::Primary, false) => rgb(0xd97757),
-                (ButtonKind::Danger, true) => {
-                    if is_light() {
-                        raw_rgb(0xa3333a)
-                    } else {
-                        raw_rgb(0xd45c62)
-                    }
-                }
+                (ButtonKind::Danger, true) => danger_hover,
                 (ButtonKind::Danger, false) => rgb(0xa35b50),
                 (ButtonKind::Default, true) => rgb(0x6b5d56),
                 (ButtonKind::Default, false) => rgb(0x49403c),
