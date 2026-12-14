@@ -12,6 +12,8 @@
 
 /// AI assistant status, session history, admin oversight models, and error/tool localization.
 pub mod ai;
+/// Runtime loader for external binary assets (`assets.dll` / `.so` / `.dylib`).
+pub mod assets;
 /// Audit log entry model and localized entity/action formatters.
 pub mod audit;
 /// Avatar image validation, circular RGBA masking, and upload size optimization.
@@ -28,6 +30,8 @@ pub mod companies;
 pub mod credentials;
 /// CRM document registry models, timestamp formatting, and filtering helpers.
 pub mod documents;
+/// Shared SHA-256 verified dynamic library loader (`LoadLibraryW` / `dlopen`).
+pub mod dynlib;
 /// Flexibility domain models: colored tags, custom fields, 30-day recycle bin, and AI client summary.
 pub mod flexibility;
 /// Growth CRM domain models for leads, commercial quotes, API keys, webhooks, and imports.
@@ -42,6 +46,8 @@ pub mod logging;
 pub mod mail;
 /// In-app notification models, page metadata, and presence localization.
 pub mod notifications;
+/// Offline-first FIFO mutation outbox queue for disconnected CRM edits.
+pub mod offline_queue;
 /// Sales order / deal models, line-item math, filtering, and status transitions.
 pub mod orders;
 /// Generic server-side pagination response DTO (`PageResult<T>`).
@@ -58,6 +64,8 @@ pub mod reports;
 pub mod scheduler;
 /// Global cross-entity search query and result models.
 pub mod search;
+/// Runtime loader for the external theme palette (`theme.dll` / `.so` / `.dylib`).
+pub mod theme_palette;
 /// Active session management, security posture, and password validation helpers.
 pub mod security;
 /// Authenticated user session state and role/permission helpers.

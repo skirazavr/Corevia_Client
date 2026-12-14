@@ -1,0 +1,15 @@
+[package]
+name = "corevia-theme"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "External dark/light color palette library for Corevia Client"
+
+[lib]
+name = "theme"
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true

@@ -78,21 +78,6 @@ use views::splash::{self, Splash};
 use views::tasks::TaskPickerId;
 use views::users::UsersModalMode;
 
-/// Embedded Merriweather 24pt Light TrueType font bytes.
-const FONT_LIGHT_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Light.ttf");
-/// Embedded Merriweather 24pt Regular TrueType font bytes.
-const FONT_REGULAR_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Regular.ttf");
-/// Embedded Merriweather 24pt Medium TrueType font bytes.
-const FONT_MEDIUM_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Medium.ttf");
-/// Embedded Merriweather 24pt SemiBold TrueType font bytes.
-const FONT_SEMIBOLD_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-SemiBold.ttf");
-/// Embedded Merriweather 24pt Bold TrueType font bytes.
-const FONT_BOLD_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_24pt-Bold.ttf");
-/// Embedded Merriweather 36pt Light TrueType font bytes.
-const FONT_DISPLAY_LIGHT_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_36pt-Light.ttf");
-/// Embedded Merriweather 36pt Bold TrueType font bytes for splash/hero headings.
-const FONT_DISPLAY_BOLD_BYTES: &[u8] = include_bytes!("../assets/fonts/Merriweather_36pt-Bold.ttf");
-
 /// Unified message enum driving all Iced `App::update` transitions across windows,
 /// authentication, CRM CRUD modules, AI streaming, team chat, realtime WebSocket events,
 /// and settings/notification popovers.
@@ -10009,6 +9994,8 @@ fn main() -> iced::Result {
     };
     logging::init(env!("CARGO_PKG_VERSION"));
     i18n::set_expected_sha256(option_env!("COREVIA_I18N_SHA256"));
+    corevia_core::assets::set_expected_sha256(option_env!("COREVIA_ASSETS_SHA256"));
+    corevia_core::theme_palette::set_expected_sha256(option_env!("COREVIA_THEME_SHA256"));
 
     #[cfg(windows)]
     {
@@ -10030,13 +10017,10 @@ fn main() -> iced::Result {
             },
             text_color: rgb(0xf0ece8),
         })
-        .font(FONT_LIGHT_BYTES)
-        .font(FONT_REGULAR_BYTES)
-        .font(FONT_MEDIUM_BYTES)
-        .font(FONT_SEMIBOLD_BYTES)
-        .font(FONT_BOLD_BYTES)
-        .font(FONT_DISPLAY_LIGHT_BYTES)
-        .font(FONT_DISPLAY_BOLD_BYTES)
+        .font(corevia_core::assets::get("font_light_ttf"))
+        .font(corevia_core::assets::get("font_regular_ttf"))
+        .font(corevia_core::assets::get("font_semibold_ttf"))
+        .font(corevia_core::assets::get("font_bold_ttf"))
         .default_font(FONT)
         .run()?;
 

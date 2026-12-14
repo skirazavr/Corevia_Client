@@ -22,13 +22,21 @@ use iced::{mouse, Point, Rectangle, Renderer, Size};
 use iced::{alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Theme};
 use std::sync::LazyLock;
 
-/// Embedded dark-mode title bar and window icon PNG bytes.
-const ICON_DARK_PNG: &[u8] = include_bytes!("../../assets/icons/app_dark.png");
-/// Embedded light-mode title bar and window icon PNG bytes.
-const ICON_LIGHT_PNG: &[u8] = include_bytes!("../../assets/icons/app_light.png");
+/// Dark-mode title bar and window icon PNG bytes loaded from `assets.{dll,so,dylib}`.
+fn icon_dark_png() -> &'static [u8] {
+    corevia_core::assets::get("icon_dark_png")
+}
 
-/// Decodes an embedded PNG byte slice into `(width, height, rgba_bytes)`.
+/// Light-mode title bar and window icon PNG bytes loaded from `assets.{dll,so,dylib}`.
+fn icon_light_png() -> &'static [u8] {
+    corevia_core::assets::get("icon_light_png")
+}
+
+/// Decodes a PNG byte slice into `(width, height, rgba_bytes)`.
 fn decode_png_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    if bytes.is_empty() {
+        return None;
+    }
     let decoded = ::image::load_from_memory(bytes).ok()?.to_rgba8();
     let (w, h) = decoded.dimensions();
     Some((w, h, decoded.into_raw()))
@@ -36,10 +44,10 @@ fn decode_png_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 
 /// Lazily decoded dark-mode RGBA icon pixels used for OS window icon registration.
 static LOGO_DARK_RGBA: LazyLock<Option<(u32, u32, Vec<u8>)>> =
-    LazyLock::new(|| decode_png_rgba(ICON_DARK_PNG));
+    LazyLock::new(|| decode_png_rgba(icon_dark_png()));
 /// Lazily decoded light-mode RGBA icon pixels used for OS window icon registration.
 static LOGO_LIGHT_RGBA: LazyLock<Option<(u32, u32, Vec<u8>)>> =
-    LazyLock::new(|| decode_png_rgba(ICON_LIGHT_PNG));
+    LazyLock::new(|| decode_png_rgba(icon_light_png()));
 
 /// Builds an `image::Handle` from decoded RGBA pixels, falling back to raw PNG bytes if decoding failed.
 fn logo_handle(rgba: &Option<(u32, u32, Vec<u8>)>, fallback: &'static [u8]) -> image::Handle {
@@ -51,11 +59,11 @@ fn logo_handle(rgba: &Option<(u32, u32, Vec<u8>)>, fallback: &'static [u8]) -> i
 
 /// Cached dark-theme logo handle for the title bar.
 static LOGO_DARK: LazyLock<image::Handle> =
-    LazyLock::new(|| logo_handle(&LOGO_DARK_RGBA, ICON_DARK_PNG));
+    LazyLock::new(|| logo_handle(&LOGO_DARK_RGBA, icon_dark_png()));
 
 /// Cached light-theme logo handle for the title bar.
 static LOGO_LIGHT: LazyLock<image::Handle> =
-    LazyLock::new(|| logo_handle(&LOGO_LIGHT_RGBA, ICON_LIGHT_PNG));
+    LazyLock::new(|| logo_handle(&LOGO_LIGHT_RGBA, icon_light_png()));
 
 /// Returns the cached title bar logo handle matching the active light/dark theme.
 pub fn current_logo() -> &'static image::Handle {

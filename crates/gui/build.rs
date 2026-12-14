@@ -271,45 +271,54 @@ fn sha256_hex(data: &[u8]) -> String {
     out
 }
 
-/// Compiles `crates/i18n/src/lib.rs` into an external `cdylib` for non-debug builds,
-/// cleans up MSVC linker sidecar files, and emits `COREVIA_I18N_SHA256` for runtime verification.
+/// Compiles a zero-dependency external crate (`i18n`, `assets`, `theme`) into a `cdylib` for
+/// non-debug builds, cleans up MSVC linker sidecar files, and emits its `{env_var}` SHA-256
+/// digest for runtime verification.
 ///
-/// On `debug` profiles, sets `COREVIA_I18N_SHA256` to an empty string because the `embedded-i18n`
-/// feature compiles localization directly into the binary.
-fn build_external_i18n_for_release(
+/// On `debug` profiles, sets `{env_var}` to an empty string because the `embedded-*` features
+/// compile those modules directly into the binary.
+fn build_external_cdylib_for_release(
+    crate_name: &str,
+    rel_dir: &str,
+    env_var: &str,
+    extra_rerun: &[&str],
     out_dir: &Path,
     target_os: &str,
     target_triple: &str,
     profile: &str,
 ) {
     if profile == "debug" {
-        println!("cargo:rustc-env=COREVIA_I18N_SHA256=");
+        println!("cargo:rustc-env={env_var}=");
         return;
     }
 
-    println!("cargo:rerun-if-changed=../i18n/src/lib.rs");
-    println!("cargo:rerun-if-changed=../i18n/Cargo.toml");
+    println!("cargo:rerun-if-changed={rel_dir}/src/lib.rs");
+    println!("cargo:rerun-if-changed={rel_dir}/Cargo.toml");
+    for path in extra_rerun {
+        println!("cargo:rerun-if-changed={path}");
+    }
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
-    let i18n_src = manifest_dir.join("../i18n/src/lib.rs");
+    let src_path = manifest_dir.join(format!("{rel_dir}/src/lib.rs"));
     let rustc_bin = env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
     let host_triple = env::var("HOST").unwrap_or_default();
     let profile_dir = resolve_artifact_profile_dir(out_dir, &manifest_dir, target_triple, profile);
 
-    let dst_name = match target_os {
-        "windows" => "i18n.dll",
-        "macos" => "i18n.dylib",
-        _ => "i18n.so",
+    let ext = match target_os {
+        "windows" => "dll",
+        "macos" => "dylib",
+        _ => "so",
     };
+    let dst_name = format!("{crate_name}.{ext}");
 
     if let Err(e) = fs::create_dir_all(&profile_dir) {
         panic!("Failed to create {}: {e}", profile_dir.display());
     }
-    let dst_path = profile_dir.join(dst_name);
+    let dst_path = profile_dir.join(&dst_name);
 
     let mut cmd = Command::new(&rustc_bin);
     cmd.arg("--crate-name")
-        .arg("i18n")
+        .arg(crate_name)
         .arg("--crate-type")
         .arg("cdylib")
         .arg("--edition")
@@ -324,7 +333,7 @@ fn build_external_i18n_for_release(
         .arg("strip=symbols")
         .arg("-o")
         .arg(&dst_path)
-        .arg(&i18n_src);
+        .arg(&src_path);
 
     if !target_triple.is_empty() && target_triple != host_triple {
         cmd.arg("--target").arg(target_triple);
@@ -332,22 +341,22 @@ fn build_external_i18n_for_release(
 
     let status = match cmd.status() {
         Ok(s) => s,
-        Err(e) => panic!("Failed to invoke rustc for external i18n library: {e}"),
+        Err(e) => panic!("Failed to invoke rustc for external {crate_name} library: {e}"),
     };
     if !status.success() {
-        panic!("Failed to build external i18n library with rustc (exit status: {status})");
+        panic!("Failed to build external {crate_name} library with rustc (exit status: {status})");
     }
 
     // Remove linker sidecar artifacts (MSVC .lib/.exp/.pdb) so output stays clean
-    for junk in ["i18n.dll.lib", "i18n.dll.exp", "i18n.pdb", "i18n.lib", "i18n.exp"] {
-        let _ = fs::remove_file(profile_dir.join(junk));
+    for suffix in ["dll.lib", "dll.exp", "pdb", "lib", "exp"] {
+        let _ = fs::remove_file(profile_dir.join(format!("{crate_name}.{suffix}")));
     }
 
     // Embed SHA-256 digest of the built library so the executable verifies integrity before loading
     let lib_bytes = fs::read(&dst_path)
         .unwrap_or_else(|e| panic!("Failed to read {} for SHA-256 signing: {e}", dst_path.display()));
     let digest = sha256_hex(&lib_bytes);
-    println!("cargo:rustc-env=COREVIA_I18N_SHA256={digest}");
+    println!("cargo:rustc-env={env_var}={digest}");
 }
 
 /// Cargo build-script entry point: builds the external `i18n` library on release profiles,
@@ -364,7 +373,45 @@ fn main() {
     let version = env!("CARGO_PKG_VERSION");
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap_or_else(|_| ".".to_string()));
 
-    build_external_i18n_for_release(&out_dir, &target_os, &target_triple, &profile);
+    build_external_cdylib_for_release(
+        "i18n",
+        "../i18n",
+        "COREVIA_I18N_SHA256",
+        &[],
+        &out_dir,
+        &target_os,
+        &target_triple,
+        &profile,
+    );
+    build_external_cdylib_for_release(
+        "assets",
+        "../assets",
+        "COREVIA_ASSETS_SHA256",
+        &[
+            "assets/icons/app_dark.png",
+            "assets/icons/app_light.png",
+            "assets/sounds/notification.mp3",
+            "assets/sounds/chat_message.mp3",
+            "assets/fonts/SourceSerif4-Light.ttf",
+            "assets/fonts/SourceSerif4-Regular.ttf",
+            "assets/fonts/SourceSerif4-Semibold.ttf",
+            "assets/fonts/SourceSerif4-Bold.ttf",
+        ],
+        &out_dir,
+        &target_os,
+        &target_triple,
+        &profile,
+    );
+    build_external_cdylib_for_release(
+        "theme",
+        "../theme",
+        "COREVIA_THEME_SHA256",
+        &[],
+        &out_dir,
+        &target_os,
+        &target_triple,
+        &profile,
+    );
 
     println!("cargo:rustc-env=COREVIA_BUILD_TARGET={target_triple}");
     println!("cargo:rustc-env=COREVIA_BUILD_OS={target_os}");

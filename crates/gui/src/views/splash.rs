@@ -53,7 +53,9 @@ impl Splash {
         Self {
             started_at: None,
             fade_out_started: None,
-            libraries_ok: crate::i18n::verify_libraries(),
+            libraries_ok: crate::i18n::verify_libraries()
+                && corevia_core::assets::verify_libraries()
+                && corevia_core::theme_palette::verify_libraries(),
         }
     }
 
@@ -62,7 +64,9 @@ impl Splash {
     pub fn start(&mut self, now: Instant) {
         if self.started_at.is_none() {
             self.started_at = Some(now);
-            self.libraries_ok = crate::i18n::verify_libraries();
+            self.libraries_ok = crate::i18n::verify_libraries()
+            && corevia_core::assets::verify_libraries()
+            && corevia_core::theme_palette::verify_libraries();
             if self.libraries_ok {
                 crate::logging::debug("splash", "Runtime library verification passed");
             } else {
@@ -427,7 +431,7 @@ pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
             ..container::Style::default()
         });
 
-    // Pre-warm GPU glyph atlas for all 5 Merriweather weights (Latin, Cyrillic, digits)
+    // Pre-warm GPU glyph atlas for all 5 system font weights (Latin, Cyrillic, digits)
     // during splash so the first main-window animations never stutter on cold glyph rasterization.
     static WARMUP_CHARS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         let mut s = String::from(

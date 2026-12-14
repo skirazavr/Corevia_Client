@@ -8,15 +8,16 @@ publish.workspace = true
 description = "Corevia CRM desktop client"
 
 [features]
-default = ["embedded-i18n"]
+default = ["embedded-i18n", "embedded-assets", "embedded-theme"]
 embedded-i18n = ["corevia-core/embedded-i18n"]
+embedded-assets = ["corevia-core/embedded-assets"]
+embedded-theme = ["corevia-core/embedded-theme"]
 
 [[bin]]
 name = "corevia"
 path = "src/main.rs"
 
 [dependencies]
-chrono.workspace = true
 corevia-api = { path = "../api" }
 corevia-core = { path = "../core", default-features = false }
 iced = { version = "0.14", default-features = false, features = ["wgpu", "crisp", "web-colors", "tokio", "image-without-codecs", "canvas", "advanced"] }
@@ -27,7 +28,7 @@ rfd = "0.18"
 iced = { version = "0.14", default-features = false, features = ["x11", "wayland"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

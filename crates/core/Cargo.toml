@@ -6,15 +6,19 @@ publish.workspace = true
 description = "Domain models, validation, i18n, and business logic for Corevia"
 
 [features]
-default = ["embedded-i18n"]
+default = ["embedded-i18n", "embedded-assets", "embedded-theme"]
 embedded-i18n = ["dep:i18n_embedded"]
+embedded-assets = ["dep:assets_embedded"]
+embedded-theme = ["dep:theme_embedded"]
 
 [dependencies]
+assets_embedded = { package = "corevia-assets", path = "../assets", optional = true }
 chrono.workspace = true
 i18n_embedded = { package = "corevia-i18n", path = "../i18n", optional = true }
 image.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
+theme_embedded = { package = "corevia-theme", path = "../theme", optional = true }
 
 [lints]
 workspace = true

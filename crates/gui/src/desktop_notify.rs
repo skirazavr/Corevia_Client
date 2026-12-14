@@ -17,15 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use std::sync::{mpsc, OnceLock};
 
-/// Embedded MP3 chime for general CRM notifications and AI oversight alerts.
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-const NOTIFICATION_MP3: &[u8] = include_bytes!("../assets/sounds/notification.mp3");
-
-/// Embedded MP3 chime for incoming team chat messages.
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-const CHAT_MESSAGE_MP3: &[u8] = include_bytes!("../assets/sounds/chat_message.mp3");
-
-/// Selects which embedded sound asset to play on the audio worker thread.
+/// Selects which external sound asset to play on the audio worker thread.
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[derive(Clone, Copy)]
 enum SoundKind {
@@ -37,10 +29,19 @@ enum SoundKind {
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn ensure_sound_file(kind: SoundKind) -> std::path::PathBuf {
     let (filename, bytes) = match kind {
-        SoundKind::Notification => ("corevia_notification.mp3", NOTIFICATION_MP3),
-        SoundKind::ChatMessage => ("corevia_chat_message.mp3", CHAT_MESSAGE_MP3),
+        SoundKind::Notification => (
+            "corevia_notification.mp3",
+            corevia_core::assets::get("notification_mp3"),
+        ),
+        SoundKind::ChatMessage => (
+            "corevia_chat_message.mp3",
+            corevia_core::assets::get("chat_message_mp3"),
+        ),
     };
     let sound_path = std::env::temp_dir().join(filename);
+    if bytes.is_empty() {
+        return sound_path;
+    }
     let needs_write = std::fs::metadata(&sound_path)
         .map(|m| m.len() != bytes.len() as u64)
         .unwrap_or(true);

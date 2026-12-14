@@ -242,21 +242,28 @@ fn cmd_dist(args: &[String]) -> Result<(), String> {
     }
 
     let bin_name = if cfg!(windows) { "corevia.exe" } else { "corevia" };
-    let dst_lib_name = if cfg!(windows) {
-        "i18n.dll"
+    let lib_ext = if cfg!(windows) {
+        "dll"
     } else if cfg!(target_os = "macos") {
-        "i18n.dylib"
+        "dylib"
     } else {
-        "i18n.so"
+        "so"
     };
+    let lib_names = [
+        format!("i18n.{lib_ext}"),
+        format!("assets.{lib_ext}"),
+        format!("theme.{lib_ext}"),
+    ];
 
     let built_bin = root.join("target").join(profile_dir).join(bin_name);
     if !built_bin.exists() {
         return Err(format!("Built binary not found: {}", built_bin.display()));
     }
-    let built_lib = root.join("target").join(profile_dir).join(dst_lib_name);
-    if !built_lib.exists() {
-        return Err(format!("Built i18n library not found: {}", built_lib.display()));
+    for lib_name in &lib_names {
+        let built_lib = root.join("target").join(profile_dir).join(lib_name);
+        if !built_lib.exists() {
+            return Err(format!("Built external library not found: {}", built_lib.display()));
+        }
     }
 
     let dist_dir = root.join("dist");
@@ -266,9 +273,18 @@ fn cmd_dist(args: &[String]) -> Result<(), String> {
     fs::copy(&built_bin, &dst_bin)
         .map_err(|e| format!("Failed to copy binary into dist/: {e}"))?;
 
-    let dst_lib = dist_dir.join(dst_lib_name);
-    fs::copy(&built_lib, &dst_lib)
-        .map_err(|e| format!("Failed to copy i18n library into dist/: {e}"))?;
+    let mut copied_libs = Vec::new();
+    for lib_name in &lib_names {
+        let built_lib = root.join("target").join(profile_dir).join(lib_name);
+        let dst_lib = dist_dir.join(lib_name);
+        fs::copy(&built_lib, &dst_lib)
+            .map_err(|e| format!("Failed to copy {lib_name} into dist/: {e}"))?;
+        let bytes = fs::read(&dst_lib)
+            .map_err(|e| format!("Failed to read {}: {e}", dst_lib.display()))?;
+        let hash = sha256_hex(&bytes);
+        let size_kb = bytes.len() as f64 / 1024.0;
+        copied_libs.push((lib_name.clone(), hash, size_kb));
+    }
 
     let settings_path = dist_dir.join("settings.json");
     if !settings_path.exists() {
@@ -281,17 +297,18 @@ fn cmd_dist(args: &[String]) -> Result<(), String> {
     let bin_hash = sha256_hex(&bin_bytes);
     let bin_size_mb = bin_bytes.len() as f64 / (1024.0 * 1024.0);
 
-    let lib_bytes = fs::read(&dst_lib).map_err(|e| format!("Failed to read {}: {e}", dst_lib.display()))?;
-    let lib_hash = sha256_hex(&lib_bytes);
-    let lib_size_kb = lib_bytes.len() as f64 / 1024.0;
-
-    let sums = format!("{bin_hash}  {bin_name}\n{lib_hash}  {dst_lib_name}\n");
+    let mut sums = format!("{bin_hash}  {bin_name}\n");
+    for (lib_name, lib_hash, _) in &copied_libs {
+        sums.push_str(&format!("{lib_hash}  {lib_name}\n"));
+    }
     fs::write(dist_dir.join("SHA256SUMS.txt"), &sums)
         .map_err(|e| format!("Failed to write SHA256SUMS.txt: {e}"))?;
 
     println!("\n[xtask] Release bundle is ready in {}:", dist_dir.display());
     println!("  - {bin_name} ({bin_size_mb:.2} MB)");
-    println!("  - {dst_lib_name} ({lib_size_kb:.1} KB)");
+    for (lib_name, _, size_kb) in &copied_libs {
+        println!("  - {lib_name} ({size_kb:.1} KB)");
+    }
     println!("  - settings.json");
     println!("  - SHA256SUMS.txt");
     Ok(())
