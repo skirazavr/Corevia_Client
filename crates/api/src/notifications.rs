@@ -501,9 +501,12 @@ impl ApiClient {
         let mut stream = if is_tls {
             let mut roots = RootCertStore::empty();
             roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-            let config = ClientConfig::builder()
-                .with_root_certificates(roots)
-                .with_no_client_auth();
+            let config = ClientConfig::builder_with_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
             let connector = TlsConnector::from(Arc::new(config));
             let server_name = ServerName::try_from(host.clone())
                 .map_err(|_| anyhow!("{}", corevia_core::i18n::t("notifications.invalid_tls_hostname")))?;
