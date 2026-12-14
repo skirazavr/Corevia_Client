@@ -2015,9 +2015,6 @@ impl App {
             }
             Message::MainFocused(focused) => {
                 self.main_focused = focused;
-                if !focused {
-                    native_platform::trim_working_set();
-                }
             }
             Message::RevealMain => {
                 if self.main_window.is_some() && !self.main_revealed {
@@ -2157,6 +2154,7 @@ impl App {
             }
             Message::Minimize => {
                 if let Some(id) = self.main_window {
+                    native_platform::trim_working_set();
                     return window::minimize(id, true);
                 }
             }

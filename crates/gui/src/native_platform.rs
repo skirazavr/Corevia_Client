@@ -121,45 +121,6 @@ pub fn trim_working_set() {
     }
 }
 
-/// Hides the main window to the system tray (Windows `SW_HIDE`) while keeping background
-/// notifications and realtime WebSocket streams alive.
-#[allow(dead_code)]
-pub fn hide_to_tray(hwnd_raw: Option<isize>) {
-    #[cfg(windows)]
-    if let Some(raw) = hwnd_raw {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
-        unsafe {
-            ShowWindow(raw as _, SW_HIDE);
-        }
-        trim_working_set();
-    }
-
-    #[cfg(not(windows))]
-    {
-        let _ = hwnd_raw;
-    }
-}
-
-/// Restores a window hidden in the system tray and brings it to the foreground.
-#[allow(dead_code)]
-pub fn restore_from_tray(hwnd_raw: Option<isize>) {
-    #[cfg(windows)]
-    if let Some(raw) = hwnd_raw {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            SetForegroundWindow, ShowWindow, SW_RESTORE,
-        };
-        unsafe {
-            ShowWindow(raw as _, SW_RESTORE);
-            SetForegroundWindow(raw as _);
-        }
-    }
-
-    #[cfg(not(windows))]
-    {
-        let _ = hwnd_raw;
-    }
-}
-
 /// Returns `true` if the operating system currently reports an active network interface/route.
 pub fn is_network_online() -> bool {
     #[cfg(windows)]
