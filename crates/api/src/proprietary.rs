@@ -35,6 +35,20 @@ impl ApiClient {
         .await
     }
 
+    /// Revokes the active cryptographic verification certificate for the given document.
+    pub async fn revoke_document_verification(
+        &self,
+        document_type: &str,
+        entity_id: i64,
+    ) -> Result<Value> {
+        self.send_authenticated(
+            Method::POST,
+            &format!("/api/documents/verifications/{document_type}/{entity_id}/revoke"),
+            None,
+        )
+        .await
+    }
+
     /// Lists recent document verification records.
     pub async fn list_document_verifications(&self) -> Result<Value> {
         self.send_authenticated(Method::GET, "/api/documents/verifications", None)

@@ -561,6 +561,11 @@ pub enum Message {
         client_name: String,
     },
     DocumentVerifyIssued(Result<String, String>),
+    DocumentVerifyRevoke {
+        doc_type: String,
+        entity_id: i64,
+    },
+    DocumentVerifyRevoked(Result<(), String>),
     OrderAiIntakeChanged(String),
     OrderAiIntakeParse,
     OrderAiIntakeLoaded(Result<serde_json::Value, String>),
@@ -7137,6 +7142,34 @@ impl App {
                             now,
                         ),
                     ]);
+                }
+                Err(err) => {
+                    return self.show_notice(err, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                }
+            },
+            Message::DocumentVerifyRevoke {
+                doc_type,
+                entity_id,
+            } => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.revoke_document_verification(&doc_type, entity_id)
+                            .await
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::DocumentVerifyRevoked,
+                );
+            }
+            Message::DocumentVerifyRevoked(res) => match res {
+                Ok(()) => {
+                    return self.show_notice(
+                        i18n::t("documents.verify_revoked"),
+                        NoticeKind::Success,
+                        Some(Duration::from_secs(5)),
+                        now,
+                    );
                 }
                 Err(err) => {
                     return self.show_notice(err, NoticeKind::Error, Some(Duration::from_secs(5)), now);

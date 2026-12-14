@@ -2119,24 +2119,45 @@ fn detail_modal<'a>(
             .width(Length::Fill)
             .into(),
         );
+        let verify_doc_type = if order.faktura_exists {
+            "FAKTURA".to_string()
+        } else {
+            "PROFORMA_INVOICE".to_string()
+        };
+        let verify_entity_id = order.id.parse::<i64>().unwrap_or(0);
         body_items.push(
-            action_button(
-                "documents.verify_link",
-                ButtonKind::Default,
-                38.0,
-                false,
-                Message::DocumentVerifyIssue {
-                    doc_type: if order.faktura_exists {
-                        "FAKTURA".to_string()
-                    } else {
-                        "PROFORMA_INVOICE".to_string()
+            row![
+                container(action_button(
+                    "documents.verify_link",
+                    ButtonKind::Default,
+                    38.0,
+                    false,
+                    Message::DocumentVerifyIssue {
+                        doc_type: verify_doc_type.clone(),
+                        entity_id: verify_entity_id,
+                        doc_number: order.order_number.clone(),
+                        client_name: order.client_name.clone(),
                     },
-                    entity_id: order.id.parse::<i64>().unwrap_or(0),
-                    doc_number: order.order_number.clone(),
-                    client_name: order.client_name.clone(),
-                },
-                alpha,
-            ),
+                    alpha,
+                ))
+                .width(Length::FillPortion(2)),
+                container(action_button(
+                    "documents.verify_revoke",
+                    ButtonKind::Danger,
+                    38.0,
+                    false,
+                    Message::DocumentVerifyRevoke {
+                        doc_type: verify_doc_type,
+                        entity_id: verify_entity_id,
+                    },
+                    alpha,
+                ))
+                .width(Length::FillPortion(1)),
+            ]
+            .spacing(10.0)
+            .height(38.0)
+            .width(Length::Fill)
+            .into(),
         );
     }
 

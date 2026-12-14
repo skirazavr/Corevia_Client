@@ -726,6 +726,8 @@ pub fn lookup_raw(lang_id: u8, key: &str) -> Option<&'static str> {
         "ai_chat.copilot_title" => ("Proactive Deal Copilot", "Проактивный Deal Copilot", "Праактыўны Deal Copilot"),
         "documents.verify_link" => ("Verify Link", "Ссылка QR", "Спасылка QR"),
         "documents.verify_copied" => ("Verification link copied", "Ссылка верификации скопирована", "Спасылка верыфікацыі скапіравана"),
+        "documents.verify_revoke" => ("Revoke QR", "Отозвать QR", "Адклікаць QR"),
+        "documents.verify_revoked" => ("Verification certificate revoked", "Сертификат верификации отозван", "Сертыфікат верыфікацыі адкліканы"),
         "orders.ai_intake_placeholder" => ("AI Intake: paste client email or request (SKU, qty)...", "AI Intake: вставьте заявку клиента (артикул, кол-во)...", "AI Intake: устаўце заяўку кліента (артыкул, колькасць)..."),
         "orders.ai_intake_parse" => ("AI Fill", "Заполнить AI", "Запоўніць AI"),
         "orders.check_margin" => ("Margin Guard", "Проверить маржу", "Праверыць маржу"),

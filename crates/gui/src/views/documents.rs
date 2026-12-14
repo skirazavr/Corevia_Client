@@ -371,6 +371,13 @@ fn document_card<'a>(
         alpha,
     );
 
+    let entity_id = doc
+        .key
+        .rsplit(':')
+        .next()
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0);
+
     let verify_btn = {
         let caption = crate::i18n::t_owned("documents.verify_link".to_string());
         let accent = rgb(0x7fa8d1);
@@ -389,12 +396,7 @@ fn document_card<'a>(
         })
         .on_press(Message::DocumentVerifyIssue {
             doc_type: doc.doc_type.clone(),
-            entity_id: doc
-                .key
-                .rsplit(':')
-                .next()
-                .and_then(|s| s.parse::<i64>().ok())
-                .unwrap_or(0),
+            entity_id,
             doc_number: doc.name.clone(),
             client_name: doc.client_name.clone(),
         })
@@ -413,6 +415,48 @@ fn document_card<'a>(
                     color: faded(accent, if hovered { 0.72 * alpha } else { 0.45 * alpha }),
                     width: 1.0,
                     radius: 9.0.into(),
+                },
+                ..iced::widget::button::Style::default()
+            }
+        })
+    };
+
+    let revoke_btn = {
+        let caption = crate::i18n::t_owned("documents.verify_revoke".to_string());
+        let danger = rgb(0xe18b79);
+        let h = if compact { btn_height } else { 28.0 };
+        iced::widget::button(
+            label(caption, if compact { 11.0 } else { 10.0 }, faded(danger, alpha))
+                .font(crate::theme::FONT_SEMIBOLD)
+                .align_x(iced::alignment::Horizontal::Center),
+        )
+        .width(Length::Fill)
+        .height(h)
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: 8.0,
+            right: 8.0,
+        })
+        .on_press(Message::DocumentVerifyRevoke {
+            doc_type: doc.doc_type.clone(),
+            entity_id,
+        })
+        .style(move |_, status| {
+            let hovered = matches!(
+                status,
+                iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
+            );
+            iced::widget::button::Style {
+                background: Some(Background::Color(faded(
+                    danger,
+                    if hovered { 0.20 * alpha } else { 0.08 * alpha },
+                ))),
+                text_color: faded(danger, alpha),
+                border: iced::Border {
+                    color: faded(danger, if hovered { 0.65 * alpha } else { 0.32 * alpha }),
+                    width: 1.0,
+                    radius: 8.0.into(),
                 },
                 ..iced::widget::button::Style::default()
             }
@@ -459,6 +503,7 @@ fn document_card<'a>(
             .width(Length::Fill),
             row![
                 container(verify_btn).width(Length::FillPortion(1)),
+                container(revoke_btn).width(Length::FillPortion(1)),
                 container(download_btn).width(Length::FillPortion(1)),
             ]
             .spacing(8.0)
@@ -498,9 +543,10 @@ fn document_card<'a>(
             column![
                 container(download_btn).width(Length::Fill),
                 container(verify_btn).width(Length::Fill),
+                container(revoke_btn).width(Length::Fill),
             ]
-            .spacing(6.0)
-            .width(140.0),
+            .spacing(5.0)
+            .width(146.0),
         ]
         .spacing(14.0)
         .align_y(Vertical::Center)
