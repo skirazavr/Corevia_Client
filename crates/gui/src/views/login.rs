@@ -8,8 +8,8 @@
 //! `Login::error`. Also exposes `splash_mascot` for reuse by `views::splash`.
 
 use crate::theme::{
-    at, card_shadow, faded, is_light, label, modal_shadow, raw_rgb, raw_rgba, rgb, rgba, spaced,
-    FONT, FONT_BOLD, FONT_DISPLAY, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
+    at, card_shadow, faded, is_light, label, modal_shadow, raw_rgb, raw_rgba, rgb, rgba,
+    FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
 };
 use crate::Message;
 use iced::alignment::{Horizontal, Vertical};
@@ -995,11 +995,7 @@ fn mascot_hero(s: &Login, now: Instant, k: f32) -> Element<'_, Message> {
         .width(320.0)
         .height(290.0),
         column![
-            text(spaced("COREVIA", 2.8, 22.0))
-                .font(FONT_DISPLAY)
-                .size(22.0)
-                .color(faded(rgb(0xf0ece8), k))
-                .align_x(Horizontal::Center),
+            crate::components::controls::brand_wordmark(28.0, k),
             text(status_hint)
                 .font(FONT_LIGHT)
                 .size(11.0)

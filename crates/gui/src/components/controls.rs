@@ -13,7 +13,7 @@
 
 use crate::theme::{
     card_shadow, faded, filled, is_light, label, light_blend, mix, modal_shadow, raw_rgb, rgb,
-    rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
+    rgba, spaced, FONT, FONT_BOLD, FONT_DISPLAY, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
 };
 use crate::views::shell::Page;
 use crate::Message;
@@ -174,6 +174,23 @@ pub fn page_title_with_help<'a, M: 'a>(
     .width(Length::Fill)
     .height(Length::Fill)
     .align_y(Vertical::Center)
+    .into()
+}
+
+/// Renders the signature two-tone `Corevia` display wordmark (`Core` in crisp ivory + `via` in terracotta).
+pub fn brand_wordmark<'a, M: 'a>(size: f32, alpha: f32) -> Element<'a, M> {
+    row![
+        iced::widget::text("Core")
+            .font(FONT_DISPLAY)
+            .size(size)
+            .color(faded(rgb(0xf5f2ee), alpha)),
+        iced::widget::text("via")
+            .font(FONT_DISPLAY)
+            .size(size)
+            .color(faded(rgb(0xd97757), alpha)),
+    ]
+    .spacing(0.0)
+    .align_y(Vertical::Bottom)
     .into()
 }
 

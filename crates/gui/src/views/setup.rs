@@ -10,9 +10,10 @@
 //!    and configuring daily maintenance schedules (`SetupStep::Schedules`).
 
 use crate::components::controls::{
-    action_button, app_scroll, chip, divider, form_field, modal_dialog, ButtonKind,
+    action_button, app_scroll, brand_wordmark, chip, divider, form_field, modal_dialog,
+    ButtonKind,
 };
-use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_DISPLAY, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_DISPLAY, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::Message;
 use corevia_core::scheduler::step_time_str;
 use corevia_core::setup::{SetupAdminInput, SetupScheduleInput, SetupStep};
@@ -516,10 +517,7 @@ pub fn wizard_view<'a>(s: &'a Setup, size: Size, now: Instant) -> Element<'a, Me
     };
 
     let topbar = row![
-        text(spaced("COREVIA", 2.2, 16.0))
-            .font(crate::theme::FONT_DISPLAY)
-            .size(16.0)
-            .color(faded(rgb(0xeee9e5), progress)),
+        brand_wordmark(18.0, progress),
         space().width(Length::Fill),
         row![
             text(step_label)

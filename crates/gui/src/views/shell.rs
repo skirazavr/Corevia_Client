@@ -13,14 +13,14 @@
 //!   on both sidebar rendering and `Shell::navigate`.
 
 use crate::components::controls::{
-    action_button, app_scroll, chip, divider, get_page_scroll_draw_gen, get_page_scroll_overflow,
-    get_page_scroll_y, page_scroll, reset_all_page_scrolls, set_page_scroll_y, unread_badge,
-    ButtonKind,
+    action_button, app_scroll, brand_wordmark, chip, divider, get_page_scroll_draw_gen,
+    get_page_scroll_overflow, get_page_scroll_y, page_scroll, reset_all_page_scrolls,
+    set_page_scroll_y, unread_badge, ButtonKind,
 };
 use crate::components::styles::glass_opacity;
 use crate::theme::{
-    at, card_shadow, faded, is_light, mix, rgb, rgba, spaced, FONT_BOLD, FONT_DISPLAY, FONT_LIGHT,
-    FONT_MEDIUM, FONT_SEMIBOLD,
+    at, card_shadow, faded, is_light, mix, rgb, rgba, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM,
+    FONT_SEMIBOLD,
 };
 use crate::views::ai_chat::{self, AiChat};
 use crate::views::audit::{self, Audit};
@@ -807,9 +807,9 @@ fn nav_button(
 
 fn section_header<'a>(title: &str, alpha: f32) -> Element<'a, Message> {
     container(
-        text(spaced(title, 1.0, 9.0))
+        text(crate::i18n::t_owned(title.to_string()))
             .font(FONT_SEMIBOLD)
-            .size(9.0)
+            .size(10.0)
             .color(faded(rgb(0x7d8286), alpha)),
     )
         .width(Length::Fill)
@@ -841,19 +841,42 @@ fn sidebar<'a>(
     let radius = (w * 0.012).min(16.0);
     let item_h = nav_h.clamp(34.0, 40.0);
 
+    let brand_badge = container(
+        iced::widget::image(crate::components::title_bar::current_logo().clone())
+            .width(22)
+            .height(22)
+            .content_fit(iced::ContentFit::Contain),
+    )
+    .width(30.0)
+    .height(30.0)
+    .align_x(Horizontal::Center)
+    .align_y(Vertical::Center)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(f(rgba(0xd9775718)))),
+        border: Border {
+            color: f(rgba(0xd9775738)),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    });
+
     let brand_header = container(
-        column![
-            text(spaced("COREVIA", 2.0, 15.5))
-                .font(FONT_DISPLAY)
-                .size(15.5)
-                .color(f(rgb(0xf0ece8))),
-            text("shell.workspace_2")
-                .font(FONT_LIGHT)
-                .size(10.0)
-                .color(f(rgb(0x898d91))),
-        ]
-            .spacing(3.0)
+        row![
+            brand_badge,
+            column![
+                brand_wordmark(17.5, alpha),
+                text("shell.workspace_2")
+                    .font(FONT_LIGHT)
+                    .size(10.0)
+                    .color(f(rgb(0x898d91))),
+            ]
+            .spacing(1.0)
             .width(Length::Fill),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
     )
         .padding(Padding {
             top: 16.0,

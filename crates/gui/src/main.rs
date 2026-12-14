@@ -128,6 +128,8 @@ pub enum Message {
     SplashOpened(window::Id),
     RevealSplash,
     DragSplash,
+    SplashLibrariesVerified(bool),
+    SplashFontLoaded(usize),
     MainOpened(window::Id),
     MainHwndReady(Option<isize>),
     MainFocused(bool),
@@ -1013,7 +1015,7 @@ fn splash_window_settings() -> window::Settings {
         transparent: false,
         level: window::Level::AlwaysOnTop,
         exit_on_close_request: false,
-        icon: app_icon(),
+        icon: None,
         ..window::Settings::default()
     }
 }
@@ -1117,7 +1119,7 @@ impl App {
             splash_prepared: false,
             splash_revealed: false,
             splash_frames: 0,
-            splash: Splash::new(),
+            splash: Splash::new(SPLASH_FONT_KEYS.len()),
             main_window: None,
             main_hwnd: None,
             main_focused: true,
@@ -1176,15 +1178,26 @@ impl App {
         self.splash_revealed = true;
         self.splash.start(now);
 
-        #[cfg(windows)]
-        {
-            window::run(id, |handle| native_window::reveal(handle))
-                .then(move |_| window::gain_focus(id))
-        }
-        #[cfg(not(windows))]
-        {
-            window::set_mode(id, window::Mode::Windowed).chain(window::gain_focus(id))
-        }
+        let verify_task = Task::perform(
+            async {
+                let (tx, rx) = iced::futures::channel::oneshot::channel();
+                std::thread::spawn(move || {
+                    let ok = i18n::verify_libraries()
+                        && corevia_core::theme_palette::verify_libraries()
+                        && corevia_core::assets::verify_libraries();
+                    if ok {
+                        let _ = crate::components::title_bar::current_logo();
+                    }
+                    let _ = tx.send(ok);
+                });
+                rx.await.unwrap_or(false)
+            },
+            Message::SplashLibrariesVerified,
+        );
+
+        let reveal_win = window::run(id, |handle| native_window::reveal(handle))
+            .then(move |_| window::gain_focus(id));
+        Task::batch([reveal_win, verify_task])
     }
 
     /// Reveals the preloaded main window, begins splash fade-out, and checks first-run setup status.
@@ -2040,6 +2053,19 @@ impl App {
                     return window::drag(id);
                 }
             }
+            Message::SplashLibrariesVerified(ok) => {
+                self.splash.on_libraries_verified(ok);
+                if ok {
+                    return load_splash_font(0);
+                }
+            }
+            Message::SplashFontLoaded(idx) => {
+                let next = idx + 1;
+                self.splash.on_font_loaded(next, SPLASH_FONT_KEYS.len());
+                if next < SPLASH_FONT_KEYS.len() {
+                    return load_splash_font(next);
+                }
+            }
             Message::MainOpened(id) => {
                 self.main_window = Some(id);
                 self.main_prepared = true;
@@ -2073,9 +2099,10 @@ impl App {
             Message::RevealMain => {
                 if self.main_window.is_some() && !self.main_revealed {
                     self.main_prepared = true;
-                    self.main_frames = 3;
+                    self.main_frames = 2;
+                    self.splash.on_main_preloaded();
 
-                    if self.splash.is_complete(now) {
+                    if self.splash.is_complete() {
                         return self.finish_splash(now);
                     }
                 }
@@ -2106,12 +2133,13 @@ impl App {
             Message::Tick(_) => {
                 theme::set_blend(self.theme_anim.interpolate(0.0, 1.0, now));
                 self.shell.notifications.tick(now);
+                self.splash.tick(now);
 
                 if self.splash_window.is_some() && !self.splash_revealed {
                     if self.splash_prepared {
                         self.splash_frames = self.splash_frames.saturating_add(1);
 
-                        if self.splash_frames >= 3 {
+                        if self.splash_frames >= 1 {
                             return self.reveal_splash(now);
                         }
                     }
@@ -2123,7 +2151,7 @@ impl App {
 
                 if self.splash_revealed
                     && self.main_window.is_none()
-                    && self.splash.should_preload_main(now)
+                    && self.splash.should_preload_main()
                 {
                     let (main_id, open_main) = window::open(main_window_settings());
                     self.main_window = Some(main_id);
@@ -2132,11 +2160,14 @@ impl App {
 
                 if self.main_prepared && !self.main_revealed {
                     self.main_frames = self.main_frames.saturating_add(1);
+                    if self.main_frames >= 2 {
+                        self.splash.on_main_preloaded();
+                    }
                 }
 
-                if self.splash.is_complete(now)
+                if self.splash.is_complete()
                     && self.main_prepared
-                    && self.main_frames >= 3
+                    && self.main_frames >= 2
                     && !self.main_revealed
                 {
                     tasks.push(self.finish_splash(now));
@@ -10589,8 +10620,29 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
     }
 }
 
-/// Binary entry point: enforces single-instance lock, initializes logging and i18n integrity
-/// verification, configures Windows GPU defaults, registers embedded fonts, and runs the Iced daemon.
+const SPLASH_FONT_KEYS: [&str; 10] = [
+    "font_light_ttf",
+    "font_light_italic_ttf",
+    "font_regular_ttf",
+    "font_italic_ttf",
+    "font_medium_ttf",
+    "font_semibold_ttf",
+    "font_semibold_italic_ttf",
+    "font_bold_ttf",
+    "font_bold_italic_ttf",
+    "font_display_bold_ttf",
+];
+
+fn load_splash_font(idx: usize) -> Task<Message> {
+    let bytes = corevia_core::assets::get(SPLASH_FONT_KEYS[idx]);
+    if bytes.is_empty() {
+        return Task::done(Message::SplashFontLoaded(idx));
+    }
+    iced::font::load(bytes).map(move |_| Message::SplashFontLoaded(idx))
+}
+
+/// Binary entry point: enforces single-instance lock, initializes logging and SHA-256 library
+/// digests, and launches the Iced daemon with instant Splash and async DLL/font loading.
 fn main() -> iced::Result {
     if !single_instance::acquire_global() {
         return Ok(());
@@ -10612,16 +10664,6 @@ fn main() -> iced::Result {
             background_color: iced::Color::TRANSPARENT,
             text_color: rgb(0xf0ece8),
         })
-        .font(corevia_core::assets::get("font_light_ttf"))
-        .font(corevia_core::assets::get("font_light_italic_ttf"))
-        .font(corevia_core::assets::get("font_regular_ttf"))
-        .font(corevia_core::assets::get("font_italic_ttf"))
-        .font(corevia_core::assets::get("font_medium_ttf"))
-        .font(corevia_core::assets::get("font_semibold_ttf"))
-        .font(corevia_core::assets::get("font_semibold_italic_ttf"))
-        .font(corevia_core::assets::get("font_bold_ttf"))
-        .font(corevia_core::assets::get("font_bold_italic_ttf"))
-        .font(corevia_core::assets::get("font_display_bold_ttf"))
         .default_font(FONT)
         .run()?;
 

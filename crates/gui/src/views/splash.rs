@@ -12,8 +12,9 @@
 //! internal library filenames), and an `Exit` button terminates startup.
 
 use crate::components::backdrop;
+use crate::components::controls::brand_wordmark;
 use crate::components::title_bar::current_logo;
-use crate::theme::{faded, is_light, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::theme::{faded, is_light, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::views::login::splash_mascot;
 use crate::Message;
 use iced::alignment::{Horizontal, Vertical};
@@ -25,7 +26,6 @@ use iced::{
     Background, Border, Color, ContentFit, Element, Length, Padding, Point, Rectangle, Renderer,
     Theme,
 };
-use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
 /// Fixed logical width of the borderless splash window in pixels.
@@ -33,45 +33,100 @@ pub const WIDTH: f32 = 560.0;
 /// Fixed logical height of the borderless splash window in pixels.
 pub const HEIGHT: f32 = 264.0;
 
-/// Elapsed duration after which the main application window starts preloading.
-pub const PRELOAD_MAIN_AT: Duration = Duration::from_millis(1200);
-/// Total splash display duration before triggering fade-out into the main window.
-pub const TOTAL_DURATION: Duration = Duration::from_millis(1850);
 /// Duration of the splash fade-out transition.
 pub const FADE_OUT_DURATION: Duration = Duration::from_millis(340);
 
-/// State container for the startup splash sequence and library verification gate.
+/// State container for the startup splash sequence and real async loading pipeline.
 pub struct Splash {
     started_at: Option<Instant>,
+    last_tick: Option<Instant>,
     fade_out_started: Option<Instant>,
+    libraries_checked: bool,
     libraries_ok: bool,
+    fonts_loaded: usize,
+    fonts_total: usize,
+    main_preloaded: bool,
+    display_progress: f32,
 }
 
 impl Splash {
-    /// Creates a new `Splash` state and runs an initial `verify_libraries()` check.
-    pub fn new() -> Self {
+    /// Creates a new `Splash` state without blocking on DLL verification or font parsing.
+    pub fn new(fonts_total: usize) -> Self {
         Self {
             started_at: None,
+            last_tick: None,
             fade_out_started: None,
-            libraries_ok: crate::i18n::verify_libraries()
-                && corevia_core::assets::verify_libraries()
-                && corevia_core::theme_palette::verify_libraries(),
+            libraries_checked: false,
+            libraries_ok: true,
+            fonts_loaded: 0,
+            fonts_total: fonts_total.max(1),
+            main_preloaded: false,
+            display_progress: 0.04,
         }
     }
 
-    /// Starts the splash timer on the first call, verifies required libraries,
-    /// and logs whether startup may proceed.
+    /// Starts the splash animation clock on the first revealed frame.
     pub fn start(&mut self, now: Instant) {
         if self.started_at.is_none() {
             self.started_at = Some(now);
-            self.libraries_ok = crate::i18n::verify_libraries()
-            && corevia_core::assets::verify_libraries()
-            && corevia_core::theme_palette::verify_libraries();
-            if self.libraries_ok {
-                crate::logging::debug("splash", "Runtime library verification passed");
-            } else {
-                crate::logging::error("splash", "Runtime library verification failed — launch blocked");
-            }
+            self.last_tick = Some(now);
+        }
+    }
+
+    /// Records the result of background DLL SHA-256 verification.
+    pub fn on_libraries_verified(&mut self, ok: bool) {
+        self.libraries_checked = true;
+        self.libraries_ok = ok;
+        if ok {
+            crate::logging::debug("splash", "Runtime library verification passed");
+        } else {
+            crate::logging::error("splash", "Runtime library verification failed — launch blocked");
+        }
+    }
+
+    /// Records completion of an asynchronous font load step.
+    pub fn on_font_loaded(&mut self, loaded: usize, total: usize) {
+        self.fonts_loaded = loaded;
+        self.fonts_total = total.max(1);
+    }
+
+    /// Marks the preloaded main window as painted and ready to reveal.
+    pub fn on_main_preloaded(&mut self) {
+        self.main_preloaded = true;
+    }
+
+    /// Returns `true` once runtime libraries passed verification.
+    pub fn libraries_ready(&self) -> bool {
+        self.libraries_checked && self.libraries_ok
+    }
+
+    fn target_progress(&self) -> f32 {
+        if !self.libraries_checked {
+            0.18
+        } else if !self.libraries_ok {
+            0.35
+        } else if self.fonts_loaded < self.fonts_total {
+            0.25 + 0.57 * (self.fonts_loaded as f32 / self.fonts_total as f32)
+        } else if !self.main_preloaded {
+            0.90
+        } else {
+            1.0
+        }
+    }
+
+    /// Smoothly advances the displayed progress bar toward the real loading stage target.
+    pub fn tick(&mut self, now: Instant) {
+        let dt = self
+            .last_tick
+            .map(|prev| now.saturating_duration_since(prev).as_secs_f32())
+            .unwrap_or(0.016)
+            .clamp(0.001, 0.05);
+        self.last_tick = Some(now);
+        let target = self.target_progress();
+        let k = 1.0 - (-dt * 9.0).exp();
+        self.display_progress += (target - self.display_progress) * k;
+        if (target - self.display_progress).abs() < 0.002 {
+            self.display_progress = target;
         }
     }
 
@@ -112,14 +167,17 @@ impl Splash {
             .unwrap_or(Duration::ZERO)
     }
 
-    /// Returns `true` when libraries verified cleanly and `PRELOAD_MAIN_AT` has elapsed.
-    pub fn should_preload_main(&self, now: Instant) -> bool {
-        self.libraries_ok && self.started_at.is_some() && self.elapsed(now) >= PRELOAD_MAIN_AT
+    /// Returns `true` when libraries and fonts are loaded and main window preloading can start.
+    pub fn should_preload_main(&self) -> bool {
+        self.libraries_ready() && self.fonts_loaded >= self.fonts_total
     }
 
-    /// Returns `true` when libraries verified cleanly and `TOTAL_DURATION` has elapsed.
-    pub fn is_complete(&self, now: Instant) -> bool {
-        self.libraries_ok && self.started_at.is_some() && self.elapsed(now) >= TOTAL_DURATION
+    /// Returns `true` when all loading stages finished and the progress bar reached 100%.
+    pub fn is_complete(&self) -> bool {
+        self.libraries_ready()
+            && self.fonts_loaded >= self.fonts_total
+            && self.main_preloaded
+            && self.display_progress >= 0.995
     }
 }
 
@@ -128,41 +186,20 @@ fn ease_out_cubic(t: f32) -> f32 {
     1.0 - x * x * x
 }
 
-fn ease_in_out_cubic(t: f32) -> f32 {
-    let x = t.clamp(0.0, 1.0);
-    if x < 0.5 {
-        4.0 * x * x * x
-    } else {
-        1.0 - (-2.0 * x + 2.0).powi(3) / 2.0
-    }
-}
-
 fn phase(elapsed_s: f32, start: f32, duration: f32) -> f32 {
     ((elapsed_s - start) / duration).clamp(0.0, 1.0)
 }
 
-/// Computes the eased splash progress curve over `0.0..=1.78` seconds with a
-/// subtle sine modulation for organic acceleration.
-fn progress_curve(elapsed_s: f32) -> f32 {
-    let u = (elapsed_s / 1.78).clamp(0.0, 1.0);
-    let base = ease_in_out_cubic(u);
-    let subtle = (u * PI * 2.0).sin() * 0.015 * (1.0 - u);
-    (base + subtle).clamp(0.0, 1.0)
-}
-
-/// Selects the localized startup stage label for `progress`, or returns the
-/// fixed English `"Missing required libraries"` message when integrity fails.
-fn stage_label(progress: f32, libraries_ok: bool) -> &'static str {
-    if !libraries_ok && progress >= 0.30 {
+/// Selects the localized startup stage label for the current real loading phase.
+fn stage_label(splash: &Splash) -> &'static str {
+    if splash.libraries_checked && !splash.libraries_ok {
         return "Missing required libraries";
     }
-    if progress < 0.25 {
-        crate::i18n::t("splash.starting_corevia")
-    } else if progress < 0.52 {
+    if !splash.libraries_checked {
         crate::i18n::t("splash.checking_libraries")
-    } else if progress < 0.78 {
+    } else if splash.fonts_loaded < splash.fonts_total {
         crate::i18n::t("splash.initializing_modules")
-    } else if progress < 0.97 {
+    } else if !splash.main_preloaded {
         crate::i18n::t("splash.preparing_interface")
     } else {
         crate::i18n::t("common.ready")
@@ -240,16 +277,15 @@ impl canvas::Program<Message> for CleanProgressBar {
 /// progress bar, and an `Exit` button if runtime library verification failed.
 pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
     let elapsed_s = splash.elapsed(now).as_secs_f32();
-    let raw_progress = progress_curve(elapsed_s);
-    let lib_failed = !splash.libraries_ok && raw_progress >= 0.35;
-    let progress = if lib_failed { 0.35 } else { raw_progress };
+    let lib_failed = splash.libraries_checked && !splash.libraries_ok;
+    let progress = splash.display_progress.clamp(0.0, 1.0);
     let pct = (progress * 100.0).round() as u8;
     let light = is_light();
 
     let outro = splash.fade_out_opacity(now);
-    let intro = ease_out_cubic(phase(elapsed_s, 0.0, 0.38)) * outro;
-    let text_k = ease_out_cubic(phase(elapsed_s, 0.08, 0.38)) * outro;
-    let bar_k = ease_out_cubic(phase(elapsed_s, 0.16, 0.36)) * outro;
+    let intro = ease_out_cubic(phase(elapsed_s, 0.0, 0.28)) * outro;
+    let text_k = ease_out_cubic(phase(elapsed_s, 0.04, 0.28)) * outro;
+    let bar_k = ease_out_cubic(phase(elapsed_s, 0.08, 0.28)) * outro;
 
     let mascot_panel = container(splash_mascot(elapsed_s, progress, intro))
         .width(214.0)
@@ -285,12 +321,19 @@ pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
         ..container::Style::default()
     });
 
-    let top_row = row![
+    let top_logo: Element<'a, Message> = if splash.libraries_ready() {
         image(current_logo().clone())
             .width(22)
             .height(22)
             .content_fit(ContentFit::Contain)
-            .opacity(intro),
+            .opacity(intro)
+            .into()
+    } else {
+        space().width(22).height(22).into()
+    };
+
+    let top_row = row![
+        top_logo,
         space().width(Length::Fill),
         version_pill,
     ]
@@ -298,10 +341,7 @@ pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
     .width(Length::Fill);
 
     let brand_block = column![
-        text(spaced("COREVIA", 3.0, 22.0))
-            .font(crate::theme::FONT_DISPLAY)
-            .size(22.0)
-            .color(faded(rgb(0xf2eee9), text_k)),
+        brand_wordmark(26.0, text_k),
         text(crate::i18n::t("splash.unified_crm_workspace"))
             .font(FONT_MEDIUM)
             .size(11.5)
@@ -362,7 +402,7 @@ pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
     };
 
     let status_row = row![
-        text(stage_label(progress, splash.libraries_ok))
+        text(stage_label(splash))
             .font(FONT_LIGHT)
             .size(10.0)
             .color(faded(
