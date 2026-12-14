@@ -551,6 +551,21 @@ pub enum Message {
     AiSessionDeleted(String, Result<(), String>),
     AiSend,
     AiCancel,
+    AiCopilotRefresh,
+    AiCopilotLoaded(Result<Vec<views::ai_chat::CopilotInsightItem>, String>),
+    AiCopilotDismiss(i64),
+    DocumentVerifyIssue {
+        doc_type: String,
+        entity_id: i64,
+        doc_number: String,
+        client_name: String,
+    },
+    DocumentVerifyIssued(Result<String, String>),
+    OrderAiIntakeChanged(String),
+    OrderAiIntakeParse,
+    OrderAiIntakeLoaded(Result<serde_json::Value, String>),
+    OrderMarginPreview,
+    OrderMarginPreviewLoaded(Result<(f64, bool), String>),
     AiStreamEvent(corevia_core::ai::AiStreamEvent),
     AiOpenOversight,
     AiCloseOversight,
@@ -7030,6 +7045,204 @@ impl App {
                 }
                 native_platform::set_taskbar_busy(self.main_hwnd, false);
                 self.shell.ai.cancel_generation();
+            }
+            Message::AiCopilotRefresh => {
+                if !self.shell.ai.copilot_loading {
+                    self.shell.ai.copilot_loading = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            let val = api
+                                .refresh_copilot_insights()
+                                .await
+                                .map_err(|e| e.to_string())?;
+                            let items = val
+                                .as_array()
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|v| {
+                                            Some(views::ai_chat::CopilotInsightItem {
+                                                id: v.get("id")?.as_i64()?,
+                                                kind: v.get("kind").and_then(|s| s.as_str()).unwrap_or("INSIGHT").to_string(),
+                                                severity: v.get("severity").and_then(|s| s.as_str()).unwrap_or("MEDIUM").to_string(),
+                                                summary: v.get("summary").and_then(|s| s.as_str()).unwrap_or("").to_string(),
+                                            })
+                                        })
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            Ok(items)
+                        },
+                        Message::AiCopilotLoaded,
+                    );
+                }
+            }
+            Message::AiCopilotLoaded(res) => {
+                self.shell.ai.copilot_loading = false;
+                match res {
+                    Ok(items) => self.shell.ai.copilot_insights = items,
+                    Err(err) => {
+                        return self.show_notice(err, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                }
+            }
+            Message::AiCopilotDismiss(id) => {
+                self.shell.ai.copilot_insights.retain(|i| i.id != id);
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let _ = api.dismiss_copilot_insight(id).await;
+                    },
+                    |()| Message::Noop,
+                );
+            }
+            Message::DocumentVerifyIssue {
+                doc_type,
+                entity_id,
+                doc_number,
+                client_name,
+            } => {
+                let api = self.api.clone();
+                let base_url = api.base_url().to_string();
+                return Task::perform(
+                    async move {
+                        let res = api
+                            .issue_document_verification(
+                                &doc_type,
+                                entity_id,
+                                &doc_number,
+                                &client_name,
+                                0.0,
+                                "EUR",
+                            )
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        let path = res
+                            .get("verifyPath")
+                            .and_then(|v| v.as_str())
+                            .ok_or_else(|| "Missing verifyPath".to_string())?;
+                        Ok(format!("{base_url}{path}"))
+                    },
+                    Message::DocumentVerifyIssued,
+                );
+            }
+            Message::DocumentVerifyIssued(res) => match res {
+                Ok(url) => {
+                    return Task::batch([
+                        iced::clipboard::write(url.clone()),
+                        self.show_notice(
+                            format!("{}: {url}", i18n::t("documents.verify_copied")),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        ),
+                    ]);
+                }
+                Err(err) => {
+                    return self.show_notice(err, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                }
+            },
+            Message::OrderAiIntakeChanged(val) => {
+                self.shell.orders.intake_text = val;
+            }
+            Message::OrderAiIntakeParse => {
+                let text = self.shell.orders.intake_text.trim().to_string();
+                if !text.is_empty() && !self.shell.orders.intake_busy {
+                    self.shell.orders.intake_busy = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move { api.intake_order_text(&text).await.map_err(|e| e.to_string()) },
+                        Message::OrderAiIntakeLoaded,
+                    );
+                }
+            }
+            Message::OrderAiIntakeLoaded(res) => {
+                self.shell.orders.intake_busy = false;
+                match res {
+                    Ok(val) => {
+                        if let Some(cid) = val.get("matchedClientId").and_then(|v| v.as_i64()) {
+                            self.shell.orders.create_client_id = cid.to_string();
+                        }
+                        if let Some(arr) = val.get("items").and_then(|v| v.as_array())
+                            && !arr.is_empty()
+                        {
+                            let parsed: Vec<OrderItemDraft> = arr
+                                .iter()
+                                .filter_map(|it| {
+                                    let pid = it.get("productId")?.as_i64()?.to_string();
+                                    let qty = it.get("quantity").and_then(|v| v.as_f64()).unwrap_or(1.0);
+                                    let price = it.get("unitPrice").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                    let vat = it.get("vatRate").and_then(|v| v.as_f64()).unwrap_or(21.0);
+                                    Some(OrderItemDraft {
+                                        product_id: pid,
+                                        quantity: qty.to_string(),
+                                        unit_price: format!("{price:.2}"),
+                                        vat_rate: vat.to_string(),
+                                    })
+                                })
+                                .collect();
+                            if !parsed.is_empty() {
+                                self.shell.orders.create_items = parsed;
+                            }
+                        }
+                        let conf = val.get("confidencePercent").and_then(|v| v.as_i64()).unwrap_or(0);
+                        return self.show_notice(
+                            format!("AI Intake: {conf}%"),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(4)),
+                            now,
+                        );
+                    }
+                    Err(err) => {
+                        return self.show_notice(err, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                }
+            }
+            Message::OrderMarginPreview => {
+                if !self.shell.orders.margin_busy && !self.shell.orders.create_items.is_empty() {
+                    self.shell.orders.margin_busy = true;
+                    let company_id = self.shell.orders.create_company_id.parse::<i64>().ok();
+                    let items: Vec<serde_json::Value> = self
+                        .shell
+                        .orders
+                        .create_items
+                        .iter()
+                        .filter_map(|it| {
+                            let pid = it.product_id.parse::<i64>().ok()?;
+                            let qty = it.quantity.replace(',', ".").parse::<f64>().unwrap_or(1.0);
+                            let price = it.unit_price.replace(',', ".").parse::<f64>().unwrap_or(0.0);
+                            let vat = it.vat_rate.replace(',', ".").parse::<f64>().unwrap_or(21.0);
+                            Some(serde_json::json!({
+                                "productId": pid,
+                                "quantity": qty,
+                                "unitPrice": price,
+                                "vatRate": vat,
+                            }))
+                        })
+                        .collect();
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            let res = api
+                                .preview_order_margin(company_id, serde_json::Value::Array(items))
+                                .await
+                                .map_err(|e| e.to_string())?;
+                            let pct = res.get("marginPercent").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                            let req = res.get("requiresApproval").and_then(|v| v.as_bool()).unwrap_or(false);
+                            Ok((pct, req))
+                        },
+                        Message::OrderMarginPreviewLoaded,
+                    );
+                }
+            }
+            Message::OrderMarginPreviewLoaded(res) => {
+                self.shell.orders.margin_busy = false;
+                match res {
+                    Ok(summary) => self.shell.orders.margin_preview = Some(summary),
+                    Err(err) => {
+                        return self.show_notice(err, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                }
             }
             Message::AiStreamEvent(event) => match event {
                 corevia_core::ai::AiStreamEvent::Chunk(delta) => {

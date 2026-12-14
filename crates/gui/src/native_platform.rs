@@ -100,24 +100,6 @@ pub fn trim_working_set() {
     }
 }
 
-/// Hides the main window to the system tray (Windows `SW_HIDE`) and trims working-set RAM while
-/// keeping background notifications and realtime WebSocket streams alive.
-pub fn hide_to_tray(hwnd_raw: Option<isize>) {
-    #[cfg(windows)]
-    if let Some(raw) = hwnd_raw {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
-        unsafe {
-            ShowWindow(raw as _, SW_HIDE);
-        }
-        trim_working_set();
-    }
-
-    #[cfg(not(windows))]
-    {
-        let _ = hwnd_raw;
-    }
-}
-
 /// Returns `true` if the operating system currently reports an active network interface/route.
 pub fn is_network_online() -> bool {
     #[cfg(windows)]

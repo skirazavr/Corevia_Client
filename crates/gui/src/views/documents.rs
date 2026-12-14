@@ -369,6 +369,25 @@ fn document_card<'a>(
         alpha,
     );
 
+    let verify_btn = action_button(
+        "documents.verify_link",
+        ButtonKind::Default,
+        40.0,
+        false,
+        Message::DocumentVerifyIssue {
+            doc_type: doc.doc_type.clone(),
+            entity_id: doc
+                .key
+                .rsplit(':')
+                .next()
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0),
+            doc_number: doc.name.clone(),
+            client_name: doc.client_name.clone(),
+        },
+        alpha,
+    );
+
     let content: Element<'a, Message> = if compact {
         column![
             main_info,
@@ -407,7 +426,12 @@ fn document_card<'a>(
             ]
             .spacing(12.0)
             .width(Length::Fill),
-            download_btn,
+            row![
+                container(verify_btn).width(Length::FillPortion(1)),
+                container(download_btn).width(Length::FillPortion(1)),
+            ]
+            .spacing(8.0)
+            .width(Length::Fill),
         ]
         .spacing(12.0)
         .width(Length::Fill)
@@ -440,6 +464,7 @@ fn document_card<'a>(
             ))
             .width(Length::FillPortion(2)),
             container(meta_cell(doc.date_label, &doc.date_text, "", false, alpha)).width(92.0),
+            container(verify_btn).width(116.0),
             container(download_btn).width(124.0),
         ]
         .spacing(14.0)

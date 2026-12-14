@@ -178,6 +178,14 @@ pub struct Orders {
     pub create_busy: bool,
     /// Validation or server error shown in the deal creator.
     pub create_error: String,
+    /// Raw pasted customer request text for AI Order Intake parsing.
+    pub intake_text: String,
+    /// Whether AI Order Intake parsing is in flight.
+    pub intake_busy: bool,
+    /// Latest live Margin Guard preview result: `(margin_percent, requires_approval)`.
+    pub margin_preview: Option<(f64, bool)>,
+    /// Whether a Margin Guard preview request is in flight.
+    pub margin_busy: bool,
 
     /// Whether the seller/buyer entity preview modal is open.
     pub preview_open: bool,
@@ -248,6 +256,10 @@ impl Orders {
             create_open_product_row: None,
             create_busy: false,
             create_error: String::new(),
+            intake_text: String::new(),
+            intake_busy: false,
+            margin_preview: None,
+            margin_busy: false,
 
             preview_open: false,
             preview_anim: modal_anim(),
@@ -1710,6 +1722,19 @@ fn create_subview<'a>(
             .spacing(4.0)
             .width(Length::Fill),
             container(action_button(
+                if o.margin_busy {
+                    "common.loading"
+                } else {
+                    "orders.check_margin"
+                },
+                ButtonKind::Default,
+                46.0,
+                o.margin_busy || o.create_items.is_empty(),
+                Message::OrderMarginPreview,
+                body_alpha,
+            ))
+            .width(138.0),
+            container(action_button(
                 if o.create_busy {
                     "common.creating"
                 } else {
@@ -1729,6 +1754,54 @@ fn create_subview<'a>(
         .into(),
     );
 
+    if let Some((pct, requires_approval)) = o.margin_preview {
+        let (badge_text, badge_color) = if requires_approval {
+            (
+                format!("{}: {pct:.1}% ({})", crate::i18n::t("orders.margin_label"), crate::i18n::t("orders.margin_approval_needed")),
+                rgb(0xe18b79),
+            )
+        } else {
+            (
+                format!("{}: {pct:.1}%", crate::i18n::t("orders.margin_label")),
+                rgb(0x8faf9a),
+            )
+        };
+        submit_col.push(chip(badge_text, badge_color, body_alpha));
+    }
+
+    let intake_card = panel_card_surface(
+        row![
+            container(form_field(
+                "orders.ai_intake_parse",
+                "orders.ai_intake_placeholder",
+                &o.intake_text,
+                false,
+                Message::OrderAiIntakeChanged,
+                body_alpha,
+            ))
+            .width(Length::Fill),
+            container(action_button(
+                if o.intake_busy {
+                    "common.loading"
+                } else {
+                    "orders.ai_intake_parse"
+                },
+                ButtonKind::Default,
+                42.0,
+                o.intake_busy || o.intake_text.trim().is_empty(),
+                Message::OrderAiIntakeParse,
+                body_alpha,
+            ))
+            .width(142.0),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+        Padding::from(14.0),
+        None,
+        body_alpha,
+    );
+
     let submit_card = panel_card_surface(
         column(submit_col).spacing(10.0).width(Length::Fill),
         Padding::from(18.0),
@@ -1738,7 +1811,7 @@ fn create_subview<'a>(
 
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(Page::Deals, 
-        column![parties_section, manager_card, items_card, submit_card]
+        column![intake_card, parties_section, manager_card, items_card, submit_card]
             .spacing(14.0)
             .width(Length::Fill),
         4.0,

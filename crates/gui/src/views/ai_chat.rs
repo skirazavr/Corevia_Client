@@ -46,6 +46,15 @@ const QUICK_PROMPTS: &[(&str, &str)] = &[
     ("ai_chat.debtors", "ai_chat.show_list_of_overdue_debtors"),
 ];
 
+/// Lightweight proactive Deal Copilot insight item displayed above the AI chat feed.
+#[derive(Debug, Clone)]
+pub struct CopilotInsightItem {
+    pub id: i64,
+    pub kind: String,
+    pub severity: String,
+    pub summary: String,
+}
+
 /// State for the AI assistant view, active conversation stream, session history
 /// modal, and admin AI oversight modal.
 pub struct AiChat {
@@ -63,6 +72,10 @@ pub struct AiChat {
     pub input: String,
     /// When `true`, enriches AI prompts with PGVector RAG knowledge-base context.
     pub use_rag: bool,
+    /// Proactive Deal Copilot insights fetched from `/api/ai/copilot`.
+    pub copilot_insights: Vec<CopilotInsightItem>,
+    /// Whether Deal Copilot analysis is currently refreshing.
+    pub copilot_loading: bool,
     /// Ordered messages in the active conversation.
     pub messages: Vec<AiMessage>,
     /// Saved conversation summaries shown in the history modal.
@@ -113,6 +126,8 @@ impl AiChat {
             streaming: false,
             input: String::new(),
             use_rag: false,
+            copilot_insights: Vec::new(),
+            copilot_loading: false,
             messages: Vec::new(),
             sessions: Vec::new(),
             sessions_loading: false,
@@ -1349,6 +1364,18 @@ pub fn view<'a>(
     if a.status.configured {
         header_actions.push(
             container(action_button(
+                if a.copilot_loading { "common.loading" } else { "ai_chat.copilot_scan" },
+                ButtonKind::Default,
+                36.0,
+                a.copilot_loading,
+                Message::AiCopilotRefresh,
+                alpha,
+            ))
+            .width(118.0)
+            .into(),
+        );
+        header_actions.push(
+            container(action_button(
                 "ai_chat.history",
                 ButtonKind::Default,
                 36.0,
@@ -1432,6 +1459,54 @@ pub fn view<'a>(
     .width(Length::Fill);
 
     let mut feed_items: Vec<Element<'a, Message>> = Vec::new();
+    if !a.copilot_insights.is_empty() {
+        let mut insight_rows: Vec<Element<'a, Message>> = Vec::new();
+        for ins in a.copilot_insights.iter().take(5) {
+            let sev_color = match ins.severity.as_str() {
+                "HIGH" => rgb(0xe18b79),
+                "MEDIUM" => rgb(0xd9a857),
+                _ => rgb(0x8faf9a),
+            };
+            let id = ins.id;
+            insight_rows.push(
+                row![
+                    chip(ins.kind.clone(), sev_color, body_alpha),
+                    text(ins.summary.clone())
+                        .font(FONT)
+                        .size(11.0)
+                        .color(faded(rgb(0xe8e4df), body_alpha))
+                        .width(Length::Fill),
+                    close_circle_button(Message::AiCopilotDismiss(id), body_alpha),
+                ]
+                .spacing(10.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill)
+                .into(),
+            );
+        }
+        feed_items.push(
+            container(
+                column![
+                    text("ai_chat.copilot_title")
+                        .font(FONT_SEMIBOLD)
+                        .size(11.5)
+                        .color(faded(rgb(0xd97757), body_alpha)),
+                    column(insight_rows).spacing(8.0).width(Length::Fill),
+                ]
+                .spacing(8.0)
+                .width(Length::Fill),
+            )
+            .padding(14.0)
+            .width(Length::Fill)
+            .style(bordered_surface_style(
+                rgba(0xd9775712),
+                rgba(0xd9775740),
+                12.0,
+                body_alpha,
+            ))
+            .into(),
+        );
+    }
 
     if a.status_loaded && !a.status.configured {
         let mut not_configured_parts: Vec<Element<'a, Message>> = vec![
