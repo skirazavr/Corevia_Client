@@ -378,6 +378,47 @@ pub fn prepare(handle: &dyn window::Window) {
                         let sel_set_bg = sel_registerName(c"setBackgroundColor:".as_ptr());
                         msg_set_id(ns_window, sel_set_bg, clear_color);
                     }
+
+                    // Configure native macOS Vibrancy (NSVisualEffectView) behind the wgpu surface
+                    let vef_cls = objc_getClass(c"NSVisualEffectView".as_ptr());
+                    if !vef_cls.is_null() {
+                        let sel_content_view = sel_registerName(c"contentView".as_ptr());
+                        let content_view = msg_id(ns_window, sel_content_view);
+                        if !content_view.is_null() {
+                            let sel_alloc = sel_registerName(c"alloc".as_ptr());
+                            let sel_init = sel_registerName(c"init".as_ptr());
+                            let vef = msg_id(msg_id(vef_cls, sel_alloc), sel_init);
+                            if !vef.is_null() {
+                                let msg_set_isize: unsafe extern "C" fn(*mut c_void, *mut c_void, isize) =
+                                    std::mem::transmute(objc_msgSend as *const ());
+                                let msg_set_usize: unsafe extern "C" fn(*mut c_void, *mut c_void, usize) =
+                                    std::mem::transmute(objc_msgSend as *const ());
+                                // NSVisualEffectMaterialUnderWindowBackground = 21
+                                msg_set_isize(vef, sel_registerName(c"setMaterial:".as_ptr()), 21);
+                                // NSVisualEffectBlendingModeBehindWindow = 0
+                                msg_set_isize(vef, sel_registerName(c"setBlendingMode:".as_ptr()), 0);
+                                // NSVisualEffectStateFollowsWindowActiveState = 0
+                                msg_set_isize(vef, sel_registerName(c"setState:".as_ptr()), 0);
+                                // NSViewWidthSizable (2) | NSViewHeightSizable (16)
+                                msg_set_usize(vef, sel_registerName(c"setAutoresizingMask:".as_ptr()), 18);
+                                let msg_add_subview: unsafe extern "C" fn(
+                                    *mut c_void,
+                                    *mut c_void,
+                                    *mut c_void,
+                                    isize,
+                                    *mut c_void,
+                                ) = std::mem::transmute(objc_msgSend as *const ());
+                                // NSWindowBelow = -1
+                                msg_add_subview(
+                                    content_view,
+                                    sel_registerName(c"addSubview:positioned:relativeTo:".as_ptr()),
+                                    vef,
+                                    -1,
+                                    std::ptr::null_mut(),
+                                );
+                            }
+                        }
+                    }
                 }
             }
         }

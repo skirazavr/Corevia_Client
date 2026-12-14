@@ -25,28 +25,25 @@ use corevia_core::notifications::{
 };
 use corevia_core::pagination::{parse_page, PageResult};
 use reqwest::{Method, Url};
-use rustls::{ClientConfig, RootCertStore};
-use rustls_pki_types::ServerName;
 use serde_json::{json, Value};
 use std::pin::Pin;
-use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
-use tokio_rustls::TlsConnector;
+use tokio_native_tls::TlsConnector;
 
 /// GraphQL query retrieving all active (undismissed) notifications for the signed-in user.
 const ACTIVE_NOTIFICATIONS_QUERY: &str = "query { activeNotifications { id type title message link read params { key value } createdAt } }";
 /// GraphQL query retrieving a server-paginated slice of active notifications plus total unread count.
 const NOTIFICATION_PAGE_QUERY: &str = "query($unreadOnly: Boolean, $page: Int, $size: Int) { unreadNotificationCount notificationPage(unreadOnly: $unreadOnly, page: $page, size: $size) { content { id type title message link read params { key value } createdAt } totalElements totalPages currentPage size } }";
 
-/// Transport abstraction over an unencrypted TCP socket or a `rustls`-encrypted TLS stream.
+/// Transport abstraction over an unencrypted TCP socket or an OS-native TLS stream.
 enum WsStream {
     /// Plaintext TCP connection used for `http://` base URLs.
     Plain(TcpStream),
-    /// TLS-wrapped TCP connection used for `https://` base URLs (boxed to keep enum size small).
-    Tls(Box<tokio_rustls::client::TlsStream<TcpStream>>),
+    /// OS-native TLS-wrapped TCP connection (SChannel / Security.framework / OpenSSL).
+    Tls(Box<tokio_native_tls::TlsStream<TcpStream>>),
 }
 
 impl AsyncRead for WsStream {
@@ -499,18 +496,9 @@ impl ApiClient {
         .await??;
 
         let mut stream = if is_tls {
-            let mut roots = RootCertStore::empty();
-            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-            let config = ClientConfig::builder_with_provider(Arc::new(
-                rustls::crypto::aws_lc_rs::default_provider(),
-            ))
-            .with_safe_default_protocol_versions()?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-            let connector = TlsConnector::from(Arc::new(config));
-            let server_name = ServerName::try_from(host.clone())
-                .map_err(|_| anyhow!("{}", corevia_core::i18n::t("notifications.invalid_tls_hostname")))?;
-            let tls = connector.connect(server_name, tcp).await?;
+            let native = native_tls::TlsConnector::new()?;
+            let connector = TlsConnector::from(native);
+            let tls = connector.connect(&host, tcp).await?;
             WsStream::Tls(Box::new(tls))
         } else {
             WsStream::Plain(tcp)
