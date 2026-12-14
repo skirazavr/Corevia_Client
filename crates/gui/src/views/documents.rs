@@ -356,10 +356,12 @@ fn document_card<'a>(
         "common.download"
     };
 
+    let btn_height = if compact { 38.0 } else { 34.0 };
+
     let download_btn = action_button(
         download_caption,
         ButtonKind::Primary,
-        40.0,
+        btn_height,
         !can_download,
         Message::DocumentDownload {
             key: doc.key.clone(),
@@ -369,12 +371,23 @@ fn document_card<'a>(
         alpha,
     );
 
-    let verify_btn = action_button(
-        "documents.verify_link",
-        ButtonKind::Default,
-        40.0,
-        false,
-        Message::DocumentVerifyIssue {
+    let verify_btn = {
+        let caption = crate::i18n::t_owned("documents.verify_link".to_string());
+        let accent = rgb(0x7fa8d1);
+        iced::widget::button(
+            label(caption, (btn_height * 0.31).max(11.0), faded(accent, alpha))
+                .font(crate::theme::FONT_SEMIBOLD)
+                .align_x(iced::alignment::Horizontal::Center),
+        )
+        .width(Length::Fill)
+        .height(btn_height)
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: 10.0,
+            right: 10.0,
+        })
+        .on_press(Message::DocumentVerifyIssue {
             doc_type: doc.doc_type.clone(),
             entity_id: doc
                 .key
@@ -384,9 +397,27 @@ fn document_card<'a>(
                 .unwrap_or(0),
             doc_number: doc.name.clone(),
             client_name: doc.client_name.clone(),
-        },
-        alpha,
-    );
+        })
+        .style(move |_, status| {
+            let hovered = matches!(
+                status,
+                iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
+            );
+            iced::widget::button::Style {
+                background: Some(Background::Color(faded(
+                    accent,
+                    if hovered { 0.22 * alpha } else { 0.12 * alpha },
+                ))),
+                text_color: faded(accent, alpha),
+                border: iced::Border {
+                    color: faded(accent, if hovered { 0.72 * alpha } else { 0.45 * alpha }),
+                    width: 1.0,
+                    radius: 9.0.into(),
+                },
+                ..iced::widget::button::Style::default()
+            }
+        })
+    };
 
     let content: Element<'a, Message> = if compact {
         column![
@@ -464,8 +495,12 @@ fn document_card<'a>(
             ))
             .width(Length::FillPortion(2)),
             container(meta_cell(doc.date_label, &doc.date_text, "", false, alpha)).width(92.0),
-            container(verify_btn).width(116.0),
-            container(download_btn).width(124.0),
+            column![
+                container(download_btn).width(Length::Fill),
+                container(verify_btn).width(Length::Fill),
+            ]
+            .spacing(6.0)
+            .width(140.0),
         ]
         .spacing(14.0)
         .align_y(Vertical::Center)
@@ -547,7 +582,7 @@ pub fn view<'a>(
     let content_w = (ww - page_padding * 2.0).max(0.0);
     let content_h = (ph - page_padding * 2.0).max(0.0);
     let compact_toolbar = content_w < 980.0;
-    let compact_cards = content_w < 960.0;
+    let compact_cards = content_w < 1020.0;
     let title_size = (ww * 0.032).clamp(20.0, 27.0);
     let body_alpha = alpha * d.content_anim.interpolate(0.0, 1.0, now);
 

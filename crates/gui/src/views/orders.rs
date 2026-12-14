@@ -1703,56 +1703,74 @@ fn create_subview<'a>(
                 .into(),
         );
     }
-    submit_col.push(
-        row![
-            column![
-                text(spaced("orders.completed_at", 0.6, 9.5))
-                    .font(FONT_SEMIBOLD)
-                    .size(9.5)
-                    .color(faded(rgb(0xd97757), body_alpha)),
-                text("orders.create_deal")
-                    .font(FONT_SEMIBOLD)
-                    .size(16.0)
-                    .color(faded(rgb(0xf0ece8), body_alpha)),
-                text("orders.verify_seller_buyer_and_line_items_before_genera")
-                    .font(FONT_LIGHT)
-                    .size(10.0)
-                    .color(faded(rgb(0x898d91), body_alpha)),
+    let submit_info = column![
+        text(spaced("orders.completed_at", 0.6, 9.5))
+            .font(FONT_SEMIBOLD)
+            .size(9.5)
+            .color(faded(rgb(0xd97757), body_alpha)),
+        text("orders.create_deal")
+            .font(FONT_SEMIBOLD)
+            .size(16.0)
+            .color(faded(rgb(0xf0ece8), body_alpha)),
+        text("orders.verify_seller_buyer_and_line_items_before_genera")
+            .font(FONT_LIGHT)
+            .size(10.0)
+            .color(faded(rgb(0x898d91), body_alpha)),
+    ]
+    .spacing(4.0)
+    .width(Length::Fill);
+
+    let margin_btn = action_button(
+        if o.margin_busy {
+            "common.loading"
+        } else {
+            "orders.check_margin"
+        },
+        ButtonKind::Default,
+        46.0,
+        o.margin_busy || o.create_items.is_empty(),
+        Message::OrderMarginPreview,
+        body_alpha,
+    );
+
+    let create_btn = action_button(
+        if o.create_busy {
+            "common.creating"
+        } else {
+            "orders.create_deal_2"
+        },
+        ButtonKind::Primary,
+        46.0,
+        o.create_busy,
+        Message::OrderCreateSubmit,
+        body_alpha,
+    );
+
+    let submit_row: Element<'a, Message> = if compact {
+        column![
+            submit_info,
+            row![
+                container(margin_btn).width(Length::FillPortion(1)),
+                container(create_btn).width(Length::FillPortion(1)),
             ]
-            .spacing(4.0)
+            .spacing(10.0)
             .width(Length::Fill),
-            container(action_button(
-                if o.margin_busy {
-                    "common.loading"
-                } else {
-                    "orders.check_margin"
-                },
-                ButtonKind::Default,
-                46.0,
-                o.margin_busy || o.create_items.is_empty(),
-                Message::OrderMarginPreview,
-                body_alpha,
-            ))
-            .width(138.0),
-            container(action_button(
-                if o.create_busy {
-                    "common.creating"
-                } else {
-                    "orders.create_deal_2"
-                },
-                ButtonKind::Primary,
-                46.0,
-                o.create_busy,
-                Message::OrderCreateSubmit,
-                body_alpha,
-            ))
-            .width(176.0),
+        ]
+        .spacing(12.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        row![
+            submit_info,
+            container(margin_btn).width(184.0),
+            container(create_btn).width(176.0),
         ]
         .spacing(12.0)
         .align_y(Vertical::Center)
         .width(Length::Fill)
-        .into(),
-    );
+        .into()
+    };
+    submit_col.push(submit_row);
 
     if let Some((pct, requires_approval)) = o.margin_preview {
         let (badge_text, badge_color) = if requires_approval {
@@ -1769,35 +1787,47 @@ fn create_subview<'a>(
         submit_col.push(chip(badge_text, badge_color, body_alpha));
     }
 
-    let intake_card = panel_card_surface(
-        row![
-            container(form_field(
-                "orders.ai_intake_parse",
-                "orders.ai_intake_placeholder",
-                &o.intake_text,
-                false,
-                Message::OrderAiIntakeChanged,
-                body_alpha,
-            ))
-            .width(Length::Fill),
-            container(action_button(
-                if o.intake_busy {
-                    "common.loading"
-                } else {
-                    "orders.ai_intake_parse"
-                },
-                ButtonKind::Default,
-                42.0,
-                o.intake_busy || o.intake_text.trim().is_empty(),
-                Message::OrderAiIntakeParse,
-                body_alpha,
-            ))
-            .width(142.0),
+    let intake_input = form_field(
+        "orders.ai_intake_parse",
+        "orders.ai_intake_placeholder",
+        &o.intake_text,
+        false,
+        Message::OrderAiIntakeChanged,
+        body_alpha,
+    );
+    let intake_btn = action_button(
+        if o.intake_busy {
+            "common.loading"
+        } else {
+            "orders.ai_intake_parse"
+        },
+        ButtonKind::Default,
+        if compact { 44.0 } else { 54.0 },
+        o.intake_busy || o.intake_text.trim().is_empty(),
+        Message::OrderAiIntakeParse,
+        body_alpha,
+    );
+    let intake_content: Element<'a, Message> = if compact {
+        column![
+            container(intake_input).width(Length::Fill),
+            container(intake_btn).width(Length::Fill),
         ]
         .spacing(10.0)
-        .align_y(Vertical::Center)
-        .width(Length::Fill),
-        Padding::from(14.0),
+        .width(Length::Fill)
+        .into()
+    } else {
+        row![
+            container(intake_input).width(Length::Fill),
+            container(intake_btn).width(168.0),
+        ]
+        .spacing(12.0)
+        .align_y(Vertical::Bottom)
+        .width(Length::Fill)
+        .into()
+    };
+    let intake_card = panel_card_surface(
+        intake_content,
+        Padding::from(18.0),
         None,
         body_alpha,
     );
@@ -2088,6 +2118,25 @@ fn detail_modal<'a>(
             .height(40.0)
             .width(Length::Fill)
             .into(),
+        );
+        body_items.push(
+            action_button(
+                "documents.verify_link",
+                ButtonKind::Default,
+                38.0,
+                false,
+                Message::DocumentVerifyIssue {
+                    doc_type: if order.faktura_exists {
+                        "FAKTURA".to_string()
+                    } else {
+                        "PROFORMA_INVOICE".to_string()
+                    },
+                    entity_id: order.id.parse::<i64>().unwrap_or(0),
+                    doc_number: order.order_number.clone(),
+                    client_name: order.client_name.clone(),
+                },
+                alpha,
+            ),
         );
     }
 
