@@ -56,28 +56,7 @@ pub fn set_unread_badge(hwnd_raw: Option<isize>, unread_count: usize) {
         macos_dock::set_badge(unread_count);
     }
 
-    #[cfg(target_os = "linux")]
-    {
-        let _ = hwnd_raw;
-        let visible = if unread_count > 0 { "true" } else { "false" };
-        let payload = format!(
-            "dict:string:variant:count,int64:{unread_count},count-visible,boolean:{visible}"
-        );
-        let _ = std::process::Command::new("dbus-send")
-            .args([
-                "--session",
-                "--type=signal",
-                "/dev/skirazavr/corevia",
-                "com.canonical.Unity.LauncherEntry.Update",
-                "string:application://corevia.desktop",
-                &payload,
-            ])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-    }
-
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (hwnd_raw, unread_count);
     }
@@ -121,6 +100,24 @@ pub fn trim_working_set() {
     }
 }
 
+/// Hides the main window to the system tray (Windows `SW_HIDE`) and trims working-set RAM while
+/// keeping background notifications and realtime WebSocket streams alive.
+pub fn hide_to_tray(hwnd_raw: Option<isize>) {
+    #[cfg(windows)]
+    if let Some(raw) = hwnd_raw {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        unsafe {
+            ShowWindow(raw as _, SW_HIDE);
+        }
+        trim_working_set();
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd_raw;
+    }
+}
+
 /// Returns `true` if the operating system currently reports an active network interface/route.
 pub fn is_network_online() -> bool {
     #[cfg(windows)]
@@ -133,34 +130,14 @@ pub fn is_network_online() -> bool {
         unsafe { InternetGetConnectedState(&mut flags, 0) != 0 }
     }
 
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(entries) = std::fs::read_dir("/sys/class/net") {
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                if name == "lo" {
-                    continue;
-                }
-                if let Ok(state) = std::fs::read_to_string(entry.path().join("operstate"))
-                    && state.trim().eq_ignore_ascii_case("up")
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-        true
-    }
-
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(windows))]
     {
         true
     }
 }
 
 /// Blocks the calling thread and invokes `on_change(online)` whenever OS network connectivity
-/// changes. Uses `iphlpapi::NotifyAddrChange` on Windows (event-driven, zero polling) and a
-/// lightweight 3-second `/sys/class/net` check on Linux.
+/// changes. Uses `iphlpapi::NotifyAddrChange` on Windows (event-driven, zero polling).
 pub fn watch_network_blocking(mut on_change: impl FnMut(bool)) {
     #[cfg(windows)]
     {
@@ -189,27 +166,13 @@ pub fn watch_network_blocking(mut on_change: impl FnMut(bool)) {
         }
     }
 
-    #[cfg(target_os = "linux")]
-    {
-        let mut last = is_network_online();
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(3));
-            let now_online = is_network_online();
-            if now_online != last {
-                last = now_online;
-                on_change(now_online);
-            }
-        }
-    }
-
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(windows))]
     {
         let _ = on_change;
     }
 }
 
-/// Opens the native OS file manager and highlights `path` (Windows Explorer, macOS Finder, Linux
-/// FileManager1 D-Bus).
+/// Opens the native OS file manager and highlights `path` (Windows Explorer or macOS Finder).
 pub fn reveal_in_file_manager(path: &Path) {
     #[cfg(windows)]
     {
@@ -231,35 +194,7 @@ pub fn reveal_in_file_manager(path: &Path) {
             .spawn();
     }
 
-    #[cfg(target_os = "linux")]
-    {
-        let uri = format!("file://{}", path.display());
-        let dbus_ok = std::process::Command::new("dbus-send")
-            .args([
-                "--session",
-                "--dest=org.freedesktop.FileManager1",
-                "--type=method_call",
-                "/org/freedesktop/FileManager1",
-                "org.freedesktop.FileManager1.ShowItems",
-                &format!("array:string:{uri}"),
-                "string:",
-            ])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .is_ok();
-        if !dbus_ok
-            && let Some(parent) = path.parent()
-        {
-            let _ = std::process::Command::new("xdg-open")
-                .arg(parent)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
-        }
-    }
-
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = path;
     }

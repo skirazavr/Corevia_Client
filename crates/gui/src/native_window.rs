@@ -70,82 +70,10 @@ pub fn detect_system_light_theme() -> bool {
             .unwrap_or(false)
     }
 
-    #[cfg(target_os = "linux")]
-    {
-        detect_linux_light_theme()
-    }
-
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         false
     }
-}
-
-/// Probes Linux desktop environments for light/dark preference in priority order:
-/// XDG Desktop Portal (`dbus-send`), GNOME `color-scheme`, GNOME `gtk-theme`, and KDE `kdeglobals`.
-#[cfg(target_os = "linux")]
-fn detect_linux_light_theme() -> bool {
-    if let Ok(out) = std::process::Command::new("dbus-send")
-        .args([
-            "--session",
-            "--print-reply=literal",
-            "--dest=org.freedesktop.portal.Desktop",
-            "/org/freedesktop/portal/desktop",
-            "org.freedesktop.portal.Settings.Read",
-            "string:org.freedesktop.appearance",
-            "string:color-scheme",
-        ])
-        .output()
-        && out.status.success()
-    {
-        let text = String::from_utf8_lossy(&out.stdout);
-        if text.contains("uint32 1") {
-            return false;
-        }
-        if text.contains("uint32 2") {
-            return true;
-        }
-    }
-
-    if let Ok(out) = std::process::Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "color-scheme"])
-        .output()
-        && out.status.success()
-    {
-        let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
-        if text.contains("prefer-dark") {
-            return false;
-        }
-        if text.contains("prefer-light") {
-            return true;
-        }
-    }
-
-    if let Ok(out) = std::process::Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "gtk-theme"])
-        .output()
-        && out.status.success()
-    {
-        let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
-        if !text.trim().is_empty() {
-            return !text.contains("dark");
-        }
-    }
-
-    if let Some(home) = std::env::var_os("HOME") {
-        let kde = std::path::PathBuf::from(home)
-            .join(".config")
-            .join("kdeglobals");
-        if let Ok(content) = std::fs::read_to_string(kde) {
-            for line in content.lines() {
-                if let Some(val) = line.strip_prefix("ColorScheme=") {
-                    return !val.to_lowercase().contains("dark");
-                }
-            }
-        }
-    }
-
-    false
 }
 
 /// Blocks the calling thread and invokes `on_change(is_light)` whenever the OS theme changes.
@@ -206,7 +134,7 @@ pub fn watch_system_theme_blocking(on_change: impl Fn(bool)) {
         }
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     {
         let mut last = detect_system_light_theme();
         loop {
@@ -219,7 +147,7 @@ pub fn watch_system_theme_blocking(on_change: impl Fn(bool)) {
         }
     }
 
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = on_change;
     }
@@ -480,64 +408,7 @@ pub fn set_window_opacity(handle: &dyn window::Window, opacity: f32) {
         }
     }
 
-    #[cfg(target_os = "linux")]
-    {
-        use std::ffi::{c_char, c_int, c_uchar, c_ulong, c_void};
-        use window::raw_window_handle::{RawDisplayHandle, RawWindowHandle};
-
-        #[link(name = "X11")]
-        unsafe extern "C" {
-            fn XInternAtom(
-                display: *mut c_void,
-                atom_name: *const c_char,
-                only_if_exists: c_int,
-            ) -> c_ulong;
-            fn XChangeProperty(
-                display: *mut c_void,
-                window: c_ulong,
-                property: c_ulong,
-                prop_type: c_ulong,
-                format: c_int,
-                mode: c_int,
-                data: *const c_uchar,
-                nelements: c_int,
-            ) -> c_int;
-            fn XFlush(display: *mut c_void) -> c_int;
-        }
-
-        if let (Ok(raw_win), Ok(raw_disp)) = (handle.window_handle(), handle.display_handle())
-            && let (RawWindowHandle::Xlib(xwin), RawDisplayHandle::Xlib(xdisp)) =
-                (raw_win.as_raw(), raw_disp.as_raw())
-            && let Some(disp) = xdisp.display
-        {
-            const XA_CARDINAL: c_ulong = 6;
-            const PROP_MODE_REPLACE: c_int = 0;
-            let cardinal = (f64::from(clamped) * f64::from(u32::MAX)).round() as u32;
-            let value = cardinal as c_ulong;
-            unsafe {
-                let atom = XInternAtom(
-                    disp.as_ptr(),
-                    c"_NET_WM_WINDOW_OPACITY".as_ptr(),
-                    0,
-                );
-                if atom != 0 {
-                    XChangeProperty(
-                        disp.as_ptr(),
-                        xwin.window,
-                        atom,
-                        XA_CARDINAL,
-                        32,
-                        PROP_MODE_REPLACE,
-                        (&value as *const c_ulong).cast(),
-                        1,
-                    );
-                    XFlush(disp.as_ptr());
-                }
-            }
-        }
-    }
-
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (handle, clamped);
     }

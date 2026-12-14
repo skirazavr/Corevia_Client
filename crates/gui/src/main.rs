@@ -148,6 +148,9 @@ pub enum Message {
     ToggleRememberMe,
     EyeHover(bool),
     Submit,
+    BiometricAvailable(bool),
+    BiometricLogin,
+    BiometricVerified(corevia_core::biometrics::BiometricResult),
     LoginLockTick,
     LoggedIn(Result<Session, LoginFailure>),
     Tab(bool),
@@ -967,7 +970,7 @@ fn splash_window_settings() -> window::Settings {
         visible: false,
         resizable: false,
         decorations: false,
-        transparent: cfg!(target_os = "linux"),
+        transparent: false,
         level: window::Level::AlwaysOnTop,
         exit_on_close_request: false,
         icon: app_icon(),
@@ -1101,7 +1104,18 @@ impl App {
             shell: Shell::new(),
         };
 
-        (app, open_splash.map(Message::SplashOpened))
+        let bio_probe = Task::perform(
+            async {
+                let (tx, rx) = iced::futures::channel::oneshot::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(corevia_core::biometrics::is_available());
+                });
+                rx.await.unwrap_or(false)
+            },
+            Message::BiometricAvailable,
+        );
+
+        (app, Task::batch([open_splash.map(Message::SplashOpened), bio_probe]))
     }
 
     /// Returns the window title displayed by the OS taskbar and switcher.
@@ -2272,6 +2286,33 @@ impl App {
                 }
             }
             Message::LoginLockTick => self.login.tick_lock(now),
+            Message::BiometricAvailable(available) => {
+                self.login.biometric_available = available;
+            }
+            Message::BiometricLogin => {
+                if !self.login.biometric_busy && !self.login.busy {
+                    self.login.biometric_busy = true;
+                    return Task::perform(
+                        async move {
+                            let (tx, rx) = iced::futures::channel::oneshot::channel();
+                            std::thread::spawn(move || {
+                                let _ = tx.send(corevia_core::biometrics::verify_user(
+                                    "Sign in to Corevia CRM",
+                                ));
+                            });
+                            rx.await
+                                .unwrap_or(corevia_core::biometrics::BiometricResult::Unavailable)
+                        },
+                        Message::BiometricVerified,
+                    );
+                }
+            }
+            Message::BiometricVerified(result) => {
+                self.login.biometric_busy = false;
+                if result == corevia_core::biometrics::BiometricResult::Verified {
+                    return self.update(Message::Submit);
+                }
+            }
             Message::Submit => {
                 if self.login.busy || self.authenticated || self.setup.active(now) {
                     return Task::none();
@@ -8713,8 +8754,6 @@ impl App {
                     .spawn();
                 #[cfg(target_os = "macos")]
                 let _ = std::process::Command::new("open").arg(&url).spawn();
-                #[cfg(target_os = "linux")]
-                let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
             }
             Message::EntityUploadAttachmentPick(entity_type, entity_id) => {
                 if entity_type == "ORDER" {
@@ -10105,10 +10144,8 @@ fn main() -> iced::Result {
     iced::daemon(App::new, App::update, App::view)
         .title(App::title)
         .subscription(App::subscription)
-        .style(|app, _| iced::theme::Style {
-            background_color: if cfg!(any(windows, target_os = "macos"))
-                || (cfg!(target_os = "linux") && app.splash.is_fading_out())
-            {
+        .style(|_app, _| iced::theme::Style {
+            background_color: if cfg!(any(windows, target_os = "macos")) {
                 iced::Color::TRANSPARENT
             } else {
                 rgb(0x111315)

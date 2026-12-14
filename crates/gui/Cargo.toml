@@ -24,9 +24,6 @@ iced = { version = "0.14", default-features = false, features = ["wgpu", "crisp"
 image.workspace = true
 rfd = "0.18"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-iced = { version = "0.14", default-features = false, features = ["x11", "wayland"] }
-
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
 

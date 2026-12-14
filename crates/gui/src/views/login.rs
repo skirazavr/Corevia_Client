@@ -42,6 +42,8 @@ pub struct Login {
     pub mfa_required: bool,
     /// Whether credentials should be persisted via OS-native secure storage on login.
     pub remember_me: bool,
+    pub biometric_available: bool,
+    pub biometric_busy: bool,
     /// Whether the password input is currently revealed in plaintext.
     pub show_password: bool,
     /// Whether the password input currently holds keyboard focus (`operation::is_focused`).
@@ -126,6 +128,8 @@ impl Login {
             totp_code: String::new(),
             mfa_required: false,
             remember_me,
+            biometric_available: false,
+            biometric_busy: false,
             show_password: false,
             password_focused: false,
             oidc_providers: Vec::new(),
@@ -1316,6 +1320,50 @@ fn login_card<'a>(
     }
 
     card_rows.push(submit.into());
+
+    if s.biometric_available
+        && s.remember_me
+        && !s.username.trim().is_empty()
+        && !s.password.is_empty()
+        && !s.mfa_required
+    {
+        let bio_disabled = disabled || s.biometric_busy;
+        let bio_btn = button(
+            container(
+                text(if s.biometric_busy {
+                    "login.biometric_verifying"
+                } else {
+                    "login.biometric_sign_in"
+                })
+                .font(FONT_MEDIUM)
+                .size(11.5)
+                .color(f(rgb(0xf0ece8)))
+                .align_x(Horizontal::Center),
+            )
+            .width(Length::Fill)
+            .center_y(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(40.0)
+        .on_press_maybe((!bio_disabled).then_some(Message::BiometricLogin))
+        .style(move |_theme, status| {
+            let bg = match status {
+                button::Status::Hovered if !bio_disabled => rgb(0x2d2420),
+                _ => rgb(0x211d1b),
+            };
+            button::Style {
+                background: Some(Background::Color(f(bg))),
+                text_color: f(rgb(0xf0ece8)),
+                border: Border {
+                    color: f(rgb(0x49403c)),
+                    width: 1.0,
+                    radius: 11.0.into(),
+                },
+                ..button::Style::default()
+            }
+        });
+        card_rows.push(bio_btn.into());
+    }
 
     if !s.oidc_providers.is_empty() {
         for provider in &s.oidc_providers {

@@ -116,43 +116,6 @@ fn build_macos_info_plist(version: &str) -> String {
     )
 }
 
-/// Generates the XDG `corevia.desktop` entry for Linux packaging.
-fn build_linux_desktop_entry() -> String {
-    format!(
-        r#"[Desktop Entry]
-Type=Application
-Name={APP_NAME}
-Comment={APP_DESCRIPTION}
-Exec=corevia
-Icon=corevia
-Terminal=false
-Categories=Office;Finance;
-StartupWMClass=corevia
-StartupNotify=true
-"#
-    )
-}
-
-/// Generates the AppStream `.metainfo.xml` descriptor with the current package version.
-fn build_linux_metainfo(version: &str) -> String {
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<component type="desktop-application">
-  <id>{APP_ID}</id>
-  <name>{APP_NAME}</name>
-  <summary>Native cross-platform desktop client for Corevia CRM</summary>
-  <metadata_license>MIT</metadata_license>
-  <project_license>MIT</project_license>
-  <developer_name>{APP_AUTHOR}</developer_name>
-  <launchable type="desktop-id">corevia.desktop</launchable>
-  <releases>
-    <release version="{version}" />
-  </releases>
-</component>
-"#
-    )
-}
-
 /// Writes a generated metadata file into `out_dir`, emitting a `cargo:warning` on I/O failure.
 fn write_artifact(out_dir: &Path, file_name: &str, contents: &str) -> Option<PathBuf> {
     let path = out_dir.join(file_name);
@@ -456,12 +419,6 @@ fn main() {
                     plist_path.display()
                 );
             }
-        }
-        "linux" => {
-            let desktop = build_linux_desktop_entry();
-            let _ = write_artifact(&out_dir, "corevia.desktop", &desktop);
-            let metainfo = build_linux_metainfo(version);
-            let _ = write_artifact(&out_dir, &format!("{APP_ID}.metainfo.xml"), &metainfo);
         }
         _ => {}
     }

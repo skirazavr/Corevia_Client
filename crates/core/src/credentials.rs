@@ -248,59 +248,6 @@ fn os_keyring_clear() {
         .status();
 }
 
-// ── Linux: Native Secret Service (secret-tool) + machine-id authenticated fallback ──
-
-/// Stores serialized credentials in the Linux Secret Service keyring via `secret-tool`.
-#[cfg(all(unix, not(target_os = "macos")))]
-fn os_keyring_save(json_str: &str) -> bool {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let Ok(mut child) = Command::new("secret-tool")
-        .args([
-            "store",
-            "--label=Corevia Client Credentials",
-            "service",
-            KEYCHAIN_SERVICE,
-            "account",
-            KEYCHAIN_ACCOUNT,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return false;
-    };
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(json_str.as_bytes());
-    }
-    child.wait().is_ok_and(|s| s.success())
-}
-
-/// Looks up serialized credentials from the Linux Secret Service keyring via `secret-tool`.
-#[cfg(all(unix, not(target_os = "macos")))]
-fn os_keyring_load() -> Option<String> {
-    use std::process::Command;
-    let out = Command::new("secret-tool")
-        .args(["lookup", "service", KEYCHAIN_SERVICE, "account", KEYCHAIN_ACCOUNT])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let s = String::from_utf8(out.stdout).ok()?.trim().to_string();
-    (!s.is_empty()).then_some(s)
-}
-
-/// Removes stored credentials from the Linux Secret Service keyring via `secret-tool`.
-#[cfg(all(unix, not(target_os = "macos")))]
-fn os_keyring_clear() {
-    use std::process::Command;
-    let _ = Command::new("secret-tool")
-        .args(["clear", "service", KEYCHAIN_SERVICE, "account", KEYCHAIN_ACCOUNT])
-        .status();
-}
-
 /// Computes a raw 32-byte SHA-256 digest of `data` without external crate dependencies.
 #[cfg(not(windows))]
 fn sha256_raw(data: &[u8]) -> [u8; 32] {

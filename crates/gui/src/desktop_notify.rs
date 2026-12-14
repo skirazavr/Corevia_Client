@@ -14,11 +14,11 @@
 
 #[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 use std::sync::{mpsc, OnceLock};
 
 /// Selects which external sound asset to play on the audio worker thread.
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Clone, Copy)]
 enum SoundKind {
     Notification,
@@ -26,7 +26,7 @@ enum SoundKind {
 }
 
 /// Ensures the requested sound asset exists on disk in the OS temp directory with matching byte size.
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 fn ensure_sound_file(kind: SoundKind) -> std::path::PathBuf {
     let (filename, bytes) = match kind {
         SoundKind::Notification => (
@@ -205,8 +205,8 @@ fn audio_sender() -> &'static mpsc::Sender<SoundKind> {
     })
 }
 
-/// Lazily spawns the background `corevia-audio` thread delegating to `play_unix_audio`.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+/// Lazily spawns the background `corevia-audio` thread delegating to `play_macos_audio`.
+#[cfg(target_os = "macos")]
 fn audio_sender() -> &'static mpsc::Sender<SoundKind> {
     static SENDER: OnceLock<mpsc::Sender<SoundKind>> = OnceLock::new();
     SENDER.get_or_init(|| {
@@ -219,7 +219,7 @@ fn audio_sender() -> &'static mpsc::Sender<SoundKind> {
                         kind = next;
                     }
                     let sound_path = ensure_sound_file(kind);
-                    play_unix_audio(&sound_path);
+                    play_macos_audio(&sound_path);
                 }
             });
         tx
@@ -227,7 +227,7 @@ fn audio_sender() -> &'static mpsc::Sender<SoundKind> {
 }
 
 #[cfg(target_os = "macos")]
-fn play_unix_audio(path: &std::path::Path) {
+fn play_macos_audio(path: &std::path::Path) {
     let _ = std::process::Command::new("afplay")
         .args(["-v", "0.45"])
         .arg(path)
@@ -236,34 +236,9 @@ fn play_unix_audio(path: &std::path::Path) {
         .status();
 }
 
-#[cfg(target_os = "linux")]
-fn play_unix_audio(path: &std::path::Path) {
-    let candidates: &[(&str, &[&str])] = &[
-        ("paplay", &[]),
-        ("pw-play", &[]),
-        ("aplay", &["-q"]),
-        ("ffplay", &["-nodisp", "-autoexit", "-loglevel", "quiet"]),
-        ("mpg123", &["-q"]),
-        ("cvlc", &["--play-and-exit", "--quiet"]),
-    ];
-
-    for (cmd, args) in candidates {
-        if let Ok(status) = std::process::Command::new(cmd)
-            .args(*args)
-            .arg(path)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            && status.success()
-        {
-            return;
-        }
-    }
-}
-
 /// Enqueues non-blocking playback of the general notification chime.
 pub fn play_notification_sound() {
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let _ = audio_sender().send(SoundKind::Notification);
     }
@@ -271,7 +246,7 @@ pub fn play_notification_sound() {
 
 /// Enqueues non-blocking playback of the incoming chat message chime.
 pub fn play_chat_sound() {
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let _ = audio_sender().send(SoundKind::ChatMessage);
     }
@@ -369,46 +344,7 @@ pub fn show_desktop_notification(hwnd_raw: Option<isize>, title: &str, message: 
             .spawn();
     }
 
-    #[cfg(target_os = "linux")]
-    {
-        let _ = hwnd_raw;
-        let dbus_ok = std::process::Command::new("gdbus")
-            .args([
-                "call",
-                "--session",
-                "--dest=org.freedesktop.Notifications",
-                "--object-path=/org/freedesktop/Notifications",
-                "--method=org.freedesktop.Notifications.Notify",
-                "Corevia",
-                "0",
-                "dialog-information",
-                title,
-                message,
-                "[]",
-                "{}",
-                "10000",
-            ])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .is_ok();
-        if !dbus_ok {
-            let _ = std::process::Command::new("notify-send")
-                .args([
-                    "--app-name=Corevia",
-                    "--expire-time=10000",
-                    "--icon=dialog-information",
-                    "--",
-                    title,
-                    message,
-                ])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
-        }
-    }
-
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (hwnd_raw, title, message);
     }

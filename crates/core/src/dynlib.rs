@@ -128,9 +128,7 @@ pub fn candidate_library_paths(base_name: &str) -> Vec<PathBuf> {
     let names = vec![format!("{base_name}.dll")];
     #[cfg(target_os = "macos")]
     let names = vec![format!("{base_name}.dylib"), format!("lib{base_name}.dylib")];
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let names = vec![format!("{base_name}.so"), format!("lib{base_name}.so")];
-    #[cfg(not(any(windows, unix)))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let names: Vec<String> = Vec::new();
 
     for name in &names {
@@ -139,10 +137,6 @@ pub fn candidate_library_paths(base_name: &str) -> Vec<PathBuf> {
     #[cfg(target_os = "macos")]
     for name in &names {
         paths.push(dir.join("../Frameworks").join(name));
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    for name in &names {
-        paths.push(dir.join("../lib/corevia").join(name));
     }
 
     paths

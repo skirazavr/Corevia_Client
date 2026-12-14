@@ -52,10 +52,8 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
 fn current_platform_tokens() -> (&'static str, &'static str) {
     let os = if cfg!(target_os = "windows") {
         "windows"
-    } else if cfg!(target_os = "macos") {
-        "macos"
     } else {
-        "linux"
+        "macos"
     };
     let arch = if cfg!(target_arch = "aarch64") {
         "arm64"

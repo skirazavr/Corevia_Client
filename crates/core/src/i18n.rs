@@ -186,9 +186,7 @@ fn candidate_library_paths() -> Vec<PathBuf> {
     let names: &[&str] = &["i18n.dll"];
     #[cfg(target_os = "macos")]
     let names: &[&str] = &["i18n.dylib", "libi18n.dylib"];
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let names: &[&str] = &["i18n.so", "libi18n.so"];
-    #[cfg(not(any(windows, unix)))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let names: &[&str] = &[];
 
     for name in names {
@@ -197,10 +195,6 @@ fn candidate_library_paths() -> Vec<PathBuf> {
     #[cfg(target_os = "macos")]
     for name in names {
         paths.push(dir.join("../Frameworks").join(name));
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    for name in names {
-        paths.push(dir.join("../lib/corevia").join(name));
     }
 
     paths

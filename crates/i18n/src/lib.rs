@@ -720,6 +720,8 @@ pub fn lookup_raw(lang_id: u8, key: &str) -> Option<&'static str> {
         "login.password" => ("Password", "Пароль", "Пароль"),
         "login.please_wait" => ("Please wait", "Подождите", "Пачакайце"),
         "login.remember_me" => ("Remember me", "Запомнить меня", "Запомніць мяне"),
+        "login.biometric_sign_in" => ("Sign in with Biometrics", "Войти по биометрии", "Увайсці па біяметрыі"),
+        "login.biometric_verifying" => ("Verifying biometrics...", "Проверка биометрии...", "Праверка біяметрыі..."),
         "login.sign_in" => ("Sign in", "Вход в аккаунт", "Уваход у акаўнт"),
         "login.signing_in" => ("Signing in...", "Выполняется вход...", "Выконваецца ўваход..."),
         "login.too_many_failed_login_attempts_please_try_again" => ("Too many failed login attempts.\nPlease try again in", "Слишком много неудачных попыток входа.\nПовторите через", "Занадта шмат няўдалых спроб уваходу.\nПаўтарыце праз"),

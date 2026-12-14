@@ -401,22 +401,7 @@ pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
         .width(Length::Fill)
         .height(Length::Fill);
 
-    let bg_layer: Element<'a, Message> = if cfg!(target_os = "linux") && splash.is_fading_out() {
-        container(space())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0x131518), outro))),
-                border: Border {
-                    radius: 10.0.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
-            .into()
-    } else {
-        backdrop::view()
-    };
+    let bg_layer: Element<'a, Message> = backdrop::view();
 
     let outer_frame = container(space())
         .width(Length::Fill)
