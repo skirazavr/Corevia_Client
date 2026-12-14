@@ -841,46 +841,10 @@ fn sidebar<'a>(
     let radius = (w * 0.012).min(16.0);
     let item_h = nav_h.clamp(34.0, 40.0);
 
-    let brand_badge = container(
-        iced::widget::image(crate::components::title_bar::current_logo().clone())
-            .width(22)
-            .height(22)
-            .content_fit(iced::ContentFit::Contain),
-    )
-    .width(30.0)
-    .height(30.0)
-    .align_x(Horizontal::Center)
-    .align_y(Vertical::Center)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(f(rgba(0xd9775718)))),
-        border: Border {
-            color: f(rgba(0xd9775738)),
-            width: 1.0,
-            radius: 9.0.into(),
-        },
-        ..container::Style::default()
-    });
-
-    let brand_header = container(
-        row![
-            brand_badge,
-            column![
-                brand_wordmark(17.5, alpha),
-                text("shell.workspace_2")
-                    .font(FONT_LIGHT)
-                    .size(10.0)
-                    .color(f(rgb(0x898d91))),
-            ]
-            .spacing(1.0)
-            .width(Length::Fill),
-        ]
-        .spacing(10.0)
-        .align_y(Vertical::Center)
-        .width(Length::Fill),
-    )
+    let brand_header = container(brand_wordmark(20.0, alpha))
         .padding(Padding {
             top: 16.0,
-            bottom: 14.0,
+            bottom: 12.0,
             left: 16.0,
             right: 14.0,
         })
