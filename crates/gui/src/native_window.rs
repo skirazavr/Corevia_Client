@@ -502,7 +502,8 @@ pub fn set_window_opacity(handle: &dyn window::Window, opacity: f32) {
     }
 }
 
-/// Prepares the frameless splash window, additionally requesting rounded DWM corners on Windows 11.
+/// Prepares the frameless splash window, stripping native Win32 caption/system buttons so DWM
+/// never renders minimize/maximize/close glyphs over the splash, while requesting rounded corners.
 pub fn prepare_splash(handle: &dyn window::Window) {
     prepare(handle);
 
@@ -512,10 +513,32 @@ pub fn prepare_splash(handle: &dyn window::Window) {
             DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_WINDOW_CORNER_PREFERENCE,
             DWM_WINDOW_CORNER_PREFERENCE,
         };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_CAPTION, WS_MAXIMIZEBOX,
+            WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+        };
 
         let preference: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
 
         unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let stripped = style
+                & !((WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME)
+                    as isize);
+            if stripped != style {
+                SetWindowLongPtrW(hwnd, GWL_STYLE, stripped);
+                SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+
             DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE as _,
