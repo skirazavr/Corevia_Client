@@ -29,7 +29,7 @@ use corevia_core::tasks::{
 };
 use iced::alignment::{Horizontal, Vertical};
 use crate::i18n::text;
-use iced::widget::{button, column, container, image, row, space};
+use iced::widget::{button, column, container, image, mouse_area, row, space};
 use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
 use std::collections::HashMap;
 use std::time::Instant;
@@ -104,6 +104,8 @@ pub struct Tasks {
     pub open_picker: Option<TaskPickerId>,
     pub kanban_mode: bool,
     pub selected_ids: std::collections::HashSet<String>,
+    pub dragging_task_id: Option<String>,
+    pub drag_over_status: Option<&'static str>,
     data_version: u64,
     filter_cache: std::cell::RefCell<TasksFilterCache>,
 }
@@ -191,6 +193,8 @@ impl Tasks {
             open_picker: None,
             kanban_mode: true,
             selected_ids: std::collections::HashSet::new(),
+            dragging_task_id: None,
+            drag_over_status: None,
             data_version: 0,
             filter_cache: std::cell::RefCell::new(TasksFilterCache::default()),
         }
@@ -407,6 +411,7 @@ fn task_card<'a>(
     search_field: TaskSearchField,
     overdue: bool,
     selected: bool,
+    dragging: bool,
     alpha: f32,
 ) -> Element<'a, Message> {
     let hl_title = matches!(search_field, TaskSearchField::All | TaskSearchField::Title);
@@ -472,8 +477,25 @@ fn task_card<'a>(
         ..button::Style::default()
     });
 
+    let drag_handle = mouse_area(
+        container(label("⋮⋮", 11.5, faded(if dragging { rgb(0xd97757) } else { rgb(0x898d91) }, alpha)).font(FONT_BOLD))
+            .padding(Padding {
+                top: 1.0,
+                bottom: 1.0,
+                left: 3.0,
+                right: 3.0,
+            }),
+    )
+    .on_press(Message::TaskDragStart(task.id.clone()))
+    .interaction(if dragging {
+        iced::mouse::Interaction::Grabbing
+    } else {
+        iced::mouse::Interaction::Grab
+    });
+
     let body = column![
         row![
+            drag_handle,
             select_btn,
             container(highlighted_text(
                 title,
@@ -645,6 +667,9 @@ fn task_column<'a>(
     empty_text: &'a str,
     tasks: &[&'a TaskEntry],
     selected_ids: &std::collections::HashSet<String>,
+    dragging_task_id: Option<&str>,
+    drop_status: Option<&'static str>,
+    is_drop_hover: bool,
     query_lower: &str,
     search_field: TaskSearchField,
     overdue: bool,
@@ -665,6 +690,25 @@ fn task_column<'a>(
         divider(rgba(0xffffff1c), alpha),
     ];
 
+    if dragging_task_id.is_some() && is_drop_hover && drop_status.is_some() {
+        items.push(
+            container(
+                label("tasks.drag_drop_hint", 10.5, faded(accent, alpha))
+                    .font(FONT_SEMIBOLD)
+                    .align_x(Horizontal::Center),
+            )
+            .padding(8.0)
+            .width(Length::Fill)
+            .style(crate::components::styles::bordered_surface_style(
+                faded(accent, 0.14 * alpha),
+                faded(accent, 0.70 * alpha),
+                8.0,
+                1.0,
+            ))
+            .into(),
+        );
+    }
+
     if tasks.is_empty() {
         items.push(
             container(
@@ -684,16 +728,42 @@ fn task_column<'a>(
                 search_field,
                 overdue,
                 selected_ids.contains(&task.id),
+                dragging_task_id == Some(task.id.as_str()),
                 alpha,
             ));
         }
     }
 
-    container(column(items).spacing(10.0).width(Length::Fill))
+    let col_surface = container(column(items).spacing(10.0).width(Length::Fill))
         .padding(16.0)
         .width(Length::Fill)
-        .style(crate::components::styles::surface_card_style(alpha))
-        .into()
+        .style(if dragging_task_id.is_some() && is_drop_hover && drop_status.is_some() {
+            crate::components::styles::bordered_surface_style(
+                rgb(0x1f2226),
+                faded(accent, 0.85 * alpha),
+                12.0,
+                alpha,
+            )
+        } else {
+            crate::components::styles::bordered_surface_style(
+                rgb(0x1b1d20),
+                rgba(0xffffff1c),
+                12.0,
+                alpha,
+            )
+        });
+
+    if let Some(st) = drop_status {
+        if dragging_task_id.is_some() {
+            return mouse_area(col_surface)
+                .on_enter(Message::TaskDragHover(Some(st)))
+                .on_exit(Message::TaskDragHover(None))
+                .on_release(Message::TaskDragDrop(st))
+                .into();
+        }
+    }
+
+    col_surface.into()
 }
 
 /// Renders the Tasks workspace page with search/mode toolbar and either 3-column
@@ -950,6 +1020,32 @@ pub fn view<'a>(
         );
     }
 
+    if t.dragging_task_id.is_some() {
+        let done_hover = t.drag_over_status == Some("DONE");
+        let done_accent = rgb(0x8faf9a);
+        scroll_items.push(
+            mouse_area(
+                container(
+                    label("tasks.drag_drop_done", 12.0, faded(done_accent, alpha))
+                        .font(FONT_BOLD)
+                        .align_x(Horizontal::Center),
+                )
+                .padding(14.0)
+                .width(Length::Fill)
+                .style(crate::components::styles::bordered_surface_style(
+                    faded(done_accent, if done_hover { 0.24 * alpha } else { 0.10 * alpha }),
+                    faded(done_accent, if done_hover { 0.90 * alpha } else { 0.45 * alpha }),
+                    12.0,
+                    1.0,
+                )),
+            )
+            .on_enter(Message::TaskDragHover(Some("DONE")))
+            .on_exit(Message::TaskDragHover(None))
+            .on_release(Message::TaskDragDrop("DONE"))
+            .into(),
+        );
+    }
+
     let (col_active, col_upcoming, col_overdue) = if t.kanban_mode {
         let mut todo_tasks: Vec<&TaskEntry> = Vec::new();
         let mut progress_tasks: Vec<&TaskEntry> = Vec::new();
@@ -966,6 +1062,9 @@ pub fn view<'a>(
                 "tasks.no_pending_tasks",
                 &todo_tasks,
                 &t.selected_ids,
+                t.dragging_task_id.as_deref(),
+                Some("TODO"),
+                t.drag_over_status == Some("TODO"),
                 &query,
                 t.search_field,
                 false,
@@ -977,6 +1076,9 @@ pub fn view<'a>(
                 "tasks.no_tasks_in_progress",
                 &progress_tasks,
                 &t.selected_ids,
+                t.dragging_task_id.as_deref(),
+                Some("IN_PROGRESS"),
+                t.drag_over_status == Some("IN_PROGRESS"),
                 &query,
                 t.search_field,
                 false,
@@ -988,6 +1090,9 @@ pub fn view<'a>(
                 "tasks.no_overdue_tasks",
                 &overdue,
                 &t.selected_ids,
+                t.dragging_task_id.as_deref(),
+                None,
+                false,
                 &query,
                 t.search_field,
                 true,
@@ -1002,6 +1107,9 @@ pub fn view<'a>(
                 "tasks.no_active_tasks",
                 &active,
                 &t.selected_ids,
+                t.dragging_task_id.as_deref(),
+                None,
+                false,
                 &query,
                 t.search_field,
                 false,
@@ -1013,6 +1121,9 @@ pub fn view<'a>(
                 "tasks.no_scheduled_tasks",
                 &upcoming,
                 &t.selected_ids,
+                t.dragging_task_id.as_deref(),
+                None,
+                false,
                 &query,
                 t.search_field,
                 false,
@@ -1024,6 +1135,9 @@ pub fn view<'a>(
                 "tasks.no_overdue_tasks",
                 &overdue,
                 &t.selected_ids,
+                t.dragging_task_id.as_deref(),
+                None,
+                false,
                 &query,
                 t.search_field,
                 true,

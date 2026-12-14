@@ -18,7 +18,7 @@ use crate::Message;
 use corevia_core::growth::{lead_stage_label, next_lead_stage, LeadEntry, PipelineSummary, LEAD_STAGES};
 use corevia_core::payments::format_price;
 use iced::alignment::Vertical;
-use iced::widget::{column, container, row, space, text_input};
+use iced::widget::{column, container, mouse_area, row, space, text_input};
 use iced::{Animation, Color, Element, Length, Size};
 use std::time::Instant;
 
@@ -48,6 +48,10 @@ pub struct Leads {
     pub kanban_view: bool,
     /// Selected lead IDs for bulk operations (bulk advance, bulk delete).
     pub selected_ids: std::collections::HashSet<i64>,
+    /// Lead ID currently being dragged across Kanban columns.
+    pub dragging_lead_id: Option<i64>,
+    /// Kanban stage currently hovered during a drag operation.
+    pub drag_over_stage: Option<&'static str>,
     /// Whether the create-lead modal dialog is logically open.
     pub create_open: bool,
     /// Open/close interpolation animation for the create-lead modal.
@@ -91,6 +95,8 @@ impl Leads {
             search: String::new(),
             kanban_view: false,
             selected_ids: std::collections::HashSet::new(),
+            dragging_lead_id: None,
+            drag_over_stage: None,
             create_open: false,
             create_anim: modal_anim(),
             form_title: String::new(),
@@ -384,6 +390,7 @@ pub fn view<'a>(
     } else if l.kanban_view {
         let mut columns: Vec<Element<'a, Message>> = Vec::new();
         for stage in LEAD_STAGES {
+            let is_hover = l.dragging_lead_id.is_some() && l.drag_over_stage == Some(stage);
             let mut col_items: Vec<Element<'a, Message>> = vec![
                 row![
                     text(lead_stage_label(stage))
@@ -394,6 +401,25 @@ pub fn view<'a>(
                 ]
                 .into(),
             ];
+            if is_hover {
+                col_items.push(
+                    container(
+                        text("tasks.drag_drop_hint")
+                            .size(10.0)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xd97757), body_alpha)),
+                    )
+                    .padding([6, 8])
+                    .width(Length::Fill)
+                    .style(bordered_surface_style(
+                        faded(rgb(0xd97757), 0.14 * body_alpha),
+                        faded(rgb(0xd97757), 0.70 * body_alpha),
+                        6.0,
+                        1.0,
+                    ))
+                    .into(),
+                );
+            }
             for item in filtered.iter().filter(|x| x.stage == stage) {
                 let next_stage = match item.stage.as_str() {
                     "NEW" => Some("CONTACTED"),
@@ -402,11 +428,33 @@ pub fn view<'a>(
                     "PROPOSAL" => Some("WON"),
                     _ => None,
                 };
+                let is_dragging = l.dragging_lead_id == Some(item.id);
+                let drag_handle = mouse_area(
+                    container(
+                        text("⋮⋮")
+                            .size(11.0)
+                            .font(FONT_BOLD)
+                            .color(faded(if is_dragging { rgb(0xd97757) } else { rgb(0x898d91) }, body_alpha)),
+                    )
+                    .padding([1, 3]),
+                )
+                .on_press(Message::LeadDragStart(item.id))
+                .interaction(if is_dragging {
+                    iced::mouse::Interaction::Grabbing
+                } else {
+                    iced::mouse::Interaction::Grab
+                });
                 let mut card_col = column![
-                    text(&item.title)
-                        .size(11.0)
-                        .font(FONT_SEMIBOLD)
-                        .color(faded(rgb(0xf0ece8), body_alpha)),
+                    row![
+                        drag_handle,
+                        text(&item.title)
+                            .size(11.0)
+                            .font(FONT_SEMIBOLD)
+                            .color(faded(rgb(0xf0ece8), body_alpha))
+                            .width(Length::Fill),
+                    ]
+                    .spacing(6.0)
+                    .align_y(Vertical::Center),
                     text(format_price(item.expected_value, &item.currency))
                         .size(10.0)
                         .font(FONT_SEMIBOLD)
@@ -432,13 +480,34 @@ pub fn view<'a>(
                         .into(),
                 );
             }
-            columns.push(
-                container(column(col_items).spacing(8.0).width(Length::Fill))
-                    .padding([10, 10])
-                    .width(Length::FillPortion(1))
-                    .style(surface_card_style(body_alpha))
-                    .into(),
-            );
+            let col_card = container(column(col_items).spacing(8.0).width(Length::Fill))
+                .padding([10, 10])
+                .width(Length::FillPortion(1))
+                .style(if is_hover {
+                    bordered_surface_style(
+                        rgb(0x1f2226),
+                        faded(rgb(0xd97757), 0.85 * body_alpha),
+                        12.0,
+                        body_alpha,
+                    )
+                } else {
+                    bordered_surface_style(
+                        rgb(0x1b1d20),
+                        rgba(0xffffff1c),
+                        12.0,
+                        body_alpha,
+                    )
+                });
+            let col_el: Element<'a, Message> = if l.dragging_lead_id.is_some() {
+                mouse_area(col_card)
+                    .on_enter(Message::LeadDragHover(Some(stage)))
+                    .on_exit(Message::LeadDragHover(None))
+                    .on_release(Message::LeadDragDrop(stage))
+                    .into()
+            } else {
+                col_card.into()
+            };
+            columns.push(col_el);
         }
         rows.push(row(columns).spacing(10.0).width(Length::Fill).into());
     } else {

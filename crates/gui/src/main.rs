@@ -688,6 +688,9 @@ pub enum Message {
 
     TasksToggleKanban,
     TaskQuickStatus(String, String),
+    TaskDragStart(String),
+    TaskDragHover(Option<&'static str>),
+    TaskDragDrop(&'static str),
 
     ChatOpenGroupModal,
     ChatCloseGroupModal,
@@ -731,6 +734,9 @@ pub enum Message {
     LeadSubmitCreate,
     LeadMutated(Result<&'static str, String>),
     LeadAdvanceStage(i64, &'static str),
+    LeadDragStart(i64),
+    LeadDragHover(Option<&'static str>),
+    LeadDragDrop(&'static str),
     LeadConvert(i64),
     LeadDelete(i64),
 
@@ -6979,6 +6985,10 @@ impl App {
             }
             Message::ChatDismissContextMenu => {
                 self.shell.chats.context_menu_msg_id = None;
+                self.shell.tasks.dragging_task_id = None;
+                self.shell.tasks.drag_over_status = None;
+                self.shell.leads.dragging_lead_id = None;
+                self.shell.leads.drag_over_stage = None;
                 if !self.authenticated {
                     return operation::is_focused(login::PASSWORD_ID)
                         .map(Message::LoginPasswordFocus);
@@ -8116,6 +8126,21 @@ impl App {
                     Message::TaskActionDone,
                 );
             }
+            Message::TaskDragStart(id) => {
+                self.shell.tasks.dragging_task_id = Some(id);
+                self.shell.tasks.drag_over_status = None;
+            }
+            Message::TaskDragHover(st) => {
+                if self.shell.tasks.dragging_task_id.is_some() {
+                    self.shell.tasks.drag_over_status = st;
+                }
+            }
+            Message::TaskDragDrop(st) => {
+                self.shell.tasks.drag_over_status = None;
+                if let Some(id) = self.shell.tasks.dragging_task_id.take() {
+                    return self.update(Message::TaskQuickStatus(id, st.to_string()));
+                }
+            }
 
             Message::ChatOpenGroupModal => {
                 self.shell.chats.open_group_modal(now);
@@ -8284,6 +8309,21 @@ impl App {
                     },
                     Message::LeadMutated,
                 );
+            }
+            Message::LeadDragStart(id) => {
+                self.shell.leads.dragging_lead_id = Some(id);
+                self.shell.leads.drag_over_stage = None;
+            }
+            Message::LeadDragHover(stage) => {
+                if self.shell.leads.dragging_lead_id.is_some() {
+                    self.shell.leads.drag_over_stage = stage;
+                }
+            }
+            Message::LeadDragDrop(stage) => {
+                self.shell.leads.drag_over_stage = None;
+                if let Some(id) = self.shell.leads.dragging_lead_id.take() {
+                    return self.update(Message::LeadAdvanceStage(id, stage));
+                }
             }
             Message::LeadConvert(id) => {
                 self.shell.leads.busy = true;

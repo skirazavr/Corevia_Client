@@ -743,6 +743,8 @@ pub fn lookup_raw(lang_id: u8, key: &str) -> Option<&'static str> {
         "tasks.bulk_selected" => ("Selected", "Выбрано", "Выбрана"),
         "tasks.bulk_done" => ("Mark Done", "Выполнить", "Выканаць"),
         "tasks.bulk_start" => ("Start", "В работу", "У працу"),
+        "tasks.drag_drop_done" => ("Drop here to mark as Done ✓", "Перетащите сюда, чтобы завершить ✓", "Перацягніце сюды, каб завяршыць ✓"),
+        "tasks.drag_drop_hint" => ("Drop here", "Отпустите здесь", "Адпусціце тут"),
         "orders.ai_intake_placeholder" => ("AI Intake: paste client email or request (SKU, qty)...", "AI Intake: вставьте заявку клиента (артикул, кол-во)...", "AI Intake: устаўце заяўку кліента (артыкул, колькасць)..."),
         "orders.ai_intake_parse" => ("AI Fill", "Заполнить AI", "Запоўніць AI"),
         "orders.check_margin" => ("Margin Guard", "Проверить маржу", "Праверыць маржу"),
