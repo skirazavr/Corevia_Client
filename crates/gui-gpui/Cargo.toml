@@ -11,7 +11,7 @@ description = "Experimental GPUI frontend for Corevia CRM"
 corevia-api = { path = "../api" }
 corevia-core = { path = "../core", default-features = false }
 gpui = { version = "0.3.0", default-features = false, features = ["font-kit"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [target.'cfg(windows)'.dependencies]
 gpui_platform_windows = { version = "0.3.0", default-features = false, features = ["d3d11"] }
