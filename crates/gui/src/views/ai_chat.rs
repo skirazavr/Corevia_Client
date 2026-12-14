@@ -27,10 +27,15 @@ use corevia_core::ai::{
     AiChatRole, AiChatSessionDetail, AiChatSessionSummary, AiMessage, AiStatus, AiToolExecution,
 };
 use iced::alignment::{Horizontal, Vertical};
+use iced::mouse;
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, Path, Stroke};
 use iced::widget::text::LineHeight;
 use crate::i18n::text;
 use iced::widget::{button, column, container, row, space, text_input};
-use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
+use iced::{
+    Animation, Background, Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, Size,
+    Theme,
+};
 use std::collections::HashSet;
 use std::time::Instant;
 
@@ -50,6 +55,8 @@ pub struct AiChat {
     pub status_loaded: bool,
     /// Whether a prompt or retry request is currently executing.
     pub busy: bool,
+    /// Timestamp when the current AI request started (drives the rotating native spinner).
+    busy_since: Option<Instant>,
     /// Whether incremental SSE chunks are currently appending to the last message.
     pub streaming: bool,
     /// Current text inside the prompt composer input.
@@ -102,6 +109,7 @@ impl AiChat {
             status: AiStatus::default(),
             status_loaded: false,
             busy: false,
+            busy_since: None,
             streaming: false,
             input: String::new(),
             use_rag: false,
@@ -266,6 +274,7 @@ impl AiChat {
             is_error: false,
         });
         self.busy = true;
+        self.busy_since = Some(Instant::now());
     }
 
     /// Pops the trailing error bubble and returns `Self::last_failed_prompt` for retry.
@@ -276,13 +285,24 @@ impl AiChat {
         }
         self.pending_prompt = Some(prompt.clone());
         self.busy = true;
+        self.busy_since = Some(Instant::now());
         Some(prompt)
+    }
+
+    /// Cancels an in-flight AI request, resetting busy/streaming flags while preserving any
+    /// partial response already streamed.
+    pub fn cancel_generation(&mut self) {
+        self.busy = false;
+        self.busy_since = None;
+        self.streaming = false;
+        self.pending_prompt = None;
     }
 
     /// Finalizes a completed assistant turn, registering any newly created session
     /// summary and replacing an in-progress streamed message if present.
     pub fn apply_reply(&mut self, reply: AiChatReply) {
         self.busy = false;
+        self.busy_since = None;
         self.streaming = false;
         self.pending_prompt = None;
         self.last_failed_prompt = None;
@@ -353,6 +373,7 @@ impl AiChat {
     /// for retry, and appends a localized error message bubble.
     pub fn apply_chat_error(&mut self, raw_error: String) {
         self.busy = false;
+        self.busy_since = None;
         if self.streaming {
             self.streaming = false;
             if self
@@ -399,12 +420,66 @@ impl AiChat {
         non_error[skip..trimmed_len].to_vec()
     }
 
-    /// Returns `true` while content or modal animations are active.
+    /// Returns `true` while content, modal, or active spinner animations are running.
     pub fn animating(&self, now: Instant) -> bool {
-        any_animating(
-            &[&self.content_anim, &self.history_anim, &self.oversight_anim],
-            now,
-        )
+        self.busy
+            || any_animating(
+                &[&self.content_anim, &self.history_anim, &self.oversight_anim],
+                now,
+            )
+    }
+}
+
+/// Native vector arc spinner rendered inside the AI Cancel button while a request is in flight.
+struct AiSpinner {
+    angle: f32,
+    color: Color,
+    track: Color,
+}
+
+impl canvas::Program<Message> for AiSpinner {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let center = Point::new(bounds.width * 0.5, bounds.height * 0.5);
+        let radius = (bounds.width.min(bounds.height) * 0.5 - 2.0).max(2.0);
+
+        let track_circle = Path::circle(center, radius);
+        frame.stroke(
+            &track_circle,
+            Stroke::default().with_color(self.track).with_width(2.2),
+        );
+
+        let arc = Path::new(|b| {
+            let sweep = std::f32::consts::PI * 1.35;
+            let segments = 24;
+            for i in 0..=segments {
+                let t = self.angle + sweep * (i as f32 / segments as f32);
+                let pt = Point::new(center.x + radius * t.cos(), center.y + radius * t.sin());
+                if i == 0 {
+                    b.move_to(pt);
+                } else {
+                    b.line_to(pt);
+                }
+            }
+        });
+        frame.stroke(
+            &arc,
+            Stroke::default()
+                .with_color(self.color)
+                .with_width(2.2)
+                .with_line_cap(LineCap::Round),
+        );
+
+        vec![frame.into_geometry()]
     }
 }
 
@@ -1494,34 +1569,87 @@ pub fn view<'a>(
     }
 
     let send_disabled = !can_chat || a.input.trim().is_empty();
-    let send_btn = container(action_button(
-        if a.busy { "..." } else { "common.send" },
-        ButtonKind::Primary,
-        48.0,
-        send_disabled,
-        Message::AiSend,
-        alpha,
-    ))
-    .width(126.0);
+    let send_btn: Element<'a, Message> = if a.busy {
+        let elapsed = a
+            .busy_since
+            .map(|s| now.saturating_duration_since(s).as_secs_f32())
+            .unwrap_or(0.0);
+        let spinner = Canvas::new(AiSpinner {
+            angle: elapsed * 5.2,
+            color: faded(rgb(0xf2dcd3), alpha),
+            track: faded(rgba(0xf2dcd340), alpha),
+        })
+        .width(16.0)
+        .height(16.0);
 
-    let rag_btn = container(action_button(
-        if a.use_rag { "ai_chat.rag_on" } else { "ai_chat.rag_off" },
-        if a.use_rag { ButtonKind::Primary } else { ButtonKind::Default },
-        48.0,
-        !can_chat,
-        Message::AiToggleUseRag,
-        alpha,
-    ))
-    .width(116.0);
+        let cancel_content = row![
+            spinner,
+            text("common.cancel")
+                .font(FONT_SEMIBOLD)
+                .size(12.5)
+                .color(faded(rgb(0xf5f2ee), alpha)),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center);
 
-    let composer = row![
-        rag_btn,
-        container(input_field).width(Length::Fill).height(48.0),
-        send_btn,
-    ]
-    .spacing(10.0)
-    .align_y(Vertical::Center)
-    .width(Length::Fill);
+        container(
+            button(container(cancel_content).center_x(Length::Fill).center_y(Length::Fill))
+                .width(Length::Fill)
+                .height(48.0)
+                .on_press(Message::AiCancel)
+                .style(move |_theme, status| {
+                    let bg = match status {
+                        button::Status::Hovered => rgb(0x75443d),
+                        button::Status::Pressed => rgb(0x51312b),
+                        _ => rgb(0x654039),
+                    };
+                    button::Style {
+                        background: Some(Background::Color(faded(bg, alpha))),
+                        text_color: faded(rgb(0xf5f2ee), alpha),
+                        border: Border {
+                            color: faded(rgb(0xa35b50), alpha),
+                            width: 1.0,
+                            radius: 11.0.into(),
+                        },
+                        ..button::Style::default()
+                    }
+                }),
+        )
+        .width(126.0)
+        .into()
+    } else {
+        container(action_button(
+            "common.send",
+            ButtonKind::Primary,
+            48.0,
+            send_disabled,
+            Message::AiSend,
+            alpha,
+        ))
+        .width(126.0)
+        .into()
+    };
+
+    let mut composer_items: Vec<Element<'a, Message>> = Vec::with_capacity(3);
+    if a.status.rag_available {
+        let rag_btn = container(action_button(
+            if a.use_rag { "ai_chat.rag_on" } else { "ai_chat.rag_off" },
+            if a.use_rag { ButtonKind::Primary } else { ButtonKind::Default },
+            48.0,
+            !can_chat,
+            Message::AiToggleUseRag,
+            alpha,
+        ))
+        .width(116.0);
+        composer_items.push(rag_btn.into());
+    }
+    composer_items.push(container(input_field).width(Length::Fill).height(48.0).into());
+    composer_items.push(send_btn);
+
+    let composer = iced::widget::Row::with_children(composer_items)
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill);
 
     let disclaimer = container(
         text("ai_chat.ai_can_make_mistakes_double_check_important_figu")

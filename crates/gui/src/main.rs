@@ -545,6 +545,7 @@ pub enum Message {
     AiDeleteSession(String),
     AiSessionDeleted(String, Result<(), String>),
     AiSend,
+    AiCancel,
     AiStreamEvent(corevia_core::ai::AiStreamEvent),
     AiOpenOversight,
     AiCloseOversight,
@@ -887,16 +888,8 @@ pub fn version_text() -> String {
 }
 
 /// Opens a streaming Iced `Task` that forwards SSE chunks from `ApiClient::ai_chat_stream`
-/// as `Message::AiStreamEvent`, converting transport errors into `AiStreamEvent::Error`.
-fn spawn_ai_stream(
-    api: ApiClient,
-    prompt: String,
-    history: Vec<(String, String)>,
-    session_id: Option<String>,
-) -> Task<Message> {
-    spawn_ai_stream_with_rag(api, prompt, history, session_id, false)
-}
-
+/// Spawns an SSE AI chat stream with optional PGVector RAG enrichment, forwarding chunks and
+/// completion events as `Message::AiStreamEvent`.
 fn spawn_ai_stream_with_rag(
     api: ApiClient,
     prompt: String,
@@ -947,6 +940,7 @@ struct App {
     auth_progress: Animation<bool>,
     theme_anim: Animation<bool>,
     focus_login_pending: bool,
+    ai_stream_handle: Option<iced::task::Handle>,
     now: Instant,
     shell: Shell,
 }
@@ -1100,6 +1094,7 @@ impl App {
                 .easing(Easing::EaseInOutCubic)
                 .duration(Duration::from_millis(280)),
             focus_login_pending: false,
+            ai_stream_handle: None,
             now: Instant::now(),
             shell: Shell::new(),
         };
@@ -6414,8 +6409,20 @@ impl App {
                 if !self.shell.ai.busy && self.shell.ai.status.configured {
                     let history = self.shell.ai.history_for_api();
                     let session_id = self.shell.ai.active_session_id.clone();
+                    let use_rag = self.shell.ai.use_rag;
                     self.shell.ai.push_user_message(prompt.clone());
-                    return spawn_ai_stream(self.api.clone(), prompt, history, session_id);
+                    let (task, handle) = spawn_ai_stream_with_rag(
+                        self.api.clone(),
+                        prompt,
+                        history,
+                        session_id,
+                        use_rag,
+                    )
+                    .abortable();
+                    if let Some(prev) = self.ai_stream_handle.replace(handle) {
+                        prev.abort();
+                    }
+                    return task;
                 }
             }
             Message::AiOpenHistory => {
@@ -6476,8 +6483,20 @@ impl App {
                 if !self.shell.ai.busy && self.shell.ai.status.configured {
                     let history = self.shell.ai.history_for_retry();
                     let session_id = self.shell.ai.active_session_id.clone();
+                    let use_rag = self.shell.ai.use_rag;
                     if let Some(prompt) = self.shell.ai.prepare_retry() {
-                        return spawn_ai_stream(self.api.clone(), prompt, history, session_id);
+                        let (task, handle) = spawn_ai_stream_with_rag(
+                            self.api.clone(),
+                            prompt,
+                            history,
+                            session_id,
+                            use_rag,
+                        )
+                        .abortable();
+                        if let Some(prev) = self.ai_stream_handle.replace(handle) {
+                            prev.abort();
+                        }
+                        return task;
                     }
                 }
             }
@@ -6917,22 +6936,39 @@ impl App {
                         self.shell.ai.input.clear();
                         self.shell.ai.push_user_message(prompt.clone());
                         self.shell.start_scroll_bottom(Page::Assistant, true, now);
-                        return spawn_ai_stream_with_rag(
+                        let (task, handle) = spawn_ai_stream_with_rag(
                             self.api.clone(),
                             prompt,
                             history,
                             session_id,
                             use_rag,
-                        );
+                        )
+                        .abortable();
+                        if let Some(prev) = self.ai_stream_handle.replace(handle) {
+                            prev.abort();
+                        }
+                        return task;
                     }
                 }
             }
+            Message::AiCancel => {
+                if let Some(handle) = self.ai_stream_handle.take() {
+                    handle.abort();
+                }
+                self.shell.ai.cancel_generation();
+            }
             Message::AiStreamEvent(event) => match event {
                 corevia_core::ai::AiStreamEvent::Chunk(delta) => {
-                    self.shell.ai.append_stream_chunk(&delta);
-                    self.shell.start_scroll_bottom(Page::Assistant, false, now);
+                    if self.shell.ai.busy {
+                        self.shell.ai.append_stream_chunk(&delta);
+                        self.shell.start_scroll_bottom(Page::Assistant, false, now);
+                    }
                 }
                 corevia_core::ai::AiStreamEvent::Done(reply) => {
+                    self.ai_stream_handle = None;
+                    if !self.shell.ai.busy {
+                        return Task::none();
+                    }
                     let preview = corevia_core::ai::strip_markdown_preview(&reply.reply, 110);
                     self.shell.ai.apply_reply(reply);
                     self.shell.start_scroll_bottom(Page::Assistant, false, now);
@@ -6964,7 +7000,10 @@ impl App {
                     return refresh_sessions;
                 }
                 corevia_core::ai::AiStreamEvent::Error(error) => {
-                    self.shell.ai.apply_chat_error(error);
+                    self.ai_stream_handle = None;
+                    if self.shell.ai.busy {
+                        self.shell.ai.apply_chat_error(error);
+                    }
                 }
             },
             Message::AuditLoaded(result) => match result {

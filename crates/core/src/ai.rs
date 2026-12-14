@@ -67,6 +67,8 @@ pub struct AiStatus {
     pub can_configure: bool,
     /// List of backend action codes permitted for the current user's role.
     pub allowed_action_codes: Vec<String>,
+    /// Whether the PGVector RAG knowledge base is enabled and available on the backend.
+    pub rag_available: bool,
 }
 
 /// Supported LLM API providers matching backend `AiProvider`.
@@ -323,6 +325,10 @@ pub fn parse_ai_status(value: &Value) -> AiStatus {
             .and_then(Value::as_bool)
             .unwrap_or(false),
         allowed_action_codes,
+        rag_available: value
+            .get("ragAvailable")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     }
 }
 
