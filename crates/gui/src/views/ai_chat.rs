@@ -586,8 +586,24 @@ fn tool_badge<'a>(exec: &'a AiToolExecution, alpha: f32) -> Element<'a, Message>
         .into()];
 
     if exec.status == "DENIED" || exec.status == "ERROR" {
+        let raw_summary = localize_ai_error(&exec.summary);
+        let lower = raw_summary.to_ascii_lowercase();
+        let clean_summary = if lower.contains("statementcallback")
+            || lower.contains("bad sql grammar")
+            || lower.contains("select * from")
+        {
+            crate::i18n::t("ai.crm_query_error").to_string()
+        } else {
+            let first_line = raw_summary.lines().next().unwrap_or("").trim();
+            if first_line.chars().count() > 90 {
+                let truncated: String = first_line.chars().take(87).collect();
+                format!("{truncated}...")
+            } else {
+                first_line.to_string()
+            }
+        };
         parts.push(
-            text(localize_ai_error(&exec.summary))
+            text(clean_summary)
                 .font(FONT_LIGHT)
                 .size(9.5)
                 .color(faded(rgb(0xc8c4bf), alpha))

@@ -42,6 +42,8 @@ pub fn lookup_raw(lang_id: u8, key: &str) -> Option<&'static str> {
         "ai.credential_extraction_attempt" => ("Credential extraction attempt", "Попытка получить ключи/пароли", "Спроба атрымаць ключы/паролі"),
         "ai.crm_operation" => ("CRM operation", "Операция CRM", "Аперацыя CRM"),
         "ai.crm_overview" => ("CRM overview", "Обзор CRM", "Агляд CRM"),
+        "ai.crm_query" => ("CRM Database Query", "Запрос к базе CRM", "Запыт да базы CRM"),
+        "ai.crm_query_error" => ("Query error", "Ошибка запроса", "Памылка запыту"),
         "ai.crm_search" => ("CRM search", "Поиск по CRM", "Пошук па CRM"),
         "ai.database_dump_attempt" => ("Database dump attempt", "Попытка выгрузки базы", "Спроба выгрузкі базы"),
         "ai.deleting_client" => ("Deleting client", "Удаление клиента", "Выдаленне кліента"),

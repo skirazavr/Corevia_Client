@@ -607,6 +607,7 @@ pub fn localize_role(role: &str) -> &'static str {
 pub fn localize_tool_name(tool: &str) -> &'static str {
     match tool {
         "getCrmOverview" => crate::i18n::t("ai.crm_overview"),
+        "queryCrmDatabase" => crate::i18n::t("ai.crm_query"),
         "searchEverywhere" => crate::i18n::t("ai.crm_search"),
         "searchDocumentsByPeriod" => crate::i18n::t("ai.searching_contracts_and_documents"),
         "searchInvoicesByPeriod" => crate::i18n::t("ai.searching_invoices"),
