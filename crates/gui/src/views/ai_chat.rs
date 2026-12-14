@@ -430,11 +430,13 @@ impl AiChat {
     }
 }
 
-/// Native vector arc spinner rendered inside the AI Cancel button while a request is in flight.
+/// OS-matched indeterminate spinner rendered inside the AI Cancel button while a request is in flight:
+/// - Windows 11: Fluent `ProgressRing` breathing arc (expanding/contracting sweep + continuous spin)
+/// - macOS: AppKit `NSProgressIndicator` 12-tick radial spinner with stepping opacity fade
+/// - Linux / other: Adwaita-style smooth circular spinner
 struct AiSpinner {
-    angle: f32,
+    elapsed: f32,
     color: Color,
-    track: Color,
 }
 
 impl canvas::Program<Message> for AiSpinner {
@@ -452,32 +454,67 @@ impl canvas::Program<Message> for AiSpinner {
         let center = Point::new(bounds.width * 0.5, bounds.height * 0.5);
         let radius = (bounds.width.min(bounds.height) * 0.5 - 2.0).max(2.0);
 
-        let track_circle = Path::circle(center, radius);
-        frame.stroke(
-            &track_circle,
-            Stroke::default().with_color(self.track).with_width(2.2),
-        );
-
-        let arc = Path::new(|b| {
-            let sweep = std::f32::consts::PI * 1.35;
-            let segments = 24;
-            for i in 0..=segments {
-                let t = self.angle + sweep * (i as f32 / segments as f32);
-                let pt = Point::new(center.x + radius * t.cos(), center.y + radius * t.sin());
-                if i == 0 {
-                    b.move_to(pt);
-                } else {
-                    b.line_to(pt);
-                }
+        #[cfg(target_os = "macos")]
+        {
+            // macOS NSProgressIndicator: 12 radial rounded ticks stepping 12x/sec
+            let ticks = 12usize;
+            let active = ((self.elapsed * 12.0) as usize) % ticks;
+            let inner_r = radius * 0.48;
+            for i in 0..ticks {
+                let dist = (ticks + active - i) % ticks;
+                let fade = 1.0 - (dist as f32 / ticks as f32) * 0.82;
+                let angle = (i as f32 / ticks as f32) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+                let p1 = Point::new(center.x + inner_r * angle.cos(), center.y + inner_r * angle.sin());
+                let p2 = Point::new(center.x + radius * angle.cos(), center.y + radius * angle.sin());
+                let line = Path::line(p1, p2);
+                frame.stroke(
+                    &line,
+                    Stroke::default()
+                        .with_color(Color { a: self.color.a * fade, ..self.color })
+                        .with_width(1.7)
+                        .with_line_cap(LineCap::Round),
+                );
             }
-        });
-        frame.stroke(
-            &arc,
-            Stroke::default()
-                .with_color(self.color)
-                .with_width(2.2)
-                .with_line_cap(LineCap::Round),
-        );
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        {
+            // Windows 11 Fluent ProgressRing / Adwaita breathing indeterminate arc:
+            // 1.333s cycle where the arc stretches from ~18 deg to ~250 deg and contracts back
+            let cycle = 1.333_f32;
+            let phase = (self.elapsed % cycle) / cycle;
+            let smooth = |x: f32| x * x * (3.0 - 2.0 * x);
+            let (head_extra, tail_extra) = if phase < 0.5 {
+                (smooth(phase * 2.0), 0.0)
+            } else {
+                (1.0, smooth((phase - 0.5) * 2.0))
+            };
+            let base_rot = self.elapsed * (std::f32::consts::TAU / 2.0);
+            let min_arc = 0.32_f32;
+            let max_extra = std::f32::consts::PI * 1.25;
+            let start = base_rot + tail_extra * max_extra;
+            let sweep = min_arc + (head_extra - tail_extra) * max_extra;
+
+            let arc = Path::new(|b| {
+                let segments = 28;
+                for i in 0..=segments {
+                    let t = start + sweep * (i as f32 / segments as f32);
+                    let pt = Point::new(center.x + radius * t.cos(), center.y + radius * t.sin());
+                    if i == 0 {
+                        b.move_to(pt);
+                    } else {
+                        b.line_to(pt);
+                    }
+                }
+            });
+            frame.stroke(
+                &arc,
+                Stroke::default()
+                    .with_color(self.color)
+                    .with_width(2.0)
+                    .with_line_cap(LineCap::Round),
+            );
+        }
 
         vec![frame.into_geometry()]
     }
@@ -1575,9 +1612,8 @@ pub fn view<'a>(
             .map(|s| now.saturating_duration_since(s).as_secs_f32())
             .unwrap_or(0.0);
         let spinner = Canvas::new(AiSpinner {
-            angle: elapsed * 5.2,
+            elapsed,
             color: faded(rgb(0xf2dcd3), alpha),
-            track: faded(rgba(0xf2dcd340), alpha),
         })
         .width(16.0)
         .height(16.0);
