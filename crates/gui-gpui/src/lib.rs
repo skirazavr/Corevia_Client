@@ -440,7 +440,21 @@ pub fn run(on_restart: fn()) {
     let settings = AppSettings::load_or_create();
     i18n::set(Language::from_str(&settings.language).unwrap_or(Language::En));
 
-    gpui_platform::application().run(move |cx: &mut App| {
+    #[cfg(windows)]
+    let app = {
+        let platform = std::rc::Rc::new(
+            gpui_platform_windows::WindowsPlatform::new(false)
+                .expect("failed to initialize Windows GPUI platform"),
+        );
+        gpui::Application::with_platform(platform)
+    };
+    #[cfg(target_os = "macos")]
+    let app = {
+        let platform = std::rc::Rc::new(gpui_platform_macos::MacPlatform::new(false));
+        gpui::Application::with_platform(platform)
+    };
+
+    app.run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
         let settings_clone = settings.clone();
         let _ = cx.open_window(
