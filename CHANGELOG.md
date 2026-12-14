@@ -2,6 +2,27 @@
 
 All notable changes to **Corevia Client** are automatically documented in this file on every release.
 
+## [v1.0.4] — 2026-12-14
+
+### ✨ New Features
+- **UI:** Extract assets and theme into SHA-256 verified external libraries and switch font to Source Serif 4 ([`4817443`](https://github.com/skirazavr/Corevia_Client/commit/481744341becd1d4f02500cf78814615a22e0c13))
+- **Core,api:** Add offline mutation queue and proprietary platform API endpoints ([`c43d2b4`](https://github.com/skirazavr/Corevia_Client/commit/c43d2b452198919d63a6674c6c4bb7e54d7a6bdd))
+
+### 🎨 UI & Localization
+- **Gui,i18n:** Refine native window backdrop, splash, and localization ([`5aab6f0`](https://github.com/skirazavr/Corevia_Client/commit/5aab6f0c48906e6e4f9110e6eab3724c810e712b))
+
+### 🐛 Bug Fixes
+- **UI:** Strip Win32 caption buttons from borderless splash window ([`f3279af`](https://github.com/skirazavr/Corevia_Client/commit/f3279afb4bf8ceedb2016b2fc233398e3cf837d1))
+- **API:** Switch rustls provider to aws-lc-rs to eliminate deprecation warning ([`1fb1c08`](https://github.com/skirazavr/Corevia_Client/commit/1fb1c08effaa1f7ed9542ba18f712e58bdb3284a))
+- **UI:** Localize filter pills and AI reply desktop notification title ([`50d7eca`](https://github.com/skirazavr/Corevia_Client/commit/50d7ecaff2dc84dfff4dc797a8a0bb2e13a3dc1a))
+
+### ⚡ Performance & Refactoring
+- **Stress:** Deduplicate record_ok and record_err in metrics ([`b32cde4`](https://github.com/skirazavr/Corevia_Client/commit/b32cde4c99fb3a17fa6b4ee49cb9835046db19f3))
+- **Stress:** Deduplicate scroll rail, box, and selectable button styles ([`9d8c014`](https://github.com/skirazavr/Corevia_Client/commit/9d8c01499f65fe79c4d66f693aaa052ae8cfdd2d))
+- **UI:** Deduplicate glass opacity and danger hover color ([`5f0a745`](https://github.com/skirazavr/Corevia_Client/commit/5f0a74526d3f001c4e1a86b7504be629aae4c049))
+
+**Full Changelog:** [`v1.0.3...v1.0.4`](https://github.com/skirazavr/Corevia_Client/compare/v1.0.3...v1.0.4)
+
 ## [v1.0.3] — 2026-12-02
 
 ### ✨ New Features
