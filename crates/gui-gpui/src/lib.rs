@@ -435,18 +435,33 @@ impl Render for CoreviaGpuiApp {
     }
 }
 
+fn write_gpui_error_and_fallback(msg: &str, on_restart: fn()) {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let _ = std::fs::write(dir.join("gpui_error.log"), msg);
+    }
+    let mut s = AppSettings::load_or_create();
+    s.experimental_gpui = false;
+    s.save();
+    on_restart();
+}
+
 /// Launches the experimental GPUI desktop shell, blocking until exit.
 pub fn run(on_restart: fn()) {
     let settings = AppSettings::load_or_create();
     i18n::set(Language::from_str(&settings.language).unwrap_or(Language::En));
 
     #[cfg(windows)]
-    let app = {
-        let platform = std::rc::Rc::new(
-            gpui_platform_windows::WindowsPlatform::new(false)
-                .expect("failed to initialize Windows GPUI platform"),
-        );
-        gpui::Application::with_platform(platform)
+    let app = match gpui_platform_windows::WindowsPlatform::new(false) {
+        Ok(platform) => gpui::Application::with_platform(std::rc::Rc::new(platform)),
+        Err(err) => {
+            write_gpui_error_and_fallback(
+                &format!("GPUI WindowsPlatform::new failed: {err:#}\n"),
+                on_restart,
+            );
+            return;
+        }
     };
     #[cfg(target_os = "macos")]
     let app = {
@@ -455,19 +470,43 @@ pub fn run(on_restart: fn()) {
     };
 
     app.run(move |cx: &mut App| {
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+
         let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
         let settings_clone = settings.clone();
-        let _ = cx.open_window(
+        let open_task = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(gpui::TitlebarOptions {
                     title: Some("Corevia — Experimental GPUI".into()),
                     ..Default::default()
                 }),
+                focus: true,
+                show: true,
                 ..Default::default()
             },
             move |_, cx| cx.new(|_| CoreviaGpuiApp::new(settings_clone, on_restart)),
         );
-        cx.activate(true);
+        cx.spawn(async move |cx| match open_task.await {
+            Ok(handle) => {
+                let _ = handle.update(cx, |_, window, _| {
+                    window.activate_window();
+                });
+                let _ = cx.update(|cx| cx.activate(true));
+            }
+            Err(err) => {
+                write_gpui_error_and_fallback(
+                    &format!("GPUI open_window failed: {err:#}\n"),
+                    on_restart,
+                );
+                let _ = cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
     });
 }
