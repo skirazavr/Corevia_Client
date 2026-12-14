@@ -176,6 +176,7 @@ pub enum Message {
     SettingsSetLanguage(i18n::Language),
     SettingsSetHelpHints(bool),
     SystemThemeChanged(bool),
+    NetworkConnectivityChanged(bool),
     SettingsOpenProfile,
     SettingsOpenSubview,
     SettingsBackToAccount,
@@ -2014,6 +2015,9 @@ impl App {
             }
             Message::MainFocused(focused) => {
                 self.main_focused = focused;
+                if !focused {
+                    native_platform::trim_working_set();
+                }
             }
             Message::RevealMain => {
                 if self.main_window.is_some() && !self.main_revealed {
@@ -2839,6 +2843,33 @@ impl App {
             Message::SystemThemeChanged(light) => {
                 if self.settings.theme_mode == ThemeMode::System {
                     return self.apply_theme(light, now);
+                }
+            }
+            Message::NetworkConnectivityChanged(online) => {
+                if online {
+                    logging::info("network", "OS reported network connectivity restored");
+                    if self.authenticated {
+                        let api = self.api.clone();
+                        let replay = Task::perform(
+                            async move {
+                                let mut queue = corevia_core::offline_queue::OfflineQueue::load();
+                                if queue.pending_count() > 0 {
+                                    let items = queue.items.clone();
+                                    for item in items {
+                                        match api.replay_offline_mutation(&item).await {
+                                            Ok(_) => queue.mark_synced(&item.id),
+                                            Err(err) => queue.record_failure(&item.id, err.to_string()),
+                                        }
+                                    }
+                                    let _ = queue.save();
+                                }
+                            },
+                            |()| Message::Noop,
+                        );
+                        return Task::batch([replay, self.load_notifications_task()]);
+                    }
+                } else {
+                    logging::warn("network", "OS reported network offline");
                 }
             }
             Message::SettingsOpenProfile => {
@@ -9952,6 +9983,10 @@ impl App {
             subscriptions.push(Subscription::run(watch_system_theme));
         }
 
+        if self.authenticated {
+            subscriptions.push(Subscription::run(watch_network_connectivity));
+        }
+
         if self.login.locked_until.is_some() {
             subscriptions
                 .push(iced::time::every(Duration::from_secs(1)).map(|_| Message::LoginLockTick));
@@ -9985,6 +10020,24 @@ fn watch_system_theme() -> impl Stream<Item = Message> {
 
         while let Some(light) = iced::futures::StreamExt::next(&mut rx).await {
             let _ = output.send(Message::SystemThemeChanged(light)).await;
+        }
+    })
+}
+
+/// Spawns a background OS thread watching network online/offline transitions (`NotifyAddrChange`
+/// on Windows, `/sys/class/net` on Linux).
+fn watch_network_connectivity() -> impl Stream<Item = Message> {
+    stream::channel(8, |mut output: mpsc::Sender<Message>| async move {
+        let (tx, mut rx) = mpsc::channel::<bool>(8);
+        std::thread::spawn(move || {
+            native_platform::watch_network_blocking(move |online| {
+                let mut tx_clone = tx.clone();
+                let _ = tx_clone.try_send(online);
+            });
+        });
+
+        while let Some(online) = iced::futures::StreamExt::next(&mut rx).await {
+            let _ = output.send(Message::NetworkConnectivityChanged(online)).await;
         }
     })
 }

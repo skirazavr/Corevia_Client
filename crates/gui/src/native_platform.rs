@@ -97,6 +97,156 @@ pub fn set_taskbar_busy(hwnd_raw: Option<isize>, busy: bool) {
     }
 }
 
+/// Hints the operating system to trim unused RAM pages from the process working set (for example
+/// when the window is minimized or backgrounded).
+pub fn trim_working_set() {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut c_void;
+            fn SetProcessWorkingSetSize(
+                h_process: *mut c_void,
+                dw_min: usize,
+                dw_max: usize,
+            ) -> i32;
+        }
+
+        unsafe {
+            let proc = GetCurrentProcess();
+            let _ = SetProcessWorkingSetSize(proc, usize::MAX, usize::MAX);
+        }
+    }
+}
+
+/// Hides the main window to the system tray (Windows `SW_HIDE`) while keeping background
+/// notifications and realtime WebSocket streams alive.
+#[allow(dead_code)]
+pub fn hide_to_tray(hwnd_raw: Option<isize>) {
+    #[cfg(windows)]
+    if let Some(raw) = hwnd_raw {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        unsafe {
+            ShowWindow(raw as _, SW_HIDE);
+        }
+        trim_working_set();
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd_raw;
+    }
+}
+
+/// Restores a window hidden in the system tray and brings it to the foreground.
+#[allow(dead_code)]
+pub fn restore_from_tray(hwnd_raw: Option<isize>) {
+    #[cfg(windows)]
+    if let Some(raw) = hwnd_raw {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetForegroundWindow, ShowWindow, SW_RESTORE,
+        };
+        unsafe {
+            ShowWindow(raw as _, SW_RESTORE);
+            SetForegroundWindow(raw as _);
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd_raw;
+    }
+}
+
+/// Returns `true` if the operating system currently reports an active network interface/route.
+pub fn is_network_online() -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "wininet")]
+        unsafe extern "system" {
+            fn InternetGetConnectedState(lpdw_flags: *mut u32, dw_reserved: u32) -> i32;
+        }
+        let mut flags: u32 = 0;
+        unsafe { InternetGetConnectedState(&mut flags, 0) != 0 }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(entries) = std::fs::read_dir("/sys/class/net") {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name == "lo" {
+                    continue;
+                }
+                if let Ok(state) = std::fs::read_to_string(entry.path().join("operstate"))
+                    && state.trim().eq_ignore_ascii_case("up")
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        true
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        true
+    }
+}
+
+/// Blocks the calling thread and invokes `on_change(online)` whenever OS network connectivity
+/// changes. Uses `iphlpapi::NotifyAddrChange` on Windows (event-driven, zero polling) and a
+/// lightweight 3-second `/sys/class/net` check on Linux.
+pub fn watch_network_blocking(mut on_change: impl FnMut(bool)) {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+
+        #[link(name = "iphlpapi")]
+        unsafe extern "system" {
+            fn NotifyAddrChange(handle: *mut *mut c_void, overlapped: *mut c_void) -> u32;
+        }
+
+        let mut last = is_network_online();
+        loop {
+            let mut handle: *mut c_void = std::ptr::null_mut();
+            let res = unsafe { NotifyAddrChange(&mut handle, std::ptr::null_mut()) };
+            if res != 0 {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+            } else {
+                // Brief settle delay so DHCP/DNS finishes coming up before reporting online
+                std::thread::sleep(std::time::Duration::from_millis(600));
+            }
+            let now_online = is_network_online();
+            if now_online != last {
+                last = now_online;
+                on_change(now_online);
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let mut last = is_network_online();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let now_online = is_network_online();
+            if now_online != last {
+                last = now_online;
+                on_change(now_online);
+            }
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = on_change;
+    }
+}
+
 /// Opens the native OS file manager and highlights `path` (Windows Explorer, macOS Finder, Linux
 /// FileManager1 D-Bus).
 pub fn reveal_in_file_manager(path: &Path) {
