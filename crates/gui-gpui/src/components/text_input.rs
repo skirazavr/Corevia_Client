@@ -1,6 +1,7 @@
 //! Reusable interactive `TextInput` entity for GPUI with UTF-8 editing, cursor
 //! navigation, select-all, clipboard copy/paste, and password reveal toggle.
 
+use crate::components::icons::eye_icon;
 use crate::theme::Palette;
 use corevia_core::i18n;
 use gpui::{
@@ -317,7 +318,6 @@ impl Render for TextInput {
             .child(text_row);
 
         if self.secure {
-            let eye_glyph: SharedString = if self.reveal { "◎" } else { "◉" }.into();
             let eye_color = if self.reveal {
                 p.accent()
             } else {
@@ -329,17 +329,15 @@ impl Render for TextInput {
                         "input-eye-{}",
                         self.placeholder_key
                     )))
-                    .w(px(28.0))
-                    .h(px(28.0))
+                    .w(px(34.0))
+                    .h(px(34.0))
                     .rounded(px(8.0))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(14.0))
-                    .text_color(eye_color)
                     .hover(|s| s.bg(p.rgba(0xffffff10)))
                     .cursor_pointer()
-                    .child(eye_glyph)
+                    .child(eye_icon(!self.reveal, eye_color))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.reveal = !this.reveal;
                         cx.notify();

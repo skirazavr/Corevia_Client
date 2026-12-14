@@ -11,9 +11,10 @@ mod theme;
 mod views;
 
 use crate::components::title_bar::{render_title_bar, TitleBarProps};
-use crate::theme::{backdrop_image, spaced, Palette, FONT_FAMILY};
+use crate::theme::{backdrop_image, ease_out_cubic, faded, spaced, Palette, FONT_FAMILY};
 use crate::views::dashboard::{render_dashboard, DashboardState};
 use crate::views::login::{LoginEvent, LoginView};
+use crate::views::splash::{SplashView, HEIGHT as SPLASH_H, WIDTH as SPLASH_W};
 use corevia_api::ApiClient;
 use corevia_core::credentials;
 use corevia_core::i18n::{self, Language};
@@ -26,6 +27,7 @@ use gpui::{
     WindowDecorations, WindowOptions,
 };
 use std::sync::Arc;
+use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum GpuiPage {
@@ -123,6 +125,7 @@ struct CoreviaGpuiApp {
     server_status: String,
     settings_open: bool,
     notifications_open: bool,
+    shell_intro_at: Option<Instant>,
     on_restart: fn(),
 }
 
@@ -153,6 +156,7 @@ impl CoreviaGpuiApp {
             server_status: "Checking...".to_string(),
             settings_open: false,
             notifications_open: false,
+            shell_intro_at: None,
             on_restart,
         };
         app.check_server_version(cx);
@@ -225,6 +229,7 @@ impl CoreviaGpuiApp {
                                 this.session = Some(session);
                                 this.settings_open = false;
                                 this.notifications_open = false;
+                                this.shell_intro_at = Some(Instant::now());
                                 this.active_page = GpuiPage::Dashboard;
                                 this.load_dashboard(cx);
                                 cx.notify();
@@ -251,7 +256,7 @@ impl CoreviaGpuiApp {
         cx.spawn(async move |this, cx| {
             let (tx, rx) = tokio::sync::oneshot::channel();
             rt.spawn(async move {
-                let (orders_res, tasks_res, clients_res, debtors_res) = tokio::join!(
+                let (orders_res, tasks_res, clients_res, debtors_res, notifs_res) = tokio::join!(
                     api.orders(),
                     api.my_tasks_board(),
                     api.clients(),
@@ -261,12 +266,13 @@ impl CoreviaGpuiApp {
                         } else {
                             Ok(Vec::new())
                         }
-                    }
+                    },
+                    api.active_notifications(),
                 );
-                let _ = tx.send((orders_res, tasks_res, clients_res, debtors_res));
+                let _ = tx.send((orders_res, tasks_res, clients_res, debtors_res, notifs_res));
             });
 
-            if let Ok((orders_res, tasks_res, clients_res, debtors_res)) = rx.await {
+            if let Ok((orders_res, tasks_res, clients_res, debtors_res, notifs_res)) = rx.await {
                 let _ = this.update(cx, |this, cx| {
                     this.dashboard.loading = false;
                     if let Ok(orders) = orders_res {
@@ -282,6 +288,11 @@ impl CoreviaGpuiApp {
                     }
                     if let Ok(debtors) = debtors_res {
                         this.dashboard.debtors = debtors;
+                    }
+                    if let Ok(notifs) = notifs_res {
+                        this.dashboard.unread_notifications =
+                            notifs.iter().filter(|n| !n.read).count();
+                        this.dashboard.notifications = notifs;
                     }
                     cx.notify();
                 });
@@ -323,6 +334,7 @@ impl CoreviaGpuiApp {
         self.session = None;
         self.settings_open = false;
         self.notifications_open = false;
+        self.shell_intro_at = None;
         self.dashboard = DashboardState::default();
         cx.notify();
     }
@@ -345,7 +357,7 @@ impl CoreviaGpuiApp {
             .text_size(px(8.5))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.text_section())
-            .child(SharedString::from(spaced(&title.to_uppercase())))
+            .child(SharedString::from(spaced(title, 0.9, 8.5)))
     }
 
     fn nav_button(
@@ -475,6 +487,7 @@ impl CoreviaGpuiApp {
             .bg(p.bg_card())
             .border_1()
             .border_color(p.rgba(0xffffff22))
+            .shadow(p.modal_shadow(1.0))
             .flex()
             .flex_col()
             .gap(px(14.0));
@@ -675,8 +688,21 @@ impl CoreviaGpuiApp {
 }
 
 impl Render for CoreviaGpuiApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette;
+        let maximized = window.is_maximized();
+        let shell_intro = if let Some(started) = self.shell_intro_at {
+            let t = (started.elapsed().as_secs_f32() / 0.34).clamp(0.0, 1.0);
+            if t < 1.0 {
+                window.request_animation_frame();
+                ease_out_cubic(t)
+            } else {
+                self.shell_intro_at = None;
+                1.0
+            }
+        } else {
+            1.0
+        };
 
         let initials = self
             .session
@@ -702,8 +728,9 @@ impl Render for CoreviaGpuiApp {
         let title_bar = render_title_bar(
             TitleBarProps {
                 palette: p,
+                maximized,
                 authenticated: self.session.is_some(),
-                unread_count: 0,
+                unread_count: self.dashboard.unread_notifications,
                 notifications_open: self.notifications_open,
                 settings_open: self.settings_open,
                 initials: &initials,
@@ -741,10 +768,12 @@ impl Render for CoreviaGpuiApp {
             let sidebar = div()
                 .w(px(240.0))
                 .h_full()
+                .ml(px(-(1.0 - shell_intro) * 32.0))
                 .rounded(px(16.0))
-                .bg(p.bg_sidebar())
+                .bg(faded(p.bg_sidebar(), shell_intro))
                 .border_1()
-                .border_color(p.border_sidebar())
+                .border_color(faded(p.border_sidebar(), shell_intro))
+                .shadow(p.card_shadow(shell_intro))
                 .flex()
                 .flex_col()
                 .child(
@@ -761,7 +790,7 @@ impl Render for CoreviaGpuiApp {
                                 .text_size(px(14.5))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(p.text_bright())
-                                .child(SharedString::from(spaced("COREVIA"))),
+                                .child(SharedString::from(spaced("COREVIA", 1.8, 14.5))),
                         )
                         .child(
                             div()
@@ -1024,27 +1053,80 @@ pub fn run(on_restart: fn()) {
         })
         .detach();
 
-        let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
+        let splash_bounds = Bounds::centered(None, size(px(SPLASH_W), px(SPLASH_H)), cx);
         let settings_clone = settings.clone();
         let rt_clone = rt.clone();
-        let open_task = cx.open_window(
+        let splash_task = cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(WindowBounds::Windowed(splash_bounds)),
                 window_decorations: Some(WindowDecorations::Client),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Corevia".into()),
                     appears_transparent: true,
                     traffic_light_position: None,
                 }),
+                is_resizable: false,
                 focus: true,
                 show: true,
                 ..Default::default()
             },
             move |_, cx| {
-                cx.new(|cx| CoreviaGpuiApp::new(rt_clone, settings_clone, palette, on_restart, cx))
+                cx.new(|_| {
+                    SplashView::new(palette, move |splash_window, cx| {
+                        let splash_handle = splash_window.window_handle();
+                        let main_bounds =
+                            Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
+                        let settings_main = settings_clone.clone();
+                        let rt_main = rt_clone.clone();
+                        let open_main = cx.open_window(
+                            WindowOptions {
+                                window_bounds: Some(WindowBounds::Windowed(main_bounds)),
+                                window_decorations: Some(WindowDecorations::Client),
+                                titlebar: Some(TitlebarOptions {
+                                    title: Some("Corevia".into()),
+                                    appears_transparent: true,
+                                    traffic_light_position: None,
+                                }),
+                                focus: true,
+                                show: true,
+                                ..Default::default()
+                            },
+                            move |_, cx| {
+                                cx.new(|cx| {
+                                    CoreviaGpuiApp::new(
+                                        rt_main,
+                                        settings_main,
+                                        palette,
+                                        on_restart,
+                                        cx,
+                                    )
+                                })
+                            },
+                        );
+                        cx.spawn(async move |cx| match open_main.await {
+                            Ok(main_handle) => {
+                                let _ = main_handle.update(cx, |_, window, _| {
+                                    window.activate_window();
+                                });
+                                let _ = splash_handle.update(cx, |_, window, _| {
+                                    window.remove_window();
+                                });
+                                let _ = cx.update(|cx| cx.activate(true));
+                            }
+                            Err(err) => {
+                                write_gpui_error_and_fallback(
+                                    &format!("GPUI open_window failed: {err:#}\n"),
+                                    on_restart,
+                                );
+                                let _ = cx.update(|cx| cx.quit());
+                            }
+                        })
+                        .detach();
+                    })
+                })
             },
         );
-        cx.spawn(async move |cx| match open_task.await {
+        cx.spawn(async move |cx| match splash_task.await {
             Ok(handle) => {
                 let _ = handle.update(cx, |_, window, _| {
                     window.activate_window();
@@ -1053,7 +1135,7 @@ pub fn run(on_restart: fn()) {
             }
             Err(err) => {
                 write_gpui_error_and_fallback(
-                    &format!("GPUI open_window failed: {err:#}\n"),
+                    &format!("GPUI splash open_window failed: {err:#}\n"),
                     on_restart,
                 );
                 let _ = cx.update(|cx| cx.quit());

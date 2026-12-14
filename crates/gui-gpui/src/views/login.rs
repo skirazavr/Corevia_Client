@@ -1,16 +1,18 @@
 //! 1-to-1 GPUI Login view matching `crates/gui/src/views/login.rs`:
-//! centered split layout (`mascot_hero` + `420 px` `login_card`) and bottom-left
-//! version footer over the radial Corevia backdrop.
+//! animated `FoxMascot` hero + `420 px` `login_card`, boot fade-in, smooth eye/blush
+//! animations, glow/card shadows, and bottom-left version footer.
 
+use crate::components::mascot::{fox_mascot, FoxMascotProps, MascotMood};
 use crate::components::text_input::{TextInput, TextInputEvent};
-use crate::theme::{logo_image, spaced, Palette, FONT_FAMILY};
+use crate::theme::{ease_out_cubic, faded, lerp, spaced, Palette, FONT_FAMILY};
 use corevia_core::credentials;
 use corevia_core::i18n;
 use gpui::{
-    div, img, prelude::FluentBuilder, px, AppContext, Context, Entity, EventEmitter, Focusable,
-    FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, StyledImage, Window,
+    div, prelude::FluentBuilder, px, AppContext, Context, Entity, EventEmitter, Focusable,
+    FontWeight, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Window,
 };
+use std::time::Instant;
 
 #[derive(Debug, Clone)]
 pub enum LoginEvent {
@@ -28,6 +30,12 @@ pub struct LoginView {
     pub busy: bool,
     pub error: String,
     palette: Palette,
+    born_at: Instant,
+    last_tick: Instant,
+    left_closed: f32,
+    right_closed: f32,
+    shy: f32,
+    alert: f32,
 }
 
 impl EventEmitter<LoginEvent> for LoginView {}
@@ -77,6 +85,7 @@ impl LoginView {
         })
         .detach();
 
+        let now = Instant::now();
         Self {
             username_input,
             password_input,
@@ -84,6 +93,12 @@ impl LoginView {
             busy: false,
             error: String::new(),
             palette,
+            born_at: now,
+            last_tick: now,
+            left_closed: 0.0,
+            right_closed: 0.0,
+            shy: 0.0,
+            alert: 0.0,
         }
     }
 
@@ -124,6 +139,15 @@ impl LoginView {
 
 impl Render for LoginView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = Instant::now();
+        let dt = now
+            .saturating_duration_since(self.last_tick)
+            .as_secs_f32()
+            .min(0.05);
+        self.last_tick = now;
+        let time_s = now.saturating_duration_since(self.born_at).as_secs_f32();
+        let k = ease_out_cubic((time_s / 0.38).clamp(0.0, 1.0));
+
         let p = self.palette;
         let viewport_w = f32::from(window.viewport_size().width);
         let wide = viewport_w >= 940.0;
@@ -132,19 +156,54 @@ impl Render for LoginView {
         let pass_inp = self.password_input.read(cx);
         let pass_focused = pass_inp.is_focused(window);
         let pass_revealed = pass_inp.is_revealed();
+        let user_progress = (username_val.chars().count().min(20) as f32) / 20.0;
 
-        let status_hint = if !self.error.is_empty() {
-            i18n::t("login.check_your_username_or_password_and_try_again")
+        let mood = if !self.error.is_empty() {
+            MascotMood::Alert
         } else if pass_focused {
             if pass_revealed {
-                i18n::t("login.checking_password_before_signing_in")
+                MascotMood::Peeking
             } else {
-                i18n::t("login.not_peeking_your_password_is_safe")
+                MascotMood::CoveringEyes
             }
         } else if !username_val.is_empty() {
-            i18n::t("login.great_now_enter_your_password")
+            MascotMood::LookingAtUser
         } else {
-            i18n::t("login.one_workspace_for_clients_deals_and_tasks")
+            MascotMood::Idle
+        };
+
+        let target_left = match mood {
+            MascotMood::CoveringEyes => 1.0,
+            _ => 0.0,
+        };
+        let target_right = match mood {
+            MascotMood::CoveringEyes | MascotMood::Peeking => 1.0,
+            _ => 0.0,
+        };
+        let target_shy = match mood {
+            MascotMood::CoveringEyes | MascotMood::Peeking => 1.0,
+            _ => 0.0,
+        };
+        let target_alert = if matches!(mood, MascotMood::Alert) {
+            1.0
+        } else {
+            0.0
+        };
+
+        let smooth = 1.0 - (-dt * 14.0).exp();
+        self.left_closed = lerp(self.left_closed, target_left, smooth);
+        self.right_closed = lerp(self.right_closed, target_right, smooth);
+        self.shy = lerp(self.shy, target_shy, smooth);
+        self.alert = lerp(self.alert, target_alert, smooth);
+
+        window.request_animation_frame();
+
+        let status_hint = match mood {
+            MascotMood::CoveringEyes => i18n::t("login.not_peeking_your_password_is_safe"),
+            MascotMood::Peeking => i18n::t("login.checking_password_before_signing_in"),
+            MascotMood::Alert => i18n::t("login.check_your_username_or_password_and_try_again"),
+            MascotMood::LookingAtUser => i18n::t("login.great_now_enter_your_password"),
+            MascotMood::Idle => i18n::t("login.one_workspace_for_clients_deals_and_tasks"),
         };
 
         let mascot_hero = div()
@@ -152,25 +211,22 @@ impl Render for LoginView {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(14.0))
-            .child(
-                div()
-                    .w(px(196.0))
-                    .h(px(196.0))
-                    .rounded(px(98.0))
-                    .bg(p.rgba(0xd9775714))
-                    .border_1()
-                    .border_color(p.rgba(0xd9775728))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        img(logo_image(p.light))
-                            .w(px(124.0))
-                            .h(px(124.0))
-                            .object_fit(ObjectFit::Contain),
-                    ),
-            )
+            .gap(px(6.0))
+            .child(fox_mascot(
+                FoxMascotProps {
+                    mood,
+                    time_s,
+                    user_progress,
+                    left_closed: self.left_closed,
+                    right_closed: self.right_closed,
+                    shy: self.shy,
+                    alert: self.alert,
+                    fade: k,
+                    light: p.light,
+                },
+                320.0,
+                290.0,
+            ))
             .child(
                 div()
                     .flex()
@@ -181,14 +237,14 @@ impl Render for LoginView {
                         div()
                             .text_size(px(22.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(p.text_bright())
-                            .child(SharedString::from(spaced("COREVIA"))),
+                            .text_color(faded(p.text_bright(), k))
+                            .child(SharedString::from(spaced("COREVIA", 2.8, 22.0))),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
                             .font_weight(FontWeight::LIGHT)
-                            .text_color(p.text_muted())
+                            .text_color(faded(p.text_muted(), k))
                             .text_center()
                             .child(SharedString::from(status_hint.to_string())),
                     ),
@@ -201,13 +257,19 @@ impl Render for LoginView {
         };
 
         let card_w = (viewport_w - 40.0).clamp(300.0, 420.0);
+        let card_shadow = if p.light {
+            p.modal_shadow(k)
+        } else {
+            p.card_shadow(k)
+        };
         let mut card = div()
             .w(px(card_w))
             .p(px(30.0))
             .rounded(px(18.0))
-            .bg(p.bg_card())
+            .bg(faded(p.bg_card(), k))
             .border_1()
-            .border_color(p.border_login_card())
+            .border_color(faded(p.border_login_card(), k))
+            .shadow(card_shadow)
             .flex()
             .flex_col()
             .gap(px(20.0))
@@ -220,20 +282,20 @@ impl Render for LoginView {
                         div()
                             .text_size(px(21.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(p.text_primary())
+                            .text_color(faded(p.text_primary(), k))
                             .child(SharedString::from(i18n::t("login.sign_in").to_string())),
                     )
                     .child(
                         div()
                             .text_size(px(10.5))
                             .font_weight(FontWeight::LIGHT)
-                            .text_color(p.text_muted())
+                            .text_color(faded(p.text_muted(), k))
                             .child(SharedString::from(
                                 i18n::t("login.enter_your_account_credentials").to_string(),
                             )),
                     ),
             )
-            .child(div().w_full().h(px(1.0)).bg(p.border_subtle()))
+            .child(div().w_full().h(px(1.0)).bg(faded(p.border_subtle(), k)))
             .child(
                 div()
                     .flex()
@@ -245,7 +307,7 @@ impl Render for LoginView {
                             .items_center()
                             .text_size(px(10.5))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.text_label())
+                            .text_color(faded(p.text_label(), k))
                             .child(SharedString::from(i18n::t("login.username").to_string())),
                     )
                     .child(div().h(px(7.0)))
@@ -258,7 +320,7 @@ impl Render for LoginView {
                             .items_center()
                             .text_size(px(10.5))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.text_label())
+                            .text_color(faded(p.text_label(), k))
                             .child(SharedString::from(i18n::t("login.password").to_string())),
                     )
                     .child(div().h(px(7.0)))
@@ -281,30 +343,36 @@ impl Render for LoginView {
                             .w(px(18.0))
                             .h(px(18.0))
                             .rounded(px(5.0))
-                            .bg(if self.remember_me {
-                                p.accent()
-                            } else {
-                                p.rgba(0xffffff0c)
-                            })
+                            .bg(faded(
+                                if self.remember_me {
+                                    p.accent()
+                                } else {
+                                    p.rgba(0xffffff0c)
+                                },
+                                k,
+                            ))
                             .border_1()
-                            .border_color(if self.remember_me {
-                                p.accent()
-                            } else {
-                                p.rgba(0xffffff2e)
-                            })
+                            .border_color(faded(
+                                if self.remember_me {
+                                    p.accent()
+                                } else {
+                                    p.rgba(0xffffff2e)
+                                },
+                                k,
+                            ))
                             .flex()
                             .items_center()
                             .justify_center()
                             .text_size(px(10.5))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(p.c(0x1a1d21))
+                            .text_color(faded(p.c(0x1a1d21), k))
                             .child(if self.remember_me { "✓" } else { "" }),
                     )
                     .child(
                         div()
                             .text_size(px(11.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.text_secondary())
+                            .text_color(faded(p.text_secondary(), k))
                             .child(SharedString::from(
                                 i18n::t("login.remember_me").to_string(),
                             )),
@@ -318,9 +386,9 @@ impl Render for LoginView {
                     .py(px(11.0))
                     .px(px(12.0))
                     .rounded(px(11.0))
-                    .bg(p.c(0x241c1b))
+                    .bg(faded(p.c(0x241c1b), k))
                     .border_1()
-                    .border_color(p.c(0x654039))
+                    .border_color(faded(p.c(0x654039), k))
                     .flex()
                     .items_center()
                     .gap(px(10.0))
@@ -329,15 +397,15 @@ impl Render for LoginView {
                             .w(px(24.0))
                             .h(px(24.0))
                             .rounded(px(12.0))
-                            .bg(p.c(0x51312b))
+                            .bg(faded(p.c(0x51312b), k))
                             .border_1()
-                            .border_color(p.c(0xa35b50))
+                            .border_color(faded(p.c(0xa35b50), k))
                             .flex()
                             .items_center()
                             .justify_center()
                             .text_size(px(12.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(p.c(0xedaa92))
+                            .text_color(faded(p.c(0xedaa92), k))
                             .child("!"),
                     )
                     .child(
@@ -345,18 +413,19 @@ impl Render for LoginView {
                             .flex_1()
                             .text_size(px(10.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.c(0xe9b09d))
+                            .text_color(faded(p.c(0xe9b09d), k))
                             .child(SharedString::from(self.error.clone())),
                     ),
             );
         }
 
-        let submit_bg = if self.busy {
-            p.c(0x6b5d56)
+        let submit_bg = faded(if self.busy { p.c(0x6b5d56) } else { p.accent() }, k);
+        let submit_hover = faded(p.accent_hover(), k);
+        let submit_shadows = if self.busy {
+            Vec::new()
         } else {
-            p.accent()
+            p.submit_glow_shadow(k)
         };
-        let submit_hover = p.accent_hover();
         card = card.child(
             div()
                 .id("login-submit-btn")
@@ -364,13 +433,14 @@ impl Render for LoginView {
                 .h(px(48.0))
                 .rounded(px(12.0))
                 .bg(submit_bg)
+                .shadow(submit_shadows)
                 .when(!self.busy, |el| el.hover(move |s| s.bg(submit_hover)))
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_size(px(12.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.accent_fg())
+                .text_color(faded(p.accent_fg(), k))
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.submit(cx);
@@ -405,7 +475,7 @@ impl Render for LoginView {
                     .left(px(18.0))
                     .bottom(px(12.0))
                     .text_size(px(10.0))
-                    .text_color(p.c(0x6e7276))
+                    .text_color(faded(p.c(0x6e7276), k))
                     .child(SharedString::from(format!("v{}", env!("CARGO_PKG_VERSION")))),
             )
     }

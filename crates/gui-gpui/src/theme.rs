@@ -4,7 +4,7 @@
 
 use corevia_core::assets;
 use corevia_core::theme_palette;
-use gpui::{rgb, App, Image, ImageFormat, Rgba};
+use gpui::{point, rgb, App, BoxShadow, Image, ImageFormat, Rgba};
 use image::{ImageBuffer, ImageFormat as ImgFmt, Rgba as ImgRgba};
 use std::borrow::Cow;
 use std::io::Cursor;
@@ -31,21 +31,38 @@ pub fn register_fonts(cx: &mut App) {
     }
 }
 
-/// Inserts thin spaces between characters for uppercase tracked titles (`C O R E V I A`, `W O R K S P A C E`),
-/// matching Iced's `spaced()` typography helper.
-pub fn spaced(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= 1 {
-        return text.to_string();
+/// Inserts Unicode hair-spaces (`U+200A`) between characters to simulate letter-spacing / tracking,
+/// matching `crates/gui/src/theme.rs::spaced` 1-to-1.
+pub fn spaced(text: &str, spacing: f32, size: f32) -> String {
+    let count = (spacing / (size * 0.1)).round().max(1.0) as usize;
+    let gap = "\u{200A}".repeat(count);
+    text.chars()
+        .map(String::from)
+        .collect::<Vec<_>>()
+        .join(&gap)
+}
+
+pub fn faded(mut color: Rgba, k: f32) -> Rgba {
+    color.a *= k.clamp(0.0, 1.0);
+    color
+}
+
+pub fn ease_out_cubic(t: f32) -> f32 {
+    let x = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - x * x * x
+}
+
+pub fn ease_in_out_cubic(t: f32) -> f32 {
+    let x = t.clamp(0.0, 1.0);
+    if x < 0.5 {
+        4.0 * x * x * x
+    } else {
+        1.0 - (-2.0 * x + 2.0).powi(3) / 2.0
     }
-    let mut out = String::with_capacity(text.len() * 2);
-    for (idx, ch) in chars.iter().enumerate() {
-        if idx > 0 {
-            out.push(' ');
-        }
-        out.push(*ch);
-    }
-    out
+}
+
+pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t.clamp(0.0, 1.0)
 }
 
 static LOGO_DARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
@@ -188,19 +205,110 @@ impl Palette {
         rgb(mapped)
     }
 
-    /// Maps `0xRRGGBBAA` through `theme_palette` while preserving the lower 8-bit alpha channel,
-    /// matching `crates/gui/src/theme.rs::rgba`.
+    /// Maps `0xRRGGBBAA` through `theme_palette` while preserving/attenuating alpha in light mode,
+    /// matching `crates/gui/src/theme.rs::rgba` 1-to-1.
     pub fn rgba(self, dark_rgba: u32) -> Rgba {
-        let dark_rgb = dark_rgba >> 8;
+        let dark_rgb = (dark_rgba >> 8) & 0x00ff_ffff;
         let alpha = (dark_rgba & 0xff) as f32 / 255.0;
-        let mapped = if self.light {
-            theme_palette::map_light_rgb(dark_rgb)
+        if !self.light {
+            let mapped = theme_palette::map_dark_rgb(dark_rgb);
+            let mut color = rgb(mapped);
+            color.a = alpha;
+            return color;
+        }
+        match dark_rgb {
+            0xffffff => {
+                let adj = if alpha <= 0.06 {
+                    alpha * 0.85
+                } else if alpha <= 0.16 {
+                    alpha * 0.72
+                } else if alpha <= 0.28 {
+                    alpha * 0.70
+                } else {
+                    (alpha * 0.55).min(0.32)
+                };
+                let mut c = rgb(0x281812);
+                c.a = adj;
+                c
+            }
+            0x000000 => {
+                let mut c = rgb(0x281812);
+                c.a = (alpha * 0.16).min(0.20);
+                c
+            }
+            0x090a0b => {
+                let mut c = rgb(0x281812);
+                c.a = (alpha * 0.42).min(0.36);
+                c
+            }
+            0x111315 => {
+                let mut c = rgb(0xf2eae4);
+                c.a = alpha;
+                c
+            }
+            other => {
+                let mapped = theme_palette::map_light_rgb(other);
+                let mut c = rgb(mapped);
+                c.a = alpha;
+                c
+            }
+        }
+    }
+
+    pub fn card_shadow(self, alpha: f32) -> Vec<BoxShadow> {
+        if self.light && alpha > 0.001 {
+            let mut c = rgb(0x281812);
+            c.a = 0.075 * alpha.clamp(0.0, 1.0);
+            vec![BoxShadow {
+                color: c.into(),
+                offset: point(gpui::px(0.0), gpui::px(4.0)),
+                blur_radius: gpui::px(12.0),
+                spread_radius: gpui::px(0.0),
+                inset: false,
+            }]
         } else {
-            theme_palette::map_dark_rgb(dark_rgb)
-        };
-        let mut color = rgb(mapped);
-        color.a = alpha;
-        color
+            Vec::new()
+        }
+    }
+
+    pub fn modal_shadow(self, alpha: f32) -> Vec<BoxShadow> {
+        if alpha <= 0.001 {
+            return Vec::new();
+        }
+        if self.light {
+            let mut c = rgb(0x281812);
+            c.a = 0.16 * alpha.clamp(0.0, 1.0);
+            vec![BoxShadow {
+                color: c.into(),
+                offset: point(gpui::px(0.0), gpui::px(16.0)),
+                blur_radius: gpui::px(40.0),
+                spread_radius: gpui::px(0.0),
+                inset: false,
+            }]
+        } else {
+            let mut c = rgb(0x000000);
+            c.a = 0.32 * alpha.clamp(0.0, 1.0);
+            vec![BoxShadow {
+                color: c.into(),
+                offset: point(gpui::px(0.0), gpui::px(10.0)),
+                blur_radius: gpui::px(28.0),
+                spread_radius: gpui::px(0.0),
+                inset: false,
+            }]
+        }
+    }
+
+    pub fn submit_glow_shadow(self, alpha: f32) -> Vec<BoxShadow> {
+        if alpha <= 0.001 {
+            return Vec::new();
+        }
+        vec![BoxShadow {
+            color: faded(self.rgba(0xd9775738), alpha).into(),
+            offset: point(gpui::px(0.0), gpui::px(6.0)),
+            blur_radius: gpui::px(16.0),
+            spread_radius: gpui::px(0.0),
+            inset: false,
+        }]
     }
 
     pub fn bg_root(self) -> Rgba {
@@ -245,14 +353,6 @@ impl Palette {
 
     pub fn border_nav_active(self) -> Rgba {
         self.rgba(0x76503fb8)
-    }
-
-    pub fn bg_button_default(self) -> Rgba {
-        self.c(0x222529)
-    }
-
-    pub fn bg_button_default_hover(self) -> Rgba {
-        self.c(0x282b30)
     }
 
     pub fn border_subtle(self) -> Rgba {

@@ -2,8 +2,10 @@
 //! header with role chip + Refresh button, 4-column KPI strip with 3 px left accent
 //! strips, and full-width section cards (Needs Attention, Active Deals, Payment Control).
 
+use crate::components::icons::help_icon;
 use crate::theme::Palette;
 use corevia_core::i18n;
+use corevia_core::notifications::NotificationEntry;
 use corevia_core::orders::{format_eur, OrderEntry};
 use corevia_core::payments::DebtorEntry;
 use corevia_core::session::Session;
@@ -21,6 +23,8 @@ pub struct DashboardState {
     pub tasks: TaskBoard,
     pub clients_count: usize,
     pub debtors: Vec<DebtorEntry>,
+    pub notifications: Vec<NotificationEntry>,
+    pub unread_notifications: usize,
 }
 
 fn chip(label: impl Into<SharedString>, tint: Rgba, p: Palette) -> impl IntoElement {
@@ -63,6 +67,7 @@ fn brief_kpi_card(
         .bg(p.bg_card())
         .border_1()
         .border_color(p.border_card())
+        .shadow(p.card_shadow(1.0))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg).border_color(hover_border))
         .on_click(move |_, window, cx| on_click(window, cx))
@@ -114,14 +119,20 @@ fn brief_row_item(
     badge: Option<(String, Rgba)>,
     p: Palette,
 ) -> impl IntoElement {
+    let row_bg = p.c(0x1f2226);
+    let row_hover_bg = p.c(0x282b30);
+    let row_border = p.rgba(0xffffff12);
+    let row_hover_border = p.rgba(0xd9775766);
+
     let mut row = div()
         .w_full()
         .py(px(11.0))
         .px(px(14.0))
         .rounded(px(10.0))
-        .bg(p.rgba(0xffffff06))
+        .bg(row_bg)
         .border_1()
-        .border_color(p.rgba(0xffffff12))
+        .border_color(row_border)
+        .hover(move |s| s.bg(row_hover_bg).border_color(row_hover_border))
         .flex()
         .items_center()
         .gap(px(12.0))
@@ -244,6 +255,7 @@ fn brief_section_card(
         .bg(p.bg_card())
         .border_1()
         .border_color(p.border_card())
+        .shadow(p.card_shadow(1.0))
         .flex()
         .flex_col()
         .gap(px(13.0))
@@ -300,8 +312,18 @@ pub fn render_dashboard(
     } else {
         i18n::t("common.refresh")
     };
-    let btn_bg = p.bg_button_default();
-    let btn_hover = p.bg_button_default_hover();
+    let btn_bg = if state.loading {
+        p.c(0x292b2e)
+    } else {
+        p.c(0x222426)
+    };
+    let btn_hover = p.c(0x343638);
+    let btn_border = if state.loading {
+        p.rgba(0xffffff14)
+    } else {
+        p.c(0x49403c)
+    };
+    let btn_hover_border = p.c(0x6b5d56);
 
     let header = div()
         .w_full()
@@ -316,10 +338,17 @@ pub fn render_dashboard(
                 .gap(px(5.0))
                 .child(
                     div()
-                        .text_size(px(24.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(p.text_bright())
-                        .child(SharedString::from(i18n::t("shell.dashboard").to_string())),
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .text_size(px(24.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(p.text_bright())
+                                .child(SharedString::from(i18n::t("shell.dashboard").to_string())),
+                        )
+                        .child(help_icon(p.text_muted(), p.border_card())),
                 )
                 .child(
                     div()
@@ -348,14 +377,20 @@ pub fn render_dashboard(
                 .rounded(px(10.0))
                 .bg(btn_bg)
                 .border_1()
-                .border_color(p.border_card())
-                .when(!state.loading, |el| el.hover(move |s| s.bg(btn_hover)))
+                .border_color(btn_border)
+                .when(!state.loading, |el| {
+                    el.hover(move |s| s.bg(btn_hover).border_color(btn_hover_border))
+                })
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_size(px(11.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(p.c(0xd8d4cf))
+                .text_color(if state.loading {
+                    p.c(0x6f7479)
+                } else {
+                    p.c(0xd8d4cf)
+                })
                 .cursor_pointer()
                 .on_click(move |_, window, cx| on_refresh(window, cx))
                 .child(SharedString::from(refresh_label.to_string())),
@@ -387,13 +422,17 @@ pub fn render_dashboard(
         .into_any_element()
     } else {
         brief_kpi_card(
-            "kpi-clients",
-            i18n::t("common.clients"),
-            state.clients_count.to_string(),
-            i18n::t("shell.all_caught_up").to_string(),
+            "kpi-notifs",
+            i18n::t("shell.notifications"),
+            state.unread_notifications.to_string(),
+            if state.unread_notifications > 0 {
+                i18n::t("shell.unread_events").to_string()
+            } else {
+                i18n::t("shell.all_caught_up").to_string()
+            },
             p.ok(),
             p,
-            move |w, cx| nav_fourth("clients", w, cx),
+            move |w, cx| nav_fourth("notifications", w, cx),
         )
         .into_any_element()
     };
@@ -658,7 +697,7 @@ pub fn render_dashboard(
             );
         }
 
-        let action_pay = on_open_section;
+        let action_pay = on_open_section.clone();
         root = root.child(brief_section_card(
             "dash-all-payments",
             i18n::t("shell.payment_control"),
@@ -671,5 +710,59 @@ pub fn render_dashboard(
         ));
     }
 
-    root
+    let mut notif_rows: Vec<gpui::AnyElement> = state
+        .notifications
+        .iter()
+        .take(4)
+        .map(|item| {
+            let badge = if !item.read {
+                Some((i18n::t("shell.new").to_string(), p.accent()))
+            } else {
+                None
+            };
+            let meta = if item.date_display.is_empty() {
+                item.message.clone()
+            } else if item.message.is_empty() {
+                item.date_display.clone()
+            } else {
+                format!("{} · {}", item.message, item.date_display)
+            };
+            brief_row_item(
+                if !item.read { p.accent() } else { p.c(0x5e6266) },
+                item.title.clone(),
+                meta,
+                None,
+                badge,
+                p,
+            )
+            .into_any_element()
+        })
+        .collect();
+
+    if notif_rows.is_empty() {
+        notif_rows.push(
+            div()
+                .py(px(10.0))
+                .px(px(4.0))
+                .text_size(px(10.5))
+                .font_weight(FontWeight::LIGHT)
+                .text_color(p.text_muted())
+                .child(SharedString::from(
+                    i18n::t("shell.no_new_notifications").to_string(),
+                ))
+                .into_any_element(),
+        );
+    }
+
+    let action_notifs = on_open_section;
+    root.child(brief_section_card(
+        "dash-all-notifs",
+        i18n::t("shell.recent_notifications"),
+        i18n::t("shell.latest_events_and_system_alerts"),
+        (state.unread_notifications > 0).then_some(state.unread_notifications),
+        i18n::t("shell.open_all"),
+        notif_rows,
+        p,
+        move |w, cx| action_notifs("notifications", w, cx),
+    ))
 }

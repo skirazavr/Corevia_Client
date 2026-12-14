@@ -5,6 +5,7 @@
 //! region, and right-aligned Settings gear (unauthenticated) or Notification Bell + User Avatar
 //! (authenticated).
 
+use crate::components::icons::{bell_icon, gear_icon, window_control_icon, WindowControlKind};
 use crate::theme::{logo_image, Palette, FONT_FAMILY};
 use corevia_core::notifications::badge_text;
 use gpui::{
@@ -17,6 +18,7 @@ pub const HEIGHT: f32 = 32.0;
 
 pub struct TitleBarProps<'a> {
     pub palette: Palette,
+    pub maximized: bool,
     pub authenticated: bool,
     pub unread_count: usize,
     pub notifications_open: bool,
@@ -129,7 +131,7 @@ pub fn render_title_bar(
             .when(notif_open, |el| el.bg(active_bg))
             .hover(move |s| s.bg(if notif_open { active_bg } else { hover_bg }))
             .on_click(move |_, window, cx| on_toggle_notifications(window, cx))
-            .child(div().text_size(px(14.0)).text_color(bell_color).child("🔔"))
+            .child(bell_icon(bell_color, 17.0))
             .when(props.unread_count > 0, |el| {
                 el.child(
                     div()
@@ -210,7 +212,7 @@ pub fn render_title_bar(
             .when(settings_open, |el| el.bg(active_bg))
             .hover(move |s| s.bg(if settings_open { active_bg } else { hover_bg }))
             .on_click(move |_, window, cx| on_toggle_settings(window, cx))
-            .child(div().text_size(px(15.0)).text_color(gear_color).child("⚙"));
+            .child(gear_icon(gear_color, 16.5));
         bar = bar.child(gear_btn);
     }
 
@@ -225,13 +227,16 @@ pub fn render_title_bar(
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(12.0))
-            .text_color(caption_fg)
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg))
             .on_click(|_, window, _| window.minimize_window())
-            .child("—");
+            .child(window_control_icon(WindowControlKind::Minimize, caption_fg));
 
+        let max_kind = if props.maximized {
+            WindowControlKind::Restore
+        } else {
+            WindowControlKind::Maximize
+        };
         let max_btn = div()
             .id("titlebar-max")
             .w(px(46.0))
@@ -240,12 +245,10 @@ pub fn render_title_bar(
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(12.0))
-            .text_color(caption_fg)
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg))
             .on_click(|_, window, _| window.zoom_window())
-            .child("□");
+            .child(window_control_icon(max_kind, caption_fg));
 
         let close_btn = div()
             .id("titlebar-close")
@@ -255,12 +258,10 @@ pub fn render_title_bar(
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(14.0))
-            .text_color(caption_fg)
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(0xE81123)).text_color(rgb(0xffffff)))
+            .hover(|s| s.bg(rgb(0xE81123)))
             .on_click(|_, window, _| window.remove_window())
-            .child("×");
+            .child(window_control_icon(WindowControlKind::Close, caption_fg));
 
         bar = bar.child(min_btn).child(max_btn).child(close_btn);
     }
