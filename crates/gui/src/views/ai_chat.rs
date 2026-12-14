@@ -482,6 +482,7 @@ impl canvas::Program<Message> for AiSpinner {
             // Windows 11 Fluent ProgressRing / Adwaita breathing indeterminate arc:
             // 1.333s cycle where the arc stretches from ~18 deg to ~250 deg and contracts back
             let cycle = 1.333_f32;
+            let cycle_index = (self.elapsed / cycle).floor();
             let phase = (self.elapsed % cycle) / cycle;
             let smooth = |x: f32| x * x * (3.0 - 2.0 * x);
             let (head_extra, tail_extra) = if phase < 0.5 {
@@ -492,7 +493,7 @@ impl canvas::Program<Message> for AiSpinner {
             let base_rot = self.elapsed * (std::f32::consts::TAU / 2.0);
             let min_arc = 0.32_f32;
             let max_extra = std::f32::consts::PI * 1.25;
-            let start = base_rot + tail_extra * max_extra;
+            let start = base_rot + (cycle_index + tail_extra) * max_extra;
             let sweep = min_arc + (head_extra - tail_extra) * max_extra;
 
             let arc = Path::new(|b| {
