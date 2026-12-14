@@ -22,6 +22,7 @@ mod orders;
 mod payments;
 mod platform;
 mod products;
+mod proprietary;
 mod reports;
 mod scheduler;
 mod setup;
