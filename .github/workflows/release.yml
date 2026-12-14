@@ -99,7 +99,7 @@ jobs:
           cat "${notes}"
 
       - name: Upload release notes
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: release_notes.md
@@ -197,7 +197,7 @@ jobs:
           Get-Item "$name.zip" | Format-List Name, Length
 
       - name: Upload archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: corevia-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
