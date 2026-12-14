@@ -1554,12 +1554,28 @@ pub fn view<'a>(
             ));
         }
         if a.busy && !a.streaming {
+            let elapsed = a
+                .busy_since
+                .map(|s| now.saturating_duration_since(s).as_secs_f32())
+                .unwrap_or(0.0);
+            let spinner = Canvas::new(AiSpinner {
+                elapsed,
+                color: faded(rgb(0xd97757), body_alpha),
+            })
+            .width(18.0)
+            .height(18.0);
+
             feed_items.push(
                 container(
-                    text("ai_chat.assistant_is_querying_corevia_crm_and_drafting_a")
-                        .font(FONT_LIGHT)
-                        .size(11.0)
-                        .color(faded(rgb(0xa5a19d), body_alpha)),
+                    row![
+                        spinner,
+                        text("ai_chat.assistant_is_querying_corevia_crm_and_drafting_a")
+                            .font(FONT_LIGHT)
+                            .size(11.5)
+                            .color(faded(rgb(0xa5a19d), body_alpha)),
+                    ]
+                    .spacing(10.0)
+                    .align_y(Vertical::Center),
                 )
                 .padding(14.0)
                 .style(surface_card_style(body_alpha))
@@ -1608,50 +1624,14 @@ pub fn view<'a>(
 
     let send_disabled = !can_chat || a.input.trim().is_empty();
     let send_btn: Element<'a, Message> = if a.busy {
-        let elapsed = a
-            .busy_since
-            .map(|s| now.saturating_duration_since(s).as_secs_f32())
-            .unwrap_or(0.0);
-        let spinner = Canvas::new(AiSpinner {
-            elapsed,
-            color: faded(rgb(0xf2dcd3), alpha),
-        })
-        .width(16.0)
-        .height(16.0);
-
-        let cancel_content = row![
-            spinner,
-            text("common.cancel")
-                .font(FONT_SEMIBOLD)
-                .size(12.5)
-                .color(faded(rgb(0xf5f2ee), alpha)),
-        ]
-        .spacing(8.0)
-        .align_y(Vertical::Center);
-
-        container(
-            button(container(cancel_content).center_x(Length::Fill).center_y(Length::Fill))
-                .width(Length::Fill)
-                .height(48.0)
-                .on_press(Message::AiCancel)
-                .style(move |_theme, status| {
-                    let bg = match status {
-                        button::Status::Hovered => rgb(0x75443d),
-                        button::Status::Pressed => rgb(0x51312b),
-                        _ => rgb(0x654039),
-                    };
-                    button::Style {
-                        background: Some(Background::Color(faded(bg, alpha))),
-                        text_color: faded(rgb(0xf5f2ee), alpha),
-                        border: Border {
-                            color: faded(rgb(0xa35b50), alpha),
-                            width: 1.0,
-                            radius: 11.0.into(),
-                        },
-                        ..button::Style::default()
-                    }
-                }),
-        )
+        container(action_button(
+            "common.cancel",
+            ButtonKind::Danger,
+            48.0,
+            false,
+            Message::AiCancel,
+            alpha,
+        ))
         .width(126.0)
         .into()
     } else {
