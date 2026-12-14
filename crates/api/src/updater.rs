@@ -50,11 +50,7 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
 
 /// Returns the expected OS and architecture substrings used in Corevia release asset names.
 fn current_platform_tokens() -> (&'static str, &'static str) {
-    let os = if cfg!(target_os = "windows") {
-        "windows"
-    } else {
-        "macos"
-    };
+    let os = "windows";
     let arch = if cfg!(target_arch = "aarch64") {
         "arm64"
     } else {

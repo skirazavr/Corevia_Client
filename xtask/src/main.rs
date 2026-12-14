@@ -241,14 +241,8 @@ fn cmd_dist(args: &[String]) -> Result<(), String> {
         )?;
     }
 
-    let bin_name = if cfg!(windows) { "corevia.exe" } else { "corevia" };
-    let lib_ext = if cfg!(windows) {
-        "dll"
-    } else if cfg!(target_os = "macos") {
-        "dylib"
-    } else {
-        "so"
-    };
+    let bin_name = "corevia.exe";
+    let lib_ext = "dll";
     let lib_names = [
         format!("i18n.{lib_ext}"),
         format!("assets.{lib_ext}"),

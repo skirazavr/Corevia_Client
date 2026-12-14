@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
     "crates/gui",
-    "crates/gui-gpui",
     "crates/api",
     "crates/core",
     "crates/i18n",

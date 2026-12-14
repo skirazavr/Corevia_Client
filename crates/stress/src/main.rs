@@ -28,19 +28,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 // ── Typography (Crisp Modern UI Sans + Monospace for Telemetry) ─────────────
-#[cfg(target_os = "windows")]
 const UI_FONT_NAME: &str = "Segoe UI";
-#[cfg(target_os = "macos")]
-const UI_FONT_NAME: &str = "SF Pro Text";
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-const UI_FONT_NAME: &str = "DejaVu Sans";
-
-#[cfg(target_os = "windows")]
 const MONO_FONT_NAME: &str = "Consolas";
-#[cfg(target_os = "macos")]
-const MONO_FONT_NAME: &str = "Menlo";
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-const MONO_FONT_NAME: &str = "DejaVu Sans Mono";
 
 const SANS: Font = Font::with_name(UI_FONT_NAME);
 const SANS_MEDIUM: Font = Font {

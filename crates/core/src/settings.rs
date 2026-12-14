@@ -55,9 +55,6 @@ pub struct AppSettings {
     /// Per-user visibility toggle for `?` contextual help tooltips (defaults to `true`).
     #[serde(default)]
     pub help_hints_by_user: HashMap<String, bool>,
-    /// Experimental GPU-accelerated GPUI interface mode (replaces Iced on next launch).
-    #[serde(default)]
-    pub experimental_gpui: bool,
 }
 
 impl Default for AppSettings {
@@ -68,56 +65,22 @@ impl Default for AppSettings {
             sound_enabled: default_sound_enabled(),
             language: default_language(),
             help_hints_by_user: HashMap::new(),
-            experimental_gpui: false,
         }
     }
 }
 
-/// Resolves the portable `settings.json` path next to the executable (or beside `.app` on macOS).
+/// Resolves the portable `settings.json` path next to the executable.
 fn portable_settings_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let exe_dir = exe.parent()?;
-
-    #[cfg(target_os = "macos")]
-    {
-        if exe_dir.file_name().and_then(|n| n.to_str()) == Some("MacOS")
-            && let Some(contents) = exe_dir.parent()
-            && contents.file_name().and_then(|n| n.to_str()) == Some("Contents")
-            && let Some(bundle) = contents.parent()
-            && let Some(bundle_parent) = bundle.parent()
-        {
-            return Some(bundle_parent.join("settings.json"));
-        }
-    }
-
     Some(exe_dir.join("settings.json"))
 }
 
-/// Resolves the OS-standard per-user configuration path for `settings.json`.
+/// Resolves the Windows per-user configuration path for `settings.json`.
 fn fallback_settings_path() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        std::env::var_os("APPDATA")
-            .or_else(|| std::env::var_os("LOCALAPPDATA"))
-            .map(|dir| PathBuf::from(dir).join("Corevia").join("settings.json"))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::env::var_os("HOME").map(|h| {
-            PathBuf::from(h)
-                .join("Library")
-                .join("Application Support")
-                .join("Corevia")
-                .join("settings.json")
-        })
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .map(|dir| dir.join("corevia").join("settings.json"))
-    }
+    std::env::var_os("APPDATA")
+        .or_else(|| std::env::var_os("LOCALAPPDATA"))
+        .map(|dir| PathBuf::from(dir).join("Corevia").join("settings.json"))
 }
 
 /// Creates parent directories if needed and writes `settings` as pretty-printed JSON with a trailing newline.

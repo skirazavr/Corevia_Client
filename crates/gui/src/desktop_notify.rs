@@ -12,13 +12,10 @@
 //!   - macOS spawns `osascript` (`display notification`).
 //!   - Linux spawns `notify-send`.
 
-#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(any(windows, target_os = "macos"))]
 use std::sync::{mpsc, OnceLock};
 
 /// Selects which external sound asset to play on the audio worker thread.
-#[cfg(any(windows, target_os = "macos"))]
 #[derive(Clone, Copy)]
 enum SoundKind {
     Notification,
@@ -26,7 +23,6 @@ enum SoundKind {
 }
 
 /// Ensures the requested sound asset exists on disk in the OS temp directory with matching byte size.
-#[cfg(any(windows, target_os = "macos"))]
 fn ensure_sound_file(kind: SoundKind) -> std::path::PathBuf {
     let (filename, bytes) = match kind {
         SoundKind::Notification => (
@@ -205,57 +201,18 @@ fn audio_sender() -> &'static mpsc::Sender<SoundKind> {
     })
 }
 
-/// Lazily spawns the background `corevia-audio` thread delegating to `play_macos_audio`.
-#[cfg(target_os = "macos")]
-fn audio_sender() -> &'static mpsc::Sender<SoundKind> {
-    static SENDER: OnceLock<mpsc::Sender<SoundKind>> = OnceLock::new();
-    SENDER.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<SoundKind>();
-        let _ = std::thread::Builder::new()
-            .name("corevia-audio".to_string())
-            .spawn(move || {
-                while let Ok(mut kind) = rx.recv() {
-                    while let Ok(next) = rx.try_recv() {
-                        kind = next;
-                    }
-                    let sound_path = ensure_sound_file(kind);
-                    play_macos_audio(&sound_path);
-                }
-            });
-        tx
-    })
-}
-
-#[cfg(target_os = "macos")]
-fn play_macos_audio(path: &std::path::Path) {
-    let _ = std::process::Command::new("afplay")
-        .args(["-v", "0.45"])
-        .arg(path)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-}
-
 /// Enqueues non-blocking playback of the general notification chime.
 pub fn play_notification_sound() {
-    #[cfg(any(windows, target_os = "macos"))]
-    {
-        let _ = audio_sender().send(SoundKind::Notification);
-    }
+    let _ = audio_sender().send(SoundKind::Notification);
 }
 
 /// Enqueues non-blocking playback of the incoming chat message chime.
 pub fn play_chat_sound() {
-    #[cfg(any(windows, target_os = "macos"))]
-    {
-        let _ = audio_sender().send(SoundKind::ChatMessage);
-    }
+    let _ = audio_sender().send(SoundKind::ChatMessage);
 }
 
-#[cfg(windows)]
 static TRAY_ICON_ADDED: AtomicBool = AtomicBool::new(false);
 
-#[cfg(windows)]
 fn load_app_icon() -> win_ffi::HICON {
     unsafe {
         let module = win_ffi::GetModuleHandleW(std::ptr::null());
@@ -265,13 +222,6 @@ fn load_app_icon() -> win_ffi::HICON {
         }
         win_ffi::LoadIconW(std::ptr::null_mut(), std::ptr::without_provenance(32512))
     }
-}
-
-#[cfg(target_os = "macos")]
-fn escape_applescript(s: &str) -> String {
-    s.replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace(['\r', '\n'], " ")
 }
 
 /// Displays an OS desktop notification with deep-link routing when clicked.
@@ -340,26 +290,6 @@ pub fn show_desktop_notification(hwnd_raw: Option<isize>, title: &str, message: 
                 win_ffi::Shell_NotifyIconW(win_ffi::NIM_ADD, &data);
             }
         }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let _ = hwnd_raw;
-        let script = format!(
-            "display notification \"{}\" with title \"{}\"",
-            escape_applescript(message),
-            escape_applescript(title),
-        );
-        let _ = std::process::Command::new("osascript")
-            .args(["-e", &script])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-    }
-
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let _ = (hwnd_raw, title, message);
     }
 }
 

@@ -171,8 +171,7 @@ fn load_symbol(_path: &Path) -> Option<LookupFn> {
     None
 }
 
-/// Collects candidate filesystem paths for the external `i18n` shared library relative to the
-/// running executable (same directory, plus `../Frameworks` on macOS and `../lib/corevia` on Unix).
+/// Collects candidate filesystem paths for the external `i18n.dll` relative to the running executable.
 fn candidate_library_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     let Ok(exe) = std::env::current_exe() else {
@@ -182,21 +181,7 @@ fn candidate_library_paths() -> Vec<PathBuf> {
         return paths;
     };
 
-    #[cfg(target_os = "windows")]
-    let names: &[&str] = &["i18n.dll"];
-    #[cfg(target_os = "macos")]
-    let names: &[&str] = &["i18n.dylib", "libi18n.dylib"];
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let names: &[&str] = &[];
-
-    for name in names {
-        paths.push(dir.join(name));
-    }
-    #[cfg(target_os = "macos")]
-    for name in names {
-        paths.push(dir.join("../Frameworks").join(name));
-    }
-
+    paths.push(dir.join("i18n.dll"));
     paths
 }
 

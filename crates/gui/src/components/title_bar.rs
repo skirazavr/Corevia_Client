@@ -14,10 +14,8 @@ use crate::views::notifications::bell_icon;
 use crate::views::settings::gear_icon;
 use crate::Message;
 use corevia_core::notifications::badge_text;
-#[cfg(not(target_os = "macos"))]
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
 use iced::widget::{button, container, image, mouse_area, row, space, stack, text};
-#[cfg(not(target_os = "macos"))]
 use iced::{mouse, Point, Rectangle, Renderer, Size};
 use iced::{alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Theme};
 use std::sync::LazyLock;
@@ -83,8 +81,7 @@ pub fn logo_rgba_for(light: bool) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
-/// Discriminator for non-macOS window caption control glyphs.
-#[cfg(not(target_os = "macos"))]
+/// Discriminator for Windows caption control glyphs.
 #[derive(Clone, Copy)]
 enum ControlKind {
     Minimize,
@@ -93,14 +90,12 @@ enum ControlKind {
     Close,
 }
 
-/// Canvas program drawing crisp 1.1 px vector strokes for Windows/Linux caption buttons.
-#[cfg(not(target_os = "macos"))]
+/// Canvas program drawing crisp 1.1 px vector strokes for Windows caption buttons.
 struct WindowControlGlyph {
     kind: ControlKind,
     color: Color,
 }
 
-#[cfg(not(target_os = "macos"))]
 impl canvas::Program<Message> for WindowControlGlyph {
     type State = ();
 
@@ -169,8 +164,7 @@ impl canvas::Program<Message> for WindowControlGlyph {
 /// Fixed height (in logical pixels) of the custom frameless title bar.
 pub const HEIGHT: f32 = 32.0;
 
-/// Builds a Windows/Linux title-bar caption button; `danger` applies the Windows-style crimson hover fill.
-#[cfg(not(target_os = "macos"))]
+/// Builds a Windows title-bar caption button; `danger` applies the Windows-style crimson hover fill.
 fn control(kind: ControlKind, danger: bool, message: Message) -> Element<'static, Message> {
     let icon = Canvas::new(WindowControlGlyph {
         kind,
@@ -199,37 +193,6 @@ fn control(kind: ControlKind, danger: bool, message: Message) -> Element<'static
                     rgb(0xd8d4cf)
                 },
                 border: Border::default(),
-                ..button::Style::default()
-            }
-        })
-        .into()
-}
-
-/// Renders a macOS-style circular traffic-light window button with color `fill`.
-#[cfg(target_os = "macos")]
-fn macos_traffic_light(fill: u32, message: Message) -> Element<'static, Message> {
-    button(space())
-        .width(12.0)
-        .height(12.0)
-        .padding(0)
-        .on_press(message)
-        .style(move |_, status| {
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            let base = rgb(fill);
-            button::Style {
-                background: Some(Background::Color(if hovered {
-                    Color {
-                        a: 0.85,
-                        ..base
-                    }
-                } else {
-                    base
-                })),
-                border: Border {
-                    color: rgba(0x00000028),
-                    width: 0.5,
-                    radius: 6.0.into(),
-                },
                 ..button::Style::default()
             }
         })
@@ -406,30 +369,6 @@ pub fn view<'a>(
         .on_press(Message::DragWindow)
         .on_double_click(Message::ToggleMaximize);
 
-    #[cfg(target_os = "macos")]
-    let mut items: Vec<Element<'a, Message>> = {
-        let _ = maximized;
-        let traffic = container(
-            row![
-                macos_traffic_light(0xFF5F56, Message::Close),
-                macos_traffic_light(0xFFBD2E, Message::Minimize),
-                macos_traffic_light(0x27C93F, Message::ToggleMaximize),
-            ]
-            .spacing(8.0)
-            .align_y(alignment::Vertical::Center),
-        )
-        .height(HEIGHT)
-        .padding(Padding {
-            left: 12.0,
-            right: 6.0,
-            ..Padding::ZERO
-        })
-        .align_y(alignment::Vertical::Center);
-
-        vec![traffic.into(), logo.into(), drag.into()]
-    };
-
-    #[cfg(not(target_os = "macos"))]
     let mut items: Vec<Element<'a, Message>> = vec![logo.into(), drag.into()];
 
     if authenticated {
@@ -439,20 +378,17 @@ pub fn view<'a>(
         items.push(settings_button(settings_open));
     }
 
-    #[cfg(not(target_os = "macos"))]
-    {
-        items.push(control(ControlKind::Minimize, false, Message::Minimize));
-        items.push(control(
-            if maximized {
-                ControlKind::Restore
-            } else {
-                ControlKind::Maximize
-            },
-            false,
-            Message::ToggleMaximize,
-        ));
-        items.push(control(ControlKind::Close, true, Message::Close));
-    }
+    items.push(control(ControlKind::Minimize, false, Message::Minimize));
+    items.push(control(
+        if maximized {
+            ControlKind::Restore
+        } else {
+            ControlKind::Maximize
+        },
+        false,
+        Message::ToggleMaximize,
+    ));
+    items.push(control(ControlKind::Close, true, Message::Close));
 
     row(items).height(HEIGHT).into()
 }

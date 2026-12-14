@@ -116,9 +116,6 @@ jobs:
           - os: windows-latest
             platform: windows
             arch: x64
-          - os: macos-latest
-            platform: macos
-            arch: arm64
 
     steps:
       - name: Checkout tagged source
@@ -133,30 +130,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.platform }}-${{ matrix.arch }}
-
-      - name: Patch legacy tags for macOS Theme import
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          file="crates/gui/src/components/title_bar.rs"
-          if grep -Fq 'use iced::{mouse, Point, Rectangle, Renderer, Size, Theme};' "$file"; then
-            python3 - <<'PYEOF'
-          import pathlib
-          p = pathlib.Path("crates/gui/src/components/title_bar.rs")
-          s = p.read_text(encoding="utf-8")
-          s = s.replace(
-              "use iced::{mouse, Point, Rectangle, Renderer, Size, Theme};",
-              "use iced::{mouse, Point, Rectangle, Renderer, Size};",
-          )
-          s = s.replace(
-              "use iced::{alignment, Background, Border, Color, ContentFit, Element, Length, Padding};",
-              "use iced::{alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Theme};",
-          )
-          p.write_text(s, encoding="utf-8")
-          PYEOF
-            echo "Applied macOS Theme import compatibility patch for legacy tag."
-          fi
 
       - name: Build release bundle (cargo xtask dist)
         run: cargo xtask dist

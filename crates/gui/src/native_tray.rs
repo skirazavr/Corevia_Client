@@ -1,4 +1,4 @@
-//! OS-native System Tray icon, native Win32 popup context menu, and clickable
+﻿//! OS-native System Tray icon, native Win32 popup context menu, and clickable
 //! desktop balloon notifications with deep-link routing (`Windows` + `macOS`).
 
 use iced::futures::channel::mpsc;
@@ -68,43 +68,21 @@ fn tray_event_stream() -> impl Stream<Item = TrayEvent> {
     rx
 }
 
-/// Initializes the OS-native system tray icon (idempotent).
+/// Initializes the Windows system tray icon (idempotent).
 pub fn init() {
-    #[cfg(windows)]
-    {
-        win_tray::init();
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos_tray::init();
-    }
+    win_tray::init();
 }
 
 /// Shows a clickable OS balloon notification bound to the persistent tray icon.
 /// Returns `true` if the persistent tray icon handled the balloon.
 pub fn show_balloon(title: &str, body: &str, target: NotifyTarget) -> bool {
     LAST_NOTIFY_TARGET.store(target as usize, Ordering::Relaxed);
-    #[cfg(windows)]
-    {
-        win_tray::show_balloon(title, body)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (title, body);
-        false
-    }
+    win_tray::show_balloon(title, body)
 }
 
-/// Removes the OS-native system tray icon and stops its message loop.
+/// Removes the Windows system tray icon and stops its message loop.
 pub fn cleanup() {
-    #[cfg(windows)]
-    {
-        win_tray::cleanup();
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos_tray::cleanup();
-    }
+    win_tray::cleanup();
 }
 
 #[cfg(windows)]
@@ -478,271 +456,6 @@ mod win_tray {
         unsafe {
             let _ = Shell_NotifyIconW(NIM_DELETE, &data);
             let _ = PostMessageW(hwnd, WM_QUIT, 0, 0);
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-mod macos_tray {
-    use super::{emit_event, TrayEvent};
-    use std::ffi::{c_char, c_void, CString};
-    use std::sync::atomic::{AtomicIsize, Ordering};
-    use std::sync::Once;
-
-    static STATUS_ITEM: AtomicIsize = AtomicIsize::new(0);
-    static TRAY_TARGET: AtomicIsize = AtomicIsize::new(0);
-
-    #[link(name = "objc")]
-    unsafe extern "C" {
-        fn objc_getClass(name: *const c_char) -> *mut c_void;
-        fn sel_registerName(name: *const c_char) -> *mut c_void;
-        fn objc_allocateClassPair(
-            superclass: *mut c_void,
-            name: *const c_char,
-            extra_bytes: usize,
-        ) -> *mut c_void;
-        fn class_addMethod(
-            cls: *mut c_void,
-            name: *mut c_void,
-            imp: *const c_void,
-            types: *const c_char,
-        ) -> bool;
-        fn objc_registerClassPair(cls: *mut c_void);
-        fn objc_msgSend();
-    }
-
-    unsafe extern "C" {
-        static _dispatch_main_q: c_void;
-        fn dispatch_async_f(
-            queue: *const c_void,
-            context: *mut c_void,
-            work: unsafe extern "C" fn(*mut c_void),
-        );
-    }
-
-    unsafe fn ns_string(s: &str) -> *mut c_void {
-        unsafe {
-            let msg_str: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_char) -> *mut c_void =
-                std::mem::transmute(objc_msgSend as *const ());
-            let ns_str_cls = objc_getClass(c"NSString".as_ptr());
-            let cstr = CString::new(s).unwrap_or_default();
-            msg_str(
-                ns_str_cls,
-                sel_registerName(c"stringWithUTF8String:".as_ptr()),
-                cstr.as_ptr(),
-            )
-        }
-    }
-
-    unsafe fn activate_app() {
-        unsafe {
-            let msg_id: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                std::mem::transmute(objc_msgSend as *const ());
-            let msg_bool: unsafe extern "C" fn(*mut c_void, *mut c_void, bool) =
-                std::mem::transmute(objc_msgSend as *const ());
-            let cls = objc_getClass(c"NSApplication".as_ptr());
-            if cls.is_null() {
-                return;
-            }
-            let app = msg_id(cls, sel_registerName(c"sharedApplication".as_ptr()));
-            if !app.is_null() {
-                msg_bool(
-                    app,
-                    sel_registerName(c"activateIgnoringOtherApps:".as_ptr()),
-                    true,
-                );
-            }
-        }
-    }
-
-    unsafe extern "C" fn on_open(_this: *mut c_void, _cmd: *mut c_void, _sender: *mut c_void) {
-        unsafe { activate_app() };
-        emit_event(TrayEvent::ShowWindow);
-    }
-
-    unsafe extern "C" fn on_new_deal(_this: *mut c_void, _cmd: *mut c_void, _sender: *mut c_void) {
-        unsafe { activate_app() };
-        emit_event(TrayEvent::NewDeal);
-    }
-
-    unsafe extern "C" fn on_open_ai(_this: *mut c_void, _cmd: *mut c_void, _sender: *mut c_void) {
-        unsafe { activate_app() };
-        emit_event(TrayEvent::OpenAi);
-    }
-
-    unsafe extern "C" fn on_quit(_this: *mut c_void, _cmd: *mut c_void, _sender: *mut c_void) {
-        emit_event(TrayEvent::Quit);
-    }
-
-    unsafe fn add_menu_item(
-        menu: *mut c_void,
-        title: &str,
-        sel_name: *const c_char,
-        target: *mut c_void,
-    ) {
-        unsafe {
-            let msg_id: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                std::mem::transmute(objc_msgSend as *const ());
-            let msg_init_item: unsafe extern "C" fn(
-                *mut c_void,
-                *mut c_void,
-                *mut c_void,
-                *mut c_void,
-                *mut c_void,
-            ) -> *mut c_void = std::mem::transmute(objc_msgSend as *const ());
-            let msg_set_id: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) =
-                std::mem::transmute(objc_msgSend as *const ());
-
-            let item_cls = objc_getClass(c"NSMenuItem".as_ptr());
-            let alloc_item = msg_id(item_cls, sel_registerName(c"alloc".as_ptr()));
-            let title_ns = ns_string(title);
-            let empty_key = ns_string("");
-            let action_sel = sel_registerName(sel_name);
-            let item = msg_init_item(
-                alloc_item,
-                sel_registerName(c"initWithTitle:action:keyEquivalent:".as_ptr()),
-                title_ns,
-                action_sel,
-                empty_key,
-            );
-            msg_set_id(item, sel_registerName(c"setTarget:".as_ptr()), target);
-            msg_set_id(menu, sel_registerName(c"addItem:".as_ptr()), item);
-        }
-    }
-
-    unsafe extern "C" fn setup_on_main(_ctx: *mut c_void) {
-        unsafe {
-            let msg_id: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                std::mem::transmute(objc_msgSend as *const ());
-            let msg_set_id: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) =
-                std::mem::transmute(objc_msgSend as *const ());
-            let msg_status_item: unsafe extern "C" fn(*mut c_void, *mut c_void, f64) -> *mut c_void =
-                std::mem::transmute(objc_msgSend as *const ());
-
-            let mut target_cls = objc_getClass(c"CoreviaTrayTarget".as_ptr());
-            if target_cls.is_null() {
-                let ns_obj = objc_getClass(c"NSObject".as_ptr());
-                target_cls = objc_allocateClassPair(ns_obj, c"CoreviaTrayTarget".as_ptr(), 0);
-                if !target_cls.is_null() {
-                    let sig = c"v@:@".as_ptr();
-                    let _ = class_addMethod(
-                        target_cls,
-                        sel_registerName(c"onOpen:".as_ptr()),
-                        on_open as *const c_void,
-                        sig,
-                    );
-                    let _ = class_addMethod(
-                        target_cls,
-                        sel_registerName(c"onNewDeal:".as_ptr()),
-                        on_new_deal as *const c_void,
-                        sig,
-                    );
-                    let _ = class_addMethod(
-                        target_cls,
-                        sel_registerName(c"onOpenAi:".as_ptr()),
-                        on_open_ai as *const c_void,
-                        sig,
-                    );
-                    let _ = class_addMethod(
-                        target_cls,
-                        sel_registerName(c"onQuit:".as_ptr()),
-                        on_quit as *const c_void,
-                        sig,
-                    );
-                    objc_registerClassPair(target_cls);
-                }
-            }
-            if target_cls.is_null() {
-                return;
-            }
-            let target_alloc = msg_id(target_cls, sel_registerName(c"alloc".as_ptr()));
-            let target = msg_id(target_alloc, sel_registerName(c"init".as_ptr()));
-            TRAY_TARGET.store(target as isize, Ordering::SeqCst);
-
-            let bar_cls = objc_getClass(c"NSStatusBar".as_ptr());
-            let bar = msg_id(bar_cls, sel_registerName(c"systemStatusBar".as_ptr()));
-            if bar.is_null() {
-                return;
-            }
-            let item = msg_status_item(
-                bar,
-                sel_registerName(c"statusItemWithLength:".as_ptr()),
-                -1.0_f64,
-            );
-            if item.is_null() {
-                return;
-            }
-            let _ = msg_id(item, sel_registerName(c"retain".as_ptr()));
-            STATUS_ITEM.store(item as isize, Ordering::SeqCst);
-
-            let btn = msg_id(item, sel_registerName(c"button".as_ptr()));
-            if !btn.is_null() {
-                msg_set_id(btn, sel_registerName(c"setTitle:".as_ptr()), ns_string("C"));
-                msg_set_id(
-                    btn,
-                    sel_registerName(c"setToolTip:".as_ptr()),
-                    ns_string("Corevia CRM"),
-                );
-            }
-
-            let menu_cls = objc_getClass(c"NSMenu".as_ptr());
-            let menu_alloc = msg_id(menu_cls, sel_registerName(c"alloc".as_ptr()));
-            let menu = msg_id(menu_alloc, sel_registerName(c"init".as_ptr()));
-
-            add_menu_item(menu, crate::i18n::t("tray.open_app"), c"onOpen:".as_ptr(), target);
-            add_menu_item(menu, crate::i18n::t("tray.new_deal"), c"onNewDeal:".as_ptr(), target);
-            add_menu_item(menu, crate::i18n::t("tray.ai_assistant"), c"onOpenAi:".as_ptr(), target);
-            let sep = msg_id(
-                objc_getClass(c"NSMenuItem".as_ptr()),
-                sel_registerName(c"separatorItem".as_ptr()),
-            );
-            msg_set_id(menu, sel_registerName(c"addItem:".as_ptr()), sep);
-            add_menu_item(menu, crate::i18n::t("tray.quit"), c"onQuit:".as_ptr(), target);
-
-            msg_set_id(item, sel_registerName(c"setMenu:".as_ptr()), menu);
-        }
-    }
-
-    unsafe extern "C" fn cleanup_on_main(_ctx: *mut c_void) {
-        let raw = STATUS_ITEM.swap(0, Ordering::SeqCst);
-        if raw == 0 {
-            return;
-        }
-        unsafe {
-            let msg_id: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                std::mem::transmute(objc_msgSend as *const ());
-            let msg_set_id: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) =
-                std::mem::transmute(objc_msgSend as *const ());
-            let bar_cls = objc_getClass(c"NSStatusBar".as_ptr());
-            let bar = msg_id(bar_cls, sel_registerName(c"systemStatusBar".as_ptr()));
-            if !bar.is_null() {
-                msg_set_id(
-                    bar,
-                    sel_registerName(c"removeStatusItem:".as_ptr()),
-                    raw as *mut c_void,
-                );
-            }
-        }
-    }
-
-    pub fn init() {
-        static ONCE: Once = Once::new();
-        ONCE.call_once(|| unsafe {
-            dispatch_async_f(
-                std::ptr::addr_of!(_dispatch_main_q),
-                std::ptr::null_mut(),
-                setup_on_main,
-            );
-        });
-    }
-
-    pub fn cleanup() {
-        unsafe {
-            dispatch_async_f(
-                std::ptr::addr_of!(_dispatch_main_q),
-                std::ptr::null_mut(),
-                cleanup_on_main,
-            );
         }
     }
 }

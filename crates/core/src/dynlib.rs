@@ -112,9 +112,7 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Collects candidate filesystem paths for an external shared library named `base_name`
-/// relative to the running executable (`{base_name}.dll` on Windows, `{base_name}.dylib` /
-/// `lib{base_name}.dylib` + `../Frameworks` on macOS, `{base_name}.so` / `lib{base_name}.so` +
-/// `../lib/corevia` on Linux/Unix).
+/// relative to the running executable (`{base_name}.dll` on Windows).
 pub fn candidate_library_paths(base_name: &str) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     let Ok(exe) = std::env::current_exe() else {
@@ -124,21 +122,7 @@ pub fn candidate_library_paths(base_name: &str) -> Vec<PathBuf> {
         return paths;
     };
 
-    #[cfg(target_os = "windows")]
-    let names = vec![format!("{base_name}.dll")];
-    #[cfg(target_os = "macos")]
-    let names = vec![format!("{base_name}.dylib"), format!("lib{base_name}.dylib")];
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let names: Vec<String> = Vec::new();
-
-    for name in &names {
-        paths.push(dir.join(name));
-    }
-    #[cfg(target_os = "macos")]
-    for name in &names {
-        paths.push(dir.join("../Frameworks").join(name));
-    }
-
+    paths.push(dir.join(format!("{base_name}.dll")));
     paths
 }
 

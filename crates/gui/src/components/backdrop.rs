@@ -71,11 +71,7 @@ fn build_radial_tex(stops: &[(f32, u32)]) -> image::Handle {
     let mut pixels = vec![0u8; (TEX_SIZE * TEX_SIZE * 4) as usize];
     let half = TEX_SIZE as f32 * 0.5;
     let norm = 1.0_f32.hypot(9.0 / 16.0);
-    let tex_alpha: u8 = if cfg!(any(windows, target_os = "macos")) {
-        196
-    } else {
-        255
-    };
+    let tex_alpha: u8 = 196;
 
     for y in 0..TEX_SIZE {
         let v = (y as f32 + 0.5 - half) / half;

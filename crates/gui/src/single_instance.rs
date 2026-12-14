@@ -140,12 +140,3 @@ pub fn release_global() {
         let _ = slot.take();
     }
 }
-
-/// Releases the single-instance lock and spawns a fresh instance of the current executable.
-pub fn restart_current_exe() {
-    release_global();
-    if let Ok(exe) = std::env::current_exe() {
-        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-        let _ = std::process::Command::new(exe).args(args).spawn();
-    }
-}

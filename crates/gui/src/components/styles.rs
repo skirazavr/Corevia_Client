@@ -45,16 +45,9 @@ pub fn bordered_button_style(
     }
 }
 
-/// Returns the platform-aware frosted-glass opacity multiplier for translucent surfaces.
-///
-/// On Windows and macOS, where native window backdrop blur is available, returns
-/// `light_alpha` in light theme or `dark_alpha` in dark theme; on other platforms returns `1.0`.
+/// Returns the Windows 11 frosted-glass opacity multiplier for translucent surfaces.
 pub fn glass_opacity(light_alpha: f32, dark_alpha: f32) -> f32 {
-    if cfg!(any(windows, target_os = "macos")) {
-        if is_light() { light_alpha } else { dark_alpha }
-    } else {
-        1.0
-    }
+    if is_light() { light_alpha } else { dark_alpha }
 }
 
 /// Returns the primary outer frosted-glass card surface style (`12.0 px` radius) used for page panels.

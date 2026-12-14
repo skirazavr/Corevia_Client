@@ -179,7 +179,6 @@ pub enum Message {
     SettingsSetTheme(ThemeMode),
     SettingsSetLanguage(i18n::Language),
     SettingsSetHelpHints(bool),
-    SettingsEnableExperimentalGpui,
     SystemThemeChanged(bool),
     NetworkConnectivityChanged(bool),
     SettingsOpenProfile,
@@ -1025,7 +1024,7 @@ fn main_window_settings() -> window::Settings {
         size: Size::new(1440.0, 900.0),
         maximized: true,
         visible: false,
-        transparent: cfg!(any(windows, target_os = "macos")),
+        transparent: true,
         min_size: Some(Size::new(360.0, 560.0)),
         decorations: false,
         exit_on_close_request: false,
@@ -2923,16 +2922,6 @@ impl App {
                     &self.shell.session.username,
                     enabled,
                 );
-            }
-            Message::SettingsEnableExperimentalGpui => {
-                let mut s = corevia_core::settings::AppSettings::load_or_create();
-                s.experimental_gpui = true;
-                s.save();
-                native_tray::cleanup();
-                desktop_notify::cleanup_desktop_notification(self.main_hwnd);
-                logging::flush();
-                single_instance::restart_current_exe();
-                return iced::exit();
             }
             Message::SystemThemeChanged(light) => {
                 if self.settings.theme_mode == ThemeMode::System {
@@ -9148,12 +9137,9 @@ impl App {
             }
             Message::LoginOidcStart(code) => {
                 let url = format!("{}/oauth2/authorization/{code}", self.api.base_url());
-                #[cfg(target_os = "windows")]
                 let _ = std::process::Command::new("cmd")
                     .args(["/C", "start", "", &url])
                     .spawn();
-                #[cfg(target_os = "macos")]
-                let _ = std::process::Command::new("open").arg(&url).spawn();
             }
             Message::EntityUploadAttachmentPick(entity_type, entity_id) => {
                 if entity_type == "ORDER" {
@@ -10615,30 +10601,15 @@ fn main() -> iced::Result {
     corevia_core::assets::set_expected_sha256(option_env!("COREVIA_ASSETS_SHA256"));
     corevia_core::theme_palette::set_expected_sha256(option_env!("COREVIA_THEME_SHA256"));
 
-    let boot_settings = corevia_core::settings::AppSettings::load_or_create();
-    if boot_settings.experimental_gpui {
-        corevia_gpui::run(single_instance::restart_current_exe);
-        single_instance::release_global();
-        logging::flush();
-        return Ok(());
-    }
-
-    #[cfg(windows)]
-    {
-        if std::env::var_os("WGPU_BACKEND").is_none() {
-            unsafe { std::env::set_var("WGPU_BACKEND", "vulkan,dx12") };
-        }
+    if std::env::var_os("WGPU_BACKEND").is_none() {
+        unsafe { std::env::set_var("WGPU_BACKEND", "vulkan,dx12") };
     }
 
     iced::daemon(App::new, App::update, App::view)
         .title(App::title)
         .subscription(App::subscription)
         .style(|_app, _| iced::theme::Style {
-            background_color: if cfg!(any(windows, target_os = "macos")) {
-                iced::Color::TRANSPARENT
-            } else {
-                rgb(0x111315)
-            },
+            background_color: iced::Color::TRANSPARENT,
             text_color: rgb(0xf0ece8),
         })
         .font(corevia_core::assets::get("font_light_ttf"))

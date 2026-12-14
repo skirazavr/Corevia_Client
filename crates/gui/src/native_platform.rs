@@ -1,4 +1,4 @@
-//! Deep OS-native desktop integrations for Corevia Client:
+﻿//! Deep OS-native desktop integrations for Corevia Client:
 //! - **Taskbar / Dock badge & progress**:
 //!   - Windows: `ITaskbarList3::SetOverlayIcon` (GDI-rendered badge `HICON`) and `SetProgressState`
 //!     (`TBPF_INDETERMINATE` / `TBPF_NOPROGRESS`), plus `SetCurrentProcessExplicitAppUserModelID`.
@@ -36,44 +36,17 @@ pub fn init_os_shell() {
             let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
         }
     }
-
-    #[cfg(target_os = "macos")]
-    {
-        install_macos_menu_bar();
-    }
 }
 
-/// Updates the unread notification/chat badge on the OS Taskbar / Dock icon.
+/// Updates the unread notification/chat badge on the Windows Taskbar icon.
 pub fn set_unread_badge(hwnd_raw: Option<isize>, unread_count: usize) {
-    #[cfg(windows)]
-    {
-        win_taskbar::set_overlay_badge(hwnd_raw, unread_count);
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let _ = hwnd_raw;
-        macos_dock::set_badge(unread_count);
-    }
-
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let _ = (hwnd_raw, unread_count);
-    }
+    win_taskbar::set_overlay_badge(hwnd_raw, unread_count);
 }
 
 /// Toggles an OS-native indeterminate progress indicator on the Taskbar icon (e.g. while AI is
 /// streaming or a backup/export is running).
 pub fn set_taskbar_busy(hwnd_raw: Option<isize>, busy: bool) {
-    #[cfg(windows)]
-    {
-        win_taskbar::set_indeterminate_progress(hwnd_raw, busy);
-    }
-
-    #[cfg(not(windows))]
-    {
-        let _ = (hwnd_raw, busy);
-    }
+    win_taskbar::set_indeterminate_progress(hwnd_raw, busy);
 }
 
 /// Hints the operating system to trim unused RAM pages from the process working set (for example
@@ -189,43 +162,16 @@ pub fn open_with_default_app(path: &Path) {
             );
         }
     }
-
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open")
-            .arg(path)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-    }
 }
 
-/// Opens the native OS file manager and highlights `path` (Windows Explorer or macOS Finder).
+/// Opens Windows Explorer and highlights `path`.
 pub fn reveal_in_file_manager(path: &Path) {
-    #[cfg(windows)]
-    {
-        let arg = format!("/select,\"{}\"", path.display());
-        let _ = std::process::Command::new("explorer.exe")
-            .arg(arg)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open")
-            .args(["-R"])
-            .arg(path)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-    }
-
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let _ = path;
-    }
+    let arg = format!("/select,\"{}\"", path.display());
+    let _ = std::process::Command::new("explorer.exe")
+        .arg(arg)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }
 
 #[cfg(windows)]
@@ -456,65 +402,4 @@ mod win_taskbar {
             });
         }
     }
-}
-
-#[cfg(target_os = "macos")]
-mod macos_dock {
-    use std::ffi::{c_char, c_void, CString};
-
-    #[link(name = "objc")]
-    unsafe extern "C" {
-        fn sel_registerName(name: *const c_char) -> *mut c_void;
-        fn objc_getClass(name: *const c_char) -> *mut c_void;
-        fn objc_msgSend();
-    }
-
-    pub fn set_badge(unread_count: usize) {
-        unsafe {
-            let msg_id: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                std::mem::transmute(objc_msgSend as *const ());
-            let msg_set_id: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) =
-                std::mem::transmute(objc_msgSend as *const ());
-            let msg_str: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_char) -> *mut c_void =
-                std::mem::transmute(objc_msgSend as *const ());
-
-            let ns_app_cls = objc_getClass(c"NSApplication".as_ptr());
-            if ns_app_cls.is_null() {
-                return;
-            }
-            let app = msg_id(ns_app_cls, sel_registerName(c"sharedApplication".as_ptr()));
-            if app.is_null() {
-                return;
-            }
-            let dock_tile = msg_id(app, sel_registerName(c"dockTile".as_ptr()));
-            if dock_tile.is_null() {
-                return;
-            }
-            let label = if unread_count == 0 {
-                std::ptr::null_mut()
-            } else {
-                let ns_str_cls = objc_getClass(c"NSString".as_ptr());
-                let text = if unread_count > 99 {
-                    "99+".to_string()
-                } else {
-                    unread_count.to_string()
-                };
-                if let Ok(cstr) = CString::new(text) {
-                    msg_str(
-                        ns_str_cls,
-                        sel_registerName(c"stringWithUTF8String:".as_ptr()),
-                        cstr.as_ptr(),
-                    )
-                } else {
-                    std::ptr::null_mut()
-                }
-            };
-            msg_set_id(dock_tile, sel_registerName(c"setBadgeLabel:".as_ptr()), label);
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn install_macos_menu_bar() {
-    // AppKit default menu bar is initialized by winit; Dock badge and Vibrancy attach cleanly to NSApp.
 }

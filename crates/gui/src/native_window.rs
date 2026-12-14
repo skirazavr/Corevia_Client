@@ -52,35 +52,11 @@ pub fn detect_system_light_theme() -> bool {
 
         status == ERROR_SUCCESS && data != 0
     }
-
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("defaults")
-            .args(["read", "-g", "AppleInterfaceStyle"])
-            .output()
-            .map(|out| {
-                if !out.status.success() {
-                    true
-                } else {
-                    !String::from_utf8_lossy(&out.stdout)
-                        .trim()
-                        .eq_ignore_ascii_case("dark")
-                }
-            })
-            .unwrap_or(false)
-    }
-
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        false
-    }
 }
 
-/// Blocks the calling thread and invokes `on_change(is_light)` whenever the OS theme changes.
-///
-/// Uses `RegNotifyChangeKeyValue` on Windows (zero polling) and a 2-second poll on macOS/Linux.
+/// Blocks the calling thread and invokes `on_change(is_light)` whenever the OS theme changes via
+/// `RegNotifyChangeKeyValue` on Windows (zero polling).
 pub fn watch_system_theme_blocking(on_change: impl Fn(bool)) {
-    #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::ERROR_SUCCESS;
         use windows_sys::Win32::System::Registry::{
@@ -132,24 +108,6 @@ pub fn watch_system_theme_blocking(on_change: impl Fn(bool)) {
         unsafe {
             RegCloseKey(hkey);
         }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let mut last = detect_system_light_theme();
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(2));
-            let now_light = detect_system_light_theme();
-            if now_light != last {
-                last = now_light;
-                on_change(now_light);
-            }
-        }
-    }
-
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let _ = on_change;
     }
 }
 
@@ -263,104 +221,17 @@ fn apply_hwnd_acrylic(hwnd: windows_sys::Win32::Foundation::HWND) {
 /// Prepares a newly opened window by applying the active theme, native frosted-glass backdrop,
 /// and cloaking it on Windows until the first rendered frames are ready.
 pub fn prepare(handle: &dyn window::Window) {
-    #[cfg(windows)]
     if let Some(hwnd) = hwnd(handle) {
         apply_hwnd_theme(hwnd, crate::theme::is_light());
         apply_hwnd_acrylic(hwnd);
         set_cloak(hwnd, true);
     }
-
-    #[cfg(target_os = "macos")]
-    {
-        use std::ffi::{c_char, c_void};
-        use window::raw_window_handle::RawWindowHandle;
-
-        #[link(name = "objc")]
-        unsafe extern "C" {
-            fn sel_registerName(name: *const c_char) -> *mut c_void;
-            fn objc_getClass(name: *const c_char) -> *mut c_void;
-            fn objc_msgSend();
-        }
-
-        if let Ok(raw) = handle.window_handle()
-            && let RawWindowHandle::AppKit(appkit) = raw.as_raw()
-        {
-            unsafe {
-                let msg_id: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let msg_set_bool: unsafe extern "C" fn(*mut c_void, *mut c_void, bool) =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let msg_set_id: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) =
-                    std::mem::transmute(objc_msgSend as *const ());
-
-                let sel_window = sel_registerName(c"window".as_ptr());
-                let ns_window = msg_id(appkit.ns_view.as_ptr(), sel_window);
-                if !ns_window.is_null() {
-                    let sel_set_opaque = sel_registerName(c"setOpaque:".as_ptr());
-                    msg_set_bool(ns_window, sel_set_opaque, false);
-
-                    let ns_color_cls = objc_getClass(c"NSColor".as_ptr());
-                    if !ns_color_cls.is_null() {
-                        let sel_clear = sel_registerName(c"clearColor".as_ptr());
-                        let clear_color = msg_id(ns_color_cls, sel_clear);
-                        let sel_set_bg = sel_registerName(c"setBackgroundColor:".as_ptr());
-                        msg_set_id(ns_window, sel_set_bg, clear_color);
-                    }
-
-                    // Configure native macOS Vibrancy (NSVisualEffectView) behind the wgpu surface
-                    let vef_cls = objc_getClass(c"NSVisualEffectView".as_ptr());
-                    if !vef_cls.is_null() {
-                        let sel_content_view = sel_registerName(c"contentView".as_ptr());
-                        let content_view = msg_id(ns_window, sel_content_view);
-                        if !content_view.is_null() {
-                            let sel_alloc = sel_registerName(c"alloc".as_ptr());
-                            let sel_init = sel_registerName(c"init".as_ptr());
-                            let vef = msg_id(msg_id(vef_cls, sel_alloc), sel_init);
-                            if !vef.is_null() {
-                                let msg_set_isize: unsafe extern "C" fn(*mut c_void, *mut c_void, isize) =
-                                    std::mem::transmute(objc_msgSend as *const ());
-                                let msg_set_usize: unsafe extern "C" fn(*mut c_void, *mut c_void, usize) =
-                                    std::mem::transmute(objc_msgSend as *const ());
-                                // NSVisualEffectMaterialUnderWindowBackground = 21
-                                msg_set_isize(vef, sel_registerName(c"setMaterial:".as_ptr()), 21);
-                                // NSVisualEffectBlendingModeBehindWindow = 0
-                                msg_set_isize(vef, sel_registerName(c"setBlendingMode:".as_ptr()), 0);
-                                // NSVisualEffectStateFollowsWindowActiveState = 0
-                                msg_set_isize(vef, sel_registerName(c"setState:".as_ptr()), 0);
-                                // NSViewWidthSizable (2) | NSViewHeightSizable (16)
-                                msg_set_usize(vef, sel_registerName(c"setAutoresizingMask:".as_ptr()), 18);
-                                let msg_add_subview: unsafe extern "C" fn(
-                                    *mut c_void,
-                                    *mut c_void,
-                                    *mut c_void,
-                                    isize,
-                                    *mut c_void,
-                                ) = std::mem::transmute(objc_msgSend as *const ());
-                                // NSWindowBelow = -1
-                                msg_add_subview(
-                                    content_view,
-                                    sel_registerName(c"addSubview:positioned:relativeTo:".as_ptr()),
-                                    vef,
-                                    -1,
-                                    std::ptr::null_mut(),
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let _ = handle;
 }
 
-/// Sets overall window opacity (`0.0..=1.0`) via OS-native layered/alpha APIs.
+/// Sets overall window opacity (`0.0..=1.0`) via Win32 layered window APIs.
 pub fn set_window_opacity(handle: &dyn window::Window, opacity: f32) {
     let clamped = opacity.clamp(0.0, 1.0);
 
-    #[cfg(windows)]
     if let Some(hwnd) = hwnd(handle) {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, GWL_EXSTYLE,
@@ -375,42 +246,6 @@ pub fn set_window_opacity(handle: &dyn window::Window, opacity: f32) {
             }
             SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
         }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        use std::ffi::{c_char, c_void};
-        use window::raw_window_handle::RawWindowHandle;
-
-        #[link(name = "objc")]
-        unsafe extern "C" {
-            fn sel_registerName(name: *const c_char) -> *mut c_void;
-            fn objc_msgSend();
-        }
-
-        if let Ok(raw) = handle.window_handle()
-            && let RawWindowHandle::AppKit(appkit) = raw.as_raw()
-        {
-            unsafe {
-                let msg_get_window: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let msg_set_alpha: unsafe extern "C" fn(*mut c_void, *mut c_void, f64) =
-                    std::mem::transmute(objc_msgSend as *const ());
-
-                let sel_window = sel_registerName(c"window".as_ptr());
-                let sel_set_alpha = sel_registerName(c"setAlphaValue:".as_ptr());
-
-                let ns_window = msg_get_window(appkit.ns_view.as_ptr(), sel_window);
-                if !ns_window.is_null() {
-                    msg_set_alpha(ns_window, sel_set_alpha, f64::from(clamped));
-                }
-            }
-        }
-    }
-
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let _ = (handle, clamped);
     }
 }
 

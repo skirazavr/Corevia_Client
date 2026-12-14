@@ -469,32 +469,8 @@ impl canvas::Program<Message> for AiSpinner {
         let center = Point::new(bounds.width * 0.5, bounds.height * 0.5);
         let radius = (bounds.width.min(bounds.height) * 0.5 - 2.0).max(2.0);
 
-        #[cfg(target_os = "macos")]
         {
-            // macOS NSProgressIndicator: 12 radial rounded ticks stepping 12x/sec
-            let ticks = 12usize;
-            let active = ((self.elapsed * 12.0) as usize) % ticks;
-            let inner_r = radius * 0.48;
-            for i in 0..ticks {
-                let dist = (ticks + active - i) % ticks;
-                let fade = 1.0 - (dist as f32 / ticks as f32) * 0.82;
-                let angle = (i as f32 / ticks as f32) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
-                let p1 = Point::new(center.x + inner_r * angle.cos(), center.y + inner_r * angle.sin());
-                let p2 = Point::new(center.x + radius * angle.cos(), center.y + radius * angle.sin());
-                let line = Path::line(p1, p2);
-                frame.stroke(
-                    &line,
-                    Stroke::default()
-                        .with_color(Color { a: self.color.a * fade, ..self.color })
-                        .with_width(1.7)
-                        .with_line_cap(LineCap::Round),
-                );
-            }
-        }
-
-        #[cfg(not(target_os = "macos"))]
-        {
-            // Windows 11 Fluent ProgressRing / Adwaita breathing indeterminate arc:
+            // Windows 11 Fluent ProgressRing indeterminate arc:
             // 1.333s cycle where the arc stretches from ~18 deg to ~250 deg and contracts back
             let cycle = 1.333_f32;
             let cycle_index = (self.elapsed / cycle).floor();
