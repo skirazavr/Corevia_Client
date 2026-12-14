@@ -38,6 +38,7 @@ use iced::{
     Point, Radians, Rectangle, Renderer, Shadow, Size, Theme, Vector,
 };
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 static HELP_HINTS_ENABLED: AtomicBool = AtomicBool::new(true);
@@ -324,6 +325,144 @@ pub fn action_button<'a, M: Clone + 'a>(
         }
     })
     .into()
+}
+
+static SPINNER_EPOCH: OnceLock<Instant> = OnceLock::new();
+
+struct ProgressRingSpinner {
+    elapsed: f32,
+    color: Color,
+}
+
+impl<M> canvas::Program<M> for ProgressRingSpinner {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let center = Point::new(bounds.width * 0.5, bounds.height * 0.5);
+        let radius = (bounds.width.min(bounds.height) * 0.5 - 2.0).max(2.0);
+
+        // Windows 11 Fluent ProgressRing indeterminate arc:
+        // 1.333s cycle where the arc stretches from ~18 deg to ~250 deg and contracts back.
+        let cycle = 1.333_f32;
+        let cycle_index = (self.elapsed / cycle).floor();
+        let phase = (self.elapsed % cycle) / cycle;
+        let smooth = |x: f32| x * x * (3.0 - 2.0 * x);
+        let (head_extra, tail_extra) = if phase < 0.5 {
+            (smooth(phase * 2.0), 0.0)
+        } else {
+            (1.0, smooth((phase - 0.5) * 2.0))
+        };
+        let base_rot = self.elapsed * (std::f32::consts::TAU / 2.0);
+        let min_arc = 0.32_f32;
+        let max_extra = std::f32::consts::PI * 1.25;
+        let start = base_rot + (cycle_index + tail_extra) * max_extra;
+        let sweep = min_arc + (head_extra - tail_extra) * max_extra;
+
+        let arc = Path::new(|b| {
+            let segments = 28;
+            for i in 0..=segments {
+                let t = start + sweep * (i as f32 / segments as f32);
+                let pt = Point::new(center.x + radius * t.cos(), center.y + radius * t.sin());
+                if i == 0 {
+                    b.move_to(pt);
+                } else {
+                    b.line_to(pt);
+                }
+            }
+        });
+        frame.stroke(
+            &arc,
+            Stroke::default()
+                .with_color(self.color)
+                .with_width(2.0)
+                .with_line_cap(LineCap::Round),
+        );
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Renders a continuous Windows 11 Fluent `ProgressRing` spinner driven by a process-wide epoch.
+pub fn loading_spinner<'a, M: 'a>(size: f32, color: Color, now: Instant) -> Element<'a, M> {
+    let epoch = *SPINNER_EPOCH.get_or_init(Instant::now);
+    let elapsed = now.saturating_duration_since(epoch).as_secs_f32();
+    Canvas::new(ProgressRingSpinner { elapsed, color })
+        .width(size)
+        .height(size)
+        .into()
+}
+
+/// Renders a `ButtonKind::Default` refresh button that shows a spinning `ProgressRing`
+/// alongside `"common.refreshing"` while `loading` is `true`.
+pub fn refresh_button_labeled<'a, M: Clone + 'a>(
+    idle_caption: impl Into<String>,
+    height: f32,
+    loading: bool,
+    on_press: M,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, M> {
+    if !loading {
+        return action_button(idle_caption, ButtonKind::Default, height, false, on_press, alpha);
+    }
+
+    let font_size = (height * 0.29).max(11.0);
+    let text_color = faded(ButtonKind::Default.text_color(true), alpha);
+    let spinner_size = (height * 0.34).clamp(12.0, 16.0);
+
+    button(
+        container(
+            row![
+                loading_spinner(spinner_size, faded(rgb(0xd97757), alpha), now),
+                label(crate::i18n::t("common.refreshing"), font_size, text_color).font(FONT_BOLD),
+            ]
+            .spacing(6.0)
+            .align_y(Vertical::Center),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Horizontal::Center)
+        .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(height)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 8.0,
+        right: 8.0,
+    })
+    .style(move |_, _| button::Style {
+        background: Some(Background::Color(faded(rgb(0x292b2e), alpha))),
+        text_color,
+        border: Border {
+            color: faded(rgba(0xffffff14), alpha),
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        shadow: Shadow::default(),
+        ..button::Style::default()
+    })
+    .into()
+}
+
+/// Renders a standard `"common.refresh"` button with an animated `ProgressRing` while `loading`.
+pub fn refresh_button<'a, M: Clone + 'a>(
+    height: f32,
+    loading: bool,
+    on_press: M,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, M> {
+    refresh_button_labeled("common.refresh", height, loading, on_press, alpha, now)
 }
 
 /// Wraps `content` in a clickable card button with optional `fixed_height` and an

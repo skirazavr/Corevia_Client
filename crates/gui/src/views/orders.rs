@@ -302,9 +302,6 @@ impl Orders {
         }
         self.items = page.content;
         self.data_version = self.data_version.wrapping_add(1);
-        self.content_anim = Animation::new(false)
-            .easing(Easing::EaseOutQuart)
-            .duration(Duration::from_millis(260));
         self.content_anim.go_mut(true, now);
     }
 
@@ -341,9 +338,6 @@ impl Orders {
         self.create_busy = false;
         self.create_refs_loading = true;
         self.subview = OrdersSubView::Create;
-        self.content_anim = Animation::new(false)
-            .easing(Easing::EaseOutQuart)
-            .duration(Duration::from_millis(240));
         self.content_anim.go_mut(true, now);
     }
 
@@ -353,9 +347,6 @@ impl Orders {
         self.preview_open = false;
         self.preview_anim.go_mut(false, now);
         self.subview = OrdersSubView::List;
-        self.content_anim = Animation::new(false)
-            .easing(Easing::EaseOutQuart)
-            .duration(Duration::from_millis(240));
         self.content_anim.go_mut(true, now);
     }
 
@@ -819,13 +810,12 @@ fn list_view<'a>(
         Message::OrdersToggleSortDropdown,
     );
 
-    let refresh_btn = action_button(
-        "common.refresh",
-        ButtonKind::Default,
+    let refresh_btn = crate::components::controls::refresh_button(
         48.0,
         o.loading,
         Message::OrdersRefresh,
         alpha,
+        now,
     );
 
     let create_btn = action_button(
@@ -841,7 +831,7 @@ fn list_view<'a>(
         column![
             row![
                 container(search).width(Length::Fill),
-                container(refresh_btn).width(106.0),
+                container(refresh_btn).width(148.0),
                 container(create_btn).width(156.0),
             ]
             .spacing(10.0)
@@ -865,7 +855,7 @@ fn list_view<'a>(
             container(field_dd).width(180.0),
             container(status_dd).width(184.0),
             container(sort_dd).width(176.0),
-            container(refresh_btn).width(106.0),
+            container(refresh_btn).width(148.0),
             container(create_btn).width(156.0),
         ]
         .spacing(10.0)

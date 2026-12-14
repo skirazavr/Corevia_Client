@@ -140,25 +140,27 @@ impl Reports {
         *self = Self::new();
     }
 
-    /// Begins loading a report by clearing any hovered point and fading content out.
-    pub fn begin_load(&mut self, now: Instant) {
+    /// Begins loading a report by clearing any hovered point without fading existing content out.
+    pub fn begin_load(&mut self, _now: Instant) {
         self.loading = true;
         self.hover_point = None;
-        self.content_anim.go_mut(false, now);
     }
 
     /// Stores freshly loaded `AnnualReportData`, recomputes derived metrics and
     /// canvas caches, and triggers the content fade-in and chart reveal sweeps.
     pub fn apply_loaded(&mut self, data: AnnualReportData, now: Instant) {
+        let had_data = self.data.is_present();
         self.loading = false;
         self.data = data;
         self.status_text.clear();
         self.status_kind = ReportStatusKind::None;
         self.rebuild_derived();
         self.content_anim.go_mut(true, now);
-        self.chart_reveal = Animation::new(false)
-            .easing(Easing::EaseOutQuart)
-            .duration(Duration::from_millis(520));
+        if !had_data {
+            self.chart_reveal = Animation::new(false)
+                .easing(Easing::EaseOutQuart)
+                .duration(Duration::from_millis(520));
+        }
         self.chart_reveal.go_mut(true, now);
     }
 

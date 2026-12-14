@@ -130,9 +130,6 @@ impl Documents {
         self.page = page.zero_based_page();
         self.raw = page.content;
         self.data_version = self.data_version.wrapping_add(1);
-        self.content_anim = Animation::new(false)
-            .easing(Easing::EaseOutQuart)
-            .duration(Duration::from_millis(260));
         self.content_anim.go_mut(true, now);
     }
 
@@ -795,20 +792,19 @@ pub fn view<'a>(
         Message::DocumentsToggleFieldDropdown,
     );
 
-    let refresh_btn = action_button(
-        "common.refresh",
-        ButtonKind::Default,
+    let refresh_btn = crate::components::controls::refresh_button(
         48.0,
         d.loading,
         Message::DocumentsRefresh,
         alpha,
+        now,
     );
 
     let toolbar: Element<'a, Message> = if compact_toolbar {
         column![
             row![
                 container(search).width(Length::Fill),
-                container(refresh_btn).width(115.0),
+                container(refresh_btn).width(148.0),
             ]
             .spacing(10.0)
             .height(48.0)
@@ -829,7 +825,7 @@ pub fn view<'a>(
             filters,
             container(search).width(Length::Fill),
             container(field_trigger).width(192.0),
-            container(refresh_btn).width(110.0),
+            container(refresh_btn).width(148.0),
         ]
         .spacing(10.0)
         .height(48.0)

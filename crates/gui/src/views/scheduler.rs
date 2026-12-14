@@ -1043,13 +1043,12 @@ pub fn view<'a>(
         Message::SchedulerBackupPickFile,
         body_alpha,
     );
-    let refresh_backups_btn = action_button(
-        "common.refresh",
-        ButtonKind::Default,
+    let refresh_backups_btn = crate::components::controls::refresh_button(
         36.0,
         s.backups_loading || s.backup_restoring,
         Message::SchedulerBackupsRefresh,
         body_alpha,
+        now,
     );
 
     let backups_title = row![
@@ -1088,7 +1087,7 @@ pub fn view<'a>(
             backups_title,
             container(create_backup_btn).width(164.0),
             container(upload_restore_btn).width(184.0),
-            container(refresh_backups_btn).width(108.0),
+            container(refresh_backups_btn).width(148.0),
         ]
         .spacing(8.0)
         .align_y(Vertical::Center)

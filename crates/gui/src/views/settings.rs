@@ -428,6 +428,7 @@ impl Settings {
             || self.about_anim.is_animating(now)
             || self.ai_modal_anim.is_animating(now)
             || self.mail_modal_anim.is_animating(now)
+            || matches!(self.server_version, ServerVersionState::Loading)
     }
 
     /// Handles `Escape` by closing the topmost settings overlay (Mail modal, AI modal, About
@@ -1807,17 +1808,13 @@ pub fn about_modal_view<'a>(
     let loading = matches!(s.server_version, ServerVersionState::Loading);
 
     let footer = row![
-        container(action_button(
-            if loading {
-                "common.refreshing"
-            } else {
-                "settings.check_server"
-            },
-            ButtonKind::Default,
+        container(crate::components::controls::refresh_button_labeled(
+            "settings.check_server",
             40.0,
             loading,
             Message::SettingsRefreshServerVersion,
             progress,
+            now,
         ))
         .width(168.0),
         space().width(Length::Fill),

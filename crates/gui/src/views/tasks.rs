@@ -775,6 +775,7 @@ pub fn view<'a>(
     ww: f32,
     ph: f32,
     alpha: f32,
+    now: Instant,
 ) -> Element<'a, Message> {
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
     let content_w = (ww - page_padding * 2.0).max(0.0);
@@ -878,13 +879,12 @@ pub fn view<'a>(
             .height(48.0)
             .width(Length::Fill),
             row![
-                container(action_button(
-                    "common.refresh",
-                    ButtonKind::Default,
+                container(crate::components::controls::refresh_button(
                     44.0,
                     t.loading,
                     Message::TasksRefresh,
                     alpha,
+                    now,
                 ))
                 .width(Length::FillPortion(1)),
                 container(action_button(
@@ -927,15 +927,14 @@ pub fn view<'a>(
                 alpha,
             ))
             .width(126.0),
-            container(action_button(
-                "common.refresh",
-                ButtonKind::Default,
+            container(crate::components::controls::refresh_button(
                 48.0,
                 t.loading,
                 Message::TasksRefresh,
                 alpha,
+                now,
             ))
-            .width(110.0),
+            .width(148.0),
             container(action_button(
                 "tasks.create_task",
                 ButtonKind::Primary,
@@ -960,7 +959,11 @@ pub fn view<'a>(
         );
     }
 
-    if t.loading {
+    if t.loading
+        && t.board.active.is_empty()
+        && t.board.upcoming.is_empty()
+        && t.board.overdue.is_empty()
+    {
         scroll_items.push(
             container(label("common.loading_tasks", 10.0, faded(rgb(0xa5a19d), alpha)).font(FONT_LIGHT))
                 .width(Length::Fill)

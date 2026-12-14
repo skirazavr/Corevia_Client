@@ -386,6 +386,7 @@ pub fn view<'a>(
     ww: f32,
     ph: f32,
     alpha: f32,
+    now: Instant,
 ) -> Element<'a, Message> {
     let compact = ww < 860.0;
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
@@ -436,13 +437,12 @@ pub fn view<'a>(
             .height(48.0)
             .width(Length::Fill),
             row![
-                container(action_button(
-                    "common.refresh",
-                    ButtonKind::Default,
+                container(crate::components::controls::refresh_button(
                     44.0,
                     u.loading,
                     Message::UsersRefresh,
                     alpha,
+                    now,
                 ))
                 .width(Length::FillPortion(1)),
                 container(action_button(
@@ -472,15 +472,14 @@ pub fn view<'a>(
             ))
             .width(Length::Fill),
             container(field_trigger).width(196.0),
-            container(action_button(
-                "common.refresh",
-                ButtonKind::Default,
+            container(crate::components::controls::refresh_button(
                 48.0,
                 u.loading,
                 Message::UsersRefresh,
                 alpha,
+                now,
             ))
-            .width(110.0),
+            .width(148.0),
             container(action_button(
                 "users.create_user_2",
                 ButtonKind::Primary,
@@ -552,7 +551,7 @@ pub fn view<'a>(
         ));
     }
 
-    if u.loading {
+    if u.loading && u.filtered.is_empty() {
         list_items.push(
             container(
                 label("users.loading_users", 10.0, faded(rgb(0xa5a19d), alpha))

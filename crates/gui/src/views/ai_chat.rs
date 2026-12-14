@@ -27,15 +27,10 @@ use corevia_core::ai::{
     AiChatRole, AiChatSessionDetail, AiChatSessionSummary, AiMessage, AiStatus, AiToolExecution,
 };
 use iced::alignment::{Horizontal, Vertical};
-use iced::mouse;
-use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, Path, Stroke};
 use iced::widget::text::LineHeight;
 use crate::i18n::text;
 use iced::widget::{button, column, container, row, space, text_input};
-use iced::{
-    Animation, Background, Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, Size,
-    Theme,
-};
+use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
 use std::collections::HashSet;
 use std::time::Instant;
 
@@ -445,73 +440,6 @@ impl AiChat {
     }
 }
 
-/// OS-matched indeterminate spinner rendered inside the AI Cancel button while a request is in flight:
-/// - Windows 11: Fluent `ProgressRing` breathing arc (expanding/contracting sweep + continuous spin)
-/// - macOS: AppKit `NSProgressIndicator` 12-tick radial spinner with stepping opacity fade
-/// - Linux / other: Adwaita-style smooth circular spinner
-struct AiSpinner {
-    elapsed: f32,
-    color: Color,
-}
-
-impl canvas::Program<Message> for AiSpinner {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let center = Point::new(bounds.width * 0.5, bounds.height * 0.5);
-        let radius = (bounds.width.min(bounds.height) * 0.5 - 2.0).max(2.0);
-
-        {
-            // Windows 11 Fluent ProgressRing indeterminate arc:
-            // 1.333s cycle where the arc stretches from ~18 deg to ~250 deg and contracts back
-            let cycle = 1.333_f32;
-            let cycle_index = (self.elapsed / cycle).floor();
-            let phase = (self.elapsed % cycle) / cycle;
-            let smooth = |x: f32| x * x * (3.0 - 2.0 * x);
-            let (head_extra, tail_extra) = if phase < 0.5 {
-                (smooth(phase * 2.0), 0.0)
-            } else {
-                (1.0, smooth((phase - 0.5) * 2.0))
-            };
-            let base_rot = self.elapsed * (std::f32::consts::TAU / 2.0);
-            let min_arc = 0.32_f32;
-            let max_extra = std::f32::consts::PI * 1.25;
-            let start = base_rot + (cycle_index + tail_extra) * max_extra;
-            let sweep = min_arc + (head_extra - tail_extra) * max_extra;
-
-            let arc = Path::new(|b| {
-                let segments = 28;
-                for i in 0..=segments {
-                    let t = start + sweep * (i as f32 / segments as f32);
-                    let pt = Point::new(center.x + radius * t.cos(), center.y + radius * t.sin());
-                    if i == 0 {
-                        b.move_to(pt);
-                    } else {
-                        b.line_to(pt);
-                    }
-                }
-            });
-            frame.stroke(
-                &arc,
-                Stroke::default()
-                    .with_color(self.color)
-                    .with_width(2.0)
-                    .with_line_cap(LineCap::Round),
-            );
-        }
-
-        vec![frame.into_geometry()]
-    }
-}
-
 /// Formats an ISO-8601 session timestamp (`YYYY-MM-DDTHH:MM...`) as `DD.MM.YYYY · HH:MM`.
 fn format_session_date(raw: &str) -> String {
     let trimmed = raw.trim();
@@ -898,6 +826,7 @@ fn oversight_modal_view<'a>(
     size: Size,
     progress: f32,
     shell_alpha: f32,
+    now: Instant,
 ) -> Element<'a, Message> {
     let alpha = progress * shell_alpha;
 
@@ -1068,15 +997,14 @@ fn oversight_modal_view<'a>(
             alpha,
         ))
         .width(148.0),
-        container(action_button(
-            "common.refresh",
-            ButtonKind::Default,
+        container(crate::components::controls::refresh_button(
             38.0,
             a.oversight_loading,
             Message::AiOversightRefresh,
             alpha,
+            now,
         ))
-        .width(108.0),
+        .width(148.0),
     ]
     .spacing(8.0)
     .align_y(Vertical::Center)
@@ -1223,7 +1151,7 @@ pub fn modal_view<'a>(
 ) -> Element<'a, Message> {
     let oversight_p = a.oversight_anim.interpolate(0.0, 1.0, now);
     if a.oversight_open || oversight_p > 0.01 {
-        return oversight_modal_view(a, size, oversight_p, shell_alpha);
+        return oversight_modal_view(a, size, oversight_p, shell_alpha, now);
     }
 
     let progress = a.history_anim.interpolate(0.0, 1.0, now);
@@ -1355,15 +1283,15 @@ pub fn view<'a>(
     }
     if a.status.configured {
         header_actions.push(
-            container(action_button(
-                if a.copilot_loading { "common.loading" } else { "ai_chat.copilot_scan" },
-                ButtonKind::Default,
+            container(crate::components::controls::refresh_button_labeled(
+                "ai_chat.copilot_scan",
                 36.0,
                 a.copilot_loading,
                 Message::AiCopilotRefresh,
                 alpha,
+                now,
             ))
-            .width(118.0)
+            .width(152.0)
             .into(),
         );
         header_actions.push(
@@ -1621,16 +1549,11 @@ pub fn view<'a>(
             ));
         }
         if a.busy && !a.streaming {
-            let elapsed = a
-                .busy_since
-                .map(|s| now.saturating_duration_since(s).as_secs_f32())
-                .unwrap_or(0.0);
-            let spinner = Canvas::new(AiSpinner {
-                elapsed,
-                color: faded(rgb(0xd97757), body_alpha),
-            })
-            .width(18.0)
-            .height(18.0);
+            let spinner = crate::components::controls::loading_spinner(
+                18.0,
+                faded(rgb(0xd97757), body_alpha),
+                now,
+            );
 
             feed_items.push(
                 container(

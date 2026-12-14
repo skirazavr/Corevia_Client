@@ -118,15 +118,14 @@ pub fn view<'a>(
                 .height(22.0),
         ]
         .width(Length::Fill),
-        container(action_button(
-            "common.refresh",
-            ButtonKind::Default,
+        container(crate::components::controls::refresh_button(
             36.0,
             w.loading,
             Message::WebhooksRefresh,
             alpha,
+            now,
         ))
-        .width(104.0),
+        .width(148.0),
     ]
     .spacing(10.0)
     .align_y(Vertical::Center)

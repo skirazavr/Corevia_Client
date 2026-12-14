@@ -346,7 +346,7 @@ pub fn search_sort_toolbar<'a, M: Clone + 'a>(
     if compact {
         let mut top_row: Vec<Element<'a, M>> = vec![
             container(search).width(Length::Fill).into(),
-            container(refresh_btn).width(110.0).into(),
+            container(refresh_btn).width(148.0).into(),
         ];
         if let Some((caption, width, msg)) = create_btn {
             top_row.push(make_create(caption, width, msg));
@@ -369,7 +369,7 @@ pub fn search_sort_toolbar<'a, M: Clone + 'a>(
             container(search).width(Length::Fill).into(),
             container(field_trigger).width(196.0).into(),
             container(sort_trigger).width(sort_width).into(),
-            container(refresh_btn).width(110.0).into(),
+            container(refresh_btn).width(148.0).into(),
         ];
         if let Some((caption, width, msg)) = create_btn {
             bar.push(make_create(caption, width, msg));

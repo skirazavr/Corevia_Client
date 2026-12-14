@@ -221,9 +221,6 @@ impl Payments {
         self.total_pages = page_res.total_pages.max(1);
         self.debtors = page_res.content;
         self.data_version = self.data_version.wrapping_add(1);
-        self.content_anim = Animation::new(false)
-            .easing(Easing::EaseOutQuart)
-            .duration(Duration::from_millis(260));
         self.content_anim.go_mut(true, now);
     }
 
@@ -817,13 +814,12 @@ pub fn view<'a>(
         Message::PaymentsToggleFieldDropdown,
     );
 
-    let refresh_btn = action_button(
-        "common.refresh",
-        ButtonKind::Default,
+    let refresh_btn = crate::components::controls::refresh_button(
         48.0,
         p.loading,
         Message::PaymentsRefresh,
         alpha,
+        now,
     );
 
     let toolbar: Element<'a, Message> = if compact {
@@ -831,7 +827,7 @@ pub fn view<'a>(
             row![
                 container(search).width(Length::Fill),
                 container(field_trigger).width(184.0),
-                container(refresh_btn).width(110.0),
+                container(refresh_btn).width(148.0),
             ]
             .spacing(10.0)
             .height(48.0)
@@ -846,7 +842,7 @@ pub fn view<'a>(
             container(search).width(Length::Fill),
             container(field_trigger).width(184.0),
             filters,
-            container(refresh_btn).width(110.0),
+            container(refresh_btn).width(148.0),
         ]
         .spacing(10.0)
         .height(48.0)

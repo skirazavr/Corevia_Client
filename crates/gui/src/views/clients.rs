@@ -770,13 +770,12 @@ pub fn view<'a>(
         Message::ClientsToggleSortDropdown,
     );
 
-    let refresh_btn = action_button(
-        "common.refresh",
-        ButtonKind::Default,
+    let refresh_btn = crate::components::controls::refresh_button(
         48.0,
         c.loading,
         Message::ClientsRefresh,
         alpha,
+        now,
     );
 
     let toolbar = crate::components::list_view::search_sort_toolbar(
@@ -791,25 +790,6 @@ pub fn view<'a>(
     );
 
     let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
-
-    if can_create {
-        scroll_items.push(
-            row![
-                space().width(Length::Fill),
-                container(action_button(
-                    "import.button",
-                    ButtonKind::Default,
-                    34.0,
-                    c.loading,
-                    Message::ImportClientsPick,
-                    alpha,
-                ))
-                .width(154.0),
-            ]
-            .width(Length::Fill)
-            .into(),
-        );
-    }
 
     if !c.error_message.is_empty() {
         scroll_items.push(crate::components::list_view::error_line(
@@ -883,15 +863,38 @@ pub fn view<'a>(
                             .height(22.0),
                         ]
                         .width(Length::Fill),
-                        container(action_button(
-                            "common.export_excel",
-                            ButtonKind::Default,
-                            38.0,
-                            false,
-                            Message::ExportExcel("clients".to_string()),
-                            alpha,
-                        ))
-                        .width(136.0),
+                        {
+                            let mut header_actions: Vec<Element<'a, Message>> = Vec::new();
+                            if can_create {
+                                header_actions.push(
+                                    container(action_button(
+                                        "import.button",
+                                        ButtonKind::Default,
+                                        38.0,
+                                        c.loading,
+                                        Message::ImportClientsPick,
+                                        alpha,
+                                    ))
+                                    .width(148.0)
+                                    .into(),
+                                );
+                            }
+                            header_actions.push(
+                                container(action_button(
+                                    "common.export_excel",
+                                    ButtonKind::Default,
+                                    38.0,
+                                    false,
+                                    Message::ExportExcel("clients".to_string()),
+                                    alpha,
+                                ))
+                                .width(136.0)
+                                .into(),
+                            );
+                            row(header_actions)
+                                .spacing(8.0)
+                                .align_y(Vertical::Center)
+                        },
                     ]
                     .spacing(12.0)
                     .align_y(Vertical::Center),

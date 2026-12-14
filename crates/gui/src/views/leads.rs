@@ -238,15 +238,14 @@ pub fn view<'a>(
             alpha,
         ))
         .width(108.0),
-        container(action_button(
-            "common.refresh",
-            ButtonKind::Default,
+        container(crate::components::controls::refresh_button(
             36.0,
             l.loading,
             Message::LeadsRefresh,
             alpha,
+            now,
         ))
-        .width(104.0),
+        .width(148.0),
         container(action_button(
             "leads.create_lead",
             ButtonKind::Primary,

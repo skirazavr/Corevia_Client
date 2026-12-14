@@ -33,9 +33,8 @@ pub fn content_anim() -> Animation<bool> {
     anim_out(true, 260)
 }
 
-/// Resets `anim` to `false` and immediately starts transitioning toward `true` at `now`.
-pub fn restart_content_anim(anim: &mut Animation<bool>, ms: u64, now: Instant) {
-    *anim = anim_out(false, ms);
+/// Ensures `anim` transitions toward `true` at `now` without resetting opacity to `0.0`.
+pub fn restart_content_anim(anim: &mut Animation<bool>, _ms: u64, now: Instant) {
     anim.go_mut(true, now);
 }
 

@@ -13,9 +13,9 @@
 //!   on both sidebar rendering and `Shell::navigate`.
 
 use crate::components::controls::{
-    action_button, app_scroll, brand_wordmark, chip, divider, get_page_scroll_draw_gen,
+    app_scroll, brand_wordmark, chip, divider, get_page_scroll_draw_gen,
     get_page_scroll_overflow, get_page_scroll_y, page_scroll, reset_all_page_scrolls,
-    set_page_scroll_y, unread_badge, ButtonKind,
+    set_page_scroll_y, unread_badge,
 };
 use crate::components::styles::glass_opacity;
 use crate::theme::{
@@ -687,10 +687,32 @@ impl Shell {
             || self.palette.modal_visible(now)
     }
 
+    /// Returns `true` if any page or background panel currently has a refresh in flight.
+    pub fn is_any_refreshing(&self) -> bool {
+        self.tasks.loading
+            || self.orders.loading
+            || self.payments.loading
+            || self.clients.loading
+            || self.companies.loading
+            || self.products.loading
+            || self.documents.loading
+            || self.users.loading
+            || self.audit.loading
+            || self.leads.loading
+            || self.quotes.loading
+            || self.webhooks.loading
+            || self.customization.loading
+            || self.scheduler.backups_loading
+            || self.scheduler.backup_restoring
+            || self.ai.oversight_loading
+            || self.ai.copilot_loading
+    }
+
     /// Returns `true` if any shell transition, scroll glide, or sub-page animation
     /// is currently running.
     pub fn animating(&self, now: Instant) -> bool {
-        self.page_transition.is_animating(now)
+        self.is_any_refreshing()
+            || self.page_transition.is_animating(now)
             || self.scroll_top_anim.is_animating(now)
             || self.scroll_glide.is_some()
             || self.bottom_glide.is_some()
@@ -1415,6 +1437,7 @@ fn dashboard_layer<'a>(
     ww: f32,
     ph: f32,
     alpha: f32,
+    now: Instant,
 ) -> Element<'a, Message> {
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
     let content_w = (ww - page_padding * 2.0).max(240.0);
@@ -1454,19 +1477,14 @@ fn dashboard_layer<'a>(
             ]
             .spacing(5.0)
             .width(Length::Fill),
-            container(action_button(
-                if loading_any {
-                    "common.refreshing"
-                } else {
-                    "common.refresh"
-                },
-                ButtonKind::Default,
+            container(crate::components::controls::refresh_button(
                 38.0,
                 loading_any,
                 Message::DashboardRefresh,
                 alpha,
+                now,
             ))
-            .width(126.0),
+            .width(148.0),
         ]
             .spacing(14.0)
             .align_y(Vertical::Center)
@@ -2035,16 +2053,16 @@ fn page_layer(
 
     if page.shows_home() {
         let wy = pad - (1.0 - amount) * 14.0 + (1.0 - intro) * 20.0;
-        dashboard_layer(s, wx, wy, ww, ph, page_alpha)
+        dashboard_layer(s, wx, wy, ww, ph, page_alpha, now)
     } else {
         let wy = pad + (1.0 - amount) * 14.0 + (1.0 - intro) * 20.0;
 
         match page {
             Page::Profile => profile::view(&s.profile, wx, wy, ww, ph, page_alpha, now),
             Page::Users if s.session.can_administer => {
-                users::view(&s.users, wx, wy, ww, ph, page_alpha)
+                users::view(&s.users, wx, wy, ww, ph, page_alpha, now)
             }
-            Page::Tasks => tasks::view(&s.tasks, wx, wy, ww, ph, page_alpha),
+            Page::Tasks => tasks::view(&s.tasks, wx, wy, ww, ph, page_alpha, now),
             Page::Reports if s.session.can_view_finance => {
                 reports::view(&s.reports, wx, wy, ww, ph, page_alpha, now)
             }
@@ -2109,7 +2127,7 @@ fn page_layer(
             Page::Customization if s.session.can_administer => {
                 customization::view(&s.customization, wx, wy, ww, ph, page_alpha, now)
             }
-            _ => dashboard_layer(s, wx, wy, ww, ph, page_alpha),
+            _ => dashboard_layer(s, wx, wy, ww, ph, page_alpha, now),
         }
     }
 }

@@ -166,7 +166,7 @@ pub fn view<'a>(
                 .height(22.0),
         ]
         .width(Length::Fill),
-        container(action_button("common.refresh", ButtonKind::Default, 36.0, q.loading, Message::QuotesRefresh, alpha)).width(104.0),
+        container(crate::components::controls::refresh_button(36.0, q.loading, Message::QuotesRefresh, alpha, now)).width(148.0),
         container(action_button("quotes.create_quote", ButtonKind::Primary, 36.0, q.busy, Message::QuoteOpenCreate, alpha)).width(136.0),
     ]
     .spacing(10.0)

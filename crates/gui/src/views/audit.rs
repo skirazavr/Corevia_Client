@@ -290,15 +290,14 @@ pub fn view<'a>(
             alpha,
         ))
         .width(132.0),
-        container(action_button(
-            if a.loading { "common.loading" } else { "common.refresh" },
-            ButtonKind::Default,
+        container(crate::components::controls::refresh_button(
             36.0,
             a.loading,
             Message::AuditRefresh,
             alpha,
+            now,
         ))
-        .width(120.0),
+        .width(148.0),
     ]
     .spacing(12.0)
     .align_y(Vertical::Center)

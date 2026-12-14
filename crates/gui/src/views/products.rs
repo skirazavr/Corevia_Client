@@ -494,13 +494,12 @@ pub fn view<'a>(
         Message::ProductsToggleSortDropdown,
     );
 
-    let refresh_btn = action_button(
-        "common.refresh",
-        ButtonKind::Default,
+    let refresh_btn = crate::components::controls::refresh_button(
         48.0,
         p.loading,
         Message::ProductsRefresh,
         alpha,
+        now,
     );
 
     let toolbar = crate::components::list_view::search_sort_toolbar(
@@ -515,25 +514,6 @@ pub fn view<'a>(
     );
 
     let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
-
-    if can_manage {
-        scroll_items.push(
-            row![
-                space().width(Length::Fill),
-                container(action_button(
-                    "import.button",
-                    ButtonKind::Default,
-                    34.0,
-                    p.loading,
-                    Message::ImportProductsPick,
-                    alpha,
-                ))
-                .width(154.0),
-            ]
-            .width(Length::Fill)
-            .into(),
-        );
-    }
 
     if !p.error_message.is_empty() {
         scroll_items.push(crate::components::list_view::error_line(
@@ -585,24 +565,46 @@ pub fn view<'a>(
         column![
             container(
                 column![
-                    container(crate::components::controls::page_title_with_help(
-                        "common.products",
-                        "help.page.products",
-                        title_size,
-                        alpha,
-                    ))
-                        .width(Length::Fill)
-                        .height(38.0),
-                    container(
-                        label(
-                            "products.catalog_of_products_services_prices_and_specs",
-                            10.0,
-                            faded(rgb(0x898d91), alpha),
-                        )
-                        .font(FONT_LIGHT),
-                    )
-                    .width(Length::Fill)
-                    .height(22.0),
+                    row![
+                        column![
+                            container(crate::components::controls::page_title_with_help(
+                                "common.products",
+                                "help.page.products",
+                                title_size,
+                                alpha,
+                            ))
+                                .width(Length::Fill)
+                                .height(38.0),
+                            container(
+                                label(
+                                    "products.catalog_of_products_services_prices_and_specs",
+                                    10.0,
+                                    faded(rgb(0x898d91), alpha),
+                                )
+                                .font(FONT_LIGHT),
+                            )
+                            .width(Length::Fill)
+                            .height(22.0),
+                        ]
+                        .width(Length::Fill),
+                        if can_manage {
+                            Element::from(
+                                container(action_button(
+                                    "import.button",
+                                    ButtonKind::Default,
+                                    38.0,
+                                    p.loading,
+                                    Message::ImportProductsPick,
+                                    alpha,
+                                ))
+                                .width(148.0),
+                            )
+                        } else {
+                            space().width(0.0).into()
+                        },
+                    ]
+                    .spacing(12.0)
+                    .align_y(Vertical::Center),
                     space().height(16.0),
                     toolbar,
                     space().height(16.0),

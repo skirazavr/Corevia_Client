@@ -424,13 +424,12 @@ pub fn view<'a>(
         Message::CompaniesToggleSortDropdown,
     );
 
-    let refresh_btn = action_button(
-        "common.refresh",
-        ButtonKind::Default,
+    let refresh_btn = crate::components::controls::refresh_button(
         48.0,
         c.loading,
         Message::CompaniesRefresh,
         alpha,
+        now,
     );
 
     let toolbar = crate::components::list_view::search_sort_toolbar(
