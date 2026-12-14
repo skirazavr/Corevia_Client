@@ -358,6 +358,19 @@ fn document_card<'a>(
 
     let btn_height = if compact { 38.0 } else { 34.0 };
 
+    let open_btn = action_button(
+        "documents.open_file",
+        ButtonKind::Default,
+        btn_height,
+        !can_download,
+        Message::DocumentOpen {
+            key: doc.key.clone(),
+            url: doc.url.clone(),
+            file_name: doc.raw_file_name.clone(),
+        },
+        alpha,
+    );
+
     let download_btn = action_button(
         download_caption,
         ButtonKind::Primary,
@@ -502,9 +515,14 @@ fn document_card<'a>(
             .spacing(12.0)
             .width(Length::Fill),
             row![
+                container(open_btn).width(Length::FillPortion(1)),
+                container(download_btn).width(Length::FillPortion(1)),
+            ]
+            .spacing(8.0)
+            .width(Length::Fill),
+            row![
                 container(verify_btn).width(Length::FillPortion(1)),
                 container(revoke_btn).width(Length::FillPortion(1)),
-                container(download_btn).width(Length::FillPortion(1)),
             ]
             .spacing(8.0)
             .width(Length::Fill),
@@ -541,12 +559,21 @@ fn document_card<'a>(
             .width(Length::FillPortion(2)),
             container(meta_cell(doc.date_label, &doc.date_text, "", false, alpha)).width(92.0),
             column![
-                container(download_btn).width(Length::Fill),
-                container(verify_btn).width(Length::Fill),
-                container(revoke_btn).width(Length::Fill),
+                row![
+                    container(open_btn).width(Length::FillPortion(1)),
+                    container(download_btn).width(Length::FillPortion(1)),
+                ]
+                .spacing(6.0)
+                .width(Length::Fill),
+                row![
+                    container(verify_btn).width(Length::FillPortion(1)),
+                    container(revoke_btn).width(Length::FillPortion(1)),
+                ]
+                .spacing(6.0)
+                .width(Length::Fill),
             ]
-            .spacing(5.0)
-            .width(146.0),
+            .spacing(6.0)
+            .width(210.0),
         ]
         .spacing(14.0)
         .align_y(Vertical::Center)

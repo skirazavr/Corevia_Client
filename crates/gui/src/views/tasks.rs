@@ -103,6 +103,7 @@ pub struct Tasks {
 
     pub open_picker: Option<TaskPickerId>,
     pub kanban_mode: bool,
+    pub selected_ids: std::collections::HashSet<String>,
     data_version: u64,
     filter_cache: std::cell::RefCell<TasksFilterCache>,
 }
@@ -189,6 +190,7 @@ impl Tasks {
 
             open_picker: None,
             kanban_mode: true,
+            selected_ids: std::collections::HashSet::new(),
             data_version: 0,
             filter_cache: std::cell::RefCell::new(TasksFilterCache::default()),
         }
@@ -404,6 +406,7 @@ fn task_card<'a>(
     query_lower: &str,
     search_field: TaskSearchField,
     overdue: bool,
+    selected: bool,
     alpha: f32,
 ) -> Element<'a, Message> {
     let hl_title = matches!(search_field, TaskSearchField::All | TaskSearchField::Title);
@@ -440,8 +443,38 @@ fn task_card<'a>(
     };
     let due = format_due(&task.due_date);
 
+    let select_btn = button(
+        label(
+            if selected { "✓" } else { "" },
+            10.5,
+            faded(if selected { rgb(0x181a1d) } else { rgb(0x898d91) }, alpha),
+        )
+        .font(FONT_BOLD)
+        .align_x(Horizontal::Center),
+    )
+    .width(20.0)
+    .height(20.0)
+    .padding(0)
+    .on_press(Message::TaskToggleSelect(task.id.clone()))
+    .style(move |_, _| button::Style {
+        background: Some(Background::Color(faded(
+            if selected { rgb(0xd97757) } else { rgb(0x1f2226) },
+            alpha,
+        ))),
+        border: Border {
+            color: faded(
+                if selected { rgb(0xd97757) } else { rgba(0xffffff30) },
+                alpha,
+            ),
+            width: 1.0,
+            radius: 5.0.into(),
+        },
+        ..button::Style::default()
+    });
+
     let body = column![
         row![
+            select_btn,
             container(highlighted_text(
                 title,
                 query_lower,
@@ -456,6 +489,7 @@ fn task_card<'a>(
             chip(status_text(&task.status), status_color(&task.status), alpha),
         ]
         .spacing(8.0)
+        .align_y(Vertical::Center)
         .height(22.0)
         .width(Length::Fill),
         container(highlighted_text(
@@ -610,6 +644,7 @@ fn task_column<'a>(
     title: &'a str,
     empty_text: &'a str,
     tasks: &[&'a TaskEntry],
+    selected_ids: &std::collections::HashSet<String>,
     query_lower: &str,
     search_field: TaskSearchField,
     overdue: bool,
@@ -643,7 +678,14 @@ fn task_column<'a>(
         );
     } else {
         for task in tasks {
-            items.push(task_card(task, query_lower, search_field, overdue, alpha));
+            items.push(task_card(
+                task,
+                query_lower,
+                search_field,
+                overdue,
+                selected_ids.contains(&task.id),
+                alpha,
+            ));
         }
     }
 
@@ -857,6 +899,57 @@ pub fn view<'a>(
         );
     }
 
+    if !t.selected_ids.is_empty() {
+        let count_text = format!(
+            "{}: {}",
+            crate::i18n::t("tasks.bulk_selected"),
+            t.selected_ids.len()
+        );
+        scroll_items.push(
+            container(
+                row![
+                    label(count_text, 11.0, faded(rgb(0xf0ece8), alpha))
+                        .font(FONT_SEMIBOLD)
+                        .width(Length::Fill),
+                    container(action_button(
+                        "tasks.bulk_start",
+                        ButtonKind::Default,
+                        34.0,
+                        t.loading,
+                        Message::TasksBulkStatus("IN_PROGRESS"),
+                        alpha,
+                    ))
+                    .width(120.0),
+                    container(action_button(
+                        "tasks.bulk_done",
+                        ButtonKind::Primary,
+                        34.0,
+                        t.loading,
+                        Message::TasksBulkStatus("DONE"),
+                        alpha,
+                    ))
+                    .width(132.0),
+                    container(action_button(
+                        "common.clear",
+                        ButtonKind::Default,
+                        34.0,
+                        false,
+                        Message::TasksBulkClear,
+                        alpha,
+                    ))
+                    .width(104.0),
+                ]
+                .spacing(10.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill),
+            )
+            .padding(12.0)
+            .width(Length::Fill)
+            .style(crate::components::styles::surface_card_style(alpha))
+            .into(),
+        );
+    }
+
     let (col_active, col_upcoming, col_overdue) = if t.kanban_mode {
         let mut todo_tasks: Vec<&TaskEntry> = Vec::new();
         let mut progress_tasks: Vec<&TaskEntry> = Vec::new();
@@ -872,6 +965,7 @@ pub fn view<'a>(
                 "tasks.to_do",
                 "tasks.no_pending_tasks",
                 &todo_tasks,
+                &t.selected_ids,
                 &query,
                 t.search_field,
                 false,
@@ -882,6 +976,7 @@ pub fn view<'a>(
                 "common.in_progress",
                 "tasks.no_tasks_in_progress",
                 &progress_tasks,
+                &t.selected_ids,
                 &query,
                 t.search_field,
                 false,
@@ -892,6 +987,7 @@ pub fn view<'a>(
                 "common.overdue_2",
                 "tasks.no_overdue_tasks",
                 &overdue,
+                &t.selected_ids,
                 &query,
                 t.search_field,
                 true,
@@ -905,6 +1001,7 @@ pub fn view<'a>(
                 "common.active",
                 "tasks.no_active_tasks",
                 &active,
+                &t.selected_ids,
                 &query,
                 t.search_field,
                 false,
@@ -915,6 +1012,7 @@ pub fn view<'a>(
                 "tasks.later",
                 "tasks.no_scheduled_tasks",
                 &upcoming,
+                &t.selected_ids,
                 &query,
                 t.search_field,
                 false,
@@ -925,6 +1023,7 @@ pub fn view<'a>(
                 "common.overdue_2",
                 "tasks.no_overdue_tasks",
                 &overdue,
+                &t.selected_ids,
                 &query,
                 t.search_field,
                 true,

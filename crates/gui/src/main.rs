@@ -21,6 +21,7 @@ mod desktop_notify;
 mod i18n;
 mod logging;
 mod native_platform;
+mod native_tray;
 mod native_window;
 mod single_instance;
 mod theme;
@@ -264,6 +265,9 @@ pub enum Message {
     TaskComplete,
     TaskDelete,
     TaskActionDone(Result<(), String>),
+    TaskToggleSelect(String),
+    TasksBulkStatus(&'static str),
+    TasksBulkClear,
     TasksOpenCreate,
     TasksCloseCreate,
     TaskCreateTitle(String),
@@ -331,6 +335,15 @@ pub enum Message {
         file_name: String,
     },
     DocumentDownloaded(String, Result<Option<String>, String>),
+    DocumentOpen {
+        key: String,
+        url: String,
+        file_name: String,
+    },
+    DocumentOpened {
+        key: String,
+        result: Result<String, String>,
+    },
 
     PaymentsRefresh,
     PaymentsPageSelected(usize),
@@ -845,6 +858,7 @@ pub enum Message {
     LeadBulkDelete,
     LeadBulkDone(Result<usize, String>),
     PaletteQuickAction(&'static str),
+    TrayEvent(native_tray::TrayEvent),
     UsersCustomRolesLoaded(Result<Vec<corevia_core::flexibility::CustomRoleEntry>, String>),
     UsersToggleCustomRole(i64),
     CustomAutoNameChanged(String),
@@ -2075,6 +2089,7 @@ impl App {
                         return iced::exit();
                     }
                 } else if self.main_window == Some(id) {
+                    native_tray::cleanup();
                     desktop_notify::cleanup_desktop_notification(self.main_hwnd);
                     self.main_window = None;
                     logging::info("app", "Main window closed, shutting down");
@@ -2708,10 +2723,11 @@ impl App {
                         let is_active =
                             self.main_focused && native_window::is_window_active(self.main_hwnd);
                         if !is_active {
-                            desktop_notify::show_desktop_notification(
+                            desktop_notify::show_desktop_notification_with_target(
                                 self.main_hwnd,
                                 &entry.title,
                                 &entry.message,
+                                native_tray::NotifyTarget::Notifications,
                             );
                         }
 
@@ -2789,10 +2805,11 @@ impl App {
                                 desktop_notify::play_chat_sound();
                                 let preview: String = msg.content.chars().take(120).collect();
                                 if !is_active_window {
-                                    desktop_notify::show_desktop_notification(
+                                    desktop_notify::show_desktop_notification_with_target(
                                         self.main_hwnd,
                                         &format!("{} (@{})", msg.sender_display_name, msg.sender_username),
                                         &preview,
+                                        native_tray::NotifyTarget::Chats,
                                     );
                                 } else {
                                     tasks.push(self.show_notice(
@@ -2841,10 +2858,11 @@ impl App {
                             let is_active = self.main_focused
                                 && native_window::is_window_active(self.main_hwnd);
                             if !is_active {
-                                desktop_notify::show_desktop_notification(
+                                desktop_notify::show_desktop_notification_with_target(
                                     self.main_hwnd,
                                     "app.ai_security_oversight",
                                     &notice_text,
+                                    native_tray::NotifyTarget::AiAssistant,
                                 );
                             }
                             let mut tasks = vec![self.show_notice(
@@ -3685,6 +3703,38 @@ impl App {
                     Err(error) => self.shell.tasks.view_error = error,
                 }
             }
+            Message::TaskToggleSelect(id) => {
+                if !self.shell.tasks.selected_ids.remove(&id) {
+                    self.shell.tasks.selected_ids.insert(id);
+                }
+            }
+            Message::TasksBulkClear => {
+                self.shell.tasks.selected_ids.clear();
+            }
+            Message::TasksBulkStatus(status) => {
+                if !self.authenticated || self.shell.tasks.selected_ids.is_empty() {
+                    return Task::none();
+                }
+                let ids: Vec<String> = self.shell.tasks.selected_ids.drain().collect();
+                let api = self.api.clone();
+                let target_status = status.to_string();
+                let ops: Vec<Task<Message>> = ids
+                    .into_iter()
+                    .map(|task_id| {
+                        let api = api.clone();
+                        let st = target_status.clone();
+                        Task::perform(
+                            async move {
+                                api.change_task_status(&task_id, &st)
+                                    .await
+                                    .map_err(|e| e.to_string())
+                            },
+                            Message::TaskActionDone,
+                        )
+                    })
+                    .collect();
+                return Task::batch(ops);
+            }
             Message::TasksOpenCreate => {
                 self.shell.tasks.open_create(now);
                 return Task::batch([self.load_people_task(), self.load_orders_task()]);
@@ -4264,6 +4314,58 @@ impl App {
                             now,
                         );
                     }
+                }
+            }
+            Message::DocumentOpen {
+                key,
+                url,
+                file_name,
+            } => {
+                if !self.authenticated || self.shell.documents.downloading.contains(&key) {
+                    return Task::none();
+                }
+                self.shell.documents.downloading.insert(key.clone());
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let outcome = match api.download_document(&url).await {
+                            Ok(bytes) => {
+                                let safe_name = std::path::Path::new(&file_name)
+                                    .file_name()
+                                    .and_then(|n| n.to_str())
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or("document.bin");
+                                let dir = std::env::temp_dir().join("Corevia_Open");
+                                match std::fs::create_dir_all(&dir) {
+                                    Ok(()) => {
+                                        let path = dir.join(safe_name);
+                                        match std::fs::write(&path, bytes) {
+                                            Ok(()) => {
+                                                native_platform::open_with_default_app(&path);
+                                                Ok(safe_name.to_string())
+                                            }
+                                            Err(e) => Err(e.to_string()),
+                                        }
+                                    }
+                                    Err(e) => Err(e.to_string()),
+                                }
+                            }
+                            Err(e) => Err(e.to_string()),
+                        };
+                        (key, outcome)
+                    },
+                    |(k, res)| Message::DocumentOpened { key: k, result: res },
+                );
+            }
+            Message::DocumentOpened { key, result } => {
+                self.shell.documents.downloading.remove(&key);
+                if let Err(error) = result {
+                    return self.show_notice(
+                        format!("{}: {error}", i18n::t("app.failed_to_download_document")),
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(6)),
+                        now,
+                    );
                 }
             }
 
@@ -7304,10 +7406,11 @@ impl App {
                         self.main_focused && native_window::is_window_active(self.main_hwnd);
                     if !is_active {
                         desktop_notify::play_notification_sound();
-                        desktop_notify::show_desktop_notification(
+                        desktop_notify::show_desktop_notification_with_target(
                             self.main_hwnd,
                             i18n::t("app.ai_assistant_replied"),
                             &preview,
+                            native_tray::NotifyTarget::AiAssistant,
                         );
                         let notice_task = self.show_notice(
                             format!("{}: «{preview}»", i18n::t("app.ai_replied")),
@@ -9399,11 +9502,29 @@ impl App {
                 self.shell.palette.close_search(now);
                 match action {
                     "NEW_ORDER" => {
-                        return self.update(Message::Navigate(Page::Deals));
+                        return Task::batch([
+                            self.update(Message::Navigate(Page::Deals)),
+                            self.update(Message::OrdersOpenCreateView),
+                        ]);
                     }
                     "NEW_LEAD" => {
                         self.shell.leads.open_create(now);
                         return self.update(Message::Navigate(Page::Leads));
+                    }
+                    "NEW_TASK" => {
+                        return Task::batch([
+                            self.update(Message::Navigate(Page::Tasks)),
+                            self.update(Message::TasksOpenCreate),
+                        ]);
+                    }
+                    "OPEN_AI" => {
+                        return self.update(Message::Navigate(Page::Assistant));
+                    }
+                    "OPEN_DEBTORS" => {
+                        return self.update(Message::Navigate(Page::Payments));
+                    }
+                    "OPEN_DOCUMENTS" => {
+                        return self.update(Message::Navigate(Page::Documents));
                     }
                     "OPEN_INVENTORY" => {
                         self.shell.customization.tab = views::customization::CustomizationTab::Inventory;
@@ -9417,7 +9538,69 @@ impl App {
                         self.shell.customization.tab = views::customization::CustomizationTab::Deadlines;
                         return self.update(Message::Navigate(Page::Customization));
                     }
+                    "TOGGLE_THEME" => {
+                        let next_mode = if theme::is_light() {
+                            ThemeMode::Dark
+                        } else {
+                            ThemeMode::Light
+                        };
+                        return self.update(Message::SettingsSetTheme(next_mode));
+                    }
                     _ => {}
+                }
+            }
+            Message::TrayEvent(ev) => match ev {
+                native_tray::TrayEvent::ShowWindow => {
+                    if let Some(id) = self.main_window {
+                        return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
+                    }
+                }
+                native_tray::TrayEvent::NewDeal => {
+                    let mut tasks = Vec::new();
+                    if let Some(id) = self.main_window {
+                        tasks.push(window::minimize(id, false));
+                        tasks.push(window::gain_focus(id));
+                    }
+                    if self.authenticated {
+                        tasks.push(self.update(Message::Navigate(Page::Deals)));
+                        tasks.push(self.update(Message::OrdersOpenCreateView));
+                    }
+                    return Task::batch(tasks);
+                }
+                native_tray::TrayEvent::OpenAi => {
+                    let mut tasks = Vec::new();
+                    if let Some(id) = self.main_window {
+                        tasks.push(window::minimize(id, false));
+                        tasks.push(window::gain_focus(id));
+                    }
+                    if self.authenticated {
+                        tasks.push(self.update(Message::Navigate(Page::Assistant)));
+                    }
+                    return Task::batch(tasks);
+                }
+                native_tray::TrayEvent::NotificationClicked(target) => {
+                    let mut tasks = Vec::new();
+                    if let Some(id) = self.main_window {
+                        tasks.push(window::minimize(id, false));
+                        tasks.push(window::gain_focus(id));
+                    }
+                    if self.authenticated {
+                        let page = match target {
+                            native_tray::NotifyTarget::Notifications => Page::Dashboard,
+                            native_tray::NotifyTarget::Chats => Page::Chats,
+                            native_tray::NotifyTarget::Deals => Page::Deals,
+                            native_tray::NotifyTarget::Tasks => Page::Tasks,
+                            native_tray::NotifyTarget::AiAssistant => Page::Assistant,
+                        };
+                        tasks.push(self.update(Message::Navigate(page)));
+                    }
+                    return Task::batch(tasks);
+                }
+                native_tray::TrayEvent::Quit => {
+                    native_tray::cleanup();
+                    desktop_notify::cleanup_desktop_notification(self.main_hwnd);
+                    logging::flush();
+                    return iced::exit();
                 }
             }
             Message::UsersCustomRolesLoaded(res) => {
@@ -10223,6 +10406,7 @@ impl App {
             window::resize_events().map(|(id, _)| Message::Resized(id)),
             window::close_requests().map(Message::CloseRequested),
             window::close_events().map(Message::WindowClosed),
+            native_tray::subscription().map(Message::TrayEvent),
             Subscription::run_with(
                 SessionWatcher {
                     api: self.api.clone(),

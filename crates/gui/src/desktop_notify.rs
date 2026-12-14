@@ -274,6 +274,19 @@ fn escape_applescript(s: &str) -> String {
         .replace(['\r', '\n'], " ")
 }
 
+/// Displays an OS desktop notification with deep-link routing when clicked.
+pub fn show_desktop_notification_with_target(
+    hwnd_raw: Option<isize>,
+    title: &str,
+    message: &str,
+    target: crate::native_tray::NotifyTarget,
+) {
+    if crate::native_tray::show_balloon(title, message, target) {
+        return;
+    }
+    show_desktop_notification(hwnd_raw, title, message);
+}
+
 /// Displays an OS desktop notification with `title` and `message` when the main window is inactive.
 ///
 /// On Windows, requires `hwnd_raw` to attach a `Shell_NotifyIconW` balloon; on macOS and Linux,

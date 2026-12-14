@@ -29,6 +29,30 @@ use std::time::Instant;
 /// Widget ID used to programmatically focus the global search input on `Ctrl+K`.
 pub const SEARCH_INPUT_ID: &str = "global-search-input";
 
+const QUICK_ACTIONS: &[(&str, &str, &str)] = &[
+    ("NEW_ORDER", "command_palette.act_new_order", "deal order create сделка заказ здзелка"),
+    ("NEW_LEAD", "command_palette.act_new_lead", "lead pipeline лид воронка лід"),
+    ("NEW_TASK", "command_palette.act_new_task", "task todo задача задача"),
+    ("OPEN_AI", "command_palette.act_open_ai", "ai assistant chat ии ассистент"),
+    ("OPEN_DEBTORS", "command_palette.act_debtors", "debtors payments долги платежи даўгі"),
+    ("OPEN_DOCUMENTS", "command_palette.act_documents", "documents invoices файлы документы дакументы"),
+    ("OPEN_INVENTORY", "custom.tab_inventory", "inventory stock склад инвентарь"),
+    ("OPEN_CURRENCY", "custom.tab_currency", "currency rates валюта курс"),
+    ("OPEN_DEADLINES", "custom.tab_deadlines", "deadlines sla сроки дедлайны"),
+    ("TOGGLE_THEME", "command_palette.act_toggle_theme", "theme dark light тема тэма"),
+];
+
+fn quick_action_btn<'a>(id: &'static str, i18n_key: &'static str, alpha: f32) -> Element<'a, Message> {
+    action_button(
+        i18n_key,
+        ButtonKind::Default,
+        28.0,
+        false,
+        Message::PaletteQuickAction(id),
+        alpha,
+    )
+}
+
 /// State for the `Ctrl+K` command palette and the Client 360 timeline modal.
 pub struct CommandPalette {
     /// Whether the quick-search palette is currently open.
@@ -205,47 +229,17 @@ pub fn modal_view<'a>(
                     .into(),
             );
             items.push(
-                row![
-                    action_button(
-                        "command_palette.act_new_order",
-                        ButtonKind::Default,
-                        28.0,
-                        false,
-                        Message::PaletteQuickAction("NEW_ORDER"),
-                        alpha,
-                    ),
-                    action_button(
-                        "command_palette.act_new_lead",
-                        ButtonKind::Default,
-                        28.0,
-                        false,
-                        Message::PaletteQuickAction("NEW_LEAD"),
-                        alpha,
-                    ),
-                    action_button(
-                        "custom.tab_inventory",
-                        ButtonKind::Default,
-                        28.0,
-                        false,
-                        Message::PaletteQuickAction("OPEN_INVENTORY"),
-                        alpha,
-                    ),
-                    action_button(
-                        "custom.tab_currency",
-                        ButtonKind::Default,
-                        28.0,
-                        false,
-                        Message::PaletteQuickAction("OPEN_CURRENCY"),
-                        alpha,
-                    ),
-                    action_button(
-                        "custom.tab_deadlines",
-                        ButtonKind::Default,
-                        28.0,
-                        false,
-                        Message::PaletteQuickAction("OPEN_DEADLINES"),
-                        alpha,
-                    ),
+                column![
+                    row(QUICK_ACTIONS[..5]
+                        .iter()
+                        .map(|(id, key, _)| quick_action_btn(id, key, alpha))
+                        .collect::<Vec<_>>())
+                    .spacing(6.0),
+                    row(QUICK_ACTIONS[5..]
+                        .iter()
+                        .map(|(id, key, _)| quick_action_btn(id, key, alpha))
+                        .collect::<Vec<_>>())
+                    .spacing(6.0),
                 ]
                 .spacing(6.0)
                 .into(),
@@ -356,15 +350,46 @@ pub fn modal_view<'a>(
                         .into(),
                 );
             }
-        } else if p.results.is_empty() {
-            items.push(
-                text("command_palette.nothing_found")
-                    .font(FONT_LIGHT)
-                    .size(11.0)
-                    .color(faded(rgb(0x898d91), alpha))
-                    .into(),
-            );
         } else {
+            let q_lower = p.query.trim().to_lowercase();
+            let matched_actions: Vec<_> = QUICK_ACTIONS
+                .iter()
+                .filter(|(_, key, kw)| {
+                    crate::i18n::t(key).to_lowercase().contains(&q_lower)
+                        || kw.contains(q_lower.as_str())
+                })
+                .collect();
+
+            if !matched_actions.is_empty() {
+                items.push(
+                    text("command_palette.quick_actions")
+                        .font(FONT_SEMIBOLD)
+                        .size(9.5)
+                        .color(faded(rgb(0xd97757), alpha))
+                        .into(),
+                );
+                items.push(
+                    row(matched_actions
+                        .into_iter()
+                        .take(5)
+                        .map(|(id, key, _)| quick_action_btn(id, key, alpha))
+                        .collect::<Vec<_>>())
+                    .spacing(6.0)
+                    .into(),
+                );
+            }
+
+            if p.results.is_empty() {
+                if items.len() <= 1 {
+                    items.push(
+                        text("command_palette.nothing_found")
+                            .font(FONT_LIGHT)
+                            .size(11.0)
+                            .color(faded(rgb(0x898d91), alpha))
+                            .into(),
+                    );
+                }
+            } else {
             for res in &p.results {
                 let accent = match res.category.as_str() {
                     "CLIENT" => rgb(0x8faf9a),
@@ -424,6 +449,7 @@ pub fn modal_view<'a>(
                     .align_y(Vertical::Center)
                     .into(),
                 );
+            }
             }
         }
 
