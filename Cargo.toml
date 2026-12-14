@@ -40,6 +40,7 @@ lto = "fat"
 [workspace.dependencies]
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls", "cookies", "multipart", "system-proxy"] }
 serde = { version = "1", features = ["derive"] }

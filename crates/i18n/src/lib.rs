@@ -10,14 +10,29 @@
 //! templates use positional placeholders (`{0}`, `{1}`, ...) substituted at runtime by
 //! `corevia_core::i18n::tf`.
 
-/// Looks up a localization key for a language code (`0 = ru`, `1 = be`, `2 = en`).
-///
-/// Matches `key` against the compiled static translation table, selects the requested language
-/// variant (defaulting to English for any code other than `0` or `1`), and returns `None` if
-/// the key is not defined.
-#[allow(clippy::too_many_lines)]
-pub fn lookup_raw(lang_id: u8, key: &str) -> Option<&'static str> {
-    let (en, ru, be) = match key {
+macro_rules! define_i18n {
+    ($($key:literal => ($en:literal, $ru:literal, $be:literal)),* $(,)?) => {
+        pub const ALL_ENTRIES: &[(&str, &str, &str, &str)] = &[
+            $(($key, $en, $ru, $be)),*
+        ];
+
+        /// Looks up a localization key for a language code (`0 = ru`, `1 = be`, `2 = en`).
+        #[allow(clippy::too_many_lines)]
+        pub fn lookup_raw(lang_id: u8, key: &str) -> Option<&'static str> {
+            let (en, ru, be) = match key {
+                $($key => ($en, $ru, $be),)*
+                _ => return None,
+            };
+            Some(match lang_id {
+                0 => ru,
+                1 => be,
+                _ => en,
+            })
+        }
+    };
+}
+
+define_i18n!(
         "ai.access_denied" => ("Access denied", "Отказ в доступе", "Адмова ў доступе"),
         "ai.ai_api_connected_successfully_ms" => ("AI API connected successfully ({0} ms)", "Подключение к AI API успешно ({0} мс)", "Злучэнне з AI API паспяховае ({0} мс)"),
         "ai.ai_api_response_timed_out" => ("AI API response timed out", "Истекло время ожидания ответа от AI API", "Скончыўся час чакання адказу ад AI API"),
@@ -1760,43 +1775,4 @@ pub fn lookup_raw(lang_id: u8, key: &str) -> Option<&'static str> {
         "custom.type.boolean" => ("Yes / No", "Да / Нет", "Так / Не"),
         "custom.type.select" => ("List", "Список", "Спіс"),
         "drop.read_failed" => ("Failed to read dropped file", "Не удалось прочитать перетащенный файл", "Не ўдалося прачытаць перацягнуты файл"),
-        _ => return None,
-    };
-    Some(match lang_id {
-        0 => ru,
-        1 => be,
-        _ => en,
-    })
-}
-
-/// C-ABI entry point exported by the external `i18n` dynamic library (`libs/i18n.{dll,so,dylib}`).
-///
-/// # Safety
-/// - `key_ptr` must be valid for reads of `key_len` bytes (UTF-8).
-/// - `out_ptr` and `out_len` must be valid, aligned, non-null writable pointers.
-/// - Returned pointer points to static UTF-8 memory inside this library and remains valid
-///   for the lifetime of the loaded library.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn corevia_i18n_lookup(
-    lang_id: u8,
-    key_ptr: *const u8,
-    key_len: usize,
-    out_ptr: *mut *const u8,
-    out_len: *mut usize,
-) -> bool {
-    if key_ptr.is_null() || out_ptr.is_null() || out_len.is_null() {
-        return false;
-    }
-    let key_bytes = unsafe { std::slice::from_raw_parts(key_ptr, key_len) };
-    let Ok(key) = std::str::from_utf8(key_bytes) else {
-        return false;
-    };
-    let Some(val) = lookup_raw(lang_id, key) else {
-        return false;
-    };
-    unsafe {
-        *out_ptr = val.as_ptr();
-        *out_len = val.len();
-    }
-    true
-}
+);

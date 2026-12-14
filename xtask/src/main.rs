@@ -242,7 +242,7 @@ fn cmd_dist(args: &[String]) -> Result<(), String> {
     }
 
     let bin_name = "corevia.exe";
-    let lib_ext = "dll";
+    let lib_ext = "cvp";
     let lib_names = [
         format!("i18n.{lib_ext}"),
         format!("assets.{lib_ext}"),

@@ -31,5 +31,10 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphi
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
+[build-dependencies]
+corevia-i18n = { path = "../i18n" }
+corevia-theme = { path = "../theme" }
+flate2.workspace = true
+
 [lints]
 workspace = true

@@ -12,7 +12,7 @@
 
 /// AI assistant status, session history, admin oversight models, and error/tool localization.
 pub mod ai;
-/// Runtime loader for external binary assets (`assets.dll` / `.so` / `.dylib`).
+/// Runtime loader for external binary assets (`assets.cvp`).
 pub mod assets;
 /// Audit log entry model and localized entity/action formatters.
 pub mod audit;
@@ -32,8 +32,8 @@ pub mod companies;
 pub mod credentials;
 /// CRM document registry models, timestamp formatting, and filtering helpers.
 pub mod documents;
-/// Shared SHA-256 verified dynamic library loader (`LoadLibraryW` / `dlopen`).
-pub mod dynlib;
+/// Shared SHA-256 verified Corevia Package (`.cvp`) compressed archive loader.
+pub(crate) mod cvp;
 /// Flexibility domain models: colored tags, custom fields, 30-day recycle bin, and AI client summary.
 pub mod flexibility;
 /// Growth CRM domain models for leads, commercial quotes, API keys, webhooks, and imports.

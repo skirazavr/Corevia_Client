@@ -129,7 +129,6 @@ pub enum Message {
     RevealSplash,
     DragSplash,
     SplashLibrariesVerified(bool),
-    SplashFontLoaded(usize),
     MainOpened(window::Id),
     MainHwndReady(Option<isize>),
     MainFocused(bool),
@@ -1119,7 +1118,7 @@ impl App {
             splash_prepared: false,
             splash_revealed: false,
             splash_frames: 0,
-            splash: Splash::new(SPLASH_FONT_KEYS.len()),
+            splash: Splash::new(),
             main_window: None,
             main_hwnd: None,
             main_focused: true,
@@ -2065,16 +2064,6 @@ impl App {
             }
             Message::SplashLibrariesVerified(ok) => {
                 self.splash.on_libraries_verified(ok);
-                if ok {
-                    return load_splash_font(0);
-                }
-            }
-            Message::SplashFontLoaded(idx) => {
-                let next = idx + 1;
-                self.splash.on_font_loaded(next, SPLASH_FONT_KEYS.len());
-                if next < SPLASH_FONT_KEYS.len() {
-                    return load_splash_font(next);
-                }
             }
             Message::MainOpened(id) => {
                 self.main_window = Some(id);
@@ -10650,16 +10639,8 @@ const SPLASH_FONT_KEYS: [&str; 10] = [
     "font_display_bold_ttf",
 ];
 
-fn load_splash_font(idx: usize) -> Task<Message> {
-    let bytes = corevia_core::assets::get(SPLASH_FONT_KEYS[idx]);
-    if bytes.is_empty() {
-        return Task::done(Message::SplashFontLoaded(idx));
-    }
-    iced::font::load(bytes).map(move |_| Message::SplashFontLoaded(idx))
-}
-
-/// Binary entry point: enforces single-instance lock, initializes logging and SHA-256 library
-/// digests, and launches the Iced daemon with instant Splash and async DLL/font loading.
+/// Binary entry point: enforces single-instance lock, initializes logging and SHA-256 package
+/// digests, preloads only fonts from `assets.cvp` in parallel, and launches the Iced daemon.
 fn main() -> iced::Result {
     if !single_instance::acquire_global() {
         return Ok(());
@@ -10674,6 +10655,8 @@ fn main() -> iced::Result {
         unsafe { std::env::set_var("WGPU_BACKEND", "vulkan,dx12") };
     }
 
+    corevia_core::assets::preload_keys(&SPLASH_FONT_KEYS);
+
     iced::daemon(App::new, App::update, App::view)
         .title(App::title)
         .subscription(App::subscription)
@@ -10681,6 +10664,16 @@ fn main() -> iced::Result {
             background_color: rgb(0x111315),
             text_color: rgb(0xf0ece8),
         })
+        .font(corevia_core::assets::get("font_light_ttf"))
+        .font(corevia_core::assets::get("font_light_italic_ttf"))
+        .font(corevia_core::assets::get("font_regular_ttf"))
+        .font(corevia_core::assets::get("font_italic_ttf"))
+        .font(corevia_core::assets::get("font_medium_ttf"))
+        .font(corevia_core::assets::get("font_semibold_ttf"))
+        .font(corevia_core::assets::get("font_semibold_italic_ttf"))
+        .font(corevia_core::assets::get("font_bold_ttf"))
+        .font(corevia_core::assets::get("font_bold_italic_ttf"))
+        .font(corevia_core::assets::get("font_display_bold_ttf"))
         .default_font(FONT)
         .run()?;
 

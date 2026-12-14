@@ -400,6 +400,7 @@ dependencies = [
  "corevia-assets",
  "corevia-i18n",
  "corevia-theme",
+ "flate2",
  "image",
  "serde",
  "serde_json",
@@ -411,6 +412,9 @@ version = "1.0.4"
 dependencies = [
  "corevia-api",
  "corevia-core",
+ "corevia-i18n",
+ "corevia-theme",
+ "flate2",
  "iced",
  "image",
  "rfd",

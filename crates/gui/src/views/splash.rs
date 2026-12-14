@@ -43,25 +43,21 @@ pub struct Splash {
     fade_out_started: Option<Instant>,
     libraries_checked: bool,
     libraries_ok: bool,
-    fonts_loaded: usize,
-    fonts_total: usize,
     main_preloaded: bool,
     display_progress: f32,
 }
 
 impl Splash {
-    /// Creates a new `Splash` state without blocking on DLL verification or font parsing.
-    pub fn new(fonts_total: usize) -> Self {
+    /// Creates a new `Splash` state without blocking on `i18n.cvp` / `theme.cvp` verification.
+    pub fn new() -> Self {
         Self {
             started_at: None,
             last_tick: None,
             fade_out_started: None,
             libraries_checked: false,
             libraries_ok: true,
-            fonts_loaded: 0,
-            fonts_total: fonts_total.max(1),
             main_preloaded: false,
-            display_progress: 0.04,
+            display_progress: 0.08,
         }
     }
 
@@ -73,21 +69,15 @@ impl Splash {
         }
     }
 
-    /// Records the result of background DLL SHA-256 verification.
+    /// Records the result of background `.cvp` SHA-256 verification.
     pub fn on_libraries_verified(&mut self, ok: bool) {
         self.libraries_checked = true;
         self.libraries_ok = ok;
         if ok {
-            crate::logging::debug("splash", "Runtime library verification passed");
+            crate::logging::debug("splash", "Runtime package verification passed");
         } else {
-            crate::logging::error("splash", "Runtime library verification failed — launch blocked");
+            crate::logging::error("splash", "Runtime package verification failed — launch blocked");
         }
-    }
-
-    /// Records completion of an asynchronous font load step.
-    pub fn on_font_loaded(&mut self, loaded: usize, total: usize) {
-        self.fonts_loaded = loaded;
-        self.fonts_total = total.max(1);
     }
 
     /// Marks the preloaded main window as painted and ready to reveal.
@@ -95,20 +85,18 @@ impl Splash {
         self.main_preloaded = true;
     }
 
-    /// Returns `true` once runtime libraries passed verification.
+    /// Returns `true` once runtime packages passed verification.
     pub fn libraries_ready(&self) -> bool {
         self.libraries_checked && self.libraries_ok
     }
 
     fn target_progress(&self) -> f32 {
         if !self.libraries_checked {
-            0.18
+            0.28
         } else if !self.libraries_ok {
             0.35
-        } else if self.fonts_loaded < self.fonts_total {
-            0.25 + 0.57 * (self.fonts_loaded as f32 / self.fonts_total as f32)
         } else if !self.main_preloaded {
-            0.90
+            0.84
         } else {
             1.0
         }
@@ -167,17 +155,14 @@ impl Splash {
             .unwrap_or(Duration::ZERO)
     }
 
-    /// Returns `true` when libraries and fonts are loaded and main window preloading can start.
+    /// Returns `true` when packages are verified and main window preloading can start.
     pub fn should_preload_main(&self) -> bool {
-        self.libraries_ready() && self.fonts_loaded >= self.fonts_total
+        self.libraries_ready()
     }
 
     /// Returns `true` when all loading stages finished and the progress bar reached 100%.
     pub fn is_complete(&self) -> bool {
-        self.libraries_ready()
-            && self.fonts_loaded >= self.fonts_total
-            && self.main_preloaded
-            && self.display_progress >= 0.995
+        self.libraries_ready() && self.main_preloaded && self.display_progress >= 0.995
     }
 }
 
@@ -197,8 +182,6 @@ fn stage_label(splash: &Splash) -> &'static str {
     }
     if !splash.libraries_checked {
         crate::i18n::t("splash.checking_libraries")
-    } else if splash.fonts_loaded < splash.fonts_total {
-        crate::i18n::t("splash.initializing_modules")
     } else if !splash.main_preloaded {
         crate::i18n::t("splash.preparing_interface")
     } else {

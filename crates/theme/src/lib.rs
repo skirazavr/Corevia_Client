@@ -4,9 +4,14 @@
 //! or Light (**Warm Alabaster & Deep Terracotta**) palette over a stable C ABI
 //! (`corevia_theme_map_rgb`).
 
-/// Maps a canonical `0xRRGGBB` color token to the **Warm Charcoal & Terracotta** dark palette.
-pub fn map_dark_rgb(hex: u32) -> u32 {
-    match hex {
+macro_rules! define_palette {
+    ($const_name:ident, $($src:literal => $dst:literal),* $(,)?) => {
+        pub const $const_name: &[(u32, u32)] = &[ $(($src, $dst)),* ];
+    };
+}
+
+define_palette!(
+    DARK_ENTRIES,
         // Core surfaces — deep warm charcoal/obsidian
         0x111315 => 0x111010,
         0x171a1d => 0x161413,
@@ -121,15 +126,19 @@ pub fn map_dark_rgb(hex: u32) -> u32 {
 
         // Secondary warm clay accent
         0xa395c4 => 0xc98a73,
+);
 
-        other => other,
-    }
+/// Maps a canonical `0xRRGGBB` color token to the **Warm Charcoal & Terracotta** dark palette.
+pub fn map_dark_rgb(hex: u32) -> u32 {
+    DARK_ENTRIES
+        .iter()
+        .find(|&&(k, _)| k == hex)
+        .map(|&(_, v)| v)
+        .unwrap_or(hex)
 }
 
-/// Maps a canonical `0xRRGGBB` color token to the **Warm Alabaster & Deep Terracotta** light palette,
-/// automatically inverting low-saturation grays and darkening saturated accents for unmapped values.
-pub fn map_light_rgb(hex: u32) -> u32 {
-    match hex {
+define_palette!(
+    LIGHT_ENTRIES,
         0x111315 => 0xf2eae4,
         0x1a1d21 => 0xffffff,
         0x1b1d20 => 0xffffff,
@@ -250,39 +259,32 @@ pub fn map_light_rgb(hex: u32) -> u32 {
         0x7fa8d1 => 0x0284c7,
         0x8ea9c4 => 0x0369a1,
         0xa395c4 => 0xa6583d,
+);
 
-        other => {
-            let r = ((other >> 16) & 0xff) as f32 / 255.0;
-            let g = ((other >> 8) & 0xff) as f32 / 255.0;
-            let b = (other & 0xff) as f32 / 255.0;
-            let max = r.max(g).max(b);
-            let min = r.min(g).min(b);
-            let sat = if max > 0.001 { (max - min) / max } else { 0.0 };
-            if sat < 0.22 {
-                let l = 0.299 * r + 0.587 * g + 0.114 * b;
-                let inv = (1.0 - l).clamp(0.08, 0.99);
-                let nr = (inv * 255.0).round() as u32;
-                let ng = (inv * 255.0).round() as u32;
-                let nb = ((inv * 1.01).min(1.0) * 255.0).round() as u32;
-                (nr << 16) | (ng << 8) | nb
-            } else {
-                let nr = ((r * 0.78) * 255.0).round() as u32;
-                let ng = ((g * 0.78) * 255.0).round() as u32;
-                let nb = ((b * 0.78) * 255.0).round() as u32;
-                (nr << 16) | (ng << 8) | nb
-            }
-        }
+/// Maps a canonical `0xRRGGBB` color token to the **Warm Alabaster & Deep Terracotta** light palette,
+/// automatically inverting low-saturation grays and darkening saturated accents for unmapped values.
+pub fn map_light_rgb(hex: u32) -> u32 {
+    if let Some(&(_, mapped)) = LIGHT_ENTRIES.iter().find(|&&(k, _)| k == hex) {
+        return mapped;
     }
-}
-
-/// C-ABI entry point resolved dynamically by `corevia-core::theme_palette`.
-///
-/// `mode == 0` selects the dark palette, `mode == 1` selects the light palette.
-#[unsafe(no_mangle)]
-pub extern "C" fn corevia_theme_map_rgb(mode: u8, hex: u32) -> u32 {
-    if mode == 0 {
-        map_dark_rgb(hex)
+    let other = hex;
+    let r = ((other >> 16) & 0xff) as f32 / 255.0;
+    let g = ((other >> 8) & 0xff) as f32 / 255.0;
+    let b = (other & 0xff) as f32 / 255.0;
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let sat = if max > 0.001 { (max - min) / max } else { 0.0 };
+    if sat < 0.22 {
+        let l = 0.299 * r + 0.587 * g + 0.114 * b;
+        let inv = (1.0 - l).clamp(0.08, 0.99);
+        let nr = (inv * 255.0).round() as u32;
+        let ng = (inv * 255.0).round() as u32;
+        let nb = ((inv * 1.01).min(1.0) * 255.0).round() as u32;
+        (nr << 16) | (ng << 8) | nb
     } else {
-        map_light_rgb(hex)
+        let nr = ((r * 0.78) * 255.0).round() as u32;
+        let ng = ((g * 0.78) * 255.0).round() as u32;
+        let nb = ((b * 0.78) * 255.0).round() as u32;
+        (nr << 16) | (ng << 8) | nb
     }
 }

@@ -1,40 +1,74 @@
-//! Runtime loader for the external theme palette (`theme.dll` / `theme.so` / `theme.dylib`).
-//!
-//! Mirrors `corevia-core::i18n`:
-//! - In `debug_assertions` with `embedded-theme`, falls back to the statically linked
-//!   `theme_embedded` crate so `cargo run` / `cargo test` works as a single binary.
-//! - In release builds, verifies the SHA-256 digest of `theme.{dll,so,dylib}` against
-//!   `COREVIA_THEME_SHA256` before calling `LoadLibraryW` / `dlopen`.
+//! Runtime loader for the external compressed theme palette (`theme.cvp`).
 
-use crate::dynlib::{load_verified_symbol_ptr, normalize_sha256_hex};
+use crate::cvp::{normalize_sha256_hex, CvpArchive};
+use std::collections::HashMap;
 use std::sync::{LazyLock, OnceLock};
-
-type MapRgbFn = extern "C" fn(mode: u8, hex: u32) -> u32;
 
 static EXPECTED_SHA256: OnceLock<String> = OnceLock::new();
 
-/// Registers the expected SHA-256 hex digest of the external `theme` dynamic library.
+/// Registers the expected SHA-256 hex digest of `theme.cvp`.
 pub fn set_expected_sha256(digest: Option<&str>) {
     if let Some(hex) = normalize_sha256_hex(digest) {
         let _ = EXPECTED_SHA256.set(hex);
     }
 }
 
-static EXTERNAL_MAP_RGB: LazyLock<Option<MapRgbFn>> = LazyLock::new(|| {
+fn parse_rgb_table(bytes: &[u8]) -> HashMap<u32, u32> {
+    let mut map = HashMap::with_capacity(bytes.len() / 8);
+    for pair in bytes.chunks_exact(8) {
+        let k = u32::from_le_bytes([pair[0], pair[1], pair[2], pair[3]]);
+        let v = u32::from_le_bytes([pair[4], pair[5], pair[6], pair[7]]);
+        map.insert(k, v);
+    }
+    map
+}
+
+struct ThemeTables {
+    dark: HashMap<u32, u32>,
+    light: HashMap<u32, u32>,
+}
+
+static EXTERNAL_THEME: LazyLock<Option<ThemeTables>> = LazyLock::new(|| {
     let allow_unsigned = cfg!(all(debug_assertions, feature = "embedded-theme"));
-    let sym = load_verified_symbol_ptr(
+    let archive = CvpArchive::load_verified(
         "theme",
-        c"corevia_theme_map_rgb",
         EXPECTED_SHA256.get().map(String::as_str),
         allow_unsigned,
     )?;
-    Some(unsafe { std::mem::transmute::<*const std::ffi::c_void, MapRgbFn>(sym) })
+    let dark_bytes = archive.get_vec("dark")?;
+    let light_bytes = archive.get_vec("light")?;
+    Some(ThemeTables {
+        dark: parse_rgb_table(&dark_bytes),
+        light: parse_rgb_table(&light_bytes),
+    })
 });
+
+fn fallback_light_rgb(other: u32) -> u32 {
+    let r = ((other >> 16) & 0xff) as f32 / 255.0;
+    let g = ((other >> 8) & 0xff) as f32 / 255.0;
+    let b = (other & 0xff) as f32 / 255.0;
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let sat = if max > 0.001 { (max - min) / max } else { 0.0 };
+    if sat < 0.22 {
+        let l = 0.299 * r + 0.587 * g + 0.114 * b;
+        let inv = (1.0 - l).clamp(0.08, 0.99);
+        let nr = (inv * 255.0).round() as u32;
+        let ng = (inv * 255.0).round() as u32;
+        let nb = ((inv * 1.01).min(1.0) * 255.0).round() as u32;
+        (nr << 16) | (ng << 8) | nb
+    } else {
+        let nr = ((r * 0.78) * 255.0).round() as u32;
+        let ng = ((g * 0.78) * 255.0).round() as u32;
+        let nb = ((b * 0.78) * 255.0).round() as u32;
+        (nr << 16) | (ng << 8) | nb
+    }
+}
 
 /// Maps a canonical `0xRRGGBB` color token into the dark palette.
 pub fn map_dark_rgb(hex: u32) -> u32 {
-    if let Some(map_fn) = *EXTERNAL_MAP_RGB {
-        return map_fn(0, hex);
+    if let Some(tables) = EXTERNAL_THEME.as_ref() {
+        return tables.dark.get(&hex).copied().unwrap_or(hex);
     }
 
     #[cfg(feature = "embedded-theme")]
@@ -49,8 +83,12 @@ pub fn map_dark_rgb(hex: u32) -> u32 {
 
 /// Maps a canonical `0xRRGGBB` color token into the light palette.
 pub fn map_light_rgb(hex: u32) -> u32 {
-    if let Some(map_fn) = *EXTERNAL_MAP_RGB {
-        return map_fn(1, hex);
+    if let Some(tables) = EXTERNAL_THEME.as_ref() {
+        return tables
+            .light
+            .get(&hex)
+            .copied()
+            .unwrap_or_else(|| fallback_light_rgb(hex));
     }
 
     #[cfg(feature = "embedded-theme")]
@@ -59,14 +97,13 @@ pub fn map_light_rgb(hex: u32) -> u32 {
     }
     #[cfg(not(feature = "embedded-theme"))]
     {
-        hex
+        fallback_light_rgb(hex)
     }
 }
 
-/// Verifies that the external `theme.{dll,so,dylib}` library is present and passes SHA-256
-/// integrity verification in release builds (or embedded theme is enabled in dev builds).
+/// Verifies that `theme.cvp` is present and passes SHA-256 integrity verification.
 pub fn verify_libraries() -> bool {
-    if EXTERNAL_MAP_RGB.is_some() {
+    if EXTERNAL_THEME.is_some() {
         return true;
     }
     #[cfg(all(debug_assertions, feature = "embedded-theme"))]

@@ -14,10 +14,12 @@
 //!   AppStream `.metainfo.xml` descriptors.
 //! - Exports `COREVIA_BUILD_TARGET` and `COREVIA_BUILD_OS` compile-time env vars.
 
+use flate2::write::DeflateEncoder;
+use flate2::Compression;
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// Human-readable application display name used across Windows manifests and metadata.
 const APP_NAME: &str = "Corevia";
@@ -193,92 +195,106 @@ fn sha256_hex(data: &[u8]) -> String {
     out
 }
 
-/// Compiles an external crate (`i18n`, `assets`, `theme`) into a `cdylib` (`*.dll`) next to
-/// `corevia.exe`, cleans up MSVC linker sidecar files, and emits its `{env_var}` SHA-256
-/// digest for runtime verification.
-fn build_external_cdylib(
-    crate_name: &str,
-    rel_dir: &str,
+/// Packs `(key, raw_bytes)` entries into a compressed `CVP1` archive (`{profile_dir}/{name}.cvp`),
+/// removes any stale `{name}.dll`, computes its SHA-256 digest, and emits `cargo:rustc-env={env_var}`.
+fn write_cvp_archive(
+    name: &str,
+    entries: &[(&str, &[u8])],
     env_var: &str,
-    extra_rerun: &[&str],
+    rerun_paths: &[&str],
     out_dir: &Path,
     target_triple: &str,
     profile: &str,
 ) {
-    println!("cargo:rerun-if-changed={rel_dir}/src/lib.rs");
-    println!("cargo:rerun-if-changed={rel_dir}/Cargo.toml");
-    for path in extra_rerun {
+    for path in rerun_paths {
         println!("cargo:rerun-if-changed={path}");
     }
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
-    let src_path = manifest_dir.join(format!("{rel_dir}/src/lib.rs"));
-    let rustc_bin = env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
-    let host_triple = env::var("HOST").unwrap_or_default();
     let profile_dir = resolve_artifact_profile_dir(out_dir, &manifest_dir, target_triple, profile);
-
-    let dst_name = format!("{crate_name}.dll");
-
     if let Err(e) = fs::create_dir_all(&profile_dir) {
         panic!("Failed to create {}: {e}", profile_dir.display());
     }
-    let dst_path = profile_dir.join(&dst_name);
-    let opt = if profile == "debug" {
-        "opt-level=1"
+
+    // Remove legacy .dll / linker sidecar files if present
+    for suffix in ["dll", "dll.lib", "dll.exp", "pdb", "lib", "exp"] {
+        let _ = fs::remove_file(profile_dir.join(format!("{name}.{suffix}")));
+    }
+
+    let compression = if profile == "debug" {
+        Compression::fast()
     } else {
-        "opt-level=3"
+        Compression::default()
     };
 
-    let mut cmd = Command::new(&rustc_bin);
-    cmd.arg("--crate-name")
-        .arg(crate_name)
-        .arg("--crate-type")
-        .arg("cdylib")
-        .arg("--edition")
-        .arg("2024")
-        .arg("-C")
-        .arg(opt)
-        .arg("-C")
-        .arg("debuginfo=0")
-        .arg("-C")
-        .arg("panic=abort")
-        .arg("-C")
-        .arg("strip=symbols")
-        .arg("-o")
-        .arg(&dst_path)
-        .arg(&src_path);
-
-    if !target_triple.is_empty() && target_triple != host_triple {
-        cmd.arg("--target").arg(target_triple);
+    let mut compressed_entries: Vec<(&str, Vec<u8>, u32)> = Vec::with_capacity(entries.len());
+    let mut index_size = 10usize;
+    for &(key, raw) in entries {
+        let mut encoder = DeflateEncoder::new(Vec::new(), compression);
+        encoder
+            .write_all(raw)
+            .unwrap_or_else(|e| panic!("Failed to compress {name}:{key}: {e}"));
+        let compressed = encoder
+            .finish()
+            .unwrap_or_else(|e| panic!("Failed to finish compression for {name}:{key}: {e}"));
+        index_size += 2 + key.len() + 16;
+        compressed_entries.push((key, compressed, raw.len() as u32));
     }
 
-    let status = match cmd.status() {
-        Ok(s) => s,
-        Err(e) => panic!("Failed to invoke rustc for external {crate_name} library: {e}"),
-    };
-    if !status.success() {
-        panic!("Failed to build external {crate_name} library with rustc (exit status: {status})");
+    let total_payload: usize = compressed_entries.iter().map(|(_, c, _)| c.len()).sum();
+    let mut out = Vec::with_capacity(index_size + total_payload);
+    out.extend_from_slice(b"CVP1");
+    out.extend_from_slice(&1u16.to_le_bytes()); // FLAG_DEFLATE
+    out.extend_from_slice(&(compressed_entries.len() as u32).to_le_bytes());
+
+    let mut offset = index_size as u64;
+    for (key, compressed, raw_len) in &compressed_entries {
+        out.extend_from_slice(&(key.len() as u16).to_le_bytes());
+        out.extend_from_slice(key.as_bytes());
+        out.extend_from_slice(&offset.to_le_bytes());
+        out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+        out.extend_from_slice(&raw_len.to_le_bytes());
+        offset += compressed.len() as u64;
+    }
+    for (_, compressed, _) in compressed_entries {
+        out.extend_from_slice(&compressed);
     }
 
-    // Remove linker sidecar artifacts (MSVC .lib/.exp/.pdb) so output stays clean
-    for suffix in ["dll.lib", "dll.exp", "pdb", "lib", "exp"] {
-        let _ = fs::remove_file(profile_dir.join(format!("{crate_name}.{suffix}")));
-    }
+    let dst_path = profile_dir.join(format!("{name}.cvp"));
+    fs::write(&dst_path, &out)
+        .unwrap_or_else(|e| panic!("Failed to write {}: {e}", dst_path.display()));
 
-    // Embed SHA-256 digest of the built library so the executable verifies integrity before loading
-    let lib_bytes = fs::read(&dst_path)
-        .unwrap_or_else(|e| panic!("Failed to read {} for SHA-256 signing: {e}", dst_path.display()));
-    let digest = sha256_hex(&lib_bytes);
+    let digest = sha256_hex(&out);
     println!("cargo:rustc-env={env_var}={digest}");
 }
 
-/// Cargo build-script entry point: builds the external `i18n` library on release profiles,
-/// exports build metadata environment variables, and emits OS-specific resources/manifests.
+fn serialize_i18n_table() -> Vec<u8> {
+    let entries = i18n::ALL_ENTRIES;
+    let mut buf = Vec::with_capacity(128 * 1024);
+    buf.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for &(k, en, ru, be) in entries {
+        for s in [k, en, ru, be] {
+            buf.extend_from_slice(&(s.len() as u16).to_le_bytes());
+            buf.extend_from_slice(s.as_bytes());
+        }
+    }
+    buf
+}
+
+fn serialize_rgb_table(entries: &[(u32, u32)]) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(entries.len() * 8);
+    for &(k, v) in entries {
+        buf.extend_from_slice(&k.to_le_bytes());
+        buf.extend_from_slice(&v.to_le_bytes());
+    }
+    buf
+}
+
+/// Cargo build-script entry point: packs external `.cvp` archives,
+/// exports build metadata environment variables, and emits Windows resources/manifests.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/icons/app.ico");
-    println!("cargo:rerun-if-changed=assets/icons/app_dark.png");
-    println!("cargo:rerun-if-changed=assets/icons/app_light.png");
 
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_triple = env::var("TARGET").unwrap_or_default();
@@ -286,44 +302,65 @@ fn main() {
     let version = env!("CARGO_PKG_VERSION");
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap_or_else(|_| ".".to_string()));
 
-    build_external_cdylib(
+    let i18n_blob = serialize_i18n_table();
+    write_cvp_archive(
         "i18n",
-        "../i18n",
+        &[("i18n_table", &i18n_blob)],
         "COREVIA_I18N_SHA256",
-        &[],
+        &["../i18n/src/lib.rs"],
         &out_dir,
         &target_triple,
         &profile,
     );
-    build_external_cdylib(
+
+    let asset_files: [(&str, &str); 14] = [
+        ("icon_dark_png", "assets/icons/app_dark.png"),
+        ("icon_light_png", "assets/icons/app_light.png"),
+        ("notification_mp3", "assets/sounds/notification.mp3"),
+        ("chat_message_mp3", "assets/sounds/chat_message.mp3"),
+        ("font_light_ttf", "assets/fonts/SF-Pro-Text-Light.otf"),
+        ("font_light_italic_ttf", "assets/fonts/SF-Pro-Text-LightItalic.otf"),
+        ("font_regular_ttf", "assets/fonts/SF-Pro-Text-Regular.otf"),
+        ("font_italic_ttf", "assets/fonts/SF-Pro-Text-RegularItalic.otf"),
+        ("font_medium_ttf", "assets/fonts/SF-Pro-Text-Medium.otf"),
+        ("font_semibold_ttf", "assets/fonts/SF-Pro-Text-Semibold.otf"),
+        ("font_semibold_italic_ttf", "assets/fonts/SF-Pro-Text-SemiboldItalic.otf"),
+        ("font_bold_ttf", "assets/fonts/SF-Pro-Text-Bold.otf"),
+        ("font_bold_italic_ttf", "assets/fonts/SF-Pro-Text-BoldItalic.otf"),
+        ("font_display_bold_ttf", "assets/fonts/SF-Pro-Display-Bold.otf"),
+    ];
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let loaded_assets: Vec<(&str, Vec<u8>)> = asset_files
+        .iter()
+        .map(|&(key, rel)| {
+            let p = manifest_dir.join(rel);
+            let bytes = fs::read(&p)
+                .unwrap_or_else(|e| panic!("Failed to read asset {}: {e}", p.display()));
+            (key, bytes)
+        })
+        .collect();
+    let asset_refs: Vec<(&str, &[u8])> = loaded_assets
+        .iter()
+        .map(|(k, v)| (*k, v.as_slice()))
+        .collect();
+    let asset_reruns: Vec<&str> = asset_files.iter().map(|&(_, rel)| rel).collect();
+    write_cvp_archive(
         "assets",
-        "../assets",
+        &asset_refs,
         "COREVIA_ASSETS_SHA256",
-        &[
-            "assets/icons/app_dark.png",
-            "assets/icons/app_light.png",
-            "assets/sounds/notification.mp3",
-            "assets/sounds/chat_message.mp3",
-            "assets/fonts/SF-Pro-Text-Light.otf",
-            "assets/fonts/SF-Pro-Text-LightItalic.otf",
-            "assets/fonts/SF-Pro-Text-Regular.otf",
-            "assets/fonts/SF-Pro-Text-RegularItalic.otf",
-            "assets/fonts/SF-Pro-Text-Medium.otf",
-            "assets/fonts/SF-Pro-Text-Semibold.otf",
-            "assets/fonts/SF-Pro-Text-SemiboldItalic.otf",
-            "assets/fonts/SF-Pro-Text-Bold.otf",
-            "assets/fonts/SF-Pro-Text-BoldItalic.otf",
-            "assets/fonts/SF-Pro-Display-Bold.otf",
-        ],
+        &asset_reruns,
         &out_dir,
         &target_triple,
         &profile,
     );
-    build_external_cdylib(
+
+    let dark_blob = serialize_rgb_table(theme::DARK_ENTRIES);
+    let light_blob = serialize_rgb_table(theme::LIGHT_ENTRIES);
+    write_cvp_archive(
         "theme",
-        "../theme",
+        &[("dark", &dark_blob), ("light", &light_blob)],
         "COREVIA_THEME_SHA256",
-        &[],
+        &["../theme/src/lib.rs"],
         &out_dir,
         &target_triple,
         &profile,
