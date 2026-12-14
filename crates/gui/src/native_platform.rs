@@ -177,7 +177,7 @@ pub fn reveal_in_file_manager(path: &Path) {
 #[cfg(windows)]
 mod win_taskbar {
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicIsize, Ordering};
 
     #[repr(C)]
     struct Guid {
@@ -251,7 +251,7 @@ mod win_taskbar {
     }
 
     static LAST_BADGE_HICON: AtomicIsize = AtomicIsize::new(0);
-    static LAST_BADGE_COUNT: AtomicUsize = AtomicUsize::new(0);
+    static LAST_BADGE_ACTIVE: AtomicIsize = AtomicIsize::new(-1);
 
     unsafe fn with_taskbar<F: FnOnce(*mut c_void, &ITaskbarList3Vtbl)>(f: F) {
         unsafe {
@@ -276,114 +276,8 @@ mod win_taskbar {
         }
     }
 
-    fn dist_to_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
-        let vx = bx - ax;
-        let vy = by - ay;
-        let len_sq = vx * vx + vy * vy;
-        let t = if len_sq > 1e-6 {
-            (((px - ax) * vx + (py - ay) * vy) / len_sq).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let dx = px - (ax + vx * t);
-        let dy = py - (ay + vy * t);
-        (dx * dx + dy * dy).sqrt()
-    }
-
-    fn glyph_segments(ch: char) -> &'static [(f32, f32, f32, f32)] {
-        match ch {
-            '0' => &[
-                (0.15, 0.08, 0.85, 0.08),
-                (0.85, 0.08, 0.85, 0.92),
-                (0.85, 0.92, 0.15, 0.92),
-                (0.15, 0.92, 0.15, 0.08),
-            ],
-            '1' => &[(0.28, 0.24, 0.56, 0.08), (0.56, 0.08, 0.56, 0.92)],
-            '2' => &[
-                (0.15, 0.12, 0.85, 0.12),
-                (0.85, 0.12, 0.85, 0.48),
-                (0.85, 0.48, 0.15, 0.48),
-                (0.15, 0.48, 0.15, 0.92),
-                (0.15, 0.92, 0.85, 0.92),
-            ],
-            '3' => &[
-                (0.15, 0.10, 0.85, 0.10),
-                (0.85, 0.10, 0.85, 0.90),
-                (0.24, 0.50, 0.85, 0.50),
-                (0.15, 0.90, 0.85, 0.90),
-            ],
-            '4' => &[
-                (0.15, 0.08, 0.15, 0.52),
-                (0.15, 0.52, 0.85, 0.52),
-                (0.76, 0.08, 0.76, 0.92),
-            ],
-            '5' => &[
-                (0.85, 0.10, 0.15, 0.10),
-                (0.15, 0.10, 0.15, 0.48),
-                (0.15, 0.48, 0.85, 0.48),
-                (0.85, 0.48, 0.85, 0.90),
-                (0.85, 0.90, 0.15, 0.90),
-            ],
-            '6' => &[
-                (0.85, 0.10, 0.15, 0.10),
-                (0.15, 0.10, 0.15, 0.90),
-                (0.15, 0.90, 0.85, 0.90),
-                (0.85, 0.90, 0.85, 0.50),
-                (0.85, 0.50, 0.15, 0.50),
-            ],
-            '7' => &[(0.15, 0.10, 0.85, 0.10), (0.85, 0.10, 0.36, 0.92)],
-            '8' => &[
-                (0.15, 0.10, 0.85, 0.10),
-                (0.85, 0.10, 0.85, 0.90),
-                (0.85, 0.90, 0.15, 0.90),
-                (0.15, 0.90, 0.15, 0.10),
-                (0.15, 0.50, 0.85, 0.50),
-            ],
-            '9' => &[
-                (0.85, 0.50, 0.15, 0.50),
-                (0.15, 0.50, 0.15, 0.10),
-                (0.15, 0.10, 0.85, 0.10),
-                (0.85, 0.10, 0.85, 0.90),
-                (0.85, 0.90, 0.15, 0.90),
-            ],
-            '+' => &[(0.15, 0.50, 0.85, 0.50), (0.50, 0.20, 0.50, 0.80)],
-            _ => &[],
-        }
-    }
-
-    fn glyph_coverage(px: f32, py: f32, label: &str, cx: f32, cy: f32) -> f32 {
-        let chars: Vec<char> = label.chars().collect();
-        if chars.is_empty() {
-            return 0.0;
-        }
-        let (gw, gh, gap, stroke_r) = match chars.len() {
-            1 => (7.8_f32, 12.2_f32, 0.0_f32, 1.35_f32),
-            2 => (6.0_f32, 10.6_f32, 2.4_f32, 1.15_f32),
-            _ => (4.5_f32, 8.6_f32, 1.7_f32, 0.95_f32),
-        };
-        let total_w = chars.len() as f32 * gw + (chars.len().saturating_sub(1)) as f32 * gap;
-        let x0 = cx - total_w * 0.5;
-        let y0 = cy - gh * 0.5;
-        let mut min_d = f32::MAX;
-        for (i, &ch) in chars.iter().enumerate() {
-            let gx = x0 + i as f32 * (gw + gap);
-            for &(ax, ay, bx, by) in glyph_segments(ch) {
-                let d = dist_to_segment(px, py, gx + ax * gw, y0 + ay * gh, gx + bx * gw, y0 + by * gh);
-                if d < min_d {
-                    min_d = d;
-                }
-            }
-        }
-        if min_d <= stroke_r {
-            1.0
-        } else {
-            0.0
-        }
-    }
-
-    /// Creates a crisp 32x32 4x4-supersampled anti-aliased Windows 11 taskbar badge `HICON`
-    /// displaying `unread_count` (`1`..`99`, or `99+`).
-    fn create_badge_icon(unread_count: usize) -> *mut c_void {
+    /// Creates a crisp 32x32 4x4-supersampled anti-aliased Windows 11 taskbar notification dot `HICON`.
+    fn create_badge_icon() -> *mut c_void {
         use windows_sys::Win32::Graphics::Gdi::{
             CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
             DIB_RGB_COLORS,
@@ -391,12 +285,6 @@ mod win_taskbar {
         use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, ICONINFO};
 
         const SIZE: i32 = 32;
-        let label = if unread_count > 99 {
-            "99+".to_string()
-        } else {
-            unread_count.max(1).to_string()
-        };
-
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -431,8 +319,8 @@ mod win_taskbar {
             let pixels = std::slice::from_raw_parts_mut(bits as *mut u32, (SIZE * SIZE) as usize);
             let cx = 15.5_f32;
             let cy = 15.5_f32;
-            let r_fill = 12.6_f32;
-            let r_ring = 14.0_f32;
+            let r_fill = 10.5_f32;
+            let r_ring = 12.2_f32;
 
             for y in 0..SIZE {
                 for x in 0..SIZE {
@@ -454,13 +342,12 @@ mod win_taskbar {
                                 let br = 236.0 - 27.0 * grad_t;
                                 let bg = 90.0 - 31.0 * grad_t;
                                 let bb = 94.0 - 25.0 * grad_t;
-                                let cov = glyph_coverage(px, py, &label, cx, cy);
-                                acc_r += br + (255.0 - br) * cov;
-                                acc_g += bg + (255.0 - bg) * cov;
-                                acc_b += bb + (255.0 - bb) * cov;
+                                acc_r += br;
+                                acc_g += bg;
+                                acc_b += bb;
                                 acc_a += 255.0;
                             } else if d <= r_ring {
-                                let ring_a = 150.0 * (1.0 - (d - r_fill) / (r_ring - r_fill));
+                                let ring_a = 135.0 * (1.0 - (d - r_fill) / (r_ring - r_fill));
                                 acc_r += 16.0 * (ring_a / 255.0);
                                 acc_g += 12.0 * (ring_a / 255.0);
                                 acc_b += 12.0 * (ring_a / 255.0);
@@ -498,40 +385,45 @@ mod win_taskbar {
         let Some(raw_hwnd) = hwnd_raw else {
             return;
         };
-        let hwnd = raw_hwnd as *mut c_void;
-        let desc: Vec<u16> = format!("{unread_count} unread")
-            .encode_utf16()
-            .chain(Some(0))
-            .collect();
+        let desired: isize = if unread_count > 0 { 1 } else { 0 };
+        if LAST_BADGE_ACTIVE.load(Ordering::Relaxed) == desired {
+            return;
+        }
 
-        if unread_count == 0 {
+        let hwnd = raw_hwnd as *mut c_void;
+        let desc: Vec<u16> = if desired == 1 {
+            "Unread notifications"
+        } else {
+            ""
+        }
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+
+        if desired == 0 {
             unsafe {
                 with_taskbar(|tb, vtbl| {
                     let _ = (vtbl.set_overlay_icon)(tb, hwnd, std::ptr::null_mut(), desc.as_ptr());
                 });
             }
+            LAST_BADGE_ACTIVE.store(0, Ordering::Relaxed);
             return;
         }
 
-        let display_count = unread_count.min(100);
         let mut icon = LAST_BADGE_HICON.load(Ordering::Relaxed) as *mut c_void;
-        if icon.is_null() || LAST_BADGE_COUNT.load(Ordering::Relaxed) != display_count {
-            let new_icon = create_badge_icon(unread_count);
-            if !new_icon.is_null() {
-                let prev = LAST_BADGE_HICON.swap(new_icon as isize, Ordering::Relaxed) as *mut c_void;
-                LAST_BADGE_COUNT.store(display_count, Ordering::Relaxed);
-                if !prev.is_null() {
-                    unsafe {
-                        let _ = windows_sys::Win32::UI::WindowsAndMessaging::DestroyIcon(prev);
-                    }
-                }
-                icon = new_icon;
+        if icon.is_null() {
+            icon = create_badge_icon();
+            if !icon.is_null() {
+                LAST_BADGE_HICON.store(icon as isize, Ordering::Relaxed);
             }
         }
-        unsafe {
-            with_taskbar(|tb, vtbl| {
-                let _ = (vtbl.set_overlay_icon)(tb, hwnd, icon, desc.as_ptr());
-            });
+        if !icon.is_null() {
+            unsafe {
+                with_taskbar(|tb, vtbl| {
+                    let _ = (vtbl.set_overlay_icon)(tb, hwnd, icon, desc.as_ptr());
+                });
+            }
+            LAST_BADGE_ACTIVE.store(1, Ordering::Relaxed);
         }
     }
 

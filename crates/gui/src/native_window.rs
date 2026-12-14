@@ -181,34 +181,17 @@ pub fn apply_window_theme(handle: &dyn window::Window, light: bool) {
     }
 }
 
-/// Enables native Windows 11 Acrylic frosted-glass backdrop (`DWMWA_SYSTEMBACKDROP_TYPE`)
-/// and extends the DWM frame across the full client area. Safe no-op on Windows 10.
+/// Requests Windows 11 rounded window corners (`DWMWCP_ROUND`) with an opaque window surface.
 #[cfg(windows)]
-fn apply_hwnd_acrylic(hwnd: windows_sys::Win32::Foundation::HWND) {
+fn apply_hwnd_rounded_corners(hwnd: windows_sys::Win32::Foundation::HWND) {
     use windows_sys::Win32::Graphics::Dwm::{
-        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW,
-        DWMWCP_ROUND, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_WINDOW_CORNER_PREFERENCE,
-        DWM_SYSTEMBACKDROP_TYPE, DWM_WINDOW_CORNER_PREFERENCE,
+        DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWM_WINDOW_CORNER_PREFERENCE,
     };
-    use windows_sys::Win32::UI::Controls::MARGINS;
 
-    let margins = MARGINS {
-        cxLeftWidth: -1,
-        cxRightWidth: -1,
-        cyTopHeight: -1,
-        cyBottomHeight: -1,
-    };
-    let backdrop: DWM_SYSTEMBACKDROP_TYPE = DWMSBT_TRANSIENTWINDOW;
     let corners: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
 
     unsafe {
-        let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_SYSTEMBACKDROP_TYPE as _,
-            (&backdrop as *const DWM_SYSTEMBACKDROP_TYPE).cast(),
-            size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
-        );
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_WINDOW_CORNER_PREFERENCE as _,
@@ -218,12 +201,12 @@ fn apply_hwnd_acrylic(hwnd: windows_sys::Win32::Foundation::HWND) {
     }
 }
 
-/// Prepares a newly opened window by applying the active theme, native frosted-glass backdrop,
+/// Prepares a newly opened window by applying the active theme, rounded corners,
 /// and cloaking it on Windows until the first rendered frames are ready.
 pub fn prepare(handle: &dyn window::Window) {
     if let Some(hwnd) = hwnd(handle) {
         apply_hwnd_theme(hwnd, crate::theme::is_light());
-        apply_hwnd_acrylic(hwnd);
+        apply_hwnd_rounded_corners(hwnd);
         set_cloak(hwnd, true);
     }
 }

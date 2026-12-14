@@ -45,9 +45,9 @@ pub fn bordered_button_style(
     }
 }
 
-/// Returns the Windows 11 frosted-glass opacity multiplier for translucent surfaces.
-pub fn glass_opacity(light_alpha: f32, dark_alpha: f32) -> f32 {
-    if is_light() { light_alpha } else { dark_alpha }
+/// Returns `1.0` for opaque card and sidebar surfaces.
+pub fn glass_opacity(_light_alpha: f32, _dark_alpha: f32) -> f32 {
+    1.0
 }
 
 /// Returns the primary outer frosted-glass card surface style (`12.0 px` radius) used for page panels.

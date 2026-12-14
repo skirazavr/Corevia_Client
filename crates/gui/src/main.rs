@@ -1026,7 +1026,7 @@ fn main_window_settings() -> window::Settings {
         size: Size::new(1440.0, 900.0),
         maximized: true,
         visible: false,
-        transparent: true,
+        transparent: false,
         min_size: Some(Size::new(360.0, 560.0)),
         decorations: false,
         exit_on_close_request: false,
@@ -1163,6 +1163,16 @@ impl App {
     /// Returns the window title displayed by the OS taskbar and switcher.
     fn title(&self, _window: window::Id) -> String {
         "Corevia".to_string()
+    }
+
+    /// Keeps the Windows 11 taskbar unread indicator synchronized with unread notifications and chats.
+    fn sync_taskbar_badge(&self) {
+        let total_unread = if self.authenticated {
+            self.shell.notifications.unread_count + self.shell.chats.total_unread()
+        } else {
+            0
+        };
+        native_platform::set_unread_badge(self.main_hwnd, total_unread);
     }
 
     /// Uncloaks and focuses the splash window once initial GPU frames have been drawn.
@@ -2092,6 +2102,7 @@ impl App {
             }
             Message::MainHwndReady(hwnd) => {
                 self.main_hwnd = hwnd;
+                self.sync_taskbar_badge();
             }
             Message::MainFocused(focused) => {
                 self.main_focused = focused;
@@ -2134,6 +2145,7 @@ impl App {
                 theme::set_blend(self.theme_anim.interpolate(0.0, 1.0, now));
                 self.shell.notifications.tick(now);
                 self.splash.tick(now);
+                self.sync_taskbar_badge();
 
                 if self.splash_window.is_some() && !self.splash_revealed {
                     if self.splash_prepared {
@@ -2701,7 +2713,7 @@ impl App {
                     self.shell
                         .notifications
                         .apply_page(page_res, total_unread, now);
-                    native_platform::set_unread_badge(self.main_hwnd, total_unread);
+                    self.sync_taskbar_badge();
                 }
             }
             Message::NotificationsPageSelected(page) => {
@@ -3050,6 +3062,7 @@ impl App {
                     .map(|n| !n.read)
                     .unwrap_or(false);
                 self.shell.notifications.mark_read_local(&id);
+                self.sync_taskbar_badge();
 
                 let mut tasks = Vec::new();
                 if was_unread && !id.is_empty() {
@@ -3071,6 +3084,7 @@ impl App {
                     return Task::none();
                 }
                 self.shell.notifications.dismiss_local(&id, now);
+                self.sync_taskbar_badge();
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -3084,6 +3098,7 @@ impl App {
                     return Task::none();
                 }
                 self.shell.notifications.mark_all_read_local();
+                self.sync_taskbar_badge();
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -3097,6 +3112,7 @@ impl App {
                     return Task::none();
                 }
                 self.shell.notifications.dismiss_all_local(now);
+                self.sync_taskbar_badge();
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -3125,6 +3141,7 @@ impl App {
                 let mut tasks = Vec::new();
                 if !notification_id.is_empty() {
                     self.shell.notifications.mark_read_local(&notification_id);
+                    self.sync_taskbar_badge();
                     let api = self.api.clone();
                     tasks.push(Task::perform(
                         async move {
@@ -10661,7 +10678,7 @@ fn main() -> iced::Result {
         .title(App::title)
         .subscription(App::subscription)
         .style(|_app, _| iced::theme::Style {
-            background_color: iced::Color::TRANSPARENT,
+            background_color: rgb(0x111315),
             text_color: rgb(0xf0ece8),
         })
         .default_font(FONT)
