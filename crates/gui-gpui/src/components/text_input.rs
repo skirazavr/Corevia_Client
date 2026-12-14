@@ -65,6 +65,14 @@ impl TextInput {
         self.palette = palette;
     }
 
+    pub fn is_focused(&self, window: &Window) -> bool {
+        self.focus_handle.is_focused(window)
+    }
+
+    pub fn is_revealed(&self) -> bool {
+        self.reveal
+    }
+
     fn char_to_byte(&self, char_idx: usize) -> usize {
         self.value
             .char_indices()
@@ -229,13 +237,19 @@ impl Render for TextInput {
             .overflow_hidden()
             .flex()
             .items_center()
-            .text_sm();
+            .text_size(px(12.5));
+
+        let input_bg = if focused {
+            p.bg_input_focus()
+        } else {
+            p.bg_input()
+        };
 
         if is_empty {
             let placeholder: SharedString = i18n::t(self.placeholder_key).to_string().into();
             text_row = text_row.child(
                 div()
-                    .text_color(p.text_muted())
+                    .text_color(p.text_placeholder())
                     .child(placeholder),
             );
             if focused {
@@ -243,14 +257,14 @@ impl Render for TextInput {
             }
         } else {
             let fg = if self.selected_all {
-                p.accent_text()
+                p.text_nav_active()
             } else {
-                p.text_primary()
+                p.c(0xf3f0ec)
             };
             let bg_sel = if self.selected_all {
-                p.accent_soft()
+                p.rgba(0xd9775750)
             } else {
-                p.bg_input()
+                input_bg
             };
             text_row = text_row
                 .child(
@@ -271,6 +285,15 @@ impl Render for TextInput {
                 );
         }
 
+        let border_col = if focused {
+            p.border_input_focus()
+        } else {
+            p.border_card()
+        };
+
+        let hover_bg = p.bg_input_hover();
+        let hover_border = p.rgba(0xffffff2c);
+
         let mut root = div()
             .id(SharedString::from(format!("input-{}", self.placeholder_key)))
             .track_focus(&self.focus_handle)
@@ -278,34 +301,45 @@ impl Render for TextInput {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.focus_handle.focus(window, cx);
             }))
-            .h(px(46.0))
-            .px_3()
-            .rounded_lg()
-            .bg(p.bg_input())
+            .h(px(48.0))
+            .px(px(14.0))
+            .rounded(px(12.0))
+            .bg(input_bg)
             .border_1()
-            .border_color(if focused { p.accent() } else { p.border_strong() })
+            .border_color(border_col)
+            .when(!focused, |el| {
+                el.hover(move |s| s.bg(hover_bg).border_color(hover_border))
+            })
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(8.0))
             .cursor_text()
             .child(text_row);
 
         if self.secure {
-            let eye_label: SharedString = if self.reveal { "Hide" } else { "Show" }.into();
+            let eye_glyph: SharedString = if self.reveal { "◎" } else { "◉" }.into();
+            let eye_color = if self.reveal {
+                p.accent()
+            } else {
+                p.text_muted()
+            };
             root = root.child(
                 div()
                     .id(SharedString::from(format!(
                         "input-eye-{}",
                         self.placeholder_key
                     )))
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(p.bg_surface2())
-                    .text_xs()
-                    .text_color(p.text_secondary())
+                    .w(px(28.0))
+                    .h(px(28.0))
+                    .rounded(px(8.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(14.0))
+                    .text_color(eye_color)
+                    .hover(|s| s.bg(p.rgba(0xffffff10)))
                     .cursor_pointer()
-                    .child(eye_label)
+                    .child(eye_glyph)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.reveal = !this.reveal;
                         cx.notify();

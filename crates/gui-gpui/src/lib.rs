@@ -1,15 +1,17 @@
 //! 1-to-1 GPU-accelerated GPUI frontend for Corevia CRM (`gpui 0.3`).
 //!
-//! Stage 1: `Source Serif 4` typography + `theme_palette` Dark/Light theming,
-//! interactive `TextInput`, full `Login` flow with `corevia-api` + OS credentials,
-//! role-gated 19-page `Shell` sidebar, live `Dashboard`, live Settings (Theme/Language),
-//! and clean switch back to Classic Iced UI.
+//! Stage 1: Frameless `32 px` custom title bar, Bayer-dithered radial backdrop,
+//! `Source Serif 4` typography + `theme_palette` Dark/Light theming, interactive
+//! `TextInput`, full `Login` flow with `corevia-api` + OS credentials, floating
+//! rounded `Sidebar`, live `Dashboard`, Settings/Account popover, and clean switch
+//! back to Classic Iced UI.
 
 mod components;
 mod theme;
 mod views;
 
-use crate::theme::{Palette, FONT_FAMILY};
+use crate::components::title_bar::{render_title_bar, TitleBarProps};
+use crate::theme::{backdrop_image, spaced, Palette, FONT_FAMILY};
 use crate::views::dashboard::{render_dashboard, DashboardState};
 use crate::views::login::{LoginEvent, LoginView};
 use corevia_api::ApiClient;
@@ -18,9 +20,10 @@ use corevia_core::i18n::{self, Language};
 use corevia_core::session::Session;
 use corevia_core::settings::AppSettings;
 use gpui::{
-    div, px, size, App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, WindowBounds,
-    WindowOptions,
+    div, img, prelude::FluentBuilder, px, size, App, AppContext, Bounds, Context, Entity,
+    FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, StyledImage, TitlebarOptions, Window, WindowBounds,
+    WindowDecorations, WindowOptions,
 };
 use std::sync::Arc;
 
@@ -44,8 +47,6 @@ enum GpuiPage {
     Audit,
     Webhooks,
     Customization,
-    Profile,
-    Settings,
 }
 
 impl GpuiPage {
@@ -93,8 +94,6 @@ impl GpuiPage {
             Self::Audit => i18n::t("audit.audit_log"),
             Self::Webhooks => i18n::t("webhooks.title"),
             Self::Customization => i18n::t("common.customization"),
-            Self::Profile => i18n::t("common.profile"),
-            Self::Settings => i18n::t("common.settings"),
         }
     }
 
@@ -120,7 +119,10 @@ struct CoreviaGpuiApp {
     active_page: GpuiPage,
     login: Entity<LoginView>,
     dashboard: DashboardState,
+    server_url: String,
     server_status: String,
+    settings_open: bool,
+    notifications_open: bool,
     on_restart: fn(),
 }
 
@@ -134,14 +136,7 @@ impl CoreviaGpuiApp {
     ) -> Self {
         let server_url = settings.resolved_server_url();
         let api = ApiClient::new(&server_url).expect("failed to build ApiClient");
-        let login = cx.new(|cx| {
-            LoginView::new(
-                server_url.clone(),
-                "Checking...".to_string(),
-                palette,
-                cx,
-            )
-        });
+        let login = cx.new(|cx| LoginView::new(palette, cx));
 
         cx.subscribe(&login, Self::on_login_event).detach();
 
@@ -154,7 +149,10 @@ impl CoreviaGpuiApp {
             active_page: GpuiPage::Dashboard,
             login,
             dashboard: DashboardState::default(),
+            server_url,
             server_status: "Checking...".to_string(),
+            settings_open: false,
+            notifications_open: false,
             on_restart,
         };
         app.check_server_version(cx);
@@ -175,11 +173,7 @@ impl CoreviaGpuiApp {
             });
             if let Ok(status) = rx.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.server_status = status.clone();
-                    this.login.update(cx, |l, cx| {
-                        l.server_status = status;
-                        cx.notify();
-                    });
+                    this.server_status = status;
                     cx.notify();
                 });
             }
@@ -229,6 +223,8 @@ impl CoreviaGpuiApp {
                                     credentials::clear();
                                 }
                                 this.session = Some(session);
+                                this.settings_open = false;
+                                this.notifications_open = false;
                                 this.active_page = GpuiPage::Dashboard;
                                 this.load_dashboard(cx);
                                 cx.notify();
@@ -237,15 +233,6 @@ impl CoreviaGpuiApp {
                     }
                 })
                 .detach();
-            }
-            LoginEvent::ToggleTheme => {
-                self.toggle_theme(cx);
-            }
-            LoginEvent::SetLanguage(lang) => {
-                self.set_language(*lang, cx);
-            }
-            LoginEvent::SwitchClassic => {
-                self.switch_to_classic_and_restart(cx);
             }
         }
     }
@@ -303,9 +290,12 @@ impl CoreviaGpuiApp {
         .detach();
     }
 
-    fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        self.palette.light = !self.palette.light;
-        self.settings.theme = if self.palette.light {
+    fn set_theme(&mut self, light: bool, cx: &mut Context<Self>) {
+        if self.palette.light == light {
+            return;
+        }
+        self.palette.light = light;
+        self.settings.theme = if light {
             "light".to_string()
         } else {
             "dark".to_string()
@@ -331,6 +321,8 @@ impl CoreviaGpuiApp {
             let _ = api.logout().await;
         });
         self.session = None;
+        self.settings_open = false;
+        self.notifications_open = false;
         self.dashboard = DashboardState::default();
         cx.notify();
     }
@@ -342,6 +334,20 @@ impl CoreviaGpuiApp {
         cx.quit();
     }
 
+    fn section_header(&self, title: &str) -> impl IntoElement + use<> {
+        let p = self.palette;
+        div()
+            .w_full()
+            .pt(px(8.0))
+            .pb(px(3.0))
+            .pl(px(12.0))
+            .pr(px(8.0))
+            .text_size(px(8.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.text_section())
+            .child(SharedString::from(spaced(&title.to_uppercase())))
+    }
+
     fn nav_button(
         &self,
         page: GpuiPage,
@@ -351,487 +357,610 @@ impl CoreviaGpuiApp {
         let p = self.palette;
         let label: SharedString = page.title().to_string().into();
         let id: SharedString = format!("gpui-nav-{page:?}").into();
+        let hover_bg = p.bg_nav_hover();
+        let hover_fg = p.c(0xe8e4df);
 
         div()
             .id(id)
-            .px_3()
-            .py_2()
-            .rounded_md()
+            .w_full()
+            .h(px(36.0))
+            .pl(px(8.0))
+            .pr(px(10.0))
+            .rounded(px(10.0))
             .cursor_pointer()
             .bg(if active {
-                p.accent_soft()
+                p.bg_nav_active()
             } else {
-                p.bg_sidebar()
+                p.rgba(0x00000000)
             })
             .border_1()
-            .border_color(if active { p.accent() } else { p.bg_sidebar() })
-            .hover(|s| s.bg(p.bg_surface2()))
-            .text_sm()
-            .font_weight(if active {
-                gpui::FontWeight::SEMIBOLD
+            .border_color(if active {
+                p.border_nav_active()
             } else {
-                gpui::FontWeight::NORMAL
+                p.rgba(0x00000000)
             })
-            .text_color(if active {
-                p.accent_text()
-            } else {
-                p.text_secondary()
+            .when(!active, |el| {
+                el.hover(move |s| s.bg(hover_bg).text_color(hover_fg))
             })
-            .child(label)
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .w(px(3.0))
+                    .h(px(if active { 16.0 } else { 6.0 }))
+                    .rounded(px(2.0))
+                    .bg(if active {
+                        p.accent()
+                    } else {
+                        p.rgba(0x00000000)
+                    }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(11.5))
+                    .font_weight(if active {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(if active {
+                        p.text_nav_active()
+                    } else {
+                        p.text_nav_idle()
+                    })
+                    .child(label),
+            )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.active_page = page;
+                this.settings_open = false;
                 if page == GpuiPage::Dashboard {
                     this.load_dashboard(cx);
                 }
                 cx.notify();
             }))
     }
-}
 
-impl Render for CoreviaGpuiApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(session) = self.session.clone() else {
-            return div()
-                .size_full()
-                .child(self.login.clone())
-                .into_any_element();
-        };
-
+    fn settings_popover(&self, initials: &str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = self.palette;
-        let mut ws_nav = Vec::new();
-        for page in GpuiPage::WORKSPACE {
-            if page.visible_for(&session) {
-                ws_nav.push(self.nav_button(page, cx));
-            }
-        }
-        let mut admin_nav = Vec::new();
-        for page in GpuiPage::ADMIN {
-            if page.visible_for(&session) {
-                admin_nav.push(self.nav_button(page, cx));
-            }
-        }
+        let current_lang = i18n::current();
+        let is_online = self.server_status.starts_with("Online");
 
-        let initials: String = session
-            .display_name
-            .split_whitespace()
-            .filter_map(|w| w.chars().next())
-            .take(2)
-            .collect::<String>()
-            .to_uppercase();
-        let initials = if initials.is_empty() {
-            "U".to_string()
-        } else {
-            initials
+        let seg_btn = |id: &'static str, active: bool| {
+            let bg = if active {
+                p.bg_nav_active()
+            } else {
+                p.bg_input()
+            };
+            let border = if active {
+                p.border_nav_active()
+            } else {
+                p.border_card()
+            };
+            let fg = if active {
+                p.text_nav_active()
+            } else {
+                p.text_secondary()
+            };
+            div()
+                .id(id)
+                .flex_1()
+                .h(px(32.0))
+                .rounded(px(8.0))
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(11.0))
+                .font_weight(if active {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .text_color(fg)
+                .cursor_pointer()
         };
 
-        let mut sidebar_top = div()
+        let mut pop = div()
+            .id("settings-popover")
+            .absolute()
+            .top(px(40.0))
+            .right(px(16.0))
+            .w(px(340.0))
+            .p(px(18.0))
+            .rounded(px(14.0))
+            .bg(p.bg_card())
+            .border_1()
+            .border_color(p.rgba(0xffffff22))
             .flex()
             .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .pb_3()
-                    .mb_2()
-                    .border_b_1()
-                    .border_color(p.border())
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .w(px(32.0))
-                                    .h(px(32.0))
-                                    .rounded_lg()
-                                    .bg(p.accent_soft())
-                                    .border_1()
-                                    .border_color(p.accent())
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_color(p.accent())
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .child("C"),
-                            )
-                            .child(
-                                div()
-                                    .text_base()
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(p.text_primary())
-                                    .child("Corevia"),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(p.accent_soft())
-                            .text_xs()
-                            .text_color(p.accent())
-                            .child("GPUI"),
-                    ),
-            )
-            .children(ws_nav);
+            .gap(px(14.0));
 
-        if !admin_nav.is_empty() {
-            sidebar_top = sidebar_top
-                .child(div().my_2().h(px(1.0)).w_full().bg(p.border()))
-                .children(admin_nav);
+        if let Some(session) = &self.session {
+            pop = pop
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(10.0))
+                                .child(
+                                    div()
+                                        .w(px(34.0))
+                                        .h(px(34.0))
+                                        .rounded(px(17.0))
+                                        .bg(p.bg_nav_active())
+                                        .border_1()
+                                        .border_color(p.border_nav_active())
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(p.text_nav_active())
+                                        .child(SharedString::from(initials.to_string())),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.0))
+                                        .child(
+                                            div()
+                                                .text_size(px(12.5))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(p.text_bright())
+                                                .child(SharedString::from(
+                                                    session.display_name.clone(),
+                                                )),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(10.0))
+                                                .text_color(p.text_muted())
+                                                .child(SharedString::from(format!(
+                                                    "@{}",
+                                                    session.username
+                                                ))),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("pop-signout")
+                                .px(px(10.0))
+                                .py(px(6.0))
+                                .rounded(px(8.0))
+                                .bg(p.c(0x241c1b))
+                                .border_1()
+                                .border_color(p.c(0x654039))
+                                .text_size(px(10.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.danger())
+                                .cursor_pointer()
+                                .child(SharedString::from(
+                                    i18n::t("common.sign_out").to_string(),
+                                ))
+                                .on_click(cx.listener(|this, _, _, cx| this.logout(cx))),
+                        ),
+                )
+                .child(div().w_full().h(px(1.0)).bg(p.border_subtle()));
         }
 
-        let sidebar = div()
-            .w(px(244.0))
-            .h_full()
-            .p_4()
-            .bg(p.bg_sidebar())
-            .border_r_1()
-            .border_color(p.border())
-            .flex()
-            .flex_col()
-            .justify_between()
-            .child(sidebar_top)
+        pop = pop
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(p.border())
+                    .gap(px(6.0))
                     .child(
                         div()
-                            .id("gpui-profile-row")
-                            .p_2()
-                            .rounded_lg()
-                            .cursor_pointer()
-                            .bg(p.bg_surface())
-                            .border_1()
-                            .border_color(p.border())
-                            .hover(|s| s.bg(p.bg_surface2()))
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.active_page = GpuiPage::Profile;
-                                cx.notify();
-                            }))
-                            .child(
-                                div()
-                                    .w(px(30.0))
-                                    .h(px(30.0))
-                                    .rounded_full()
-                                    .bg(p.accent_soft())
-                                    .border_1()
-                                    .border_color(p.accent())
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_xs()
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(p.accent())
-                                    .child(SharedString::from(initials)),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .text_color(p.text_primary())
-                                            .child(SharedString::from(session.display_name.clone())),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(p.text_muted())
-                                            .child(SharedString::from(format!(
-                                                "@{}",
-                                                session.username
-                                            ))),
-                                    ),
-                            ),
+                            .text_size(px(10.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_muted())
+                            .child(SharedString::from(i18n::t("settings.theme").to_string())),
                     )
                     .child(
                         div()
                             .flex()
-                            .gap_2()
+                            .gap(px(8.0))
                             .child(
-                                div()
-                                    .id("gpui-open-settings")
-                                    .flex_1()
-                                    .py_2()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .bg(p.bg_surface())
-                                    .border_1()
-                                    .border_color(p.border())
-                                    .hover(|s| s.bg(p.bg_surface2()))
-                                    .flex()
-                                    .justify_center()
-                                    .text_xs()
-                                    .text_color(p.text_secondary())
+                                seg_btn("pop-theme-dark", !p.light)
                                     .child(SharedString::from(
-                                        i18n::t("common.settings").to_string(),
+                                        i18n::t("settings.dark").to_string(),
                                     ))
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.active_page = GpuiPage::Settings;
-                                        cx.notify();
+                                        this.set_theme(false, cx);
                                     })),
                             )
                             .child(
-                                div()
-                                    .id("gpui-logout-btn")
-                                    .flex_1()
-                                    .py_2()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .bg(p.danger_soft())
-                                    .border_1()
-                                    .border_color(p.danger())
-                                    .flex()
-                                    .justify_center()
-                                    .text_xs()
-                                    .text_color(p.danger())
+                                seg_btn("pop-theme-light", p.light)
                                     .child(SharedString::from(
-                                        i18n::t("common.logout").to_string(),
+                                        i18n::t("settings.light").to_string(),
                                     ))
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.logout(cx);
+                                        this.set_theme(true, cx);
                                     })),
                             ),
-                    )
-                    .child(
-                        div()
-                            .id("gpui-switch-classic")
-                            .py_2()
-                            .px_3()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .bg(p.accent())
-                            .hover(|s| s.bg(p.accent_hover()))
-                            .flex()
-                            .justify_center()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(p.btn_primary_fg())
-                            .child(SharedString::from(
-                                i18n::t("settings.experimental_ui_classic").to_string(),
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.switch_to_classic_and_restart(cx);
-                            })),
                     ),
-            );
-
-        let is_online = self.server_status.starts_with("Online");
-        let top_header = div()
-            .pb_4()
-            .border_b_1()
-            .border_color(p.border())
-            .flex()
-            .items_center()
-            .justify_between()
+            )
             .child(
                 div()
-                    .text_sm()
-                    .text_color(p.text_muted())
-                    .child(SharedString::from(format!(
-                        "{} • {}",
-                        self.settings.resolved_server_url(),
-                        self.active_page.title()
-                    ))),
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .text_size(px(10.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_muted())
+                            .child(SharedString::from(i18n::t("settings.language").to_string())),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .child(
+                                seg_btn("pop-lang-en", current_lang == Language::En)
+                                    .child("EN")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.set_language(Language::En, cx);
+                                    })),
+                            )
+                            .child(
+                                seg_btn("pop-lang-ru", current_lang == Language::Ru)
+                                    .child("RU")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.set_language(Language::Ru, cx);
+                                    })),
+                            )
+                            .child(
+                                seg_btn("pop-lang-be", current_lang == Language::Be)
+                                    .child("BE")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.set_language(Language::Be, cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .child(div().w_full().h(px(1.0)).bg(p.border_subtle()))
+            .child(
+                div()
+                    .id("pop-classic-ui")
+                    .w_full()
+                    .h(px(36.0))
+                    .rounded(px(9.0))
+                    .bg(p.accent())
+                    .hover(|s| s.bg(p.accent_hover()))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.accent_fg())
+                    .cursor_pointer()
+                    .child(SharedString::from(
+                        i18n::t("settings.experimental_ui_classic").to_string(),
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.switch_to_classic_and_restart(cx);
+                    })),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .text_size(px(9.5))
+                    .text_color(p.text_muted())
+                    .child(SharedString::from(self.server_url.clone()))
                     .child(
                         div()
-                            .id("gpui-refresh-btn")
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .bg(p.bg_surface())
-                            .border_1()
-                            .border_color(p.border())
-                            .hover(|s| s.bg(p.bg_surface2()))
-                            .text_xs()
-                            .text_color(p.text_secondary())
-                            .child(SharedString::from(i18n::t("common.refresh").to_string()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.load_dashboard(cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .rounded_full()
-                            .bg(if is_online {
-                                p.ok_soft()
-                            } else {
-                                p.danger_soft()
-                            })
-                            .border_1()
-                            .border_color(if is_online { p.ok() } else { p.danger() })
-                            .text_xs()
                             .text_color(if is_online { p.ok() } else { p.danger() })
                             .child(SharedString::from(self.server_status.clone())),
                     ),
             );
 
-        let current_lang = i18n::current();
-        let content = match self.active_page {
-            GpuiPage::Dashboard => render_dashboard(&self.dashboard, &session, p).into_any_element(),
-            GpuiPage::Settings => {
-                let lang_btn = |lang: Language, code: &'static str| {
-                    let active = current_lang == lang;
-                    div()
-                        .id(SharedString::from(format!("settings-lang-{code}")))
-                        .px_3()
-                        .py_2()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .bg(if active { p.accent() } else { p.bg_surface2() })
-                        .border_1()
-                        .border_color(if active { p.accent() } else { p.border() })
-                        .text_xs()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(if active {
-                            p.btn_primary_fg()
-                        } else {
-                            p.text_secondary()
-                        })
-                        .child(code)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set_language(lang, cx);
-                        }))
-                };
+        pop
+    }
+}
 
-                div()
-                    .p_5()
-                    .rounded_xl()
-                    .bg(p.bg_surface())
-                    .border_1()
-                    .border_color(p.border())
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(p.text_primary())
-                            .child(SharedString::from(i18n::t("common.settings").to_string())),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .id("settings-theme-btn")
-                                    .px_4()
-                                    .py_2()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .bg(p.bg_surface2())
-                                    .border_1()
-                                    .border_color(p.border_strong())
-                                    .text_xs()
-                                    .text_color(p.text_primary())
-                                    .child(if p.light {
-                                        "Theme: Light (switch to Dark)"
-                                    } else {
-                                        "Theme: Dark (switch to Light)"
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.toggle_theme(cx);
-                                    })),
-                            )
-                            .child(lang_btn(Language::En, "EN"))
-                            .child(lang_btn(Language::Ru, "RU"))
-                            .child(lang_btn(Language::Be, "BE")),
-                    )
-                    .child(
-                        div()
-                            .id("settings-classic-btn")
-                            .w(px(280.0))
-                            .px_4()
-                            .py_2()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .bg(p.accent())
-                            .hover(|s| s.bg(p.accent_hover()))
-                            .flex()
-                            .justify_center()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(p.btn_primary_fg())
-                            .child(SharedString::from(
-                                i18n::t("settings.experimental_ui_classic").to_string(),
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.switch_to_classic_and_restart(cx);
-                            })),
-                    )
-                    .into_any_element()
+impl Render for CoreviaGpuiApp {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette;
+
+        let initials = self
+            .session
+            .as_ref()
+            .map(|s| {
+                let chars: String = s
+                    .display_name
+                    .split_whitespace()
+                    .filter_map(|w| w.chars().next())
+                    .take(2)
+                    .collect::<String>()
+                    .to_uppercase();
+                if chars.is_empty() {
+                    "U".to_string()
+                } else {
+                    chars
+                }
+            })
+            .unwrap_or_else(|| "U".to_string());
+
+        let app_handle_settings = cx.entity().clone();
+        let app_handle_notif = cx.entity().clone();
+        let title_bar = render_title_bar(
+            TitleBarProps {
+                palette: p,
+                authenticated: self.session.is_some(),
+                unread_count: 0,
+                notifications_open: self.notifications_open,
+                settings_open: self.settings_open,
+                initials: &initials,
+            },
+            move |_, cx| {
+                app_handle_settings.update(cx, |this, cx| {
+                    this.settings_open = !this.settings_open;
+                    this.notifications_open = false;
+                    cx.notify();
+                });
+            },
+            move |_, cx| {
+                app_handle_notif.update(cx, |this, cx| {
+                    this.notifications_open = !this.notifications_open;
+                    this.settings_open = false;
+                    cx.notify();
+                });
+            },
+        );
+
+        let body = if let Some(session) = self.session.clone() {
+            let mut ws_nav = Vec::new();
+            for page in GpuiPage::WORKSPACE {
+                if page.visible_for(&session) {
+                    ws_nav.push(self.nav_button(page, cx));
+                }
             }
-            other => div()
-                .p_5()
-                .rounded_xl()
-                .bg(p.bg_surface())
+            let mut admin_nav = Vec::new();
+            for page in GpuiPage::ADMIN {
+                if page.visible_for(&session) {
+                    admin_nav.push(self.nav_button(page, cx));
+                }
+            }
+
+            let sidebar = div()
+                .w(px(240.0))
+                .h_full()
+                .rounded(px(16.0))
+                .bg(p.bg_sidebar())
                 .border_1()
-                .border_color(p.border())
+                .border_color(p.border_sidebar())
                 .flex()
                 .flex_col()
-                .gap_2()
                 .child(
                     div()
-                        .text_lg()
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .text_color(p.text_primary())
-                        .child(SharedString::from(other.title().to_string())),
+                        .pt(px(16.0))
+                        .pb(px(14.0))
+                        .pl(px(16.0))
+                        .pr(px(14.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(
+                            div()
+                                .text_size(px(14.5))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(p.text_bright())
+                                .child(SharedString::from(spaced("COREVIA"))),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(9.5))
+                                .font_weight(FontWeight::LIGHT)
+                                .text_color(p.text_muted())
+                                .child(SharedString::from(i18n::t("shell.workspace_2").to_string())),
+                        ),
                 )
                 .child(
                     div()
-                        .text_sm()
-                        .text_color(p.text_secondary())
-                        .child("Stage 1 covers Login, Shell, Dashboard & Settings. Remaining CRM screens will be ported in Stages 2–4."),
+                        .px(px(10.0))
+                        .pb(px(10.0))
+                        .child(
+                            div()
+                                .id("sidebar-quick-search")
+                                .py(px(7.0))
+                                .px(px(10.0))
+                                .rounded(px(8.0))
+                                .bg(p.rgba(0xffffff08))
+                                .border_1()
+                                .border_color(p.rgba(0xffffff18))
+                                .hover(|s| s.bg(p.rgba(0xffffff12)))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(6.0))
+                                .cursor_pointer()
+                                .child(
+                                    div()
+                                        .text_size(px(10.0))
+                                        .font_weight(FontWeight::LIGHT)
+                                        .text_color(p.text_nav_idle())
+                                        .child(SharedString::from(
+                                            i18n::t("shell.search_crm").to_string(),
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(9.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.accent())
+                                        .child("Ctrl+K"),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .px(px(12.0))
+                        .child(div().w_full().h(px(1.0)).bg(p.border_subtle())),
+                )
+                .child(
+                    div()
+                        .id("sidebar-nav-scroll")
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .overflow_y_scroll()
+                        .px(px(8.0))
+                        .py(px(6.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(self.section_header(i18n::t("shell.workspace")))
+                        .children(ws_nav)
+                        .when(!admin_nav.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .py(px(4.0))
+                                    .px(px(8.0))
+                                    .child(div().w_full().h(px(1.0)).bg(p.border_subtle())),
+                            )
+                            .child(self.section_header(i18n::t("shell.administration")))
+                            .children(admin_nav)
+                        }),
+                )
+                .child(
+                    div()
+                        .px(px(12.0))
+                        .child(div().w_full().h(px(1.0)).bg(p.border_subtle())),
+                )
+                .child(
+                    div()
+                        .px(px(14.0))
+                        .py(px(10.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(div().w(px(7.0)).h(px(7.0)).rounded(px(4.0)).bg(p.ok()))
+                        .child(
+                            div()
+                                .text_size(px(10.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.text_secondary())
+                                .child(SharedString::from(format!(
+                                    "{}: 1",
+                                    i18n::t("shell.online")
+                                ))),
+                        ),
+                );
+
+            let app_refresh = cx.entity().clone();
+            let app_nav = cx.entity().clone();
+            let page_content = match self.active_page {
+                GpuiPage::Dashboard => render_dashboard(
+                    &self.dashboard,
+                    &session,
+                    p,
+                    move |_, cx| {
+                        app_refresh.update(cx, |this, cx| this.load_dashboard(cx));
+                    },
+                    move |section, _, cx| {
+                        app_nav.update(cx, |this, cx| {
+                            this.active_page = match section {
+                                "tasks" => GpuiPage::Tasks,
+                                "deals" => GpuiPage::Deals,
+                                "payments" => GpuiPage::Payments,
+                                "clients" => GpuiPage::Clients,
+                                _ => GpuiPage::Dashboard,
+                            };
+                            cx.notify();
+                        });
+                    },
                 )
                 .into_any_element(),
+                other => div()
+                    .w_full()
+                    .p(px(20.0))
+                    .rounded(px(14.0))
+                    .bg(p.bg_card())
+                    .border_1()
+                    .border_color(p.border_card())
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .text_size(px(16.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(p.text_bright())
+                            .child(SharedString::from(other.title().to_string())),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(p.text_muted())
+                            .child("Stage 1 covers TitleBar, Backdrop, Login, Sidebar, Dashboard & Settings. Remaining CRM modules follow in Stages 2–4."),
+                    )
+                    .into_any_element(),
+            };
+
+            div()
+                .size_full()
+                .p(px(18.0))
+                .flex()
+                .gap(px(18.0))
+                .child(sidebar)
+                .child(
+                    div()
+                        .id("shell-content-scroll")
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .h_full()
+                        .overflow_y_scroll()
+                        .px(px(6.0))
+                        .child(page_content),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .size_full()
+                .child(self.login.clone())
+                .into_any_element()
         };
 
         div()
+            .relative()
             .size_full()
             .font_family(FONT_FAMILY)
             .bg(p.bg_root())
             .text_color(p.text_primary())
-            .flex()
-            .child(sidebar)
+            .child(
+                img(backdrop_image(p.light))
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Fill),
+            )
             .child(
                 div()
-                    .flex_1()
-                    .h_full()
-                    .p_6()
+                    .relative()
+                    .size_full()
                     .flex()
                     .flex_col()
-                    .gap_5()
-                    .child(top_header)
-                    .child(content),
+                    .child(title_bar)
+                    .child(div().flex_1().min_h(px(0.0)).relative().child(body)),
             )
-            .into_any_element()
+            .when(self.settings_open, |el| {
+                el.child(self.settings_popover(&initials, cx))
+            })
     }
 }
 
@@ -901,9 +1030,11 @@ pub fn run(on_restart: fn()) {
         let open_task = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("Corevia — Experimental GPUI".into()),
-                    ..Default::default()
+                window_decorations: Some(WindowDecorations::Client),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Corevia".into()),
+                    appears_transparent: true,
+                    traffic_light_position: None,
                 }),
                 focus: true,
                 show: true,
