@@ -10613,9 +10613,14 @@ fn main() -> iced::Result {
             text_color: rgb(0xf0ece8),
         })
         .font(corevia_core::assets::get("font_light_ttf"))
+        .font(corevia_core::assets::get("font_light_italic_ttf"))
         .font(corevia_core::assets::get("font_regular_ttf"))
+        .font(corevia_core::assets::get("font_italic_ttf"))
+        .font(corevia_core::assets::get("font_medium_ttf"))
         .font(corevia_core::assets::get("font_semibold_ttf"))
+        .font(corevia_core::assets::get("font_semibold_italic_ttf"))
         .font(corevia_core::assets::get("font_bold_ttf"))
+        .font(corevia_core::assets::get("font_bold_italic_ttf"))
         .default_font(FONT)
         .run()?;
 

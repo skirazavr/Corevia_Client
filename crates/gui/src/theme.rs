@@ -8,7 +8,7 @@
 //! Also provides `spaced`, `label`, `at`, and `filled` layout utilities.
 
 use iced::alignment::Vertical;
-use iced::font::Weight;
+use iced::font::{Style, Weight};
 use iced::widget::text::IntoFragment;
 use iced::widget::{container, pin, space, text, Text};
 use iced::{Background, Border, Color, Element, Font, Length, Shadow, Vector};
@@ -16,49 +16,77 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-/// Primary Corevia UI typeface (`Source Serif 4`), loaded dynamically from `assets.{dll,so,dylib}`.
-/// Covers full Latin, Latin Extended, Cyrillic, Greek, and Vietnamese; `cosmic-text` automatically
-/// falls back to OS system fonts for CJK, Arabic, Hebrew, and other scripts.
-const COREVIA_FONT: Font = Font::with_name("Source Serif 4");
+/// Primary Corevia UI typeface (`SF Pro Text`), loaded dynamically from `assets.dll`.
+const COREVIA_FONT: Font = Font::with_name("SF Pro Text");
 
-/// Light-weight body font (`Source Serif 4`, Light).
+/// Light-weight body font (`SF Pro Text`, Light).
 pub const FONT_LIGHT: Font = Font {
     weight: Weight::Light,
     ..COREVIA_FONT
 };
 
-/// Default body font (`Source Serif 4`, Normal).
+/// Light italic body font (`SF Pro Text`, Light Italic).
+#[allow(dead_code)]
+pub const FONT_LIGHT_ITALIC: Font = Font {
+    weight: Weight::Light,
+    style: Style::Italic,
+    ..COREVIA_FONT
+};
+
+/// Default body font (`SF Pro Text`, Normal).
 pub const FONT: Font = Font {
     weight: Weight::Normal,
     ..COREVIA_FONT
 };
 
-/// Medium-weight body font (`Source Serif 4`, Medium).
+/// Italic body font (`SF Pro Text`, Normal Italic).
+pub const FONT_ITALIC: Font = Font {
+    weight: Weight::Normal,
+    style: Style::Italic,
+    ..COREVIA_FONT
+};
+
+/// Medium-weight body font (`SF Pro Text`, Medium).
 pub const FONT_MEDIUM: Font = Font {
     weight: Weight::Medium,
     ..COREVIA_FONT
 };
 
-/// Semibold body font (`Source Serif 4`, Semibold).
+/// Semibold body font (`SF Pro Text`, Semibold).
 pub const FONT_SEMIBOLD: Font = Font {
     weight: Weight::Semibold,
     ..COREVIA_FONT
 };
 
-/// Bold body font (`Source Serif 4`, Bold).
+/// Semibold italic body font (`SF Pro Text`, Semibold Italic).
+pub const FONT_SEMIBOLD_ITALIC: Font = Font {
+    weight: Weight::Semibold,
+    style: Style::Italic,
+    ..COREVIA_FONT
+};
+
+/// Bold body font (`SF Pro Text`, Bold).
 pub const FONT_BOLD: Font = Font {
     weight: Weight::Bold,
     ..COREVIA_FONT
 };
 
-/// Light-weight display font (`Source Serif 4`, Light).
+/// Bold italic body font (`SF Pro Text`, Bold Italic).
+#[allow(dead_code)]
+pub const FONT_BOLD_ITALIC: Font = Font {
+    weight: Weight::Bold,
+    style: Style::Italic,
+    ..COREVIA_FONT
+};
+
+/// Light-weight display font (`SF Pro Text`, Light).
 #[allow(dead_code)]
 pub const FONT_DISPLAY_LIGHT: Font = Font {
     weight: Weight::Light,
     ..COREVIA_FONT
 };
 
-/// Bold display font (`Source Serif 4`, Bold) used for splash and hero titles.
+/// Bold display font (`SF Pro Text`, Bold) used for splash and hero titles.
 pub const FONT_DISPLAY: Font = Font {
     weight: Weight::Bold,
     ..COREVIA_FONT

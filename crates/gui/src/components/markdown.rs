@@ -8,7 +8,10 @@
 
 use crate::components::controls::divider;
 use crate::components::styles::{bordered_surface_style, inset_card_style};
-use crate::theme::{faded, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::theme::{
+    faded, rgb, rgba, FONT, FONT_BOLD, FONT_ITALIC, FONT_MEDIUM, FONT_SEMIBOLD,
+    FONT_SEMIBOLD_ITALIC,
+};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::text::{LineHeight, Span, Wrapping};
 use iced::widget::{button, column, container, rich_text, row, span, text};
@@ -41,6 +44,34 @@ fn parse_inline_spans<'a>(
     };
 
     while i < n {
+        if i + 2 < n
+            && chars[i] == '*'
+            && chars[i + 1] == '*'
+            && chars[i + 2] == '*'
+            && let Some(end) = find_triple(&chars, i + 3, '*')
+        {
+            flush_plain(&mut buf, &mut out);
+            let inner: String = chars[i + 3..end].iter().collect();
+            if let Some(link) = detect_entity_link(&inner) {
+                out.push(
+                    span(inner)
+                        .font(FONT_SEMIBOLD_ITALIC)
+                        .size(size)
+                        .color(faded(rgb(0xd97757), alpha))
+                        .underline(true)
+                        .link(link),
+                );
+            } else {
+                out.push(
+                    span(inner)
+                        .font(FONT_SEMIBOLD_ITALIC)
+                        .size(size)
+                        .color(faded(rgb(0xf7f4f0), alpha)),
+                );
+            }
+            i = end + 3;
+            continue;
+        }
         if i + 1 < n
             && chars[i] == '*'
             && chars[i + 1] == '*'
@@ -102,7 +133,7 @@ fn parse_inline_spans<'a>(
             let inner: String = chars[i + 1..end].iter().collect();
             out.push(
                 span(inner)
-                    .font(FONT_LIGHT)
+                    .font(FONT_ITALIC)
                     .size(size)
                     .color(faded(rgb(0xd8d3cd), alpha)),
             );
@@ -197,6 +228,17 @@ fn find_single(chars: &[char], start: usize, target: char) -> Option<usize> {
 }
 
 /// Finds the next double-character delimiter (`target`, `target`) starting at `start`.
+fn find_triple(chars: &[char], start: usize, target: char) -> Option<usize> {
+    let mut idx = start;
+    while idx + 2 < chars.len() {
+        if chars[idx] == target && chars[idx + 1] == target && chars[idx + 2] == target {
+            return Some(idx);
+        }
+        idx += 1;
+    }
+    None
+}
+
 fn find_double(chars: &[char], start: usize, target: char) -> Option<usize> {
     let mut idx = start;
     while idx + 1 < chars.len() {
