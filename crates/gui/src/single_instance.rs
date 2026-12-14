@@ -17,6 +17,9 @@ pub struct InstanceGuard {
 }
 
 #[cfg(windows)]
+unsafe impl Send for InstanceGuard {}
+
+#[cfg(windows)]
 impl Drop for InstanceGuard {
     fn drop(&mut self) {
         if !self.handle.is_null() {
@@ -115,5 +118,34 @@ pub fn acquire() -> Option<InstanceGuard> {
     #[cfg(not(any(windows, unix)))]
     {
         Some(InstanceGuard {})
+    }
+}
+
+static GLOBAL_GUARD: std::sync::Mutex<Option<InstanceGuard>> = std::sync::Mutex::new(None);
+
+/// Acquires the single-instance lock and stores it globally so it can be released before restart.
+pub fn acquire_global() -> bool {
+    let Some(guard) = acquire() else {
+        return false;
+    };
+    if let Ok(mut slot) = GLOBAL_GUARD.lock() {
+        *slot = Some(guard);
+    }
+    true
+}
+
+/// Releases the global single-instance lock if held.
+pub fn release_global() {
+    if let Ok(mut slot) = GLOBAL_GUARD.lock() {
+        let _ = slot.take();
+    }
+}
+
+/// Releases the single-instance lock and spawns a fresh instance of the current executable.
+pub fn restart_current_exe() {
+    release_global();
+    if let Ok(exe) = std::env::current_exe() {
+        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        let _ = std::process::Command::new(exe).args(args).spawn();
     }
 }

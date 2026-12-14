@@ -1122,6 +1122,53 @@ fn language_selector_card<'a>(current: Language, alpha: f32) -> Element<'a, Mess
     .into()
 }
 
+fn experimental_ui_card<'a>(alpha: f32) -> Element<'a, Message> {
+    container(
+        column![
+            row![
+                glyph_badge(MenuGlyphKind::Ai, rgb(0xd97757), alpha),
+                column![
+                    row![
+                        text(i18n::t("settings.experimental_ui"))
+                            .font(FONT_SEMIBOLD)
+                            .size(11.5)
+                            .color(faded(rgb(0xf5f2ee), alpha))
+                            .width(Length::Fill),
+                        crate::components::controls::chip("EXPERIMENTAL", rgb(0xd97757), alpha),
+                    ]
+                    .spacing(6.0)
+                    .align_y(Vertical::Center)
+                    .width(Length::Fill),
+                    text(i18n::t("settings.experimental_ui_desc"))
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(rgb(0x898d91), alpha))
+                        .width(Length::Fill),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            crate::components::controls::action_button(
+                "settings.experimental_ui_enable",
+                crate::components::controls::ButtonKind::Primary,
+                34.0,
+                false,
+                Message::SettingsEnableExperimentalGpui,
+                alpha,
+            ),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(10.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x1f2226), rgba(0xffffff12), 10.0, alpha))
+    .into()
+}
+
 fn help_hints_selector_card<'a>(enabled: bool, alpha: f32) -> Element<'a, Message> {
     let seg = |caption: &'static str, value: bool, active: bool| -> Element<'a, Message> {
         segmented_toggle_button(caption, active, Message::SettingsSetHelpHints(value), alpha)
@@ -1251,6 +1298,7 @@ fn appearance_card_body(s: &Settings, alpha: f32) -> Element<'_, Message> {
         theme_selector_card(s.theme_mode, alpha),
         language_selector_card(s.language, alpha),
         help_hints_selector_card(s.help_hints_enabled, alpha),
+        experimental_ui_card(alpha),
     ]
     .spacing(10.0)
     .width(Length::Fill)

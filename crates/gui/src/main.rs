@@ -179,6 +179,7 @@ pub enum Message {
     SettingsSetTheme(ThemeMode),
     SettingsSetLanguage(i18n::Language),
     SettingsSetHelpHints(bool),
+    SettingsEnableExperimentalGpui,
     SystemThemeChanged(bool),
     NetworkConnectivityChanged(bool),
     SettingsOpenProfile,
@@ -2922,6 +2923,16 @@ impl App {
                     &self.shell.session.username,
                     enabled,
                 );
+            }
+            Message::SettingsEnableExperimentalGpui => {
+                let mut s = corevia_core::settings::AppSettings::load_or_create();
+                s.experimental_gpui = true;
+                s.save();
+                native_tray::cleanup();
+                desktop_notify::cleanup_desktop_notification(self.main_hwnd);
+                logging::flush();
+                single_instance::restart_current_exe();
+                return iced::exit();
             }
             Message::SystemThemeChanged(light) => {
                 if self.settings.theme_mode == ThemeMode::System {
@@ -10595,14 +10606,22 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
 /// Binary entry point: enforces single-instance lock, initializes logging and i18n integrity
 /// verification, configures Windows GPU defaults, registers embedded fonts, and runs the Iced daemon.
 fn main() -> iced::Result {
-    let Some(_instance_guard) = single_instance::acquire() else {
+    if !single_instance::acquire_global() {
         return Ok(());
-    };
+    }
     logging::init(env!("CARGO_PKG_VERSION"));
     native_platform::init_os_shell();
     i18n::set_expected_sha256(option_env!("COREVIA_I18N_SHA256"));
     corevia_core::assets::set_expected_sha256(option_env!("COREVIA_ASSETS_SHA256"));
     corevia_core::theme_palette::set_expected_sha256(option_env!("COREVIA_THEME_SHA256"));
+
+    let boot_settings = corevia_core::settings::AppSettings::load_or_create();
+    if boot_settings.experimental_gpui {
+        corevia_gpui::run(single_instance::restart_current_exe);
+        single_instance::release_global();
+        logging::flush();
+        return Ok(());
+    }
 
     #[cfg(windows)]
     {
@@ -10629,6 +10648,7 @@ fn main() -> iced::Result {
         .default_font(FONT)
         .run()?;
 
+    single_instance::release_global();
     logging::flush();
     Ok(())
 }

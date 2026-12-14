@@ -55,6 +55,9 @@ pub struct AppSettings {
     /// Per-user visibility toggle for `?` contextual help tooltips (defaults to `true`).
     #[serde(default)]
     pub help_hints_by_user: HashMap<String, bool>,
+    /// Experimental GPU-accelerated GPUI interface mode (replaces Iced on next launch).
+    #[serde(default)]
+    pub experimental_gpui: bool,
 }
 
 impl Default for AppSettings {
@@ -65,6 +68,7 @@ impl Default for AppSettings {
             sound_enabled: default_sound_enabled(),
             language: default_language(),
             help_hints_by_user: HashMap::new(),
+            experimental_gpui: false,
         }
     }
 }
