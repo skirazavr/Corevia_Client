@@ -19,11 +19,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Human-readable application display name used across OS manifests and metadata.
+/// Human-readable application display name used across Windows manifests and metadata.
 const APP_NAME: &str = "Corevia";
-/// Reverse-DNS application identifier used for macOS bundle ID and Linux AppStream ID.
-const APP_ID: &str = "dev.skirazavr.corevia";
-/// Short application description embedded in Windows resources and Linux `.desktop` files.
+/// Short application description embedded in Windows resources.
 const APP_DESCRIPTION: &str = "Corevia";
 /// Author / publisher name embedded in OS version and copyright metadata.
 const APP_AUTHOR: &str = "Skirazavr";
@@ -73,45 +71,6 @@ fn build_windows_manifest(version_4: &str) -> String {
     </dependentAssembly>
   </dependency>
 </assembly>
-"#
-    )
-}
-
-/// Builds the macOS `Info.plist` XML embedded into the Mach-O binary's `__TEXT,__info_plist` section.
-fn build_macos_info_plist(version: &str) -> String {
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleName</key>
-  <string>{APP_NAME}</string>
-  <key>CFBundleDisplayName</key>
-  <string>{APP_NAME}</string>
-  <key>CFBundleIdentifier</key>
-  <string>{APP_ID}</string>
-  <key>CFBundleVersion</key>
-  <string>{version}</string>
-  <key>CFBundleShortVersionString</key>
-  <string>{version}</string>
-  <key>CFBundleExecutable</key>
-  <string>corevia</string>
-  <key>CFBundleIconFile</key>
-  <string>AppIcon</string>
-  <key>CFBundlePackageType</key>
-  <string>APPL</string>
-  <key>LSApplicationCategoryType</key>
-  <string>public.app-category.business</string>
-  <key>LSMinimumSystemVersion</key>
-  <string>12.0</string>
-  <key>NSHighResolutionCapable</key>
-  <true/>
-  <key>NSSupportsAutomaticGraphicsSwitching</key>
-  <true/>
-  <key>NSHumanReadableCopyright</key>
-  <string>Copyright (c) {APP_AUTHOR}</string>
-</dict>
-</plist>
 "#
     )
 }
@@ -234,27 +193,18 @@ fn sha256_hex(data: &[u8]) -> String {
     out
 }
 
-/// Compiles a zero-dependency external crate (`i18n`, `assets`, `theme`) into a `cdylib` for
-/// non-debug builds, cleans up MSVC linker sidecar files, and emits its `{env_var}` SHA-256
+/// Compiles an external crate (`i18n`, `assets`, `theme`) into a `cdylib` (`*.dll`) next to
+/// `corevia.exe`, cleans up MSVC linker sidecar files, and emits its `{env_var}` SHA-256
 /// digest for runtime verification.
-///
-/// On `debug` profiles, sets `{env_var}` to an empty string because the `embedded-*` features
-/// compile those modules directly into the binary.
-fn build_external_cdylib_for_release(
+fn build_external_cdylib(
     crate_name: &str,
     rel_dir: &str,
     env_var: &str,
     extra_rerun: &[&str],
     out_dir: &Path,
-    target_os: &str,
     target_triple: &str,
     profile: &str,
 ) {
-    if profile == "debug" {
-        println!("cargo:rustc-env={env_var}=");
-        return;
-    }
-
     println!("cargo:rerun-if-changed={rel_dir}/src/lib.rs");
     println!("cargo:rerun-if-changed={rel_dir}/Cargo.toml");
     for path in extra_rerun {
@@ -267,17 +217,17 @@ fn build_external_cdylib_for_release(
     let host_triple = env::var("HOST").unwrap_or_default();
     let profile_dir = resolve_artifact_profile_dir(out_dir, &manifest_dir, target_triple, profile);
 
-    let ext = match target_os {
-        "windows" => "dll",
-        "macos" => "dylib",
-        _ => "so",
-    };
-    let dst_name = format!("{crate_name}.{ext}");
+    let dst_name = format!("{crate_name}.dll");
 
     if let Err(e) = fs::create_dir_all(&profile_dir) {
         panic!("Failed to create {}: {e}", profile_dir.display());
     }
     let dst_path = profile_dir.join(&dst_name);
+    let opt = if profile == "debug" {
+        "opt-level=1"
+    } else {
+        "opt-level=3"
+    };
 
     let mut cmd = Command::new(&rustc_bin);
     cmd.arg("--crate-name")
@@ -287,7 +237,7 @@ fn build_external_cdylib_for_release(
         .arg("--edition")
         .arg("2024")
         .arg("-C")
-        .arg("opt-level=3")
+        .arg(opt)
         .arg("-C")
         .arg("debuginfo=0")
         .arg("-C")
@@ -336,17 +286,16 @@ fn main() {
     let version = env!("CARGO_PKG_VERSION");
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap_or_else(|_| ".".to_string()));
 
-    build_external_cdylib_for_release(
+    build_external_cdylib(
         "i18n",
         "../i18n",
         "COREVIA_I18N_SHA256",
         &[],
         &out_dir,
-        &target_os,
         &target_triple,
         &profile,
     );
-    build_external_cdylib_for_release(
+    build_external_cdylib(
         "assets",
         "../assets",
         "COREVIA_ASSETS_SHA256",
@@ -355,23 +304,26 @@ fn main() {
             "assets/icons/app_light.png",
             "assets/sounds/notification.mp3",
             "assets/sounds/chat_message.mp3",
-            "assets/fonts/SourceSerif4-Light.ttf",
-            "assets/fonts/SourceSerif4-Regular.ttf",
-            "assets/fonts/SourceSerif4-Semibold.ttf",
-            "assets/fonts/SourceSerif4-Bold.ttf",
+            "assets/fonts/SF-Pro-Text-Light.otf",
+            "assets/fonts/SF-Pro-Text-LightItalic.otf",
+            "assets/fonts/SF-Pro-Text-Regular.otf",
+            "assets/fonts/SF-Pro-Text-RegularItalic.otf",
+            "assets/fonts/SF-Pro-Text-Medium.otf",
+            "assets/fonts/SF-Pro-Text-Semibold.otf",
+            "assets/fonts/SF-Pro-Text-SemiboldItalic.otf",
+            "assets/fonts/SF-Pro-Text-Bold.otf",
+            "assets/fonts/SF-Pro-Text-BoldItalic.otf",
         ],
         &out_dir,
-        &target_os,
         &target_triple,
         &profile,
     );
-    build_external_cdylib_for_release(
+    build_external_cdylib(
         "theme",
         "../theme",
         "COREVIA_THEME_SHA256",
         &[],
         &out_dir,
-        &target_os,
         &target_triple,
         &profile,
     );
@@ -379,47 +331,35 @@ fn main() {
     println!("cargo:rustc-env=COREVIA_BUILD_TARGET={target_triple}");
     println!("cargo:rustc-env=COREVIA_BUILD_OS={target_os}");
 
-    match target_os.as_str() {
-        "windows" => {
-            if profile != "debug" {
-                println!("cargo:rustc-link-arg=/DEBUG:NONE");
-            }
-            let version_4 = four_part_version(version);
-            let manifest = build_windows_manifest(&version_4);
-            let _ = write_artifact(&out_dir, "corevia.exe.manifest", &manifest);
+    if target_os == "windows" {
+        if profile != "debug" {
+            println!("cargo:rustc-link-arg=/DEBUG:NONE");
+        }
+        let version_4 = four_part_version(version);
+        let manifest = build_windows_manifest(&version_4);
+        let _ = write_artifact(&out_dir, "corevia.exe.manifest", &manifest);
 
-            #[cfg(windows)]
-            {
-                let mut res = winresource::WindowsResource::new();
-                res.set_icon("assets/icons/app.ico");
-                res.set_manifest(&manifest);
-                res.set_language(0x0409); // English (US)
+        #[cfg(windows)]
+        {
+            let mut res = winresource::WindowsResource::new();
+            res.set_icon("assets/icons/app.ico");
+            res.set_manifest(&manifest);
+            res.set_language(0x0409); // English (US)
 
-                res.set("ProductName", APP_NAME);
-                res.set("CompanyName", APP_AUTHOR);
-                res.set("FileDescription", APP_DESCRIPTION);
-                res.set("InternalName", APP_NAME);
-                res.set("OriginalFilename", "corevia.exe");
-                res.set("LegalCopyright", APP_AUTHOR);
-                res.set("LegalTrademarks", APP_NAME);
-                res.set("ProductVersion", version);
-                res.set("FileVersion", &version_4);
-                res.set("Comments", "Official Corevia desktop client");
+            res.set("ProductName", APP_NAME);
+            res.set("CompanyName", APP_AUTHOR);
+            res.set("FileDescription", APP_DESCRIPTION);
+            res.set("InternalName", APP_NAME);
+            res.set("OriginalFilename", "corevia.exe");
+            res.set("LegalCopyright", APP_AUTHOR);
+            res.set("LegalTrademarks", APP_NAME);
+            res.set("ProductVersion", version);
+            res.set("FileVersion", &version_4);
+            res.set("Comments", "Official Corevia desktop client");
 
-                if let Err(error) = res.compile() {
-                    println!("cargo:warning=Failed to embed Windows resources: {error}");
-                }
+            if let Err(error) = res.compile() {
+                println!("cargo:warning=Failed to embed Windows resources: {error}");
             }
         }
-        "macos" => {
-            let plist = build_macos_info_plist(version);
-            if let Some(plist_path) = write_artifact(&out_dir, "Info.plist", &plist) {
-                println!(
-                    "cargo:rustc-link-arg=-Wl,-sectcreate,__TEXT,__info_plist,{}",
-                    plist_path.display()
-                );
-            }
-        }
-        _ => {}
     }
 }

@@ -8,7 +8,7 @@ publish.workspace = true
 description = "Corevia CRM desktop client"
 
 [features]
-default = ["embedded-i18n", "embedded-assets", "embedded-theme"]
+default = []
 embedded-i18n = ["corevia-core/embedded-i18n"]
 embedded-assets = ["corevia-core/embedded-assets"]
 embedded-theme = ["corevia-core/embedded-theme"]
