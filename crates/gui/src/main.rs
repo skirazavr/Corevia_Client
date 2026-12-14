@@ -10621,6 +10621,7 @@ fn main() -> iced::Result {
         .font(corevia_core::assets::get("font_semibold_italic_ttf"))
         .font(corevia_core::assets::get("font_bold_ttf"))
         .font(corevia_core::assets::get("font_bold_italic_ttf"))
+        .font(corevia_core::assets::get("font_display_bold_ttf"))
         .default_font(FONT)
         .run()?;
 

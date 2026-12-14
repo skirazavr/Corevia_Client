@@ -16,8 +16,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-/// Primary Corevia UI typeface (`SF Pro Text`), loaded dynamically from `assets.dll`.
 const COREVIA_FONT: Font = Font::with_name("SF Pro Text");
+const COREVIA_DISPLAY_FONT: Font = Font::with_name("SF Pro Display");
 
 /// Light-weight body font (`SF Pro Text`, Light).
 pub const FONT_LIGHT: Font = Font {
@@ -86,10 +86,10 @@ pub const FONT_DISPLAY_LIGHT: Font = Font {
     ..COREVIA_FONT
 };
 
-/// Bold display font (`SF Pro Text`, Bold) used for splash and hero titles.
+/// Bold display font (`SF Pro Display`, Bold) used for splash and hero titles.
 pub const FONT_DISPLAY: Font = Font {
     weight: Weight::Bold,
-    ..COREVIA_FONT
+    ..COREVIA_DISPLAY_FONT
 };
 
 /// User-selectable color theme preference persisted in `settings.json`.
@@ -338,7 +338,7 @@ pub fn spaced(content: &str, spacing: f32, size: f32) -> String {
         return hit.clone();
     }
 
-    let count = (spacing / (size * 0.1)).round().max(1.0) as usize;
+    let count = (spacing / (size * 0.064)).round().max(1.0) as usize;
     let gap = "\u{200A}".repeat(count);
 
     let out = resolved

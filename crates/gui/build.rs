@@ -313,6 +313,7 @@ fn main() {
             "assets/fonts/SF-Pro-Text-SemiboldItalic.otf",
             "assets/fonts/SF-Pro-Text-Bold.otf",
             "assets/fonts/SF-Pro-Text-BoldItalic.otf",
+            "assets/fonts/SF-Pro-Display-Bold.otf",
         ],
         &out_dir,
         &target_triple,

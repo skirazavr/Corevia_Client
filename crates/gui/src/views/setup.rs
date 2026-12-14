@@ -517,7 +517,7 @@ pub fn wizard_view<'a>(s: &'a Setup, size: Size, now: Instant) -> Element<'a, Me
 
     let topbar = row![
         text(spaced("COREVIA", 2.2, 16.0))
-            .font(FONT_BOLD)
+            .font(crate::theme::FONT_DISPLAY)
             .size(16.0)
             .color(faded(rgb(0xeee9e5), progress)),
         space().width(Length::Fill),

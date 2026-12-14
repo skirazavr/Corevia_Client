@@ -177,7 +177,7 @@ pub fn reveal_in_file_manager(path: &Path) {
 #[cfg(windows)]
 mod win_taskbar {
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
 
     #[repr(C)]
     struct Guid {
@@ -251,6 +251,7 @@ mod win_taskbar {
     }
 
     static LAST_BADGE_HICON: AtomicIsize = AtomicIsize::new(0);
+    static LAST_BADGE_COUNT: AtomicUsize = AtomicUsize::new(0);
 
     unsafe fn with_taskbar<F: FnOnce(*mut c_void, &ITaskbarList3Vtbl)>(f: F) {
         unsafe {
@@ -275,15 +276,127 @@ mod win_taskbar {
         }
     }
 
-    /// Creates a crisp 16x16 terracotta/rose circular badge `HICON` via Win32 GDI.
-    fn create_badge_icon() -> *mut c_void {
+    fn dist_to_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+        let vx = bx - ax;
+        let vy = by - ay;
+        let len_sq = vx * vx + vy * vy;
+        let t = if len_sq > 1e-6 {
+            (((px - ax) * vx + (py - ay) * vy) / len_sq).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let dx = px - (ax + vx * t);
+        let dy = py - (ay + vy * t);
+        (dx * dx + dy * dy).sqrt()
+    }
+
+    fn glyph_segments(ch: char) -> &'static [(f32, f32, f32, f32)] {
+        match ch {
+            '0' => &[
+                (0.15, 0.08, 0.85, 0.08),
+                (0.85, 0.08, 0.85, 0.92),
+                (0.85, 0.92, 0.15, 0.92),
+                (0.15, 0.92, 0.15, 0.08),
+            ],
+            '1' => &[(0.28, 0.24, 0.56, 0.08), (0.56, 0.08, 0.56, 0.92)],
+            '2' => &[
+                (0.15, 0.12, 0.85, 0.12),
+                (0.85, 0.12, 0.85, 0.48),
+                (0.85, 0.48, 0.15, 0.48),
+                (0.15, 0.48, 0.15, 0.92),
+                (0.15, 0.92, 0.85, 0.92),
+            ],
+            '3' => &[
+                (0.15, 0.10, 0.85, 0.10),
+                (0.85, 0.10, 0.85, 0.90),
+                (0.24, 0.50, 0.85, 0.50),
+                (0.15, 0.90, 0.85, 0.90),
+            ],
+            '4' => &[
+                (0.15, 0.08, 0.15, 0.52),
+                (0.15, 0.52, 0.85, 0.52),
+                (0.76, 0.08, 0.76, 0.92),
+            ],
+            '5' => &[
+                (0.85, 0.10, 0.15, 0.10),
+                (0.15, 0.10, 0.15, 0.48),
+                (0.15, 0.48, 0.85, 0.48),
+                (0.85, 0.48, 0.85, 0.90),
+                (0.85, 0.90, 0.15, 0.90),
+            ],
+            '6' => &[
+                (0.85, 0.10, 0.15, 0.10),
+                (0.15, 0.10, 0.15, 0.90),
+                (0.15, 0.90, 0.85, 0.90),
+                (0.85, 0.90, 0.85, 0.50),
+                (0.85, 0.50, 0.15, 0.50),
+            ],
+            '7' => &[(0.15, 0.10, 0.85, 0.10), (0.85, 0.10, 0.36, 0.92)],
+            '8' => &[
+                (0.15, 0.10, 0.85, 0.10),
+                (0.85, 0.10, 0.85, 0.90),
+                (0.85, 0.90, 0.15, 0.90),
+                (0.15, 0.90, 0.15, 0.10),
+                (0.15, 0.50, 0.85, 0.50),
+            ],
+            '9' => &[
+                (0.85, 0.50, 0.15, 0.50),
+                (0.15, 0.50, 0.15, 0.10),
+                (0.15, 0.10, 0.85, 0.10),
+                (0.85, 0.10, 0.85, 0.90),
+                (0.85, 0.90, 0.15, 0.90),
+            ],
+            '+' => &[(0.15, 0.50, 0.85, 0.50), (0.50, 0.20, 0.50, 0.80)],
+            _ => &[],
+        }
+    }
+
+    fn glyph_coverage(px: f32, py: f32, label: &str, cx: f32, cy: f32) -> f32 {
+        let chars: Vec<char> = label.chars().collect();
+        if chars.is_empty() {
+            return 0.0;
+        }
+        let (gw, gh, gap, stroke_r) = match chars.len() {
+            1 => (7.8_f32, 12.2_f32, 0.0_f32, 1.35_f32),
+            2 => (6.0_f32, 10.6_f32, 2.4_f32, 1.15_f32),
+            _ => (4.5_f32, 8.6_f32, 1.7_f32, 0.95_f32),
+        };
+        let total_w = chars.len() as f32 * gw + (chars.len().saturating_sub(1)) as f32 * gap;
+        let x0 = cx - total_w * 0.5;
+        let y0 = cy - gh * 0.5;
+        let mut min_d = f32::MAX;
+        for (i, &ch) in chars.iter().enumerate() {
+            let gx = x0 + i as f32 * (gw + gap);
+            for &(ax, ay, bx, by) in glyph_segments(ch) {
+                let d = dist_to_segment(px, py, gx + ax * gw, y0 + ay * gh, gx + bx * gw, y0 + by * gh);
+                if d < min_d {
+                    min_d = d;
+                }
+            }
+        }
+        if min_d <= stroke_r {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Creates a crisp 32x32 4x4-supersampled anti-aliased Windows 11 taskbar badge `HICON`
+    /// displaying `unread_count` (`1`..`99`, or `99+`).
+    fn create_badge_icon(unread_count: usize) -> *mut c_void {
         use windows_sys::Win32::Graphics::Gdi::{
             CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
             DIB_RGB_COLORS,
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, ICONINFO};
 
-        const SIZE: i32 = 16;
+        const SIZE: i32 = 32;
+        let label = if unread_count > 99 {
+            "99+".to_string()
+        } else {
+            unread_count.max(1).to_string()
+        };
+
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -316,23 +429,51 @@ mod win_taskbar {
             }
 
             let pixels = std::slice::from_raw_parts_mut(bits as *mut u32, (SIZE * SIZE) as usize);
-            let cx = 7.5_f32;
-            let cy = 7.5_f32;
+            let cx = 15.5_f32;
+            let cy = 15.5_f32;
+            let r_fill = 12.6_f32;
+            let r_ring = 14.0_f32;
+
             for y in 0..SIZE {
                 for x in 0..SIZE {
-                    let dx = x as f32 - cx;
-                    let dy = y as f32 - cy;
-                    let d = (dx * dx + dy * dy).sqrt();
-                    let px = if d <= 5.4 {
-                        // Terracotta-crimson fill (BGRA in 32-bit DIB: 0xAA_RR_GG_BB)
-                        0xFF_E1_4D_5A
-                    } else if d <= 6.8 {
-                        // Soft border ring
-                        0xFF_FF_F0_EC
-                    } else {
-                        0x00_00_00_00
-                    };
-                    pixels[(y * SIZE + x) as usize] = px;
+                    let mut acc_r = 0.0_f32;
+                    let mut acc_g = 0.0_f32;
+                    let mut acc_b = 0.0_f32;
+                    let mut acc_a = 0.0_f32;
+
+                    for sy in 0..4 {
+                        for sx in 0..4 {
+                            let px = x as f32 + (sx as f32 + 0.5) * 0.25;
+                            let py = y as f32 + (sy as f32 + 0.5) * 0.25;
+                            let dx = px - cx;
+                            let dy = py - cy;
+                            let d = (dx * dx + dy * dy).sqrt();
+
+                            if d <= r_fill {
+                                let grad_t = ((py - (cy - r_fill)) / (r_fill * 2.0)).clamp(0.0, 1.0);
+                                let br = 236.0 - 27.0 * grad_t;
+                                let bg = 90.0 - 31.0 * grad_t;
+                                let bb = 94.0 - 25.0 * grad_t;
+                                let cov = glyph_coverage(px, py, &label, cx, cy);
+                                acc_r += br + (255.0 - br) * cov;
+                                acc_g += bg + (255.0 - bg) * cov;
+                                acc_b += bb + (255.0 - bb) * cov;
+                                acc_a += 255.0;
+                            } else if d <= r_ring {
+                                let ring_a = 150.0 * (1.0 - (d - r_fill) / (r_ring - r_fill));
+                                acc_r += 16.0 * (ring_a / 255.0);
+                                acc_g += 12.0 * (ring_a / 255.0);
+                                acc_b += 12.0 * (ring_a / 255.0);
+                                acc_a += ring_a;
+                            }
+                        }
+                    }
+
+                    let r = (acc_r / 16.0).round().clamp(0.0, 255.0) as u32;
+                    let g = (acc_g / 16.0).round().clamp(0.0, 255.0) as u32;
+                    let b = (acc_b / 16.0).round().clamp(0.0, 255.0) as u32;
+                    let a = (acc_a / 16.0).round().clamp(0.0, 255.0) as u32;
+                    pixels[(y * SIZE + x) as usize] = (a << 24) | (r << 16) | (g << 8) | b;
                 }
             }
 
@@ -372,11 +513,19 @@ mod win_taskbar {
             return;
         }
 
+        let display_count = unread_count.min(100);
         let mut icon = LAST_BADGE_HICON.load(Ordering::Relaxed) as *mut c_void;
-        if icon.is_null() {
-            icon = create_badge_icon();
-            if !icon.is_null() {
-                LAST_BADGE_HICON.store(icon as isize, Ordering::Relaxed);
+        if icon.is_null() || LAST_BADGE_COUNT.load(Ordering::Relaxed) != display_count {
+            let new_icon = create_badge_icon(unread_count);
+            if !new_icon.is_null() {
+                let prev = LAST_BADGE_HICON.swap(new_icon as isize, Ordering::Relaxed) as *mut c_void;
+                LAST_BADGE_COUNT.store(display_count, Ordering::Relaxed);
+                if !prev.is_null() {
+                    unsafe {
+                        let _ = windows_sys::Win32::UI::WindowsAndMessaging::DestroyIcon(prev);
+                    }
+                }
+                icon = new_icon;
             }
         }
         unsafe {

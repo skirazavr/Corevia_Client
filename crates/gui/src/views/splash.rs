@@ -299,7 +299,7 @@ pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
 
     let brand_block = column![
         text(spaced("COREVIA", 3.0, 22.0))
-            .font(FONT_BOLD)
+            .font(crate::theme::FONT_DISPLAY)
             .size(22.0)
             .color(faded(rgb(0xf2eee9), text_k)),
         text(crate::i18n::t("splash.unified_crm_workspace"))

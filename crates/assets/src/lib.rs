@@ -17,6 +17,7 @@ const FONT_SEMIBOLD_TTF: &[u8] = include_bytes!("../../gui/assets/fonts/SF-Pro-T
 const FONT_SEMIBOLD_ITALIC_TTF: &[u8] = include_bytes!("../../gui/assets/fonts/SF-Pro-Text-SemiboldItalic.otf");
 const FONT_BOLD_TTF: &[u8] = include_bytes!("../../gui/assets/fonts/SF-Pro-Text-Bold.otf");
 const FONT_BOLD_ITALIC_TTF: &[u8] = include_bytes!("../../gui/assets/fonts/SF-Pro-Text-BoldItalic.otf");
+const FONT_DISPLAY_BOLD_TTF: &[u8] = include_bytes!("../../gui/assets/fonts/SF-Pro-Display-Bold.otf");
 
 /// Looks up a static binary asset by its canonical key.
 pub fn lookup(key: &str) -> Option<&'static [u8]> {
@@ -34,6 +35,7 @@ pub fn lookup(key: &str) -> Option<&'static [u8]> {
         "font_semibold_italic_ttf" => Some(FONT_SEMIBOLD_ITALIC_TTF),
         "font_bold_ttf" => Some(FONT_BOLD_TTF),
         "font_bold_italic_ttf" => Some(FONT_BOLD_ITALIC_TTF),
+        "font_display_bold_ttf" => Some(FONT_DISPLAY_BOLD_TTF),
         _ => None,
     }
 }

@@ -19,8 +19,8 @@ use crate::components::controls::{
 };
 use crate::components::styles::glass_opacity;
 use crate::theme::{
-    at, card_shadow, faded, is_light, mix, rgb, rgba, spaced, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM,
-    FONT_SEMIBOLD,
+    at, card_shadow, faded, is_light, mix, rgb, rgba, spaced, FONT_BOLD, FONT_DISPLAY, FONT_LIGHT,
+    FONT_MEDIUM, FONT_SEMIBOLD,
 };
 use crate::views::ai_chat::{self, AiChat};
 use crate::views::audit::{self, Audit};
@@ -807,9 +807,9 @@ fn nav_button(
 
 fn section_header<'a>(title: &str, alpha: f32) -> Element<'a, Message> {
     container(
-        text(spaced(title, 0.9, 8.5))
+        text(spaced(title, 1.0, 9.0))
             .font(FONT_SEMIBOLD)
-            .size(8.5)
+            .size(9.0)
             .color(faded(rgb(0x7d8286), alpha)),
     )
         .width(Length::Fill)
@@ -843,13 +843,13 @@ fn sidebar<'a>(
 
     let brand_header = container(
         column![
-            text(spaced("COREVIA", 1.8, 14.5))
-                .font(FONT_BOLD)
-                .size(14.5)
+            text(spaced("COREVIA", 2.0, 15.5))
+                .font(FONT_DISPLAY)
+                .size(15.5)
                 .color(f(rgb(0xf0ece8))),
             text("shell.workspace_2")
                 .font(FONT_LIGHT)
-                .size(9.5)
+                .size(10.0)
                 .color(f(rgb(0x898d91))),
         ]
             .spacing(3.0)
