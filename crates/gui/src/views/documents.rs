@@ -179,6 +179,8 @@ pub async fn save_downloaded_file(
         .await
         .map_err(|e| format!("{}: {e}", crate::i18n::t("common.failed_to_save_file")))?;
 
+    crate::native_platform::reveal_in_file_manager(file.path());
+
     Ok(Some(name))
 }
 

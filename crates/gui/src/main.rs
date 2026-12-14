@@ -20,6 +20,7 @@ mod components;
 mod desktop_notify;
 mod i18n;
 mod logging;
+mod native_platform;
 mod native_window;
 mod single_instance;
 mod theme;
@@ -2585,6 +2586,7 @@ impl App {
                     self.shell
                         .notifications
                         .apply_page(page_res, total_unread, now);
+                    native_platform::set_unread_badge(self.main_hwnd, total_unread);
                 }
             }
             Message::NotificationsPageSelected(page) => {
@@ -6422,6 +6424,7 @@ impl App {
                     if let Some(prev) = self.ai_stream_handle.replace(handle) {
                         prev.abort();
                     }
+                    native_platform::set_taskbar_busy(self.main_hwnd, true);
                     return task;
                 }
             }
@@ -6955,6 +6958,7 @@ impl App {
                 if let Some(handle) = self.ai_stream_handle.take() {
                     handle.abort();
                 }
+                native_platform::set_taskbar_busy(self.main_hwnd, false);
                 self.shell.ai.cancel_generation();
             }
             Message::AiStreamEvent(event) => match event {
@@ -6966,6 +6970,7 @@ impl App {
                 }
                 corevia_core::ai::AiStreamEvent::Done(reply) => {
                     self.ai_stream_handle = None;
+                    native_platform::set_taskbar_busy(self.main_hwnd, false);
                     if !self.shell.ai.busy {
                         return Task::none();
                     }
@@ -7001,6 +7006,7 @@ impl App {
                 }
                 corevia_core::ai::AiStreamEvent::Error(error) => {
                     self.ai_stream_handle = None;
+                    native_platform::set_taskbar_busy(self.main_hwnd, false);
                     if self.shell.ai.busy {
                         self.shell.ai.apply_chat_error(error);
                     }
@@ -7496,6 +7502,7 @@ impl App {
                                 Some(handle) => {
                                     std::fs::write(handle.path(), &bytes)
                                         .map_err(|e| format!("{}: {e}", i18n::t("common.failed_to_save_file")))?;
+                                    native_platform::reveal_in_file_manager(handle.path());
                                     Ok(format!("{}: {default_name}", i18n::t("app.export_saved")))
                                 }
                                 None => Ok(String::new()),
@@ -10032,6 +10039,7 @@ fn main() -> iced::Result {
         return Ok(());
     };
     logging::init(env!("CARGO_PKG_VERSION"));
+    native_platform::init_os_shell();
     i18n::set_expected_sha256(option_env!("COREVIA_I18N_SHA256"));
     corevia_core::assets::set_expected_sha256(option_env!("COREVIA_ASSETS_SHA256"));
     corevia_core::theme_palette::set_expected_sha256(option_env!("COREVIA_THEME_SHA256"));

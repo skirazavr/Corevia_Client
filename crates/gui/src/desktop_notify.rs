@@ -372,18 +372,40 @@ pub fn show_desktop_notification(hwnd_raw: Option<isize>, title: &str, message: 
     #[cfg(target_os = "linux")]
     {
         let _ = hwnd_raw;
-        let _ = std::process::Command::new("notify-send")
+        let dbus_ok = std::process::Command::new("gdbus")
             .args([
-                "--app-name=Corevia",
-                "--expire-time=10000",
-                "--icon=dialog-information",
-                "--",
+                "call",
+                "--session",
+                "--dest=org.freedesktop.Notifications",
+                "--object-path=/org/freedesktop/Notifications",
+                "--method=org.freedesktop.Notifications.Notify",
+                "Corevia",
+                "0",
+                "dialog-information",
                 title,
                 message,
+                "[]",
+                "{}",
+                "10000",
             ])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn();
+            .spawn()
+            .is_ok();
+        if !dbus_ok {
+            let _ = std::process::Command::new("notify-send")
+                .args([
+                    "--app-name=Corevia",
+                    "--expire-time=10000",
+                    "--icon=dialog-information",
+                    "--",
+                    title,
+                    message,
+                ])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+        }
     }
 
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
