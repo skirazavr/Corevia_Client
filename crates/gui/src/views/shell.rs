@@ -1505,8 +1505,8 @@ fn sidebar<'a>(
 
     let nav_list = container(app_scroll(
         column(nav_items).spacing(2.0).width(Length::Fill),
-        3.0,
         4.0,
+        10.0,
         0.0,
         alpha,
     ))
@@ -1516,7 +1516,7 @@ fn sidebar<'a>(
             top: 4.0,
             bottom: 6.0,
             left: 8.0,
-            right: 10.0,
+            right: 1.0,
         });
 
     let dot_color = if s.ws_connected {

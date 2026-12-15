@@ -34,7 +34,7 @@ use iced::animation::Easing;
 use iced::mouse;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
 use crate::i18n::text;
-use iced::widget::{button, column, container, image, row, scrollable, space, stack};
+use iced::widget::{button, column, container, image, row, space, stack};
 use iced::{
     Animation, Background, Border, Color, ContentFit, Element, Length, Padding, Point, Rectangle,
     Renderer, Size, Theme,
@@ -2290,17 +2290,13 @@ pub fn mail_modal_view<'a>(
         );
     }
 
-    let body = scrollable(
-        column(form_items)
-            .spacing(10.0)
-            .width(Length::Fill)
-            .padding(Padding {
-                right: 8.0,
-                ..Padding::ZERO
-            }),
-    )
-    .height(Length::Fill)
-    .into();
+    let body = crate::components::controls::app_scroll(
+        column(form_items).spacing(10.0).width(Length::Fill),
+        4.0,
+        10.0,
+        4.0,
+        progress,
+    );
 
     let footer = row![
         space().width(Length::Fill),

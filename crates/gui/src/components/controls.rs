@@ -1023,33 +1023,44 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
     }
 }
 
-/// Returns the shared vertical scrollbar style with accent drag thumb and `bar_width / 2` radii.
+/// Returns the shared vertical scrollbar style with reveal-on-hover/drag behavior:
+/// invisible when idle, subtle on area hover, crisp on scrollbar hover, terracotta on drag.
 fn app_scroll_style(
     bar_width: f32,
     alpha: f32,
 ) -> impl Fn(&Theme, scrollable::Status) -> scrollable::Style {
-    let radius = bar_width / 2.0;
+    let radius = (bar_width / 2.0).max(2.0);
     move |theme, status| {
         let mut style = scrollable::default(theme, status);
-        let thumb = match status {
+        let (thumb, rail_bg) = match status {
             scrollable::Status::Dragged {
                 is_vertical_scrollbar_dragged: true,
                 ..
-            } => rgb(0xd97757),
+            } => (
+                faded(rgb(0xd97757), alpha),
+                Some(Background::Color(faded(rgba(0xffffff0a), alpha))),
+            ),
             scrollable::Status::Hovered {
                 is_vertical_scrollbar_hovered: true,
                 ..
-            } => rgba(0xffffff66),
-            _ => rgba(0xffffff3a),
+            } => (
+                faded(rgba(0xffffff64), alpha),
+                Some(Background::Color(faded(rgba(0xffffff08), alpha))),
+            ),
+            scrollable::Status::Hovered {
+                is_vertical_scrollbar_hovered: false,
+                ..
+            } => (faded(rgba(0xffffff26), alpha), None),
+            _ => (Color::TRANSPARENT, None),
         };
 
         style.container = container::Style::default();
-        style.vertical_rail.background = Some(Background::Color(faded(rgba(0xffffff0f), alpha)));
+        style.vertical_rail.background = rail_bg;
         style.vertical_rail.border = Border {
             radius: radius.into(),
             ..Border::default()
         };
-        style.vertical_rail.scroller.background = Background::Color(faded(thumb, alpha));
+        style.vertical_rail.scroller.background = Background::Color(thumb);
         style.vertical_rail.scroller.border = Border {
             radius: radius.into(),
             ..Border::default()
@@ -1068,6 +1079,7 @@ pub fn app_scroll<'a, M: 'a>(
     bottom_pad: f32,
     alpha: f32,
 ) -> Element<'a, M> {
+    let w = bar_width.clamp(3.0, 5.0);
     scrollable(
         container(content)
             .width(Length::Fill)
@@ -1082,11 +1094,11 @@ pub fn app_scroll<'a, M: 'a>(
     .height(Length::Fill)
     .direction(scrollable::Direction::Vertical(
         scrollable::Scrollbar::new()
-            .width(bar_width)
-            .scroller_width(bar_width)
-            .margin(0.0),
+            .width(w)
+            .scroller_width(w)
+            .margin(2.0),
     ))
-    .style(app_scroll_style(bar_width, alpha))
+    .style(app_scroll_style(w, alpha))
     .into()
 }
 
@@ -1100,6 +1112,7 @@ pub fn page_scroll<'a>(
     bottom_pad: f32,
     alpha: f32,
 ) -> Element<'a, Message> {
+    let w = bar_width.clamp(3.0, 5.0);
     let scroller = scrollable(
         container(content)
             .width(Length::Fill)
@@ -1116,11 +1129,11 @@ pub fn page_scroll<'a>(
     .height(Length::Fill)
     .direction(scrollable::Direction::Vertical(
         scrollable::Scrollbar::new()
-            .width(bar_width)
-            .scroller_width(bar_width)
-            .margin(0.0),
+            .width(w)
+            .scroller_width(w)
+            .margin(2.0),
     ))
-    .style(app_scroll_style(bar_width, alpha));
+    .style(app_scroll_style(w, alpha));
 
     Element::new(GaussianScrollEdge {
         content: scroller.into(),
@@ -2078,7 +2091,7 @@ pub fn dropdown_menu<'a, M: Clone + 'a>(
                         scrollable::Scrollbar::new()
                             .width(3.0)
                             .scroller_width(3.0)
-                            .margin(0.0)
+                            .margin(2.0)
                             .spacing(4.0),
                     ))
                     .style(app_scroll_style(3.0, alpha)),
@@ -2459,7 +2472,7 @@ pub fn modal_scroll<'a, M: 'a>(
                 scrollable::Scrollbar::new()
                     .width(bar_width)
                     .scroller_width(bar_width)
-                    .margin(0.0)
+                    .margin(2.0)
                     .spacing(6.0),
             ))
             .style(app_scroll_style(bar_width, alpha)),
