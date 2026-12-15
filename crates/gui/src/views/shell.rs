@@ -299,31 +299,6 @@ pub enum NoticeKind {
 use crate::components::animation::{anim_out, MacSpring, MACOS_SNAPPY};
 use iced_anim::AnimationBuilder;
 
-/// Returns the top-to-bottom visual order of `page` in the sidebar for directional transitions.
-fn page_visual_order(page: Page) -> usize {
-    match page {
-        Page::Dashboard => 0,
-        Page::Assistant => 1,
-        Page::Chats => 2,
-        Page::Tasks => 3,
-        Page::Leads => 4,
-        Page::Quotes => 5,
-        Page::Clients => 6,
-        Page::Companies => 7,
-        Page::Products => 8,
-        Page::Deals => 9,
-        Page::Payments => 10,
-        Page::Documents => 11,
-        Page::Reports => 12,
-        Page::Users => 13,
-        Page::Scheduler => 14,
-        Page::Audit => 15,
-        Page::Webhooks => 16,
-        Page::Customization => 17,
-        Page::Profile => 18,
-    }
-}
-
 /// Creates an `EaseOutCubic` hover/selection animation with `ms` duration.
 fn anim_hover(initial: bool, ms: u64) -> Animation<bool> {
     Animation::new(initial)
@@ -385,7 +360,6 @@ pub struct Shell {
     pub notifications: Notifications,
     pub current_page: Page,
     prev_page: Option<Page>,
-    page_dir: f32,
     page_transition: MacSpring,
     nav_selected: [Animation<bool>; PAGE_COUNT],
     nav_hovered: [Animation<bool>; PAGE_COUNT],
@@ -434,8 +408,7 @@ impl Shell {
             notifications: Notifications::new(),
             current_page: Page::Dashboard,
             prev_page: None,
-            page_dir: 1.0,
-            page_transition: MacSpring::new(1.0, 340),
+            page_transition: MacSpring::new(1.0, 280),
             nav_selected,
             nav_hovered: std::array::from_fn(|_| anim_hover(false, 220)),
             page_scroll_y: [0.0; PAGE_COUNT],
@@ -487,8 +460,7 @@ impl Shell {
         self.session = session;
         self.current_page = Page::Dashboard;
         self.prev_page = None;
-        self.page_dir = 1.0;
-        self.page_transition = MacSpring::new(1.0, 340);
+        self.page_transition = MacSpring::new(1.0, 280);
         self.nav_selected = std::array::from_fn(|i| anim_hover(i == Page::Dashboard.index(), 260));
         self.nav_hovered = std::array::from_fn(|_| anim_hover(false, 220));
         self.page_scroll_y = [0.0; PAGE_COUNT];
@@ -672,11 +644,6 @@ impl Shell {
         self.search_scroll_check = None;
         self.nav_selected[prev.index()].go_mut(false, now);
         self.prev_page = Some(prev);
-        self.page_dir = if page_visual_order(page) >= page_visual_order(prev) {
-            1.0
-        } else {
-            -1.0
-        };
         self.current_page = page;
         if Page::GROUP_MAIN.contains(&page) {
             self.sidebar_groups[0] = true;
@@ -2695,18 +2662,19 @@ pub fn view<'a>(
 
     let raw = s.page_transition.progress(now);
     let eased = s.page_transition.value_at(now).clamp(0.0, 1.0);
+    let wy = pad + (1.0 - intro) * 14.0;
 
     if let Some(prev) = s.prev_page
-        && raw < 0.45
+        && raw < 0.40
     {
-        let out_k = (1.0 - raw / 0.45).clamp(0.0, 1.0);
+        let out_k = (1.0 - raw / 0.40).clamp(0.0, 1.0);
         let out_alpha = alpha * out_k * out_k;
-        let out_wy = pad + (1.0 - intro) * 14.0 - s.page_dir * (1.0 - out_k) * 8.0;
+        let out_wx = wx - (1.0 - out_k) * 3.0;
         layers.push(page_layer(
             s,
             prev,
-            wx,
-            out_wy,
+            out_wx,
+            wy,
             ww,
             ph,
             out_alpha,
@@ -2714,13 +2682,13 @@ pub fn view<'a>(
         ));
     }
 
-    let in_alpha = alpha * ((eased - 0.04) / 0.96).clamp(0.0, 1.0);
-    let in_wy = pad + (1.0 - intro) * 14.0 + s.page_dir * (1.0 - eased) * 12.0;
+    let in_alpha = alpha * eased;
+    let in_wx = wx + (1.0 - eased) * 5.0;
     layers.push(page_layer(
         s,
         s.current_page,
-        wx,
-        in_wy,
+        in_wx,
+        wy,
         ww,
         ph,
         in_alpha,
