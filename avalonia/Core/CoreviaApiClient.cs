@@ -143,16 +143,47 @@ public sealed class CoreviaApiClient
         return text.Trim('"');
     }
 
-    public async Task<TaskBoardDto> GetTaskBoardAsync(CancellationToken ct = default)
+    private async Task<JsonElement> GraphQlAsync(string query, object? variables = null, CancellationToken ct = default)
     {
-        var res = await _http.GetFromJsonAsync<TaskBoardDto>($"{_baseUrl}/api/tasks/board", JsonOpts, ct);
-        return res ?? new TaskBoardDto();
+        var (headerName, token) = await FetchCsrfAsync(ct);
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/graphql");
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        req.Headers.TryAddWithoutValidation(headerName, token);
+        req.Content = JsonContent.Create(new
+        {
+            query,
+            variables = variables ?? new { }
+        });
+
+        using var resp = await _http.SendAsync(req, ct);
+        resp.EnsureSuccessStatusCode();
+        var doc = await resp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts, ct);
+        if (doc.TryGetProperty("errors", out var errors)
+            && errors.ValueKind == JsonValueKind.Array
+            && errors.GetArrayLength() > 0)
+        {
+            var firstMsg = errors[0].TryGetProperty("message", out var msg) ? msg.GetString() : "GraphQL error";
+            throw new InvalidOperationException(firstMsg ?? "GraphQL error");
+        }
+        return doc.TryGetProperty("data", out var data) ? data : default;
     }
 
-    public async Task<PageResult<OrderSummary>> GetOrdersPageAsync(int page = 1, int size = 20, CancellationToken ct = default)
+    public async Task<TaskBoardDto> GetTaskBoardAsync(CancellationToken ct = default)
     {
-        var res = await _http.GetFromJsonAsync<PageResult<OrderSummary>>($"{_baseUrl}/api/orders/page?page={page}&size={size}", JsonOpts, ct);
-        return res ?? new PageResult<OrderSummary>();
+        const string q = "query { myTasks { active { id title status priority dueDate orderNumber clientName } upcoming { id title status priority dueDate orderNumber clientName } overdue { id title status priority dueDate orderNumber clientName } } }";
+        var data = await GraphQlAsync(q, null, ct);
+        if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("myTasks", out var myTasks))
+            return myTasks.Deserialize<TaskBoardDto>(JsonOpts) ?? new TaskBoardDto();
+        return new TaskBoardDto();
+    }
+
+    public async Task<List<OrderSummary>> GetOrdersAsync(CancellationToken ct = default)
+    {
+        const string q = "query { orders { id orderNumber clientName status closed totalAmount createdAt } }";
+        var data = await GraphQlAsync(q, null, ct);
+        if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("orders", out var orders))
+            return orders.Deserialize<List<OrderSummary>>(JsonOpts) ?? [];
+        return [];
     }
 
     public async Task<PageResult<DebtorSummary>> GetDebtorsPageAsync(int page = 1, int size = 20, CancellationToken ct = default)
@@ -161,9 +192,12 @@ public sealed class CoreviaApiClient
         return res ?? new PageResult<DebtorSummary>();
     }
 
-    public async Task<PageResult<NotificationEntry>> GetNotificationsPageAsync(int page = 1, int size = 12, CancellationToken ct = default)
+    public async Task<List<NotificationEntry>> GetNotificationsAsync(CancellationToken ct = default)
     {
-        var res = await _http.GetFromJsonAsync<PageResult<NotificationEntry>>($"{_baseUrl}/api/notifications?page={page}&size={size}", JsonOpts, ct);
-        return res ?? new PageResult<NotificationEntry>();
+        const string q = "query { activeNotifications { id title message read createdAt } }";
+        var data = await GraphQlAsync(q, null, ct);
+        if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("activeNotifications", out var notifs))
+            return notifs.Deserialize<List<NotificationEntry>>(JsonOpts) ?? [];
+        return [];
     }
 }

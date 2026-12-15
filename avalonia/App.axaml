@@ -1,20 +1,21 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Corevia.Avalonia.Controls"
              x:Class="Corevia.Avalonia.App"
              RequestedThemeVariant="Dark">
   <Application.Resources>
     <FontFamily x:Key="CoreviaFont">avares://Corevia/Assets/Fonts#Merriweather</FontFamily>
-    <SolidColorBrush x:Key="AppBgBrush" Color="#111315" />
-    <SolidColorBrush x:Key="SidebarBgBrush" Color="#181716" />
-    <SolidColorBrush x:Key="SurfaceBgBrush" Color="#181A1D" />
-    <SolidColorBrush x:Key="LoginCardBgBrush" Color="#1B1D20" />
-    <SolidColorBrush x:Key="CardBgBrush" Color="#1C1E21" />
-    <SolidColorBrush x:Key="HoverBgBrush" Color="#232120" />
-    <SolidColorBrush x:Key="ActivePillBgBrush" Color="#30231F" />
-    <SolidColorBrush x:Key="ActivePillBorderBrush" Color="#76503F" />
-    <SolidColorBrush x:Key="InputBgBrush" Color="#1A1D20" />
-    <SolidColorBrush x:Key="InputHoverBgBrush" Color="#1F2226" />
-    <SolidColorBrush x:Key="InputFocusBgBrush" Color="#242629" />
+    <SolidColorBrush x:Key="AppBgBrush" Color="#111010" />
+    <SolidColorBrush x:Key="SidebarBgBrush" Color="#161413" />
+    <SolidColorBrush x:Key="SurfaceBgBrush" Color="#171514" />
+    <SolidColorBrush x:Key="LoginCardBgBrush" Color="#1A1817" />
+    <SolidColorBrush x:Key="CardBgBrush" Color="#1C1918" />
+    <SolidColorBrush x:Key="HoverBgBrush" Color="#272321" />
+    <SolidColorBrush x:Key="ActivePillBgBrush" Color="#34241E" />
+    <SolidColorBrush x:Key="ActivePillBorderBrush" Color="#825340" />
+    <SolidColorBrush x:Key="InputBgBrush" Color="#191716" />
+    <SolidColorBrush x:Key="InputHoverBgBrush" Color="#211D1B" />
+    <SolidColorBrush x:Key="InputFocusBgBrush" Color="#282422" />
     <SolidColorBrush x:Key="InputBorderBrush" Color="#1AFFFFFF" />
     <RadialGradientBrush x:Key="WindowBackdropBrush" Center="50%,45%" GradientOrigin="50%,45%" RadiusX="85%" RadiusY="85%">
       <GradientStop Color="#261713" Offset="0.00" />
@@ -23,15 +24,15 @@
       <GradientStop Color="#0F0D0C" Offset="1.00" />
     </RadialGradientBrush>
     <SolidColorBrush x:Key="AccentBrush" Color="#D97757" />
-    <SolidColorBrush x:Key="AccentHoverBrush" Color="#E48768" />
-    <SolidColorBrush x:Key="AccentTextBrush" Color="#211815" />
-    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F5F2EE" />
-    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A8A39E" />
-    <SolidColorBrush x:Key="TextMutedBrush" Color="#898D91" />
-    <SolidColorBrush x:Key="BorderSubtleBrush" Color="#18FFFFFF" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#E88C6D" />
+    <SolidColorBrush x:Key="AccentTextBrush" Color="#261A16" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F5F0EC" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A3958C" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#82766F" />
+    <SolidColorBrush x:Key="BorderSubtleBrush" Color="#1EFFFFFF" />
     <SolidColorBrush x:Key="HairlineBrush" Color="#14FFFFFF" />
     <SolidColorBrush x:Key="SuccessBrush" Color="#8FAF9A" />
-    <SolidColorBrush x:Key="DangerBrush" Color="#E18B79" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#FB7185" />
     <SolidColorBrush x:Key="InfoBrush" Color="#7FA8D1" />
   </Application.Resources>
 
@@ -95,10 +96,10 @@
       <Setter Property="Background" Value="{DynamicResource ActivePillBgBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource ActivePillBorderBrush}" />
     </Style>
-    <Style Selector="PathIcon.nav-icon">
+    <Style Selector="controls|StrokeIcon.nav-icon">
       <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
     </Style>
-    <Style Selector="PathIcon.nav-icon.active">
+    <Style Selector="controls|StrokeIcon.nav-icon.active">
       <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
     </Style>
     <Style Selector="TextBlock.nav-label">
@@ -141,6 +142,21 @@
     </Style>
     <Style Selector="Button.ghost:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource HoverBgBrush}" />
+    </Style>
+
+    <Style Selector="Button.win-close">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Cursor" Value="Arrow" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.win-close:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#E81123" />
     </Style>
 
     <Style Selector="TextBox.corevia">

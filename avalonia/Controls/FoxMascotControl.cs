@@ -143,11 +143,11 @@ public sealed class FoxMascotControl : Control
         var cycBlink = t % 4.3f;
         var naturalBlink = cycBlink > 4.12f ? MathF.Sin((cycBlink - 4.12f) / 0.18f * MathF.PI) : 0f;
 
-        // Warm sunset aurora behind the fox
-        ctx.DrawEllipse(FadedBrush(light ? 0xD9775718u : 0xD9775722u, a), null, P(160f, 154f), 118f * s, 118f * s);
-        ctx.DrawEllipse(FadedBrush(light ? 0xD99B3816u : 0xEAB3541Cu, a), null, P(116f, 132f), 78f * s, 78f * s);
-        ctx.DrawEllipse(FadedBrush(light ? 0xC4566A14u : 0xD46A7E1Au, a), null, P(208f, 118f), 66f * s, 66f * s);
-        ctx.DrawEllipse(FadedBrush(light ? 0x5A8A6C12u : 0x7FA88C16u, a), null, P(128f, 198f), 58f * s, 58f * s);
+        // Soft radial sunset aurora behind the fox (no hard circular edge)
+        ctx.DrawEllipse(SoftAuroraBrush(light ? 0xD9775720u : 0xD977572Au, a), null, P(160f, 154f), 118f * s, 118f * s);
+        ctx.DrawEllipse(SoftAuroraBrush(light ? 0xD99B381Cu : 0xEAB35424u, a), null, P(116f, 132f), 78f * s, 78f * s);
+        ctx.DrawEllipse(SoftAuroraBrush(light ? 0xC4566A18u : 0xD46A7E20u, a), null, P(208f, 118f), 66f * s, 66f * s);
+        ctx.DrawEllipse(SoftAuroraBrush(light ? 0x5A8A6C16u : 0x7FA88C1Cu, a), null, P(128f, 198f), 58f * s, 58f * s);
 
         // 17 pulsing arc dots
         uint[] arcPalette = light
@@ -499,6 +499,27 @@ public sealed class FoxMascotControl : Control
     {
         var a = (byte)Math.Clamp(alpha * 255f, 0f, 255f);
         return new SolidColorBrush(Color.FromArgb(a, (byte)(rgbHex >> 16), (byte)(rgbHex >> 8), (byte)rgbHex));
+    }
+
+    private static RadialGradientBrush SoftAuroraBrush(uint rgbaHex, float alpha)
+    {
+        var baseA = (rgbaHex & 0xFFu) / 255f;
+        var aCenter = (byte)Math.Clamp(baseA * alpha * 255f, 0f, 255f);
+        var aMid = (byte)Math.Clamp(baseA * 0.45f * alpha * 255f, 0f, 255f);
+        var r = (byte)(rgbaHex >> 24);
+        var g = (byte)(rgbaHex >> 16);
+        var b = (byte)(rgbaHex >> 8);
+        var brush = new RadialGradientBrush
+        {
+            Center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+            GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+            RadiusX = new RelativeScalar(0.5, RelativeUnit.Relative),
+            RadiusY = new RelativeScalar(0.5, RelativeUnit.Relative)
+        };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(aCenter, r, g, b), 0.0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(aMid, r, g, b), 0.55));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, r, g, b), 1.0));
+        return brush;
     }
 
     private static SolidColorBrush FadedBrush(uint rgbaHex, float alpha)

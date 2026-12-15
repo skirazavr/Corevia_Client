@@ -11,8 +11,7 @@
         MinWidth="960"
         MinHeight="640"
         WindowStartupLocation="CenterScreen"
-        ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="32"
+        WindowDecorations="BorderOnly"
         Background="{DynamicResource WindowBackdropBrush}">
 
   <Grid RowDefinitions="32,*">
@@ -46,9 +45,10 @@
                 IsVisible="{Binding IsAuthenticated}"
                 Click="OnToggleNotifications">
           <Grid>
-            <PathIcon Width="15" Height="15"
-                      Foreground="{DynamicResource TextSecondaryBrush}"
-                      Data="M18,8 A6,6 0 0 0 6,8 C6,15 3,17 3,17 H21 C21,17 18,15 18,8 Z M13.73,21 A2,2 0 0 1 10.27,21" />
+            <controls:StrokeIcon Width="16" Height="16"
+                                 StrokeThickness="1.6"
+                                 Foreground="{DynamicResource TextSecondaryBrush}"
+                                 Data="M18,8 A6,6 0 0 0 6,8 C6,15 3,17 3,17 H21 C21,17 18,15 18,8 Z M13.73,21 A2,2 0 0 1 10.27,21" />
             <Border IsVisible="{Binding UnreadNotificationsCount}"
                     HorizontalAlignment="Right" VerticalAlignment="Top"
                     Margin="0,4,6,0" Width="7" Height="7" CornerRadius="4"
@@ -62,27 +62,30 @@
           <Grid>
             <Border IsVisible="{Binding IsAuthenticated}"
                     Width="22" Height="22" CornerRadius="11"
-                    Background="#30231F" BorderBrush="#76503F" BorderThickness="1">
+                    Background="#34241E" BorderBrush="#825340" BorderThickness="1">
               <TextBlock Text="{Binding UserInitials}"
                          FontSize="10" FontWeight="Bold"
                          Foreground="{DynamicResource AccentBrush}"
                          HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
-            <PathIcon IsVisible="{Binding !IsAuthenticated}"
-                      Width="15" Height="15"
-                      Foreground="{DynamicResource TextSecondaryBrush}"
-                      Data="M12,8.5 A3.5,3.5 0 1 1 11.99,8.5 Z M19.4,15 A1.65,1.65 0 0 0 19.73,16.82 L19.79,16.88 A2,2 0 1 1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0 0 15.08,19.32 A1.65,1.65 0 0 0 14,20.83 V21 A2,2 0 1 1 10,21 V20.91 A1.65,1.65 0 0 0 8.92,19.4 A1.65,1.65 0 0 0 7.1,19.73 L7.04,19.79 A2,2 0 1 1 4.21,16.96 L4.27,16.9 A1.65,1.65 0 0 0 4.6,15.08 A1.65,1.65 0 0 0 3.09,14 H3 A2,2 0 1 1 3,10 H3.09 A1.65,1.65 0 0 0 4.6,8.92 A1.65,1.65 0 0 0 4.27,7.1 L4.21,7.04 A2,2 0 1 1 7.04,4.21 L7.1,4.27 A1.65,1.65 0 0 0 8.92,4.6 H9 A1.65,1.65 0 0 0 10,3.09 V3 A2,2 0 1 1 14,3 V3.09 A1.65,1.65 0 0 0 15.08,4.6 A1.65,1.65 0 0 0 16.9,4.27 L16.96,4.21 A2,2 0 1 1 19.79,7.04 L19.73,7.1 A1.65,1.65 0 0 0 19.4,8.92 V9 A1.65,1.65 0 0 0 20.91,10 H21 A2,2 0 1 1 21,14 H20.91 A1.65,1.65 0 0 0 19.4,15 Z" />
+            <controls:StrokeIcon IsVisible="{Binding IsAnonymous}"
+                                 Width="16" Height="16"
+                                 StrokeThickness="1.6"
+                                 Foreground="{DynamicResource TextSecondaryBrush}"
+                                 Data="M12,8.5 A3.5,3.5 0 1 1 11.99,8.5 Z M19.4,15 A1.65,1.65 0 0 0 19.73,16.82 L19.79,16.88 A2,2 0 1 1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0 0 15.08,19.32 A1.65,1.65 0 0 0 14,20.83 V21 A2,2 0 1 1 10,21 V20.91 A1.65,1.65 0 0 0 8.92,19.4 A1.65,1.65 0 0 0 7.1,19.73 L7.04,19.79 A2,2 0 1 1 4.21,16.96 L4.27,16.9 A1.65,1.65 0 0 0 4.6,15.08 A1.65,1.65 0 0 0 3.09,14 H3 A2,2 0 1 1 3,10 H3.09 A1.65,1.65 0 0 0 4.6,8.92 A1.65,1.65 0 0 0 4.27,7.1 L4.21,7.04 A2,2 0 1 1 7.04,4.21 L7.1,4.27 A1.65,1.65 0 0 0 8.92,4.6 H9 A1.65,1.65 0 0 0 10,3.09 V3 A2,2 0 1 1 14,3 V3.09 A1.65,1.65 0 0 0 15.08,4.6 A1.65,1.65 0 0 0 16.9,4.27 L16.96,4.21 A2,2 0 1 1 19.79,7.04 L19.73,7.1 A1.65,1.65 0 0 0 19.4,8.92 V9 A1.65,1.65 0 0 0 20.91,10 H21 A2,2 0 1 1 21,14 H20.91 A1.65,1.65 0 0 0 19.4,15 Z" />
           </Grid>
         </Button>
 
-        <Button Classes="ghost" Width="46" Height="32" Click="OnMinimizeClick">
-          <Border Width="10" Height="1" Background="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        <Button Classes="ghost" CornerRadius="0" Width="46" Height="32" Click="OnMinimizeClick">
+          <Border Width="10" Height="1.1" Background="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" HorizontalAlignment="Center" />
         </Button>
-        <Button Classes="ghost" Width="46" Height="32" Click="OnMaximizeClick">
-          <Border Width="10" Height="10" BorderBrush="{DynamicResource TextSecondaryBrush}" BorderThickness="1.1" CornerRadius="1" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        <Button Classes="ghost" CornerRadius="0" Width="46" Height="32" Click="OnMaximizeClick">
+          <Border Width="9" Height="9" BorderBrush="{DynamicResource TextSecondaryBrush}" BorderThickness="1.1" VerticalAlignment="Center" HorizontalAlignment="Center" />
         </Button>
-        <Button Classes="ghost" Width="46" Height="32" Click="OnCloseClick">
-          <PathIcon Width="10" Height="10" Foreground="{DynamicResource TextSecondaryBrush}" Data="M2,2 L10,10 M10,2 L2,10" />
+        <Button Classes="win-close" Width="46" Height="32" Click="OnCloseClick">
+          <controls:StrokeIcon Width="10" Height="10" ViewBoxSize="12" StrokeThickness="1.2"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Data="M1.5,1.5 L10.5,10.5 M10.5,1.5 L1.5,10.5" />
         </Button>
       </StackPanel>
     </Grid>
@@ -128,6 +131,7 @@
                   BorderBrush="{DynamicResource BorderSubtleBrush}"
                   BorderThickness="1"
                   CornerRadius="18"
+                  BoxShadow="0 6 24 0 #28000000"
                   Padding="30"
                   VerticalAlignment="Center">
             <StackPanel Spacing="20">
@@ -168,14 +172,16 @@
                           Margin="0,0,5,0"
                           Command="{Binding ToggleShowPasswordCommand}">
                     <Grid>
-                      <PathIcon IsVisible="{Binding !ShowPassword}"
-                                Width="17" Height="13"
-                                Foreground="{DynamicResource TextMutedBrush}"
-                                Data="M1,6.5 C4,1.5 15,1.5 18,6.5 C15,11.5 4,11.5 1,6.5 Z M9.5,4.1 A2.4,2.4 0 1 1 9.49,4.1 Z M3,1 L16,12" />
-                      <PathIcon IsVisible="{Binding ShowPassword}"
-                                Width="17" Height="13"
-                                Foreground="{DynamicResource AccentBrush}"
-                                Data="M1,6.5 C4,1.5 15,1.5 18,6.5 C15,11.5 4,11.5 1,6.5 Z M9.5,4.1 A2.4,2.4 0 1 1 9.49,4.1 Z" />
+                      <controls:StrokeIcon IsVisible="{Binding !ShowPassword}"
+                                           Width="18" Height="18"
+                                           StrokeThickness="1.6"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           Data="M1,12 C4,6 20,6 23,12 C20,18 4,18 1,12 Z M12,9 A3,3 0 1 1 11.99,9 Z M3,3 L21,21" />
+                      <controls:StrokeIcon IsVisible="{Binding ShowPassword}"
+                                           Width="18" Height="18"
+                                           StrokeThickness="1.6"
+                                           Foreground="{DynamicResource AccentBrush}"
+                                           Data="M1,12 C4,6 20,6 23,12 C20,18 4,18 1,12 Z M12,9 A3,3 0 1 1 11.99,9 Z" />
                     </Grid>
                   </Button>
                 </Grid>
@@ -191,39 +197,32 @@
                 </StackPanel>
               </StackPanel>
 
-              <!-- Custom Terracotta Remember-Me + Server -->
-              <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                <Button Grid.Column="0"
-                        Classes="ghost"
-                        Padding="0,2,6,2"
-                        HorizontalAlignment="Left"
-                        Command="{Binding ToggleRememberMeCommand}">
-                  <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-                    <Grid Width="18" Height="18">
-                      <Border IsVisible="{Binding RememberMe}"
-                              Width="18" Height="18"
-                              CornerRadius="5"
-                              Background="{DynamicResource AccentBrush}"
-                              BorderBrush="{DynamicResource AccentBrush}"
-                              BorderThickness="1">
-                        <TextBlock Text="✓" FontSize="10.5" FontWeight="Bold" Foreground="#1A1D21"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                      </Border>
-                      <Border IsVisible="{Binding !RememberMe}"
-                              Width="18" Height="18"
-                              CornerRadius="5"
-                              Background="#0CFFFFFF"
-                              BorderBrush="#2EFFFFFF"
-                              BorderThickness="1" />
-                    </Grid>
-                    <TextBlock Text="{Binding RememberMeLabel}" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-
-                <Button Grid.Column="1" Classes="ghost" Padding="8,4" Click="OnOpenServerModal">
-                  <TextBlock Text="{Binding ServerButtonLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
-                </Button>
-              </Grid>
+              <!-- Custom Terracotta Remember-Me -->
+              <Button Classes="ghost"
+                      Padding="0,2,6,2"
+                      HorizontalAlignment="Left"
+                      Command="{Binding ToggleRememberMeCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                  <Grid Width="18" Height="18">
+                    <Border IsVisible="{Binding RememberMe}"
+                            Width="18" Height="18"
+                            CornerRadius="5"
+                            Background="{DynamicResource AccentBrush}"
+                            BorderBrush="{DynamicResource AccentBrush}"
+                            BorderThickness="1">
+                      <TextBlock Text="✓" FontSize="10.5" FontWeight="Bold" Foreground="#1A1D21"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <Border IsVisible="{Binding !RememberMe}"
+                            Width="18" Height="18"
+                            CornerRadius="5"
+                            Background="#0CFFFFFF"
+                            BorderBrush="#2EFFFFFF"
+                            BorderThickness="1" />
+                  </Grid>
+                  <TextBlock Text="{Binding RememberMeLabel}" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
 
               <!-- Styled Error Banner -->
               <Border IsVisible="{Binding LoginError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -301,8 +300,9 @@
                     HorizontalAlignment="Stretch"
                     Click="OnOpenCommandPalette">
               <Grid ColumnDefinitions="Auto,*,Auto">
-                <PathIcon Grid.Column="0" Width="13" Height="13" Foreground="{DynamicResource TextMutedBrush}"
-                          Data="M10.5,3 A7.5,7.5 0 1 1 10.49,3 Z M16,16 L21,21" />
+                <controls:StrokeIcon Grid.Column="0" Width="13" Height="13" StrokeThickness="1.7"
+                                     Foreground="{DynamicResource TextMutedBrush}"
+                                     Data="M10.5,3 A7.5,7.5 0 1 1 10.49,3 Z M16,16 L21,21" />
                 <TextBlock Grid.Column="1" Margin="8,0" Text="{Binding SearchCrmLabel}"
                            FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextSecondaryBrush}"
                            VerticalAlignment="Center" />
@@ -328,9 +328,9 @@
                                      FontStyle="Italic"
                                      FontSize="11"
                                      Foreground="{DynamicResource TextMutedBrush}" />
-                          <PathIcon Grid.Column="1" Width="10" Height="10"
-                                    Foreground="{DynamicResource TextMutedBrush}"
-                                    Data="M3,5 L8,10 L13,5" />
+                          <controls:StrokeIcon Grid.Column="1" Width="10" Height="10" ViewBoxSize="16" StrokeThickness="1.6"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               Data="M3,5 L8,10 L13,5" />
                         </Grid>
                       </Button>
 
@@ -352,11 +352,11 @@
                                           IsVisible="{Binding IsActive}"
                                           Background="{DynamicResource AccentBrush}"
                                           VerticalAlignment="Center" />
-                                  <PathIcon Grid.Column="2" Width="15" Height="15"
-                                            Classes="nav-icon"
-                                            Classes.active="{Binding IsActive}"
-                                            Data="{Binding IconData}"
-                                            VerticalAlignment="Center" />
+                                  <controls:StrokeIcon Grid.Column="2" Width="15" Height="15" StrokeThickness="1.6"
+                                                       Classes="nav-icon"
+                                                       Classes.active="{Binding IsActive}"
+                                                       Data="{Binding IconData}"
+                                                       VerticalAlignment="Center" />
                                   <TextBlock Grid.Column="4"
                                              Text="{Binding Title}"
                                              FontSize="11.5"
@@ -409,11 +409,7 @@
                 <StackPanel Grid.Column="0" Spacing="4">
                   <TextBlock Text="{Binding CurrentPageTitle}" FontSize="25" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
                   <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <TextBlock FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextMutedBrush}">
-                      <Run Text="{Binding WelcomeText}" />
-                      <Run Text=", " />
-                      <Run Text="{Binding DisplayName}" />
-                    </TextBlock>
+                    <TextBlock Text="{Binding WelcomeLine}" FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextMutedBrush}" />
                     <Border Background="#26D97757" BorderBrush="#66D97757" BorderThickness="1" CornerRadius="6" Padding="8,2">
                       <TextBlock Text="{Binding RoleCaption}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
                     </Border>
@@ -433,40 +429,50 @@
                 </Button>
               </Grid>
 
-              <!-- 4 KPI Cards -->
+              <!-- 4 KPI Cards (1-to-1 with shell.rs) -->
               <UniformGrid Columns="4" HorizontalAlignment="Stretch">
                 <Border Margin="0,0,10,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
                   <StackPanel Spacing="6">
-                    <TextBlock Text="{Binding KpiActiveTasksLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
-                    <TextBlock Text="{Binding ActiveTasksCount}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="{Binding KpiActiveTasksLabel}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{Binding ActiveTasksCount}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock Text="{Binding KpiActiveTasksSub}" FontSize="10.5" FontWeight="Light" Foreground="{DynamicResource TextSecondaryBrush}" />
                   </StackPanel>
                 </Border>
                 <Border Margin="5,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
                   <StackPanel Spacing="6">
-                    <TextBlock Text="{Binding KpiOpenDealsLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
-                    <TextBlock Text="{Binding OpenDealsCount}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
-                    <TextBlock Text="{Binding OpenDealsSumText}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock Text="{Binding KpiOverdueLabel}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{Binding OverdueTasksCount}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource DangerBrush}" />
+                    <TextBlock Text="{Binding KpiOverdueSub}" FontSize="10.5" FontWeight="Light" Foreground="{DynamicResource TextSecondaryBrush}" />
                   </StackPanel>
                 </Border>
                 <Border Margin="5,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
                   <StackPanel Spacing="6">
-                    <TextBlock Text="{Binding KpiReceivablesLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
-                    <TextBlock Text="{Binding TotalDebtText}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource InfoBrush}" />
+                    <TextBlock Text="{Binding KpiOpenDealsLabel}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{Binding OpenDealsCount}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource InfoBrush}" />
+                    <TextBlock Text="{Binding KpiOpenDealsSub}" FontSize="10.5" FontWeight="Light" Foreground="{DynamicResource TextSecondaryBrush}" />
                   </StackPanel>
                 </Border>
                 <Border Margin="10,0,0,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
                   <StackPanel Spacing="6">
-                    <TextBlock Text="{Binding KpiOverdueLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
-                    <TextBlock Text="{Binding OverdueTasksCount}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource DangerBrush}" />
+                    <TextBlock Text="{Binding KpiFourthLabel}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{Binding KpiFourthValue}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource SuccessBrush}" />
+                    <TextBlock Text="{Binding KpiFourthSub}" FontSize="10.5" FontWeight="Light" Foreground="{DynamicResource TextSecondaryBrush}" />
                   </StackPanel>
                 </Border>
               </UniformGrid>
 
-              <!-- Urgent Tasks & Open Deals -->
+              <!-- Needs Attention & Active Deals -->
               <Grid ColumnDefinitions="*,*">
                 <Border Grid.Column="0" Margin="0,0,8,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
                   <StackPanel Spacing="12">
-                    <TextBlock Text="{Binding UrgentTasksTitle}" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="{Binding UrgentTasksTitle}" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                      <TextBlock Text="{Binding UrgentTasksSub}" FontSize="10.5" FontWeight="Light" Foreground="{DynamicResource TextMutedBrush}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding UrgentTasksEmptyText}"
+                               IsVisible="{Binding !UrgentTasks.Count}"
+                               FontSize="10.5" FontWeight="Light" Foreground="{DynamicResource TextMutedBrush}"
+                               Margin="0,6" />
                     <ItemsControl ItemsSource="{Binding UrgentTasks}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="core:TaskItem">
@@ -484,7 +490,14 @@
 
                 <Border Grid.Column="1" Margin="8,0,0,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
                   <StackPanel Spacing="12">
-                    <TextBlock Text="{Binding OpenDealsTitle}" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="{Binding OpenDealsTitle}" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                      <TextBlock Text="{Binding OpenDealsSub}" FontSize="10.5" FontWeight="Light" Foreground="{DynamicResource TextMutedBrush}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding OpenDealsEmptyText}"
+                               IsVisible="{Binding !OpenDeals.Count}"
+                               FontSize="10.5" FontWeight="Light" Foreground="{DynamicResource TextMutedBrush}"
+                               Margin="0,6" />
                     <ItemsControl ItemsSource="{Binding OpenDeals}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="core:OrderSummary">
@@ -494,7 +507,7 @@
                                 <TextBlock Text="{Binding OrderNumber}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
                                 <TextBlock Text="{Binding ClientName}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
                               </StackPanel>
-                              <TextBlock Grid.Column="1" Text="{Binding TotalAmount, StringFormat={}{0:N0} ₽}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="1" Text="{Binding TotalAmount, StringFormat={}{0:N2} €}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
                             </Grid>
                           </Border>
                         </DataTemplate>
@@ -537,7 +550,7 @@
                 CornerRadius="14"
                 Padding="16">
           <StackPanel Spacing="10">
-            <TextBlock Text="Уведомления" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+            <TextBlock Text="{Binding NotificationsTitle}" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
             <ScrollViewer MaxHeight="360">
               <ItemsControl ItemsSource="{Binding Notifications}">
                 <ItemsControl.ItemTemplate>
@@ -574,23 +587,24 @@
               <TextBlock Text="{Binding RoleCaption}" FontSize="11" Foreground="{DynamicResource AccentBrush}" />
             </StackPanel>
 
-            <TextBlock Text="Тема оформления" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Text="{Binding ThemeSectionLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
             <UniformGrid Columns="3">
               <Button Classes="secondary" Margin="0,0,4,0" Height="32" Content="Тёмная" Command="{Binding SetThemeCommand}" CommandParameter="dark" />
               <Button Classes="secondary" Margin="2,0" Height="32" Content="Светлая" Command="{Binding SetThemeCommand}" CommandParameter="light" />
               <Button Classes="secondary" Margin="4,0,0,0" Height="32" Content="Система" Command="{Binding SetThemeCommand}" CommandParameter="system" />
             </UniformGrid>
 
-            <TextBlock Text="Язык интерфейса" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+            <TextBlock Text="{Binding LanguageSectionLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
             <UniformGrid Columns="3">
               <Button Classes="secondary" Margin="0,0,4,0" Height="32" Content="RU" Command="{Binding SetLanguageCommand}" CommandParameter="ru" />
               <Button Classes="secondary" Margin="2,0" Height="32" Content="EN" Command="{Binding SetLanguageCommand}" CommandParameter="en" />
               <Button Classes="secondary" Margin="4,0,0,0" Height="32" Content="BE" Command="{Binding SetLanguageCommand}" CommandParameter="be" />
             </UniformGrid>
 
-            <Button Classes="secondary" Height="34" HorizontalAlignment="Stretch" Content="О программе" Click="OnOpenAboutModal" />
+            <Button Classes="secondary" Height="34" HorizontalAlignment="Stretch" Content="{Binding ServerButtonLabel}" Click="OnOpenServerModal" />
+            <Button Classes="secondary" Height="34" HorizontalAlignment="Stretch" Content="{Binding AboutButtonLabel}" Click="OnOpenAboutModal" />
             <Button Classes="secondary" IsVisible="{Binding IsAuthenticated}" Height="34" HorizontalAlignment="Stretch"
-                    Content="Выйти" Command="{Binding LogoutCommand}" />
+                    Content="{Binding SignOutButtonLabel}" Command="{Binding LogoutCommand}" />
           </StackPanel>
         </Border>
       </Grid>
@@ -675,7 +689,7 @@
                             Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).NavigateCommand}"
                             CommandParameter="{Binding Page}">
                       <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                        <PathIcon Width="15" Height="15" Foreground="{DynamicResource AccentBrush}" Data="{Binding IconData}" />
+                        <controls:StrokeIcon Width="15" Height="15" StrokeThickness="1.6" Foreground="{DynamicResource AccentBrush}" Data="{Binding IconData}" />
                         <TextBlock Text="{Binding Title}" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" />
                       </StackPanel>
                     </Button>

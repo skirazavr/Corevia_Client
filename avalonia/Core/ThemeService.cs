@@ -77,33 +77,39 @@ public sealed class ThemeService
 
         app.RequestedThemeVariant = IsLight ? ThemeVariant.Light : ThemeVariant.Dark;
 
-        SetBrush(app, "AppBgBrush", IsLight ? 0xF5F1ECu : 0x111315u);
-        SetBrush(app, "SidebarBgBrush", IsLight ? 0xEFEAE3u : 0x181716u);
-        SetBrush(app, "SurfaceBgBrush", IsLight ? 0xFAF7F2u : 0x181A1Du);
-        SetBrush(app, "LoginCardBgBrush", IsLight ? 0xFAF7F2u : 0x1B1D20u);
-        SetBrush(app, "CardBgBrush", IsLight ? 0xFFFFFFu : 0x1C1E21u);
-        SetBrush(app, "HoverBgBrush", IsLight ? 0xE7E0D7u : 0x232120u);
-        SetBrush(app, "ActivePillBgBrush", IsLight ? 0xF1DED5u : 0x30231Fu);
-        SetBrush(app, "ActivePillBorderBrush", IsLight ? 0xC97A5Cu : 0x76503Fu);
-        SetBrush(app, "InputBgBrush", IsLight ? 0xFFFFFFu : 0x1A1D20u);
-        SetBrush(app, "InputHoverBgBrush", IsLight ? 0xFAF7F2u : 0x1F2226u);
-        SetBrush(app, "InputFocusBgBrush", IsLight ? 0xFFFFFFu : 0x242629u);
+        SetBrush(app, "AppBgBrush", MapRgb(0x111315u));
+        SetBrush(app, "SidebarBgBrush", MapRgb(0x171A1Du));
+        SetBrush(app, "SurfaceBgBrush", MapRgb(0x181B1Fu));
+        SetBrush(app, "LoginCardBgBrush", MapRgb(0x1B1D20u));
+        SetBrush(app, "CardBgBrush", MapRgb(0x1C1E21u));
+        SetBrush(app, "HoverBgBrush", MapRgb(0x23262Au));
+        SetBrush(app, "ActivePillBgBrush", MapRgb(0x30231Fu));
+        SetBrush(app, "ActivePillBorderBrush", MapRgb(0x76503Fu));
+        SetBrush(app, "InputBgBrush", MapRgb(0x1A1D20u));
+        SetBrush(app, "InputHoverBgBrush", MapRgb(0x1F2226u));
+        SetBrush(app, "InputFocusBgBrush", MapRgb(0x242629u));
         SetBrush(app, "InputBorderBrush", IsLight ? 0x1A000000u : 0x1AFFFFFFu, hasAlpha: true);
-        SetBrush(app, "AccentBrush", 0xD97757u);
-        SetBrush(app, "AccentHoverBrush", 0xE48768u);
-        SetBrush(app, "AccentTextBrush", 0x211815u);
-        SetBrush(app, "TextPrimaryBrush", IsLight ? 0x1E1B18u : 0xF5F2EEu);
-        SetBrush(app, "TextSecondaryBrush", IsLight ? 0x5B554Fu : 0xA8A39Eu);
-        SetBrush(app, "TextMutedBrush", IsLight ? 0x857D75u : 0x898D91u);
+        SetBrush(app, "AccentBrush", MapRgb(0xD97757u));
+        SetBrush(app, "AccentHoverBrush", MapRgb(0xE48768u));
+        SetBrush(app, "AccentTextBrush", MapRgb(0x211815u));
+        SetBrush(app, "TextPrimaryBrush", MapRgb(0xF5F2EEu));
+        SetBrush(app, "TextSecondaryBrush", MapRgb(0xA8A39Eu));
+        SetBrush(app, "TextMutedBrush", MapRgb(0x898D91u));
         SetBrush(app, "BorderSubtleBrush", IsLight ? 0x18000000u : 0x1EFFFFFFu, hasAlpha: true);
         SetBrush(app, "HairlineBrush", IsLight ? 0x14000000u : 0x14FFFFFFu, hasAlpha: true);
         SetBrush(app, "SuccessBrush", 0x8FAF9Au);
-        SetBrush(app, "DangerBrush", 0xE18B79u);
+        SetBrush(app, "DangerBrush", MapRgb(0xE18B79u));
         SetBrush(app, "InfoBrush", 0x7FA8D1u);
 
         app.Resources["WindowBackdropBrush"] = BuildBackdropBrush(IsLight);
 
         ThemeChanged?.Invoke(IsLight);
+    }
+
+    private uint MapRgb(uint canonicalHex)
+    {
+        var map = IsLight ? _lightMap : _darkMap;
+        return map.TryGetValue(canonicalHex, out var mapped) ? mapped : canonicalHex;
     }
 
     private static RadialGradientBrush BuildBackdropBrush(bool isLight)

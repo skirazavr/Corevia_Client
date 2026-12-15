@@ -104,6 +104,9 @@ public sealed class TaskItem
 
     [JsonPropertyName("orderNumber")]
     public string? OrderNumber { get; set; }
+
+    [JsonPropertyName("clientName")]
+    public string? ClientName { get; set; }
 }
 
 public sealed class TaskBoardDto
@@ -138,6 +141,9 @@ public sealed class OrderSummary
 
     [JsonPropertyName("closed")]
     public bool Closed { get; set; }
+
+    [JsonPropertyName("createdAt")]
+    public string? CreatedAt { get; set; }
 }
 
 public sealed class DebtorSummary

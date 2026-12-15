@@ -126,6 +126,7 @@ public partial class MainWindow : Window
 
     private void OnOpenServerModal(object? sender, RoutedEventArgs e)
     {
+        _vm.IsSettingsPopoverOpen = false;
         _vm.IsServerModalOpen = true;
         MacOsMotion.AnimateModalSheetOpen(ServerModalCard, ServerModalScrim);
     }

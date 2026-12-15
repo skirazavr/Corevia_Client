@@ -84,7 +84,12 @@ public sealed partial class NavGroupVm : ObservableObject
 
 public sealed partial class MainViewModel : ObservableObject
 {
-    [ObservableProperty] private bool _isAuthenticated;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAnonymous))]
+    private bool _isAuthenticated;
+
+    public bool IsAnonymous => !IsAuthenticated;
+
     [ObservableProperty] private AppPage _currentPage = AppPage.Dashboard;
     [ObservableProperty] private string _currentPageTitle = "Рабочий стол";
 
@@ -134,6 +139,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     // Localized labels
     [ObservableProperty] private string _welcomeText = "Welcome";
+    [ObservableProperty] private string _welcomeLine = "Welcome";
     [ObservableProperty] private string _searchCrmLabel = "Search CRM";
     [ObservableProperty] private string _signInLabel = "Sign In";
     [ObservableProperty] private string _signInSubtitle = "Enter your account credentials";
@@ -147,11 +153,25 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _serverButtonLabel = "Server...";
     [ObservableProperty] private string _onlineLabel = "Online: 1";
     [ObservableProperty] private string _kpiActiveTasksLabel = "Active tasks";
-    [ObservableProperty] private string _kpiOpenDealsLabel = "Open deals";
-    [ObservableProperty] private string _kpiReceivablesLabel = "Receivables";
+    [ObservableProperty] private string _kpiActiveTasksSub = "Currently Active";
     [ObservableProperty] private string _kpiOverdueLabel = "Overdue";
-    [ObservableProperty] private string _urgentTasksTitle = "Urgent tasks";
-    [ObservableProperty] private string _openDealsTitle = "Open deals";
+    [ObservableProperty] private string _kpiOverdueSub = "All tasks on track";
+    [ObservableProperty] private string _kpiOpenDealsLabel = "Open deals";
+    [ObservableProperty] private string _kpiOpenDealsSub = "No open deals";
+    [ObservableProperty] private string _kpiFourthLabel = "DUE";
+    [ObservableProperty] private string _kpiFourthValue = "0";
+    [ObservableProperty] private string _kpiFourthSub = "No overdue balances";
+    [ObservableProperty] private string _urgentTasksTitle = "Needs Attention";
+    [ObservableProperty] private string _urgentTasksSub = "Overdue and high-priority active tasks";
+    [ObservableProperty] private string _urgentTasksEmptyText = "No urgent tasks — everything is under control";
+    [ObservableProperty] private string _openDealsTitle = "Active Deals";
+    [ObservableProperty] private string _openDealsSub = "Latest open deals in progress";
+    [ObservableProperty] private string _openDealsEmptyText = "No active deals yet";
+    [ObservableProperty] private string _notificationsTitle = "Notifications";
+    [ObservableProperty] private string _themeSectionLabel = "Theme";
+    [ObservableProperty] private string _languageSectionLabel = "Language";
+    [ObservableProperty] private string _aboutButtonLabel = "About";
+    [ObservableProperty] private string _signOutButtonLabel = "Sign out";
     [ObservableProperty] private string _stagePlaceholderNote = "This section will be migrated in Avalonia Stage 2–5.";
 
     public ObservableCollection<NavGroupVm> NavGroups { get; } = [];
@@ -217,6 +237,7 @@ public sealed partial class MainViewModel : ObservableObject
             g.RefreshTitle();
 
         WelcomeText = TOr("common.welcome", "Welcome");
+        WelcomeLine = string.IsNullOrWhiteSpace(DisplayName) ? WelcomeText : $"{WelcomeText}, {DisplayName}";
         SearchCrmLabel = TOr("shell.search_crm", "Search CRM");
         SignInLabel = LoginBusy
             ? TOr("login.signing_in", "Signing in...")
@@ -235,12 +256,21 @@ public sealed partial class MainViewModel : ObservableObject
             : TOr("common.refresh", "Refresh");
         OnlineLabel = $"{TOr("shell.online", "Online")}: 1";
         KpiActiveTasksLabel = TOr("shell.active_tasks", "Active tasks");
+        KpiOverdueLabel = TOr("common.overdue", "Overdue");
         KpiOpenDealsLabel = TOr("shell.open_deals", "Open deals");
-        KpiReceivablesLabel = TOr("shell.receivables", "Receivables");
-        KpiOverdueLabel = TOr("shell.overdue", "Overdue");
-        UrgentTasksTitle = TOr("shell.urgent_tasks", "Urgent tasks");
-        OpenDealsTitle = TOr("shell.open_deals", "Open deals");
+        UrgentTasksTitle = TOr("shell.needs_attention", "Needs Attention");
+        UrgentTasksSub = TOr("shell.overdue_and_high_priority_active_tasks", "Overdue and high-priority active tasks");
+        UrgentTasksEmptyText = TOr("shell.no_urgent_tasks_everything_is_under_control", "No urgent tasks — everything is under control");
+        OpenDealsTitle = TOr("shell.active_deals", "Active Deals");
+        OpenDealsSub = TOr("shell.latest_open_deals_in_progress", "Latest open deals in progress");
+        OpenDealsEmptyText = TOr("shell.no_active_deals_yet", "No active deals yet");
+        NotificationsTitle = TOr("shell.notifications", "Notifications");
+        ThemeSectionLabel = TOr("settings.theme", "Theme");
+        LanguageSectionLabel = TOr("settings.language", "Language");
+        AboutButtonLabel = TOr("settings.about", "About");
+        SignOutButtonLabel = TOr("settings.sign_out", "Sign out");
 
+        UpdateDashboardCaptions(0);
         UpdateMascotState();
         UpdateCurrentPageTitle();
         UpdatePaletteResults();
@@ -420,6 +450,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         CanViewFinance = session.ResolvedCanViewFinance;
         CanAdminister = session.ResolvedCanAdminister;
+        WelcomeLine = string.IsNullOrWhiteSpace(DisplayName) ? WelcomeText : $"{WelcomeText}, {DisplayName}";
         RoleCaption = CanAdminister
             ? TOr("common.administrator", "Administrator")
             : CanViewFinance
@@ -445,11 +476,11 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var tasksTask = SafeAsync(() => App.Api.GetTaskBoardAsync(), new TaskBoardDto());
-            var ordersTask = SafeAsync(() => App.Api.GetOrdersPageAsync(1, 20), new PageResult<OrderSummary>());
+            var ordersTask = SafeAsync(() => App.Api.GetOrdersAsync(), new List<OrderSummary>());
             var debtorsTask = CanViewFinance
                 ? SafeAsync(() => App.Api.GetDebtorsPageAsync(1, 20), new PageResult<DebtorSummary>())
                 : Task.FromResult(new PageResult<DebtorSummary>());
-            var notifTask = SafeAsync(() => App.Api.GetNotificationsPageAsync(1, 12), new PageResult<NotificationEntry>());
+            var notifTask = SafeAsync(() => App.Api.GetNotificationsAsync(), new List<NotificationEntry>());
 
             await Task.WhenAll(tasksTask, ordersTask, debtorsTask, notifTask);
 
@@ -461,25 +492,28 @@ public sealed partial class MainViewModel : ObservableObject
                 UrgentTasks.Add(t);
 
             var orders = await ordersTask;
-            var open = orders.Content.Where(o => !o.Closed && !string.Equals(o.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase)).ToList();
+            var open = orders.Where(o => !o.Closed && !string.Equals(o.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase)).ToList();
             OpenDealsCount = open.Count;
-            OpenDealsSumText = $"{open.Sum(o => o.TotalAmount):N0} ₽";
+            OpenDealsSumText = $"{open.Sum(o => o.TotalAmount):N2} €";
             OpenDeals.Clear();
             foreach (var o in open.Take(6))
                 OpenDeals.Add(o);
 
             var debtors = await debtorsTask;
             var unpaid = debtors.Content.Where(d => d.OutstandingAmount > 0.01).ToList();
-            TotalDebtText = $"{unpaid.Sum(d => d.OutstandingAmount):N0} ₽";
+            var totalDebt = unpaid.Sum(d => d.OutstandingAmount);
+            TotalDebtText = $"{totalDebt:N2} €";
             UnpaidDebtors.Clear();
             foreach (var d in unpaid.Take(6))
                 UnpaidDebtors.Add(d);
 
             var notifs = await notifTask;
             Notifications.Clear();
-            foreach (var n in notifs.Content)
+            foreach (var n in notifs)
                 Notifications.Add(n);
-            UnreadNotificationsCount = notifs.Content.Count(n => !n.Read);
+            UnreadNotificationsCount = notifs.Count(n => !n.Read);
+
+            UpdateDashboardCaptions(board.Upcoming.Count, totalDebt);
 
             // Update sidebar count badges
             var tasksNav = NavGroups[0].Items.FirstOrDefault(i => i.Page == AppPage.Tasks);
@@ -496,6 +530,38 @@ public sealed partial class MainViewModel : ObservableObject
         {
             DashboardLoading = false;
             RefreshButtonText = TOr("common.refresh", "Refresh");
+        }
+    }
+
+    private void UpdateDashboardCaptions(int upcomingTasks, double totalDebt = 0)
+    {
+        KpiActiveTasksSub = upcomingTasks > 0
+            ? $"{TOr("shell.upcoming", "Upcoming")}: {upcomingTasks}"
+            : TOr("shell.currently_active", "Currently Active");
+
+        KpiOverdueSub = OverdueTasksCount > 0
+            ? TOr("shell.urgent_attention", "Urgent Attention")
+            : TOr("shell.all_tasks_on_track", "All tasks on track");
+
+        KpiOpenDealsSub = OpenDealsCount == 0
+            ? TOr("shell.no_open_deals", "No open deals")
+            : $"{TOr("common.amount", "Amount")}: {OpenDealsSumText}";
+
+        if (CanViewFinance)
+        {
+            KpiFourthLabel = TOr("shell.due", "DUE");
+            KpiFourthValue = UnpaidDebtors.Count.ToString();
+            KpiFourthSub = UnpaidDebtors.Count == 0
+                ? TOr("shell.no_overdue_balances", "No overdue balances")
+                : $"{TOr("common.remaining", "Remaining")}: {totalDebt:N2} €";
+        }
+        else
+        {
+            KpiFourthLabel = TOr("shell.notifications", "Notifications");
+            KpiFourthValue = UnreadNotificationsCount.ToString();
+            KpiFourthSub = UnreadNotificationsCount > 0
+                ? TOr("shell.unread_events", "Unread Events")
+                : TOr("shell.all_caught_up", "All caught up");
         }
     }
 
