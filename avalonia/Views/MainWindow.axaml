@@ -1,0 +1,558 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Corevia.Avalonia.ViewModels"
+        xmlns:core="using:Corevia.Avalonia.Core"
+        x:Class="Corevia.Avalonia.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Corevia CRM"
+        Width="1360"
+        Height="860"
+        MinWidth="960"
+        MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="32"
+        Background="{DynamicResource AppBgBrush}">
+
+  <Grid RowDefinitions="32,*">
+    <!-- Custom 32px Windows 11 Titlebar with seamless sidebar cap -->
+    <Grid Grid.Row="0" ColumnDefinitions="240,*,Auto">
+      <!-- Left sidebar cap -->
+      <Border Grid.Column="0"
+              IsVisible="{Binding IsAuthenticated}"
+              Background="{DynamicResource SidebarBgBrush}"
+              BorderBrush="{DynamicResource HairlineBrush}"
+              BorderThickness="0,0,1,0">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+          <Image x:Name="TitleLogoImage" Width="22" Height="22" Stretch="Uniform" />
+        </StackPanel>
+      </Border>
+      <StackPanel Grid.Column="0"
+                  IsVisible="{Binding !IsAuthenticated}"
+                  Orientation="Horizontal"
+                  VerticalAlignment="Center"
+                  Margin="14,0,0,0">
+        <Image x:Name="TitleLogoImageAnon" Width="22" Height="22" Stretch="Uniform" />
+      </StackPanel>
+
+      <!-- Drag region -->
+      <Border Grid.Column="1" Background="Transparent" PointerPressed="OnTitleBarPointerPressed" />
+
+      <!-- Right window & utility controls -->
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="0">
+        <Button Classes="ghost"
+                Width="44" Height="32"
+                IsVisible="{Binding IsAuthenticated}"
+                Click="OnToggleNotifications">
+          <Grid>
+            <PathIcon Width="15" Height="15"
+                      Foreground="{DynamicResource TextSecondaryBrush}"
+                      Data="M18,8 A6,6 0 0 0 6,8 C6,15 3,17 3,17 H21 C21,17 18,15 18,8 Z M13.73,21 A2,2 0 0 1 10.27,21" />
+            <Border IsVisible="{Binding UnreadNotificationsCount}"
+                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,4,6,0" Width="7" Height="7" CornerRadius="4"
+                    Background="{DynamicResource AccentBrush}" />
+          </Grid>
+        </Button>
+
+        <Button Classes="ghost"
+                Width="44" Height="32"
+                Click="OnToggleSettings">
+          <Border IsVisible="{Binding IsAuthenticated}"
+                  Width="22" Height="22" CornerRadius="11"
+                  Background="#30231F" BorderBrush="#76503F" BorderThickness="1">
+            <TextBlock Text="{Binding UserInitials}"
+                       FontSize="10" FontWeight="Bold"
+                       Foreground="{DynamicResource AccentBrush}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </Button>
+
+        <Button Classes="ghost" Width="46" Height="32" Click="OnMinimizeClick">
+          <Border Width="10" Height="1" Background="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        </Button>
+        <Button Classes="ghost" Width="46" Height="32" Click="OnMaximizeClick">
+          <Border Width="10" Height="10" BorderBrush="{DynamicResource TextSecondaryBrush}" BorderThickness="1.1" CornerRadius="1" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        </Button>
+        <Button Classes="ghost" Width="46" Height="32" Click="OnCloseClick">
+          <PathIcon Width="10" Height="10" Foreground="{DynamicResource TextSecondaryBrush}" Data="M2,2 L10,10 M10,2 L2,10" />
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- Main Content Area -->
+    <Grid Grid.Row="1">
+      <!-- 1. LOGIN SCREEN -->
+      <Grid IsVisible="{Binding !IsAuthenticated}">
+        <Border Width="420"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="{DynamicResource SurfaceBgBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Padding="32">
+          <StackPanel Spacing="16">
+            <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+              <Image x:Name="LoginLogoImage" Width="44" Height="44" Stretch="Uniform" />
+              <StackPanel VerticalAlignment="Center" Spacing="2">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="Core" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                  <TextBlock Text="via" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
+                </StackPanel>
+                <TextBlock Text="CRM Workspace · v1.0.4" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextMutedBrush}" />
+              </StackPanel>
+            </StackPanel>
+
+            <StackPanel Spacing="6">
+              <TextBlock Text="Логин" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" />
+              <TextBox Classes="corevia" Text="{Binding Username}" PlaceholderText="username" />
+            </StackPanel>
+
+            <StackPanel Spacing="6">
+              <TextBlock Text="Пароль" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}" />
+              <TextBox Classes="corevia" Text="{Binding Password}" PasswordChar="•" PlaceholderText="••••••••" />
+            </StackPanel>
+
+            <StackPanel Spacing="6" IsVisible="{Binding MfaRequired}">
+              <TextBlock Text="Код 2FA (TOTP)" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource AccentBrush}" />
+              <TextBox Classes="corevia" Text="{Binding TotpCode}" PlaceholderText="000 000" />
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,Auto">
+              <CheckBox Grid.Column="0" IsChecked="{Binding RememberMe}" Content="Запомнить меня" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" />
+              <Button Grid.Column="1" Classes="ghost" Padding="8,4" Click="OnOpenServerModal">
+                <TextBlock Text="Сервер..." FontSize="11.5" Foreground="{DynamicResource AccentBrush}" />
+              </Button>
+            </Grid>
+
+            <TextBlock Text="{Binding LoginError}"
+                       IsVisible="{Binding LoginError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource DangerBrush}"
+                       TextWrapping="Wrap" />
+
+            <Button Classes="primary"
+                    Height="44"
+                    HorizontalAlignment="Stretch"
+                    Command="{Binding LoginCommand}"
+                    IsEnabled="{Binding !LoginBusy}">
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ProgressBar IsIndeterminate="True" IsVisible="{Binding LoginBusy}" Width="16" Height="16" Foreground="{DynamicResource AccentTextBrush}" />
+                <TextBlock Text="{Binding SignInLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- 2. AUTHENTICATED SHELL -->
+      <Grid IsVisible="{Binding IsAuthenticated}" ColumnDefinitions="240,*">
+        <!-- Full-height Docked Sidebar -->
+        <Border Grid.Column="0"
+                Background="{DynamicResource SidebarBgBrush}"
+                BorderBrush="{DynamicResource HairlineBrush}"
+                BorderThickness="0,0,1,0">
+          <Grid RowDefinitions="Auto,Auto,*,Auto">
+            <!-- Brand Wordmark -->
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="16,6,14,10">
+              <TextBlock Text="Core" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+              <TextBlock Text="via" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
+            </StackPanel>
+
+            <!-- Search Pill (Ctrl+K) -->
+            <Button Grid.Row="1"
+                    Classes="secondary"
+                    Margin="10,0,10,8"
+                    Padding="10,7"
+                    CornerRadius="8"
+                    HorizontalAlignment="Stretch"
+                    Click="OnOpenCommandPalette">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <PathIcon Grid.Column="0" Width="13" Height="13" Foreground="{DynamicResource TextMutedBrush}"
+                          Data="M10.5,3 A7.5,7.5 0 1 1 10.49,3 Z M16,16 L21,21" />
+                <TextBlock Grid.Column="1" Margin="8,0" Text="{Binding SearchCrmLabel}"
+                           FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="Ctrl+K" FontSize="9.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+              </Grid>
+            </Button>
+
+            <!-- Collapsible Accordion Groups -->
+            <ScrollViewer Grid.Row="2" Padding="8,4,10,6" VerticalScrollBarVisibility="Auto">
+              <ItemsControl ItemsSource="{Binding NavGroups}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:NavGroupVm">
+                    <StackPanel IsVisible="{Binding IsVisible}" Margin="0,0,0,6" Spacing="2">
+                      <Button Classes="ghost"
+                              Padding="12,5,10,3"
+                              HorizontalAlignment="Stretch"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleGroupCommand}"
+                              CommandParameter="{Binding}">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Grid.Column="0"
+                                     Text="{Binding Title}"
+                                     FontStyle="Italic"
+                                     FontSize="11"
+                                     Foreground="{DynamicResource TextMutedBrush}" />
+                          <PathIcon Grid.Column="1" Width="10" Height="10"
+                                    Foreground="{DynamicResource TextMutedBrush}"
+                                    Data="M3,5 L8,10 L13,5" />
+                        </Grid>
+                      </Button>
+
+                      <ItemsControl IsVisible="{Binding IsExpanded}" ItemsSource="{Binding Items}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:NavItemVm">
+                            <Button Classes="ghost"
+                                    Height="31"
+                                    Padding="0,0,10,0"
+                                    CornerRadius="8"
+                                    HorizontalAlignment="Stretch"
+                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).NavigateCommand}"
+                                    CommandParameter="{Binding Page}">
+                              <Border CornerRadius="8"
+                                      Background="{Binding IsActive, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                      Classes.active="{Binding IsActive}">
+                                <Grid ColumnDefinitions="2.5,9.5,15,9,*,Auto">
+                                  <Border Grid.Column="0"
+                                          Width="2.5" Height="16" CornerRadius="2"
+                                          IsVisible="{Binding IsActive}"
+                                          Background="{DynamicResource AccentBrush}"
+                                          VerticalAlignment="Center" />
+                                  <PathIcon Grid.Column="2" Width="15" Height="15"
+                                            Foreground="{DynamicResource TextSecondaryBrush}"
+                                            Data="{Binding IconData}"
+                                            VerticalAlignment="Center" />
+                                  <TextBlock Grid.Column="4"
+                                             Text="{Binding Title}"
+                                             FontSize="11.5"
+                                             FontWeight="Medium"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             VerticalAlignment="Center" />
+                                  <Border Grid.Column="5"
+                                          IsVisible="{Binding BadgeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                          Background="#18FFFFFF"
+                                          CornerRadius="7"
+                                          Padding="6,2"
+                                          VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding BadgeText}" FontSize="9.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                  </Border>
+                                </Grid>
+                              </Border>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Online Presence Footer -->
+            <Border Grid.Row="3"
+                    BorderBrush="{DynamicResource HairlineBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="14,10">
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Border Width="7" Height="7" CornerRadius="4" Background="{DynamicResource SuccessBrush}" />
+                <TextBlock Text="{Binding OnlineLabel}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Border>
+
+        <!-- Right Workspace Page Container (GPU Animated via MacOsMotion) -->
+        <Grid Grid.Column="1" x:Name="WorkspaceHost">
+          <!-- DASHBOARD VIEW -->
+          <ScrollViewer IsVisible="{Binding CurrentPage, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static vm:AppPage.Dashboard}}"
+                        Padding="28,22">
+            <StackPanel Spacing="18" MaxWidth="1280">
+              <!-- Header -->
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="{Binding CurrentPageTitle}" FontSize="25" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextMutedBrush}">
+                      <Run Text="{Binding WelcomeText}" />
+                      <Run Text=", " />
+                      <Run Text="{Binding DisplayName}" />
+                    </TextBlock>
+                    <Border Background="#26D97757" BorderBrush="#66D97757" BorderThickness="1" CornerRadius="6" Padding="8,2">
+                      <TextBlock Text="{Binding RoleCaption}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                    </Border>
+                  </StackPanel>
+                </StackPanel>
+
+                <Button Grid.Column="1"
+                        Classes="secondary"
+                        Width="148" Height="38"
+                        Command="{Binding RefreshDashboardCommand}"
+                        IsEnabled="{Binding !DashboardLoading}"
+                        VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <ProgressBar IsIndeterminate="True" IsVisible="{Binding DashboardLoading}" Width="14" Height="14" Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock Text="{Binding RefreshButtonText}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+
+              <!-- 4 KPI Cards -->
+              <UniformGrid Columns="4" HorizontalAlignment="Stretch">
+                <Border Margin="0,0,10,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="Активные задачи" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{Binding ActiveTasksCount}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                  </StackPanel>
+                </Border>
+                <Border Margin="5,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="Открытые сделки" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{Binding OpenDealsCount}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock Text="{Binding OpenDealsSumText}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </StackPanel>
+                </Border>
+                <Border Margin="5,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="Дебиторка" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{Binding TotalDebtText}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource InfoBrush}" />
+                  </StackPanel>
+                </Border>
+                <Border Margin="10,0,0,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="Просрочено" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{Binding OverdueTasksCount}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource DangerBrush}" />
+                  </StackPanel>
+                </Border>
+              </UniformGrid>
+
+              <!-- Urgent Tasks & Open Deals -->
+              <Grid ColumnDefinitions="*,*">
+                <Border Grid.Column="0" Margin="0,0,8,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
+                  <StackPanel Spacing="12">
+                    <TextBlock Text="Срочные задачи" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <ItemsControl ItemsSource="{Binding UrgentTasks}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="core:TaskItem">
+                          <Border Background="#15FFFFFF" CornerRadius="9" Padding="12,9" Margin="0,0,0,6">
+                            <Grid ColumnDefinitions="*,Auto">
+                              <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Grid.Column="1" Text="{Binding Priority}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="10,0,0,0" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+
+                <Border Grid.Column="1" Margin="8,0,0,0" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="14" Padding="18">
+                  <StackPanel Spacing="12">
+                    <TextBlock Text="Открытые сделки" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <ItemsControl ItemsSource="{Binding OpenDeals}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="core:OrderSummary">
+                          <Border Background="#15FFFFFF" CornerRadius="9" Padding="12,9" Margin="0,0,0,6">
+                            <Grid ColumnDefinitions="*,Auto">
+                              <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="{Binding OrderNumber}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                <TextBlock Text="{Binding ClientName}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+                              </StackPanel>
+                              <TextBlock Grid.Column="1" Text="{Binding TotalAmount, StringFormat={}{0:N0} ₽}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- OTHER ROUTES (Stage 2–5 Placeholder) -->
+          <Border IsVisible="{Binding CurrentPage, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter={x:Static vm:AppPage.Dashboard}}"
+                  Padding="28,22">
+            <Border Background="{DynamicResource CardBgBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Padding="28"
+                    VerticalAlignment="Top">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding CurrentPageTitle}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                <TextBlock Text="{Binding StagePlaceholderNote}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+              </StackPanel>
+            </Border>
+          </Border>
+        </Grid>
+      </Grid>
+
+      <!-- 3. NOTIFICATIONS POPOVER -->
+      <Grid IsVisible="{Binding IsNotificationsPopoverOpen}">
+        <Border Background="#01000000" PointerPressed="OnClosePopovers" />
+        <Border x:Name="NotificationsPopoverCard"
+                Width="360" MaxHeight="440"
+                HorizontalAlignment="Right" VerticalAlignment="Top"
+                Margin="0,8,54,0"
+                Background="{DynamicResource SurfaceBgBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="14"
+                Padding="16">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Уведомления" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+            <ScrollViewer MaxHeight="360">
+              <ItemsControl ItemsSource="{Binding Notifications}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="core:NotificationEntry">
+                    <Border Background="#14FFFFFF" CornerRadius="8" Padding="10" Margin="0,0,0,6">
+                      <StackPanel Spacing="3">
+                        <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <TextBlock Text="{Binding Message}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- 4. ACCOUNT / SETTINGS POPOVER -->
+      <Grid IsVisible="{Binding IsSettingsPopoverOpen}">
+        <Border Background="#01000000" PointerPressed="OnClosePopovers" />
+        <Border x:Name="SettingsPopoverCard"
+                Width="310"
+                HorizontalAlignment="Right" VerticalAlignment="Top"
+                Margin="0,8,12,0"
+                Background="{DynamicResource SurfaceBgBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="14"
+                Padding="16">
+          <StackPanel Spacing="12">
+            <StackPanel IsVisible="{Binding IsAuthenticated}" Spacing="2">
+              <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+              <TextBlock Text="{Binding RoleCaption}" FontSize="11" Foreground="{DynamicResource AccentBrush}" />
+            </StackPanel>
+
+            <TextBlock Text="Тема оформления" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+            <UniformGrid Columns="3">
+              <Button Classes="secondary" Margin="0,0,4,0" Height="32" Content="Тёмная" Command="{Binding SetThemeCommand}" CommandParameter="dark" />
+              <Button Classes="secondary" Margin="2,0" Height="32" Content="Светлая" Command="{Binding SetThemeCommand}" CommandParameter="light" />
+              <Button Classes="secondary" Margin="4,0,0,0" Height="32" Content="Система" Command="{Binding SetThemeCommand}" CommandParameter="system" />
+            </UniformGrid>
+
+            <TextBlock Text="Язык интерфейса" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+            <UniformGrid Columns="3">
+              <Button Classes="secondary" Margin="0,0,4,0" Height="32" Content="RU" Command="{Binding SetLanguageCommand}" CommandParameter="ru" />
+              <Button Classes="secondary" Margin="2,0" Height="32" Content="EN" Command="{Binding SetLanguageCommand}" CommandParameter="en" />
+              <Button Classes="secondary" Margin="4,0,0,0" Height="32" Content="BE" Command="{Binding SetLanguageCommand}" CommandParameter="be" />
+            </UniformGrid>
+
+            <Button Classes="secondary" Height="34" HorizontalAlignment="Stretch" Content="О программе" Click="OnOpenAboutModal" />
+            <Button Classes="secondary" IsVisible="{Binding IsAuthenticated}" Height="34" HorizontalAlignment="Stretch"
+                    Content="Выйти" Command="{Binding LogoutCommand}" />
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- 5. SERVER URL MODAL SHEET -->
+      <Grid IsVisible="{Binding IsServerModalOpen}">
+        <Border x:Name="ServerModalScrim" Background="#A8090A0B" PointerPressed="OnCloseServerModal" />
+        <Border x:Name="ServerModalCard"
+                Width="440"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="{DynamicResource SurfaceBgBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="14"
+                Padding="24">
+          <StackPanel Spacing="14">
+            <TextBlock Text="Настройка сервера" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+            <TextBox Classes="corevia" Text="{Binding ServerUrlInput}" PlaceholderText="http://localhost:8080" />
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <Button Grid.Column="1" Classes="secondary" Width="100" Height="38" Margin="0,0,8,0" Content="Отмена" Click="OnCloseServerModal" />
+              <Button Grid.Column="2" Classes="primary" Width="120" Height="38" Content="Сохранить" Command="{Binding SaveServerUrlCommand}" />
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- 6. ABOUT MODAL SHEET -->
+      <Grid IsVisible="{Binding IsAboutModalOpen}">
+        <Border x:Name="AboutModalScrim" Background="#A8090A0B" PointerPressed="OnCloseAboutModal" />
+        <Border x:Name="AboutModalCard"
+                Width="460"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="{DynamicResource SurfaceBgBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="14"
+                Padding="24">
+          <StackPanel Spacing="14">
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+              <Image x:Name="AboutLogoImage" Width="40" Height="40" Stretch="Uniform" />
+              <StackPanel>
+                <TextBlock Text="Corevia CRM (Avalonia 12 · .NET 11)" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                <TextBlock Text="Версия клиента: v1.0.4" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+              </StackPanel>
+            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="Версия сервера:" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{Binding ServerVersionText}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}" />
+            </Grid>
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Button Grid.Column="0" Classes="secondary" Width="168" Height="38"
+                      Content="Проверить сервер" Command="{Binding CheckServerVersionCommand}" IsEnabled="{Binding !ServerVersionLoading}" />
+              <Button Grid.Column="2" Classes="primary" Width="110" Height="38" Content="Закрыть" Click="OnCloseAboutModal" />
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- 7. COMMAND PALETTE (Ctrl+K) -->
+      <Grid IsVisible="{Binding IsCommandPaletteOpen}">
+        <Border x:Name="PaletteScrim" Background="#A8090A0B" PointerPressed="OnClosePalette" />
+        <Border x:Name="PaletteCard"
+                Width="520" MaxHeight="440"
+                HorizontalAlignment="Center" VerticalAlignment="Top"
+                Margin="0,72,0,0"
+                Background="{DynamicResource SurfaceBgBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="14"
+                Padding="18">
+          <StackPanel Spacing="12">
+            <TextBox x:Name="PaletteSearchBox" Classes="corevia" Text="{Binding SearchQuery}" PlaceholderText="Поиск раздела..." />
+            <ScrollViewer MaxHeight="320">
+              <ItemsControl ItemsSource="{Binding PaletteResults}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:NavItemVm">
+                    <Button Classes="ghost"
+                            Height="36"
+                            Padding="12,0"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).NavigateCommand}"
+                            CommandParameter="{Binding Page}">
+                      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <PathIcon Width="15" Height="15" Foreground="{DynamicResource AccentBrush}" Data="{Binding IconData}" />
+                        <TextBlock Text="{Binding Title}" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>

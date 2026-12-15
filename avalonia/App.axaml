@@ -1,0 +1,122 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Corevia.Avalonia.App"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <FontFamily x:Key="CoreviaFont">avares://Corevia/Assets/Fonts#Merriweather</FontFamily>
+    <SolidColorBrush x:Key="AppBgBrush" Color="#111315" />
+    <SolidColorBrush x:Key="SidebarBgBrush" Color="#181716" />
+    <SolidColorBrush x:Key="SurfaceBgBrush" Color="#181A1D" />
+    <SolidColorBrush x:Key="CardBgBrush" Color="#1C1E21" />
+    <SolidColorBrush x:Key="HoverBgBrush" Color="#232120" />
+    <SolidColorBrush x:Key="ActivePillBgBrush" Color="#30231F" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#D97757" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#E48768" />
+    <SolidColorBrush x:Key="AccentTextBrush" Color="#211815" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F5F2EE" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A8A39E" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#898D91" />
+    <SolidColorBrush x:Key="BorderSubtleBrush" Color="#18FFFFFF" />
+    <SolidColorBrush x:Key="HairlineBrush" Color="#14FFFFFF" />
+    <SolidColorBrush x:Key="SuccessBrush" Color="#8FAF9A" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#E18B79" />
+    <SolidColorBrush x:Key="InfoBrush" Color="#7FA8D1" />
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+
+    <Style Selector="Window">
+      <Setter Property="FontFamily" Value="{StaticResource CoreviaFont}" />
+      <Setter Property="Background" Value="{DynamicResource AppBgBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock">
+      <Setter Property="FontFamily" Value="{StaticResource CoreviaFont}" />
+    </Style>
+
+    <!-- Reveal-on-hover thin edge-hugging ScrollBar -->
+    <Style Selector="ScrollBar">
+      <Setter Property="AllowAutoHide" Value="True" />
+      <Setter Property="Opacity" Value="0.0" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.18" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="ScrollViewer:pointerover /template/ ScrollBar">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="ScrollBar:pointerover">
+      <Setter Property="Opacity" Value="1.0" />
+    </Style>
+
+    <!-- Reusable Primary & Default Buttons -->
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.14" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+    </Style>
+
+    <Style Selector="Button.secondary">
+      <Setter Property="Background" Value="#222426" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="BorderBrush" Value="#49403C" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.14" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#343638" />
+      <Setter Property="BorderBrush" Value="#6B5D56" />
+    </Style>
+
+    <Style Selector="Button.ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.ghost:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource HoverBgBrush}" />
+    </Style>
+
+    <Style Selector="TextBox.corevia">
+      <Setter Property="Background" Value="#141618" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+      <Setter Property="BorderBrush" Value="#2E2B29" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="TextBox.corevia:focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+  </Application.Styles>
+</Application>
