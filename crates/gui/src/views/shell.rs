@@ -408,7 +408,7 @@ impl Shell {
             notifications: Notifications::new(),
             current_page: Page::Dashboard,
             prev_page: None,
-            page_transition: MacSpring::new(1.0, 450),
+            page_transition: MacSpring::new(450),
             nav_selected,
             nav_hovered: std::array::from_fn(|_| anim_hover(false, 220)),
             page_scroll_y: [0.0; PAGE_COUNT],
@@ -460,7 +460,7 @@ impl Shell {
         self.session = session;
         self.current_page = Page::Dashboard;
         self.prev_page = None;
-        self.page_transition = MacSpring::new(1.0, 450);
+        self.page_transition = MacSpring::new(450);
         self.nav_selected = std::array::from_fn(|i| anim_hover(i == Page::Dashboard.index(), 260));
         self.nav_hovered = std::array::from_fn(|_| anim_hover(false, 220));
         self.page_scroll_y = [0.0; PAGE_COUNT];
@@ -662,7 +662,7 @@ impl Shell {
             now,
         );
 
-        self.page_transition.reset_to(0.0, 1.0, now);
+        self.page_transition.restart(now);
     }
 
     /// Toggles accordion group `idx` (animated smoothly via `iced_anim::AnimationBuilder`).
