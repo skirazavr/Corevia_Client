@@ -2506,15 +2506,14 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
     on_close: M,
     noop: M,
 ) -> Element<'a, M> {
-    let scrim_alpha = (progress * 1.45).clamp(0.0, 1.0) * shell_alpha;
-    let card_alpha = ((progress - 0.08) / 0.92).clamp(0.0, 1.0) * shell_alpha;
-    if scrim_alpha <= 0.001 && card_alpha <= 0.001 {
+    let alpha = progress * shell_alpha;
+    if alpha <= 0.001 {
         return space().into();
     }
+    let scrim_alpha = (progress * 1.35).clamp(0.0, 1.0) * shell_alpha;
 
     let top_min = crate::components::title_bar::HEIGHT + 8.0;
     let panel_w = (size.width - 32.0).min(max_width).max(240.0);
-    let scaled_w = (panel_w * (0.94 + 0.06 * progress)).max(220.0);
     let avail_h = (size.height - top_min - 24.0).min(max_height).max(200.0);
 
     let has_subtitle = subtitle.as_deref().is_some_and(|s| !s.is_empty());
@@ -2523,7 +2522,7 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
     let mut title_col: Vec<Element<'a, M>> = vec![text(crate::i18n::t_owned(title.into()))
         .font(FONT_BOLD)
         .size(16.5)
-        .color(faded(rgb(0xf5f2ee), card_alpha))
+        .color(faded(rgb(0xf5f2ee), alpha))
         .width(Length::Fill)
         .into()];
 
@@ -2532,7 +2531,7 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
             text(crate::i18n::t_owned(sub))
                 .font(FONT_LIGHT)
                 .size(10.0)
-                .color(faded(rgb(0x898d91), card_alpha))
+                .color(faded(rgb(0x898d91), alpha))
                 .width(Length::Fill)
                 .into(),
         );
@@ -2547,7 +2546,7 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
         header_items.push(container(badge).align_y(Vertical::Center).into());
     }
 
-    header_items.push(close_circle_button(on_close.clone(), card_alpha));
+    header_items.push(close_circle_button(on_close.clone(), alpha));
 
     let header = row(header_items)
         .spacing(12.0)
@@ -2564,8 +2563,8 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
 
     let mut modal_rows: Vec<Element<'a, M>> = vec![
         header.into(),
-        divider(rgba(0xffffff18), card_alpha),
-        modal_scroll(body, max_body_h, card_alpha),
+        divider(rgba(0xffffff18), alpha),
+        modal_scroll(body, max_body_h, alpha),
     ];
 
     if let Some(err) = error_text.filter(|s| !s.is_empty()) {
@@ -2573,30 +2572,28 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
             text(crate::i18n::t_str(err))
                 .font(FONT_MEDIUM)
                 .size(10.0)
-                .color(faded(rgb(0xe18b79), card_alpha))
+                .color(faded(rgb(0xe18b79), alpha))
                 .width(Length::Fill)
                 .into(),
         );
     }
 
-    modal_rows.push(divider(rgba(0xffffff18), card_alpha));
+    modal_rows.push(divider(rgba(0xffffff18), alpha));
     modal_rows.push(container(footer).width(Length::Fill).height(44.0).into());
-
-    let border_color = faded(mix(rgb(0xd97757), rgba(0xffffff26), progress), card_alpha);
 
     let card = mouse_area(
         container(column(modal_rows).spacing(12.0).width(Length::Fill))
-            .width(scaled_w)
+            .width(panel_w)
             .height(Length::Shrink)
             .padding(24.0)
             .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0x1a1d21), card_alpha))),
+                background: Some(Background::Color(faded(rgb(0x1a1d21), alpha))),
                 border: Border {
-                    color: border_color,
+                    color: faded(rgba(0xffffff26), alpha),
                     width: 1.0,
                     radius: 14.0.into(),
                 },
-                shadow: modal_shadow(card_alpha),
+                shadow: modal_shadow(alpha),
                 ..container::Style::default()
             }),
     )
@@ -2608,7 +2605,7 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(Padding {
-            top: top_min + (1.0 - progress) * 6.0,
+            top: top_min + (1.0 - progress) * 12.0,
             bottom: 16.0,
             left: 16.0,
             right: 16.0,

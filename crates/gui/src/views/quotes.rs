@@ -150,7 +150,6 @@ pub fn view<'a>(
     let pad = (ww * 0.035).clamp(16.0, 34.0);
     let title_size = (ww * 0.025).clamp(20.0, 28.0);
     let body_alpha = crate::components::animation::subtab_alpha(alpha, &q.content_anim, now);
-    let body_offset = crate::components::animation::subtab_offset_x(&q.content_anim, now);
 
     let header = row![
         column![
@@ -367,10 +366,7 @@ pub fn view<'a>(
 
     let scroll = page_scroll(
         Page::Quotes,
-        container(column(rows).spacing(10.0).width(Length::Fill)).padding(iced::Padding {
-            left: body_offset,
-            ..iced::Padding::ZERO
-        }),
+        column(rows).spacing(10.0).width(Length::Fill),
         4.0,
         11.0_f32.min(pad),
         8.0,

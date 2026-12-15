@@ -258,7 +258,6 @@ pub fn view<'a>(
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
     let title_size = (ww * 0.025).clamp(20.0, 28.0);
     let body_alpha = crate::components::animation::subtab_alpha(alpha, &a.content_anim, now);
-    let body_offset = crate::components::animation::subtab_offset_x(&a.content_anim, now);
 
     let heading = row![
         column![
@@ -386,10 +385,7 @@ pub fn view<'a>(
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll = page_scroll(
         Page::Audit,
-        container(column(feed).spacing(10.0).width(Length::Fill)).padding(Padding {
-            left: body_offset,
-            ..Padding::ZERO
-        }),
+        column(feed).spacing(10.0).width(Length::Fill),
         4.0,
         scroll_extra,
         16.0,

@@ -1224,7 +1224,6 @@ pub fn view<'a>(
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
     let title_size = (ww * 0.025).clamp(20.0, 28.0);
     let body_alpha = crate::components::animation::subtab_alpha(alpha, &c.content_anim, now);
-    let body_offset = crate::components::animation::subtab_offset_x(&c.content_anim, now);
 
     let subtitle_text = if is_protected_admin {
         "chats.encrypted_messaging_aes_256_gcm_right_click_a_me"
@@ -1476,10 +1475,7 @@ pub fn view<'a>(
 
         let feed = page_scroll(
             Page::Chats,
-            container(column(msg_items).spacing(8.0).width(Length::Fill)).padding(Padding {
-                left: body_offset,
-                ..Padding::ZERO
-            }),
+            column(msg_items).spacing(8.0).width(Length::Fill),
             4.0,
             6.0,
             8.0,

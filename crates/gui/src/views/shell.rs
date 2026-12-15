@@ -358,7 +358,6 @@ pub struct Shell {
     pub audit: Audit,
     pub notifications: Notifications,
     pub current_page: Page,
-    previous_page: Option<Page>,
     page_transition: Animation<bool>,
     nav_selected: [Animation<bool>; PAGE_COUNT],
     nav_hovered: [Animation<bool>; PAGE_COUNT],
@@ -407,8 +406,7 @@ impl Shell {
             audit: Audit::new(),
             notifications: Notifications::new(),
             current_page: Page::Dashboard,
-            previous_page: None,
-            page_transition: anim_out(true, 240),
+            page_transition: anim_out(true, 160),
             nav_selected,
             nav_hovered: std::array::from_fn(|_| anim_hover(false, 200)),
             page_scroll_y: [0.0; PAGE_COUNT],
@@ -465,8 +463,7 @@ impl Shell {
         self.notifications.clear();
         self.session = session;
         self.current_page = Page::Dashboard;
-        self.previous_page = None;
-        self.page_transition = anim_out(true, 240);
+        self.page_transition = anim_out(true, 160);
         self.nav_selected = std::array::from_fn(|i| anim_hover(i == Page::Dashboard.index(), 210));
         self.nav_hovered = std::array::from_fn(|_| anim_hover(false, 200));
         self.page_scroll_y = [0.0; PAGE_COUNT];
@@ -671,14 +668,8 @@ impl Shell {
             now,
         );
 
-        if prev.shows_home() && page.shows_home() {
-            self.previous_page = None;
-            self.page_transition = anim_out(true, 240);
-        } else {
-            self.previous_page = Some(prev);
-            self.page_transition = anim_out(false, 240);
-            self.page_transition.go_mut(true, now);
-        }
+        self.page_transition = anim_out(false, 160);
+        self.page_transition.go_mut(true, now);
     }
 
     /// Toggles accordion group `idx` and starts its smooth expand/collapse animation.
@@ -2658,35 +2649,18 @@ pub fn view<'a>(
     }
 
     let t = s.page_transition.interpolate(0.0, 1.0, now);
-
-    if let Some(prev) = s.previous_page {
-        let out_alpha = (1.0 - t * 2.2).clamp(0.0, 1.0) * alpha;
-        if out_alpha > 0.01 {
-            let out_wy = pad - t * 8.0 + (1.0 - intro) * 18.0;
-            layers.push(page_layer(
-                s, prev, wx, out_wy, ww, ph, out_alpha, now,
-            ));
-        }
-    }
-
-    let in_alpha = if s.previous_page.is_some() {
-        ((t - 0.12) / 0.88).clamp(0.0, 1.0) * alpha
-    } else {
-        alpha
-    };
-    if in_alpha > 0.01 {
-        let in_wy = pad + (1.0 - t) * 12.0 + (1.0 - intro) * 18.0;
-        layers.push(page_layer(
-            s,
-            s.current_page,
-            wx,
-            in_wy,
-            ww,
-            ph,
-            in_alpha,
-            now,
-        ));
-    }
+    let in_alpha = alpha * (0.35 + 0.65 * t);
+    let in_wy = pad + (1.0 - t) * 6.0 + (1.0 - intro) * 18.0;
+    layers.push(page_layer(
+        s,
+        s.current_page,
+        wx,
+        in_wy,
+        ww,
+        ph,
+        in_alpha,
+        now,
+    ));
 
     let top_btn_t = s.scroll_top_anim.interpolate(0.0, 1.0, now);
     let page_idx = s.current_page.index();

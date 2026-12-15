@@ -1181,13 +1181,9 @@ pub fn view<'a>(
     }
 
     let scroll_extra = 11.0_f32.min(page_padding);
-    let mode_offset = crate::components::animation::subtab_offset_x(&t.view_mode_anim, now);
     let board_scroll = page_scroll(
         Page::Tasks,
-        container(column(scroll_items).spacing(14.0).width(Length::Fill)).padding(Padding {
-            left: mode_offset,
-            ..Padding::ZERO
-        }),
+        column(scroll_items).spacing(14.0).width(Length::Fill),
         4.0,
         scroll_extra,
         8.0,

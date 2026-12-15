@@ -9,8 +9,7 @@
 //!   in one click, delete individual snapshots permanently, or purge the entire bin.
 
 use crate::components::animation::{
-    content_anim, restart_content_anim, subtab_alpha, subtab_anim, subtab_offset_x,
-    trigger_subtab_anim,
+    content_anim, restart_content_anim, subtab_alpha, subtab_anim, trigger_subtab_anim,
 };
 use crate::components::controls::{
     action_button, chip, divider, help_icon, page_scroll, paged_header_layout, ButtonKind,
@@ -274,7 +273,6 @@ pub fn view(
     let pad = (ww * 0.035).clamp(16.0, 34.0);
     let title_size = (ww * 0.025).clamp(20.0, 28.0);
     let body_alpha = subtab_alpha(alpha * c.content_anim.interpolate(0.0, 1.0, now), &c.subtab_anim, now);
-    let tab_offset = subtab_offset_x(&c.subtab_anim, now);
 
     let header = row![
         column![
@@ -409,17 +407,7 @@ pub fn view(
         CustomizationTab::Deadlines => tab_body = tab_body.push(deadlines_section(c, body_alpha)),
     }
 
-    let body = column![
-        tabs,
-        container(tab_body)
-            .width(Length::Fill)
-            .padding(iced::Padding {
-                left: tab_offset,
-                ..iced::Padding::ZERO
-            }),
-    ]
-    .spacing(16.0)
-    .width(Length::Fill);
+    let body = column![tabs, tab_body].spacing(16.0).width(Length::Fill);
 
     let scroll = page_scroll(
         Page::Customization,

@@ -718,7 +718,6 @@ fn list_view<'a>(
     let compact = content_w < 1120.0;
     let title_size = (ww * 0.032).clamp(20.0, 27.0);
     let body_alpha = crate::components::animation::subtab_alpha(alpha, &o.content_anim, now);
-    let body_offset = crate::components::animation::subtab_offset_x(&o.content_anim, now);
 
     let query_lower = o.search_text.trim().to_lowercase();
     let total_items = o.total_elements;
@@ -907,10 +906,7 @@ fn list_view<'a>(
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(
         Page::Deals,
-        container(column(scroll_items).spacing(16.0).width(Length::Fill)).padding(Padding {
-            left: body_offset,
-            ..Padding::ZERO
-        }),
+        column(scroll_items).spacing(16.0).width(Length::Fill),
         4.0,
         scroll_extra,
         8.0,
@@ -1410,7 +1406,6 @@ fn create_subview<'a>(
     let compact = content_w < 920.0;
     let title_size = (ww * 0.032).clamp(20.0, 27.0);
     let body_alpha = crate::components::animation::subtab_alpha(alpha, &o.content_anim, now);
-    let body_offset = crate::components::animation::subtab_offset_x(&o.content_anim, now);
 
     let selected_company = o
         .create_companies
@@ -1838,15 +1833,9 @@ fn create_subview<'a>(
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(
         Page::Deals,
-        container(
-            column![intake_card, parties_section, manager_card, items_card, submit_card]
-                .spacing(14.0)
-                .width(Length::Fill),
-        )
-        .padding(Padding {
-            left: body_offset,
-            ..Padding::ZERO
-        }),
+        column![intake_card, parties_section, manager_card, items_card, submit_card]
+            .spacing(14.0)
+            .width(Length::Fill),
         4.0,
         scroll_extra,
         8.0,
