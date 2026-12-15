@@ -7,10 +7,34 @@
 use iced::animation::Easing;
 use iced::Animation;
 pub use iced_anim::spring::Motion;
-use iced_anim::{Event as AnimEvent, Spring};
 use std::time::{Duration, Instant};
 
+/// Evaluates Apple's `cubic-bezier(0.22, 1.0, 0.36, 1.0)` curve for `t` in `0.0..=1.0`.
+pub fn apple_ease_out(t: f32) -> f32 {
+    let x = t.clamp(0.0, 1.0);
+    if x <= 0.0 || x >= 1.0 {
+        return x;
+    }
+    // Control points P1 = (0.22, 1.0), P2 = (0.36, 1.0)
+    let mut u = x;
+    for _ in 0..4 {
+        let inv = 1.0 - u;
+        let bx = 3.0 * inv * inv * u * 0.22 + 3.0 * inv * u * u * 0.36 + u * u * u;
+        let dbx = 3.0 * inv * inv * 0.22
+            + 6.0 * inv * u * (0.36 - 0.22)
+            + 3.0 * u * u * (1.0 - 0.36);
+        if dbx.abs() < 1e-5 {
+            break;
+        }
+        u = (u - (bx - x) / dbx).clamp(0.0, 1.0);
+    }
+    let inv = 1.0 - u;
+    let y = 3.0 * inv * inv * u * 1.0 + 3.0 * inv * u * u * 1.0 + u * u * u;
+    y.clamp(0.0, 1.0)
+}
+
 /// Smooth critically-damped macOS spring (`440 ms`, `damping: 1.0`, zero bounce) for pages and tabs.
+#[allow(dead_code)]
 pub const MACOS_SMOOTH: Motion = Motion {
     response: Duration::from_millis(440),
     damping: 1.0,
@@ -36,39 +60,64 @@ pub const MACOS_POPOVER: Motion = Motion {
     damping: 1.0,
 };
 
-/// Physics-driven scalar spring powered by `iced_anim::Spring<f32>`.
+/// Deterministic timestamp-driven transition using Apple's `cubic-bezier(0.22, 1.0, 0.36, 1.0)` curve.
 #[derive(Debug, Clone)]
 pub struct MacSpring {
-    inner: Spring<f32>,
+    from: f32,
+    to: f32,
+    started_at: Instant,
+    duration: Duration,
+    active: bool,
 }
 
 impl MacSpring {
-    /// Creates a resting spring at `initial` using `motion`.
-    pub fn new(initial: f32, motion: Motion) -> Self {
+    /// Creates a settled transition at `initial` with `duration_ms`.
+    pub fn new(initial: f32, duration_ms: u64) -> Self {
         Self {
-            inner: Spring::new(initial).with_motion(motion),
+            from: initial,
+            to: initial,
+            started_at: Instant::now(),
+            duration: Duration::from_millis(duration_ms.max(1)),
+            active: false,
         }
     }
 
-    /// Resets the spring immediately to `value` and animates toward `target`.
-    pub fn reset_to(&mut self, value: f32, target: f32) {
-        self.inner.update(AnimEvent::SettleAt(value));
-        self.inner.update(AnimEvent::Target(target));
+    /// Starts animating from `from` toward `to` anchored at `now`.
+    pub fn reset_to(&mut self, from: f32, to: f32, now: Instant) {
+        self.from = from;
+        self.to = to;
+        self.started_at = now;
+        self.active = true;
     }
 
-    /// Advances the spring physics simulation to `now`.
+    /// Advances completion state at `now`.
     pub fn tick(&mut self, now: Instant) {
-        self.inner.tick(now);
+        if self.active && now.saturating_duration_since(self.started_at) >= self.duration {
+            self.active = false;
+        }
     }
 
-    /// Returns the current interpolated spring value.
-    pub fn value(&self) -> f32 {
-        *self.inner.value()
+    /// Returns normalized linear progress in `0.0..=1.0` at `now`.
+    pub fn progress(&self, now: Instant) -> f32 {
+        if !self.active {
+            return 1.0;
+        }
+        (now.saturating_duration_since(self.started_at).as_secs_f32()
+            / self.duration.as_secs_f32())
+        .clamp(0.0, 1.0)
     }
 
-    /// Returns `true` while the spring still has kinetic energy or has not settled at its target.
-    pub fn is_animating(&self) -> bool {
-        self.inner.has_energy()
+    /// Returns the eased interpolated value at `now`.
+    pub fn value_at(&self, now: Instant) -> f32 {
+        if !self.active {
+            return self.to;
+        }
+        self.from + (self.to - self.from) * apple_ease_out(self.progress(now))
+    }
+
+    /// Returns `true` while the transition is still actively running at `now`.
+    pub fn is_animating_at(&self, now: Instant) -> bool {
+        self.active && now.saturating_duration_since(self.started_at) < self.duration
     }
 }
 
