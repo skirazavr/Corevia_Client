@@ -10632,11 +10632,11 @@ const SPLASH_FONT_KEYS: [&str; 10] = [
     "font_regular_ttf",
     "font_italic_ttf",
     "font_medium_ttf",
+    "font_medium_italic_ttf",
     "font_semibold_ttf",
     "font_semibold_italic_ttf",
     "font_bold_ttf",
     "font_bold_italic_ttf",
-    "font_display_bold_ttf",
 ];
 
 /// Binary entry point: enforces single-instance lock, initializes logging and SHA-256 package
@@ -10669,11 +10669,11 @@ fn main() -> iced::Result {
         .font(corevia_core::assets::get("font_regular_ttf"))
         .font(corevia_core::assets::get("font_italic_ttf"))
         .font(corevia_core::assets::get("font_medium_ttf"))
+        .font(corevia_core::assets::get("font_medium_italic_ttf"))
         .font(corevia_core::assets::get("font_semibold_ttf"))
         .font(corevia_core::assets::get("font_semibold_italic_ttf"))
         .font(corevia_core::assets::get("font_bold_ttf"))
         .font(corevia_core::assets::get("font_bold_italic_ttf"))
-        .font(corevia_core::assets::get("font_display_bold_ttf"))
         .default_font(FONT)
         .run()?;
 

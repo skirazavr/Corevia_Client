@@ -16,16 +16,15 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-const COREVIA_FONT: Font = Font::with_name("SF Pro Text");
-const COREVIA_DISPLAY_FONT: Font = Font::with_name("SF Pro Display");
+const COREVIA_FONT: Font = Font::with_name("Merriweather");
 
-/// Light-weight body font (`SF Pro Text`, Light).
+/// Light-weight body font (`Merriweather`, Light).
 pub const FONT_LIGHT: Font = Font {
     weight: Weight::Light,
     ..COREVIA_FONT
 };
 
-/// Light italic body font (`SF Pro Text`, Light Italic).
+/// Light italic body font (`Merriweather`, Light Italic).
 #[allow(dead_code)]
 pub const FONT_LIGHT_ITALIC: Font = Font {
     weight: Weight::Light,
@@ -33,45 +32,53 @@ pub const FONT_LIGHT_ITALIC: Font = Font {
     ..COREVIA_FONT
 };
 
-/// Default body font (`SF Pro Text`, Normal).
+/// Default body font (`Merriweather`, Normal).
 pub const FONT: Font = Font {
     weight: Weight::Normal,
     ..COREVIA_FONT
 };
 
-/// Italic body font (`SF Pro Text`, Normal Italic).
+/// Italic body font (`Merriweather`, Normal Italic).
 pub const FONT_ITALIC: Font = Font {
     weight: Weight::Normal,
     style: Style::Italic,
     ..COREVIA_FONT
 };
 
-/// Medium-weight body font (`SF Pro Text`, Medium).
+/// Medium-weight body font (`Merriweather`, Medium).
 pub const FONT_MEDIUM: Font = Font {
     weight: Weight::Medium,
     ..COREVIA_FONT
 };
 
-/// Semibold body font (`SF Pro Text`, Semibold).
+/// Medium italic body font (`Merriweather`, Medium Italic).
+#[allow(dead_code)]
+pub const FONT_MEDIUM_ITALIC: Font = Font {
+    weight: Weight::Medium,
+    style: Style::Italic,
+    ..COREVIA_FONT
+};
+
+/// Semibold body font (`Merriweather`, Semibold).
 pub const FONT_SEMIBOLD: Font = Font {
     weight: Weight::Semibold,
     ..COREVIA_FONT
 };
 
-/// Semibold italic body font (`SF Pro Text`, Semibold Italic).
+/// Semibold italic body font (`Merriweather`, Semibold Italic).
 pub const FONT_SEMIBOLD_ITALIC: Font = Font {
     weight: Weight::Semibold,
     style: Style::Italic,
     ..COREVIA_FONT
 };
 
-/// Bold body font (`SF Pro Text`, Bold).
+/// Bold body font (`Merriweather`, Bold).
 pub const FONT_BOLD: Font = Font {
     weight: Weight::Bold,
     ..COREVIA_FONT
 };
 
-/// Bold italic body font (`SF Pro Text`, Bold Italic).
+/// Bold italic body font (`Merriweather`, Bold Italic).
 #[allow(dead_code)]
 pub const FONT_BOLD_ITALIC: Font = Font {
     weight: Weight::Bold,
@@ -79,17 +86,17 @@ pub const FONT_BOLD_ITALIC: Font = Font {
     ..COREVIA_FONT
 };
 
-/// Light-weight display font (`SF Pro Text`, Light).
+/// Light-weight display font (`Merriweather`, Light).
 #[allow(dead_code)]
 pub const FONT_DISPLAY_LIGHT: Font = Font {
     weight: Weight::Light,
     ..COREVIA_FONT
 };
 
-/// Bold display font (`SF Pro Display`, Bold) used for splash and hero titles.
+/// Bold display font (`Merriweather`, Bold) used for splash and hero titles.
 pub const FONT_DISPLAY: Font = Font {
     weight: Weight::Bold,
-    ..COREVIA_DISPLAY_FONT
+    ..COREVIA_FONT
 };
 
 /// User-selectable color theme preference persisted in `settings.json`.
