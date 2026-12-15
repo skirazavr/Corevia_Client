@@ -2133,6 +2133,7 @@ impl App {
             }
             Message::Tick(_) => {
                 theme::set_blend(self.theme_anim.interpolate(0.0, 1.0, now));
+                self.shell.tick(now);
                 self.shell.notifications.tick(now);
                 self.splash.tick(now);
                 self.sync_taskbar_badge();
@@ -2716,7 +2717,7 @@ impl App {
                 self.shell.presence_expanded = !self.shell.presence_expanded;
             }
             Message::SidebarToggleGroup(idx) => {
-                self.shell.toggle_sidebar_group(idx, now);
+                self.shell.toggle_sidebar_group(idx);
             }
             Message::PresenceLoaded(result) => {
                 if let Ok(users) = result {

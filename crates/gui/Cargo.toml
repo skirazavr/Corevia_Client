@@ -21,6 +21,7 @@ path = "src/main.rs"
 corevia-api = { path = "../api" }
 corevia-core = { path = "../core", default-features = false }
 iced = { version = "0.14", default-features = false, features = ["wgpu", "crisp", "web-colors", "tokio", "image-without-codecs", "canvas", "advanced"] }
+iced_anim = "0.3.1"
 image.workspace = true
 rfd = "0.18"
 serde_json.workspace = true

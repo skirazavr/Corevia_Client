@@ -2806,7 +2806,7 @@ pub fn popover_overlay<'a, M: Clone + 'a>(
         dismiss_bg,
         pin(container(card).width(panel_w).height(Length::Shrink))
             .x(panel_x)
-            .y(panel_y)
+            .y(panel_y - (1.0 - progress) * 8.0)
             .width(Length::Fill)
             .height(Length::Fill),
     ]

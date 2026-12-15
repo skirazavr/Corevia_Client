@@ -296,7 +296,8 @@ pub enum NoticeKind {
     Success,
 }
 
-use crate::components::animation::anim_out;
+use crate::components::animation::{anim_out, MacSpring, MACOS_SMOOTH, MACOS_SNAPPY};
+use iced_anim::AnimationBuilder;
 
 /// Creates an `EaseOutCubic` hover/selection animation with `ms` duration.
 fn anim_hover(initial: bool, ms: u64) -> Animation<bool> {
@@ -358,7 +359,7 @@ pub struct Shell {
     pub audit: Audit,
     pub notifications: Notifications,
     pub current_page: Page,
-    page_transition: Animation<bool>,
+    page_transition: MacSpring,
     nav_selected: [Animation<bool>; PAGE_COUNT],
     nav_hovered: [Animation<bool>; PAGE_COUNT],
     page_scroll_y: [f32; PAGE_COUNT],
@@ -372,7 +373,6 @@ pub struct Shell {
     pub online_users: Vec<OnlineUserPresence>,
     pub presence_expanded: bool,
     pub sidebar_groups: [bool; 4],
-    sidebar_group_anims: [Animation<bool>; 4],
     pub enabled_features: std::collections::HashMap<String, bool>,
 }
 
@@ -406,7 +406,7 @@ impl Shell {
             audit: Audit::new(),
             notifications: Notifications::new(),
             current_page: Page::Dashboard,
-            page_transition: anim_out(true, 150),
+            page_transition: MacSpring::new(1.0, MACOS_SMOOTH),
             nav_selected,
             nav_hovered: std::array::from_fn(|_| anim_hover(false, 120)),
             page_scroll_y: [0.0; PAGE_COUNT],
@@ -420,12 +420,6 @@ impl Shell {
             online_users: Vec::new(),
             presence_expanded: false,
             sidebar_groups: [true, true, true, false],
-            sidebar_group_anims: [
-                anim_out(true, 240),
-                anim_out(true, 240),
-                anim_out(true, 240),
-                anim_out(false, 240),
-            ],
             enabled_features: std::collections::HashMap::new(),
         }
     }
@@ -463,7 +457,7 @@ impl Shell {
         self.notifications.clear();
         self.session = session;
         self.current_page = Page::Dashboard;
-        self.page_transition = anim_out(true, 150);
+        self.page_transition = MacSpring::new(1.0, MACOS_SMOOTH);
         self.nav_selected = std::array::from_fn(|i| anim_hover(i == Page::Dashboard.index(), 150));
         self.nav_hovered = std::array::from_fn(|_| anim_hover(false, 120));
         self.page_scroll_y = [0.0; PAGE_COUNT];
@@ -649,16 +643,12 @@ impl Shell {
         self.current_page = page;
         if Page::GROUP_MAIN.contains(&page) {
             self.sidebar_groups[0] = true;
-            self.sidebar_group_anims[0].go_mut(true, now);
         } else if Page::GROUP_CRM.contains(&page) {
             self.sidebar_groups[1] = true;
-            self.sidebar_group_anims[1].go_mut(true, now);
         } else if Page::GROUP_FINANCE.contains(&page) {
             self.sidebar_groups[2] = true;
-            self.sidebar_group_anims[2].go_mut(true, now);
         } else if Page::ADMIN.contains(&page) {
             self.sidebar_groups[3] = true;
-            self.sidebar_group_anims[3].go_mut(true, now);
         }
         self.nav_selected[page.index()].go_mut(true, now);
         self.scroll_top_anim.go_mut(
@@ -668,17 +658,19 @@ impl Shell {
             now,
         );
 
-        self.page_transition = anim_out(false, 150);
-        self.page_transition.go_mut(true, now);
+        self.page_transition.reset_to(0.0, 1.0);
     }
 
-    /// Toggles accordion group `idx` and starts its smooth expand/collapse animation.
-    pub fn toggle_sidebar_group(&mut self, idx: usize, now: Instant) {
+    /// Toggles accordion group `idx` (animated smoothly via `iced_anim::AnimationBuilder`).
+    pub fn toggle_sidebar_group(&mut self, idx: usize) {
         if idx < self.sidebar_groups.len() {
-            let next = !self.sidebar_groups[idx];
-            self.sidebar_groups[idx] = next;
-            self.sidebar_group_anims[idx].go_mut(next, now);
+            self.sidebar_groups[idx] = !self.sidebar_groups[idx];
         }
+    }
+
+    /// Advances spring-driven shell transitions on each frame tick.
+    pub fn tick(&mut self, now: Instant) {
+        self.page_transition.tick(now);
     }
 
     /// Updates the sidebar hover animation for `page`.
@@ -758,7 +750,7 @@ impl Shell {
     /// is currently running.
     pub fn animating(&self, now: Instant) -> bool {
         self.is_any_refreshing()
-            || self.page_transition.is_animating(now)
+            || self.page_transition.is_animating()
             || self.scroll_top_anim.is_animating(now)
             || self.scroll_glide.is_some()
             || self.bottom_glide.is_some()
@@ -785,7 +777,6 @@ impl Shell {
             || self.audit.animating(now)
             || self.nav_selected.iter().any(|a| a.is_animating(now))
             || self.nav_hovered.iter().any(|a| a.is_animating(now))
-            || self.sidebar_group_anims.iter().any(|a| a.is_animating(now))
     }
 }
 
@@ -1442,7 +1433,7 @@ fn sidebar<'a>(
         );
     }
 
-    let groups: [(usize, &str, &'static [Page]); 4] = [
+    let groups: [(usize, &'static str, &'static [Page]); 4] = [
         (0, "shell.group_main", Page::GROUP_MAIN),
         (1, "shell.group_crm", Page::GROUP_CRM),
         (2, "shell.group_finance", Page::GROUP_FINANCE),
@@ -1451,12 +1442,8 @@ fn sidebar<'a>(
 
     let mut any_group_pushed = false;
     for &(group_idx, title_key, pages) in &groups {
-        let visible_pages: Vec<Page> = pages
-            .iter()
-            .copied()
-            .filter(|&page| s.is_page_visible(page))
-            .collect();
-        if visible_pages.is_empty() {
+        let has_visible = pages.iter().copied().any(|page| s.is_page_visible(page));
+        if !has_visible {
             continue;
         }
         if any_group_pushed {
@@ -1473,23 +1460,41 @@ fn sidebar<'a>(
             );
         }
         any_group_pushed = true;
-        let open_t = s.sidebar_group_anims[group_idx].interpolate(0.0, 1.0, now);
-        nav_items.push(accordion_section_header(group_idx, title_key, open_t, alpha));
-        if open_t > 0.005 {
-            let buttons: Vec<Element<'a, Message>> = visible_pages
-                .into_iter()
-                .map(|page| nav_button(s, page, item_h, alpha * open_t, now))
-                .collect();
-            let target_h = buttons.len() as f32 * item_h
-                + buttons.len().saturating_sub(1) as f32 * 2.0;
-            nav_items.push(
-                container(column(buttons).spacing(2.0).width(Length::Fill))
-                    .width(Length::Fill)
-                    .height((target_h * open_t).max(0.0))
-                    .clip(true)
-                    .into(),
-            );
-        }
+        let target = if s.sidebar_groups[group_idx] {
+            1.0_f32
+        } else {
+            0.0_f32
+        };
+        let group_widget = AnimationBuilder::new(target, move |raw_t| {
+            let open_t = raw_t.clamp(0.0, 1.0);
+            let mut group_col: Vec<Element<'a, Message>> = vec![accordion_section_header(
+                group_idx,
+                title_key,
+                open_t,
+                alpha,
+            )];
+            if open_t > 0.005 {
+                let buttons: Vec<Element<'a, Message>> = pages
+                    .iter()
+                    .copied()
+                    .filter(|&page| s.is_page_visible(page))
+                    .map(|page| nav_button(s, page, item_h, alpha * open_t, now))
+                    .collect();
+                let target_h = buttons.len() as f32 * item_h
+                    + buttons.len().saturating_sub(1) as f32 * 2.0;
+                group_col.push(
+                    container(column(buttons).spacing(2.0).width(Length::Fill))
+                        .width(Length::Fill)
+                        .height((target_h * open_t).max(0.0))
+                        .clip(true)
+                        .into(),
+                );
+            }
+            column(group_col).spacing(2.0).width(Length::Fill).into()
+        })
+        .animation(MACOS_SNAPPY)
+        .animates_layout(true);
+        nav_items.push(group_widget.into());
     }
 
     nav_items.push(space().height(8.0).into());
@@ -2648,8 +2653,8 @@ pub fn view<'a>(
         layers.push(sidebar(s, w, sx, 0.0, sw, h, nav_h, alpha, now));
     }
 
-    let t = s.page_transition.interpolate(0.0, 1.0, now);
-    let in_alpha = alpha * (0.20 + 0.80 * t);
+    let t = s.page_transition.value().clamp(0.0, 1.0);
+    let in_alpha = alpha * (0.15 + 0.85 * t);
     let in_wy = pad + (1.0 - intro) * 14.0;
     layers.push(page_layer(
         s,

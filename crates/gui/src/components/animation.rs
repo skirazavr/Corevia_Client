@@ -1,11 +1,76 @@
-//! Shared `iced::Animation<bool>` constructors and state-query helpers.
+//! Shared `iced::Animation<bool>` and `iced_anim::Spring<f32>` constructors & helpers.
 //!
-//! Centralizes standard easing curves and durations used across Corevia Client views
-//! for modal fade/slide transitions, page content refreshes, and animation frame polling.
+//! Centralizes standard Apple macOS / SwiftUI spring presets and easing curves
+//! used across Corevia Client views for modal sheets, page transitions, sidebar
+//! disclosure groups, and in-page tab switches.
 
 use iced::animation::Easing;
 use iced::Animation;
+pub use iced_anim::spring::Motion;
+use iced_anim::{Event as AnimEvent, Spring};
 use std::time::{Duration, Instant};
+
+/// Critically-damped macOS smooth spring (`280 ms`, `damping: 1.0`, zero bounce) for pages and tabs.
+pub const MACOS_SMOOTH: Motion = Motion {
+    response: Duration::from_millis(280),
+    damping: 1.0,
+};
+
+/// Crisp macOS snappy spring (`220 ms`, `damping: 0.90`) for sidebar disclosure groups & highlights.
+pub const MACOS_SNAPPY: Motion = Motion {
+    response: Duration::from_millis(220),
+    damping: 0.90,
+};
+
+/// Apple `NSWindow.beginSheet` / SwiftUI `.sheet` spring (`320 ms`, `damping: 0.92`).
+#[allow(dead_code)]
+pub const MACOS_SHEET: Motion = Motion {
+    response: Duration::from_millis(320),
+    damping: 0.92,
+};
+
+/// Apple `NSPopover` spring (`200 ms`, `damping: 0.92`).
+#[allow(dead_code)]
+pub const MACOS_POPOVER: Motion = Motion {
+    response: Duration::from_millis(200),
+    damping: 0.92,
+};
+
+/// Physics-driven scalar spring powered by `iced_anim::Spring<f32>`.
+#[derive(Debug, Clone)]
+pub struct MacSpring {
+    inner: Spring<f32>,
+}
+
+impl MacSpring {
+    /// Creates a resting spring at `initial` using `motion`.
+    pub fn new(initial: f32, motion: Motion) -> Self {
+        Self {
+            inner: Spring::new(initial).with_motion(motion),
+        }
+    }
+
+    /// Resets the spring immediately to `value` and animates toward `target`.
+    pub fn reset_to(&mut self, value: f32, target: f32) {
+        self.inner.update(AnimEvent::SettleAt(value));
+        self.inner.update(AnimEvent::Target(target));
+    }
+
+    /// Advances the spring physics simulation to `now`.
+    pub fn tick(&mut self, now: Instant) {
+        self.inner.tick(now);
+    }
+
+    /// Returns the current interpolated spring value.
+    pub fn value(&self) -> f32 {
+        *self.inner.value()
+    }
+
+    /// Returns `true` while the spring still has kinetic energy or has not settled at its target.
+    pub fn is_animating(&self) -> bool {
+        self.inner.has_energy()
+    }
+}
 
 /// Creates a boolean animation using `EaseOutQuart` over `ms` milliseconds,
 /// typically used for modal entrances and content reveals.
