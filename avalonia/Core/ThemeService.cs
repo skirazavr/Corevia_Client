@@ -80,22 +80,60 @@ public sealed class ThemeService
         SetBrush(app, "AppBgBrush", IsLight ? 0xF5F1ECu : 0x111315u);
         SetBrush(app, "SidebarBgBrush", IsLight ? 0xEFEAE3u : 0x181716u);
         SetBrush(app, "SurfaceBgBrush", IsLight ? 0xFAF7F2u : 0x181A1Du);
+        SetBrush(app, "LoginCardBgBrush", IsLight ? 0xFAF7F2u : 0x1B1D20u);
         SetBrush(app, "CardBgBrush", IsLight ? 0xFFFFFFu : 0x1C1E21u);
         SetBrush(app, "HoverBgBrush", IsLight ? 0xE7E0D7u : 0x232120u);
         SetBrush(app, "ActivePillBgBrush", IsLight ? 0xF1DED5u : 0x30231Fu);
+        SetBrush(app, "ActivePillBorderBrush", IsLight ? 0xC97A5Cu : 0x76503Fu);
+        SetBrush(app, "InputBgBrush", IsLight ? 0xFFFFFFu : 0x1A1D20u);
+        SetBrush(app, "InputHoverBgBrush", IsLight ? 0xFAF7F2u : 0x1F2226u);
+        SetBrush(app, "InputFocusBgBrush", IsLight ? 0xFFFFFFu : 0x242629u);
+        SetBrush(app, "InputBorderBrush", IsLight ? 0x1A000000u : 0x1AFFFFFFu, hasAlpha: true);
         SetBrush(app, "AccentBrush", 0xD97757u);
         SetBrush(app, "AccentHoverBrush", 0xE48768u);
         SetBrush(app, "AccentTextBrush", 0x211815u);
         SetBrush(app, "TextPrimaryBrush", IsLight ? 0x1E1B18u : 0xF5F2EEu);
         SetBrush(app, "TextSecondaryBrush", IsLight ? 0x5B554Fu : 0xA8A39Eu);
         SetBrush(app, "TextMutedBrush", IsLight ? 0x857D75u : 0x898D91u);
-        SetBrush(app, "BorderSubtleBrush", IsLight ? 0x18000000u : 0x18FFFFFFu, hasAlpha: true);
+        SetBrush(app, "BorderSubtleBrush", IsLight ? 0x18000000u : 0x1EFFFFFFu, hasAlpha: true);
         SetBrush(app, "HairlineBrush", IsLight ? 0x14000000u : 0x14FFFFFFu, hasAlpha: true);
         SetBrush(app, "SuccessBrush", 0x8FAF9Au);
         SetBrush(app, "DangerBrush", 0xE18B79u);
         SetBrush(app, "InfoBrush", 0x7FA8D1u);
 
+        app.Resources["WindowBackdropBrush"] = BuildBackdropBrush(IsLight);
+
         ThemeChanged?.Invoke(IsLight);
+    }
+
+    private static RadialGradientBrush BuildBackdropBrush(bool isLight)
+    {
+        var stops = isLight
+            ? new[]
+            {
+                (0.00, 0xFDF4EFu),
+                (0.32, 0xFAF3EEu),
+                (0.68, 0xF4EAE3u),
+                (1.00, 0xEDE0D7u)
+            }
+            : new[]
+            {
+                (0.00, 0x261713u),
+                (0.30, 0x1C1412u),
+                (0.65, 0x151110u),
+                (1.00, 0x0F0D0Cu)
+            };
+
+        var brush = new RadialGradientBrush
+        {
+            Center = new RelativePoint(0.5, 0.45, RelativeUnit.Relative),
+            GradientOrigin = new RelativePoint(0.5, 0.45, RelativeUnit.Relative),
+            RadiusX = new RelativeScalar(0.85, RelativeUnit.Relative),
+            RadiusY = new RelativeScalar(0.85, RelativeUnit.Relative)
+        };
+        foreach (var (offset, hex) in stops)
+            brush.GradientStops.Add(new GradientStop(Color.FromRgb((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex), offset));
+        return brush;
     }
 
     private static void SetBrush(Application app, string key, uint hex, bool hasAlpha = false)

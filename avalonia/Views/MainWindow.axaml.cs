@@ -25,11 +25,26 @@ public partial class MainWindow : Window
 
     private void UpdateThemeLogos(bool isLight)
     {
+        _vm.IsLightTheme = isLight;
         var bmp = App.LoadAppLogo(isLight);
         TitleLogoImage.Source = bmp;
         TitleLogoImageAnon.Source = bmp;
-        LoginLogoImage.Source = bmp;
         AboutLogoImage.Source = bmp;
+    }
+
+    private void OnPasswordGotFocus(object? sender, FocusChangedEventArgs e)
+        => _vm.PasswordFocused = true;
+
+    private void OnPasswordLostFocus(object? sender, RoutedEventArgs e)
+        => _vm.PasswordFocused = false;
+
+    private void OnLoginFieldKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && !_vm.LoginBusy)
+        {
+            _vm.LoginCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)

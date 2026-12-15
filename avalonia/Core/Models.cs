@@ -1,10 +1,43 @@
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Corevia.Avalonia.Core;
 
+/// <summary>
+/// Deserializes either JSON strings or numbers (e.g. numeric database IDs) into strings.
+/// </summary>
+public sealed class FlexibleStringConverter : JsonConverter<string>
+{
+    public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        return reader.TokenType switch
+        {
+            JsonTokenType.String => reader.GetString() ?? string.Empty,
+            JsonTokenType.Number => reader.TryGetInt64(out var l)
+                ? l.ToString(CultureInfo.InvariantCulture)
+                : reader.GetDouble().ToString(CultureInfo.InvariantCulture),
+            JsonTokenType.True => "true",
+            JsonTokenType.False => "false",
+            JsonTokenType.Null => string.Empty,
+            _ => SkipAndReturnEmpty(ref reader)
+        };
+    }
+
+    private static string SkipAndReturnEmpty(ref Utf8JsonReader reader)
+    {
+        reader.Skip();
+        return string.Empty;
+    }
+
+    public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+        => writer.WriteStringValue(value);
+}
+
 public sealed class SessionInfo
 {
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string Id { get; set; } = string.Empty;
 
     [JsonPropertyName("username")]
@@ -34,6 +67,15 @@ public sealed class SessionInfo
     [JsonPropertyName("protectedUser")]
     public bool ProtectedUser { get; set; }
 
+    public bool ResolvedCanViewFinance =>
+        CanViewFinance
+        || string.Equals(Role, "ADMIN", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(Role, "MANAGER", StringComparison.OrdinalIgnoreCase);
+
+    public bool ResolvedCanAdminister =>
+        CanAdminister
+        || string.Equals(Role, "ADMIN", StringComparison.OrdinalIgnoreCase);
+
     public string ResolvedDisplayName =>
         !string.IsNullOrWhiteSpace(DisplayName)
             ? DisplayName
@@ -45,6 +87,7 @@ public sealed class SessionInfo
 public sealed class TaskItem
 {
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string Id { get; set; } = string.Empty;
 
     [JsonPropertyName("title")]
@@ -78,6 +121,7 @@ public sealed class TaskBoardDto
 public sealed class OrderSummary
 {
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string Id { get; set; } = string.Empty;
 
     [JsonPropertyName("orderNumber")]
@@ -99,6 +143,7 @@ public sealed class OrderSummary
 public sealed class DebtorSummary
 {
     [JsonPropertyName("invoiceId")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string InvoiceId { get; set; } = string.Empty;
 
     [JsonPropertyName("clientName")]
@@ -114,6 +159,7 @@ public sealed class DebtorSummary
 public sealed class NotificationEntry
 {
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string Id { get; set; } = string.Empty;
 
     [JsonPropertyName("title")]

@@ -5,12 +5,17 @@ namespace Corevia.Avalonia.Views;
 
 public partial class SplashWindow : Window
 {
+    private const double TrackWidth = 320.0;
+
     public SplashWindow()
     {
         InitializeComponent();
         LogoImage.Source = App.LoadAppLogo(App.Theme.IsLight);
+        SplashMascot.IsLightTheme = App.Theme.IsLight;
+        UnifiedText.Text = TOr("splash.unified_crm_workspace", "Unified CRM Workspace");
         SubtitleText.Text = TOr("splash.clients_deals_finance_team", "Clients · Deals · Finance · Team");
         StageText.Text = TOr("splash.checking_libraries", "Checking libraries...");
+        PercentText.Text = "8%";
 
         Opened += (_, _) => MacOsMotion.AnimatePageEnter(this);
     }
@@ -23,15 +28,21 @@ public partial class SplashWindow : Window
 
     public async Task RunLoadingSequenceAsync()
     {
-        ProgressFill.Width = 140;
+        SetStage(0.28, TOr("splash.checking_libraries", "Checking libraries..."));
         await Task.Delay(220);
 
-        StageText.Text = TOr("splash.initializing_modules", "Initializing modules...");
-        ProgressFill.Width = 340;
+        SetStage(0.84, TOr("splash.preparing_interface", "Preparing interface..."));
         await Task.Delay(260);
 
-        StageText.Text = TOr("common.ready", "Ready");
-        ProgressFill.Width = 502;
+        SetStage(1.0, TOr("common.ready", "Ready"));
         await Task.Delay(220);
+    }
+
+    private void SetStage(double progress, string label)
+    {
+        SplashMascot.UserProgress = progress;
+        ProgressFill.Width = TrackWidth * progress;
+        StageText.Text = label;
+        PercentText.Text = $"{Math.Round(progress * 100)}%";
     }
 }

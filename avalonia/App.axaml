@@ -7,9 +7,21 @@
     <SolidColorBrush x:Key="AppBgBrush" Color="#111315" />
     <SolidColorBrush x:Key="SidebarBgBrush" Color="#181716" />
     <SolidColorBrush x:Key="SurfaceBgBrush" Color="#181A1D" />
+    <SolidColorBrush x:Key="LoginCardBgBrush" Color="#1B1D20" />
     <SolidColorBrush x:Key="CardBgBrush" Color="#1C1E21" />
     <SolidColorBrush x:Key="HoverBgBrush" Color="#232120" />
     <SolidColorBrush x:Key="ActivePillBgBrush" Color="#30231F" />
+    <SolidColorBrush x:Key="ActivePillBorderBrush" Color="#76503F" />
+    <SolidColorBrush x:Key="InputBgBrush" Color="#1A1D20" />
+    <SolidColorBrush x:Key="InputHoverBgBrush" Color="#1F2226" />
+    <SolidColorBrush x:Key="InputFocusBgBrush" Color="#242629" />
+    <SolidColorBrush x:Key="InputBorderBrush" Color="#1AFFFFFF" />
+    <RadialGradientBrush x:Key="WindowBackdropBrush" Center="50%,45%" GradientOrigin="50%,45%" RadiusX="85%" RadiusY="85%">
+      <GradientStop Color="#261713" Offset="0.00" />
+      <GradientStop Color="#1C1412" Offset="0.30" />
+      <GradientStop Color="#151110" Offset="0.65" />
+      <GradientStop Color="#0F0D0C" Offset="1.00" />
+    </RadialGradientBrush>
     <SolidColorBrush x:Key="AccentBrush" Color="#D97757" />
     <SolidColorBrush x:Key="AccentHoverBrush" Color="#E48768" />
     <SolidColorBrush x:Key="AccentTextBrush" Color="#211815" />
@@ -58,8 +70,9 @@
       <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="12" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Transitions">
         <Transitions>
@@ -69,6 +82,30 @@
     </Style>
     <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+    </Style>
+
+    <!-- Sidebar active nav pill styles -->
+    <Style Selector="Border.nav-pill">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.nav-pill.active">
+      <Setter Property="Background" Value="{DynamicResource ActivePillBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ActivePillBorderBrush}" />
+    </Style>
+    <Style Selector="PathIcon.nav-icon">
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+    <Style Selector="PathIcon.nav-icon.active">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.nav-label">
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock.nav-label.active">
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
 
     <Style Selector="Button.secondary">
@@ -107,16 +144,22 @@
     </Style>
 
     <Style Selector="TextBox.corevia">
-      <Setter Property="Background" Value="#141618" />
+      <Setter Property="Background" Value="{DynamicResource InputBgBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-      <Setter Property="BorderBrush" Value="#2E2B29" />
+      <Setter Property="BorderBrush" Value="{DynamicResource InputBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="12,10" />
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="14,13" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox.corevia:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource InputHoverBgBrush}" />
     </Style>
     <Style Selector="TextBox.corevia:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource InputFocusBgBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="1.5" />
     </Style>
   </Application.Styles>
 </Application>

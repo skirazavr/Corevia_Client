@@ -23,7 +23,8 @@ public sealed class CoreviaApiClient
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        Converters = { new FlexibleStringConverter() }
     };
 
     public CoreviaApiClient(string baseUrl)

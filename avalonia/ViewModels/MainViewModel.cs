@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Corevia.Avalonia.Controls;
 using Corevia.Avalonia.Core;
 
 namespace Corevia.Avalonia.ViewModels;
@@ -93,6 +94,13 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _totpCode = string.Empty;
     [ObservableProperty] private bool _mfaRequired;
     [ObservableProperty] private bool _rememberMe = true;
+    [ObservableProperty] private bool _showPassword;
+    [ObservableProperty] private bool _passwordFocused;
+    [ObservableProperty] private char _passwordCharDisplay = '•';
+    [ObservableProperty] private FoxMood _mascotMood = FoxMood.Idle;
+    [ObservableProperty] private double _usernameProgress;
+    [ObservableProperty] private string _mascotHintText = string.Empty;
+    [ObservableProperty] private bool _isLightTheme = App.Theme.IsLight;
     [ObservableProperty] private bool _loginBusy;
     [ObservableProperty] private string _loginError = string.Empty;
     [ObservableProperty] private string _serverUrlInput = App.Settings.ResolvedServerUrl();
@@ -125,11 +133,26 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _isCommandPaletteOpen;
 
     // Localized labels
-    [ObservableProperty] private string _welcomeText = "Добро пожаловать";
-    [ObservableProperty] private string _searchCrmLabel = "Поиск по CRM";
-    [ObservableProperty] private string _signInLabel = "Войти";
-    [ObservableProperty] private string _onlineLabel = "В сети: 1";
-    [ObservableProperty] private string _stagePlaceholderNote = "Раздел будет перенесён на следующем этапе миграции (Avalonia Stage 2–5).";
+    [ObservableProperty] private string _welcomeText = "Welcome";
+    [ObservableProperty] private string _searchCrmLabel = "Search CRM";
+    [ObservableProperty] private string _signInLabel = "Sign In";
+    [ObservableProperty] private string _signInSubtitle = "Enter your account credentials";
+    [ObservableProperty] private string _usernameLabel = "Username";
+    [ObservableProperty] private string _usernamePlaceholder = "Enter your username";
+    [ObservableProperty] private string _passwordLabel = "Password";
+    [ObservableProperty] private string _passwordPlaceholder = "Enter your password";
+    [ObservableProperty] private string _mfaCodeLabel = "2FA / Recovery Code";
+    [ObservableProperty] private string _mfaPlaceholder = "6-digit code";
+    [ObservableProperty] private string _rememberMeLabel = "Remember me";
+    [ObservableProperty] private string _serverButtonLabel = "Server...";
+    [ObservableProperty] private string _onlineLabel = "Online: 1";
+    [ObservableProperty] private string _kpiActiveTasksLabel = "Active tasks";
+    [ObservableProperty] private string _kpiOpenDealsLabel = "Open deals";
+    [ObservableProperty] private string _kpiReceivablesLabel = "Receivables";
+    [ObservableProperty] private string _kpiOverdueLabel = "Overdue";
+    [ObservableProperty] private string _urgentTasksTitle = "Urgent tasks";
+    [ObservableProperty] private string _openDealsTitle = "Open deals";
+    [ObservableProperty] private string _stagePlaceholderNote = "This section will be migrated in Avalonia Stage 2–5.";
 
     public ObservableCollection<NavGroupVm> NavGroups { get; } = [];
     public ObservableCollection<TaskItem> UrgentTasks { get; } = [];
@@ -155,18 +178,18 @@ public sealed partial class MainViewModel : ObservableObject
     private void BuildNavGroups()
     {
         var main = new NavGroupVm(0, "shell.group_main", true);
-        main.Items.Add(new NavItemVm(AppPage.Dashboard, "common.dashboard", "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z"));
+        main.Items.Add(new NavItemVm(AppPage.Dashboard, "shell.dashboard", "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z"));
         main.Items.Add(new NavItemVm(AppPage.Assistant, "common.ai_assistant", "M12,2 L14.8,9.2 L22,12 L14.8,14.8 L12,22 L9.2,14.8 L2,12 L9.2,9.2 Z"));
         main.Items.Add(new NavItemVm(AppPage.Chats, "common.chats", "M4,4 H20 V16 H10 L5,20 V16 H4 Z"));
         main.Items.Add(new NavItemVm(AppPage.Tasks, "common.tasks", "M12,3 A9,9 0 1 1 11.99,3 Z M8.5,12.2 L11,14.7 L16,9.5"));
 
         var crm = new NavGroupVm(1, "shell.group_crm", true);
-        crm.Items.Add(new NavItemVm(AppPage.Leads, "common.leads", "M3,4 H21 L14,12.5 V20 L10,18 V12.5 Z"));
-        crm.Items.Add(new NavItemVm(AppPage.Quotes, "common.quotes", "M5,3 H15 L19,7 V21 H5 Z M8,11 H16 M8,15 H14"));
+        crm.Items.Add(new NavItemVm(AppPage.Leads, "shell.leads", "M3,4 H21 L14,12.5 V20 L10,18 V12.5 Z"));
+        crm.Items.Add(new NavItemVm(AppPage.Quotes, "shell.quotes", "M5,3 H15 L19,7 V21 H5 Z M8,11 H16 M8,15 H14"));
         crm.Items.Add(new NavItemVm(AppPage.Clients, "common.clients", "M12,11 A4,4 0 1 1 11.99,11 Z M4,21 C4.5,16 8,14.5 12,14.5 C16,14.5 19.5,16 20,21"));
         crm.Items.Add(new NavItemVm(AppPage.Companies, "common.companies", "M4,3 H20 V21 H4 Z M8,7 H10 M14,7 H16 M8,12 H10 M14,12 H16 M10,16 H14 V21 H10 Z"));
         crm.Items.Add(new NavItemVm(AppPage.Products, "common.products", "M12,3 L20,7.5 V16.5 L12,21 L4,16.5 V7.5 Z M4,7.5 L12,12 L20,7.5 M12,12 V21"));
-        crm.Items.Add(new NavItemVm(AppPage.Deals, "common.orders", "M4,8 H20 V20 H4 Z M9,8 V5 H15 V8"));
+        crm.Items.Add(new NavItemVm(AppPage.Deals, "common.deals", "M4,8 H20 V20 H4 Z M9,8 V5 H15 V8"));
 
         var fin = new NavGroupVm(2, "shell.group_finance", true);
         fin.Items.Add(new NavItemVm(AppPage.Payments, "common.payments", "M3,6 H21 V18 H3 Z M3,10 H21 M6,14 H11"));
@@ -175,10 +198,10 @@ public sealed partial class MainViewModel : ObservableObject
 
         var admin = new NavGroupVm(3, "shell.administration", false);
         admin.Items.Add(new NavItemVm(AppPage.Users, "common.users", "M12,11 A4,4 0 1 1 11.99,11 Z M4,21 C4.5,16 8,14.5 12,14.5 C16,14.5 19.5,16 20,21"));
-        admin.Items.Add(new NavItemVm(AppPage.Scheduler, "common.scheduler", "M12,3 A9,9 0 1 1 11.99,3 Z M12,7 V12 L16,14"));
-        admin.Items.Add(new NavItemVm(AppPage.Audit, "common.audit", "M5,3 H19 V21 H5 Z M8,8 H16 M8,12 H16 M8,16 H13"));
-        admin.Items.Add(new NavItemVm(AppPage.Webhooks, "common.webhooks", "M7,7 A2.5,2.5 0 1 1 6.99,7 Z M17,7 A2.5,2.5 0 1 1 16.99,7 Z M12,17 A2.5,2.5 0 1 1 11.99,17 Z M8.5,9 L11,15 M15.5,9 L13,15"));
-        admin.Items.Add(new NavItemVm(AppPage.Customization, "common.customization", "M4,8 H20 M4,16 H20 M9,8 A2,2 0 1 1 8.99,8 Z M15,16 A2,2 0 1 1 14.99,16 Z"));
+        admin.Items.Add(new NavItemVm(AppPage.Scheduler, "shell.scheduler", "M12,3 A9,9 0 1 1 11.99,3 Z M12,7 V12 L16,14"));
+        admin.Items.Add(new NavItemVm(AppPage.Audit, "shell.audit", "M5,3 H19 V21 H5 Z M8,8 H16 M8,12 H16 M8,16 H13"));
+        admin.Items.Add(new NavItemVm(AppPage.Webhooks, "shell.webhooks", "M7,7 A2.5,2.5 0 1 1 6.99,7 Z M17,7 A2.5,2.5 0 1 1 16.99,7 Z M12,17 A2.5,2.5 0 1 1 11.99,17 Z M8.5,9 L11,15 M15.5,9 L13,15"));
+        admin.Items.Add(new NavItemVm(AppPage.Customization, "shell.customization", "M4,8 H20 M4,16 H20 M9,8 A2,2 0 1 1 8.99,8 Z M15,16 A2,2 0 1 1 14.99,16 Z"));
 
         NavGroups.Add(main);
         NavGroups.Add(crm);
@@ -195,14 +218,85 @@ public sealed partial class MainViewModel : ObservableObject
 
         WelcomeText = TOr("common.welcome", "Welcome");
         SearchCrmLabel = TOr("shell.search_crm", "Search CRM");
-        SignInLabel = TOr("auth.sign_in", "Sign In");
+        SignInLabel = LoginBusy
+            ? TOr("login.signing_in", "Signing in...")
+            : TOr("login.sign_in", "Sign In");
+        SignInSubtitle = TOr("login.enter_your_account_credentials", "Enter your account credentials");
+        UsernameLabel = TOr("login.username", "Username");
+        UsernamePlaceholder = TOr("login.enter_your_username", "Enter your username");
+        PasswordLabel = TOr("login.password", "Password");
+        PasswordPlaceholder = TOr("common.enter_your_password", "Enter your password");
+        MfaCodeLabel = TOr("login.mfa_code", "2FA / Recovery Code");
+        MfaPlaceholder = TOr("login.mfa_placeholder", "6-digit code");
+        RememberMeLabel = TOr("login.remember_me", "Remember me");
+        ServerButtonLabel = TOr("settings.server", "Server...");
         RefreshButtonText = DashboardLoading
             ? TOr("common.refreshing", "Refreshing...")
             : TOr("common.refresh", "Refresh");
         OnlineLabel = $"{TOr("shell.online", "Online")}: 1";
+        KpiActiveTasksLabel = TOr("shell.active_tasks", "Active tasks");
+        KpiOpenDealsLabel = TOr("shell.open_deals", "Open deals");
+        KpiReceivablesLabel = TOr("shell.receivables", "Receivables");
+        KpiOverdueLabel = TOr("shell.overdue", "Overdue");
+        UrgentTasksTitle = TOr("shell.urgent_tasks", "Urgent tasks");
+        OpenDealsTitle = TOr("shell.open_deals", "Open deals");
+
+        UpdateMascotState();
         UpdateCurrentPageTitle();
         UpdatePaletteResults();
     }
+
+    partial void OnUsernameChanged(string value)
+    {
+        UsernameProgress = Math.Min(value.Length, 20) / 20.0;
+        UpdateMascotState();
+    }
+
+    partial void OnPasswordFocusedChanged(bool value) => UpdateMascotState();
+
+    partial void OnShowPasswordChanged(bool value)
+    {
+        PasswordCharDisplay = value ? '\0' : '•';
+        UpdateMascotState();
+    }
+
+    partial void OnLoginErrorChanged(string value) => UpdateMascotState();
+
+    partial void OnLoginBusyChanged(bool value)
+    {
+        SignInLabel = value
+            ? TOr("login.signing_in", "Signing in...")
+            : TOr("login.sign_in", "Sign In");
+    }
+
+    private void UpdateMascotState()
+    {
+        FoxMood mood;
+        if (!string.IsNullOrEmpty(LoginError))
+            mood = FoxMood.Alert;
+        else if (PasswordFocused)
+            mood = ShowPassword ? FoxMood.Peeking : FoxMood.CoveringEyes;
+        else if (!string.IsNullOrEmpty(Username))
+            mood = FoxMood.LookingAtUser;
+        else
+            mood = FoxMood.Idle;
+
+        MascotMood = mood;
+        MascotHintText = mood switch
+        {
+            FoxMood.CoveringEyes => TOr("login.not_peeking_your_password_is_safe", "Not peeking — your password is safe"),
+            FoxMood.Peeking => TOr("login.checking_password_before_signing_in", "Checking password before signing in"),
+            FoxMood.Alert => TOr("login.check_your_username_or_password_and_try_again", "Check your username or password and try again"),
+            FoxMood.LookingAtUser => TOr("login.great_now_enter_your_password", "Great, now enter your password"),
+            _ => TOr("login.one_workspace_for_clients_deals_and_tasks", "One workspace for clients, deals and tasks")
+        };
+    }
+
+    [RelayCommand]
+    public void ToggleShowPassword() => ShowPassword = !ShowPassword;
+
+    [RelayCommand]
+    public void ToggleRememberMe() => RememberMe = !RememberMe;
 
     private static string TOr(string key, string fallback)
     {
@@ -324,11 +418,11 @@ public sealed partial class MainViewModel : ObservableObject
                 ? char.ToUpperInvariant(DisplayName[0]).ToString()
                 : "C";
 
-        CanViewFinance = session.CanViewFinance;
-        CanAdminister = session.CanAdminister;
-        RoleCaption = session.CanAdminister
+        CanViewFinance = session.ResolvedCanViewFinance;
+        CanAdminister = session.ResolvedCanAdminister;
+        RoleCaption = CanAdminister
             ? TOr("common.administrator", "Administrator")
-            : session.CanViewFinance
+            : CanViewFinance
                 ? TOr("common.manager_2", "Manager")
                 : TOr("shell.employee", "Employee");
 
