@@ -379,8 +379,8 @@ pub struct Shell {
 impl Shell {
     /// Creates a new `Shell` with default sub-page states and `Page::Dashboard` selected.
     pub fn new() -> Self {
-        let mut nav_selected = std::array::from_fn(|_| anim_hover(false, 150));
-        nav_selected[Page::Dashboard.index()] = anim_hover(true, 150);
+        let mut nav_selected = std::array::from_fn(|_| anim_hover(false, 260));
+        nav_selected[Page::Dashboard.index()] = anim_hover(true, 260);
 
         Self {
             session: Session::default(),
@@ -408,10 +408,10 @@ impl Shell {
             current_page: Page::Dashboard,
             page_transition: MacSpring::new(1.0, MACOS_SMOOTH),
             nav_selected,
-            nav_hovered: std::array::from_fn(|_| anim_hover(false, 120)),
+            nav_hovered: std::array::from_fn(|_| anim_hover(false, 220)),
             page_scroll_y: [0.0; PAGE_COUNT],
             page_scroll_rel_y: [0.0; PAGE_COUNT],
-            scroll_top_anim: anim_out(false, 260),
+            scroll_top_anim: anim_out(false, 340),
             scroll_glide: None,
             bottom_glide: None,
             search_scroll_check: None,
@@ -458,12 +458,12 @@ impl Shell {
         self.session = session;
         self.current_page = Page::Dashboard;
         self.page_transition = MacSpring::new(1.0, MACOS_SMOOTH);
-        self.nav_selected = std::array::from_fn(|i| anim_hover(i == Page::Dashboard.index(), 150));
-        self.nav_hovered = std::array::from_fn(|_| anim_hover(false, 120));
+        self.nav_selected = std::array::from_fn(|i| anim_hover(i == Page::Dashboard.index(), 260));
+        self.nav_hovered = std::array::from_fn(|_| anim_hover(false, 220));
         self.page_scroll_y = [0.0; PAGE_COUNT];
         self.page_scroll_rel_y = [0.0; PAGE_COUNT];
         reset_all_page_scrolls();
-        self.scroll_top_anim = anim_out(false, 260);
+        self.scroll_top_anim = anim_out(false, 340);
         self.scroll_glide = None;
         self.bottom_glide = None;
         self.search_scroll_check = None;
@@ -2654,8 +2654,8 @@ pub fn view<'a>(
     }
 
     let t = s.page_transition.value().clamp(0.0, 1.0);
-    let in_alpha = alpha * (0.15 + 0.85 * t);
-    let in_wy = pad + (1.0 - intro) * 14.0;
+    let in_alpha = alpha * t;
+    let in_wy = pad + (1.0 - intro) * 14.0 + (1.0 - t) * 6.0;
     layers.push(page_layer(
         s,
         s.current_page,

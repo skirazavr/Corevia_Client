@@ -10,30 +10,30 @@ pub use iced_anim::spring::Motion;
 use iced_anim::{Event as AnimEvent, Spring};
 use std::time::{Duration, Instant};
 
-/// Critically-damped macOS smooth spring (`280 ms`, `damping: 1.0`, zero bounce) for pages and tabs.
+/// Smooth critically-damped macOS spring (`440 ms`, `damping: 1.0`, zero bounce) for pages and tabs.
 pub const MACOS_SMOOTH: Motion = Motion {
-    response: Duration::from_millis(280),
+    response: Duration::from_millis(440),
     damping: 1.0,
 };
 
-/// Crisp macOS snappy spring (`220 ms`, `damping: 0.90`) for sidebar disclosure groups & highlights.
+/// Smooth macOS spring (`360 ms`, `damping: 1.0`) for sidebar disclosure groups & highlights.
 pub const MACOS_SNAPPY: Motion = Motion {
-    response: Duration::from_millis(220),
-    damping: 0.90,
+    response: Duration::from_millis(360),
+    damping: 1.0,
 };
 
-/// Apple `NSWindow.beginSheet` / SwiftUI `.sheet` spring (`320 ms`, `damping: 0.92`).
+/// Apple `NSWindow.beginSheet` / SwiftUI `.sheet` spring (`460 ms`, `damping: 0.98`).
 #[allow(dead_code)]
 pub const MACOS_SHEET: Motion = Motion {
-    response: Duration::from_millis(320),
-    damping: 0.92,
+    response: Duration::from_millis(460),
+    damping: 0.98,
 };
 
-/// Apple `NSPopover` spring (`200 ms`, `damping: 0.92`).
+/// Apple `NSPopover` spring (`340 ms`, `damping: 1.0`).
 #[allow(dead_code)]
 pub const MACOS_POPOVER: Motion = Motion {
-    response: Duration::from_millis(200),
-    damping: 0.92,
+    response: Duration::from_millis(340),
+    damping: 1.0,
 };
 
 /// Physics-driven scalar spring powered by `iced_anim::Spring<f32>`.
@@ -72,11 +72,11 @@ impl MacSpring {
     }
 }
 
-/// Creates a boolean animation using `EaseOutQuart` over `ms` milliseconds,
+/// Creates a boolean animation using `EaseOutCubic` over `ms` milliseconds,
 /// typically used for modal entrances and content reveals.
 pub fn anim_out(initial: bool, ms: u64) -> Animation<bool> {
     Animation::new(initial)
-        .easing(Easing::EaseOutQuart)
+        .easing(Easing::EaseOutCubic)
         .duration(Duration::from_millis(ms))
 }
 
@@ -88,31 +88,31 @@ pub fn anim_in_out(initial: bool, ms: u64) -> Animation<bool> {
         .duration(Duration::from_millis(ms))
 }
 
-/// Returns the standard macOS-style sheet modal transition (`false` initial, `240 ms`, `EaseOutQuart`).
+/// Returns the standard macOS-style sheet modal transition (`false` initial, `360 ms`, `EaseOutCubic`).
 pub fn modal_anim() -> Animation<bool> {
-    anim_out(false, 240)
+    anim_out(false, 360)
 }
 
-/// Returns the standard in-page tab/mode/filter transition (`true` initial, `140 ms`, `EaseOutQuart`).
+/// Returns the standard in-page tab/mode/filter transition (`true` initial, `280 ms`, `EaseOutCubic`).
 pub fn subtab_anim() -> Animation<bool> {
-    anim_out(true, 140)
+    anim_out(true, 280)
 }
 
-/// Starts a crisp zero-reflow fade settle for an in-page tab, mode, or filter switch.
+/// Starts a smooth zero-reflow fade settle for an in-page tab, mode, or filter switch.
 pub fn trigger_subtab_anim(anim: &mut Animation<bool>, now: Instant) {
-    *anim = anim_out(false, 140);
+    *anim = anim_out(false, 280);
     anim.go_mut(true, now);
 }
 
-/// Computes the smooth `0.50..1.0` opacity multiplier for an active `subtab_anim`.
+/// Computes the smooth `0.20..1.0` opacity multiplier for an active `subtab_anim`.
 pub fn subtab_alpha(base_alpha: f32, anim: &Animation<bool>, now: Instant) -> f32 {
     let t = anim.interpolate(0.0, 1.0, now);
-    base_alpha * (0.50 + 0.50 * t)
+    base_alpha * (0.20 + 0.80 * t)
 }
 
-/// Returns the standard page content fade-in transition (`true` initial, `260 ms`, `EaseOutQuart`).
+/// Returns the standard page content fade-in transition (`true` initial, `360 ms`, `EaseOutCubic`).
 pub fn content_anim() -> Animation<bool> {
-    anim_out(true, 260)
+    anim_out(true, 360)
 }
 
 /// Ensures `anim` transitions toward `true` at `now` without resetting opacity to `0.0`.
