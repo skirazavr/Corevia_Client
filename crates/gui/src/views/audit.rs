@@ -55,7 +55,7 @@ pub struct Audit {
     pub entity_filter: String,
     /// Current case-insensitive search substring across actor, action, entity, and diffs.
     pub search_text: String,
-    content_anim: Animation<bool>,
+    pub(crate) content_anim: Animation<bool>,
 }
 
 impl Audit {
@@ -257,7 +257,8 @@ pub fn view<'a>(
 ) -> Element<'a, Message> {
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
     let title_size = (ww * 0.025).clamp(20.0, 28.0);
-    let body_alpha = alpha * a.content_anim.interpolate(0.0, 1.0, now);
+    let body_alpha = crate::components::animation::subtab_alpha(alpha, &a.content_anim, now);
+    let body_offset = crate::components::animation::subtab_offset_x(&a.content_anim, now);
 
     let heading = row![
         column![
@@ -385,7 +386,10 @@ pub fn view<'a>(
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll = page_scroll(
         Page::Audit,
-        column(feed).spacing(10.0).width(Length::Fill),
+        container(column(feed).spacing(10.0).width(Length::Fill)).padding(Padding {
+            left: body_offset,
+            ..Padding::ZERO
+        }),
         4.0,
         scroll_extra,
         16.0,

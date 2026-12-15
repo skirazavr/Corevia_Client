@@ -8,7 +8,10 @@
 //! - **Recycle Bin (30d)** — inspect soft-deleted Clients, Leads, and Products, restore them
 //!   in one click, delete individual snapshots permanently, or purge the entire bin.
 
-use crate::components::animation::{content_anim, restart_content_anim};
+use crate::components::animation::{
+    content_anim, restart_content_anim, subtab_alpha, subtab_anim, subtab_offset_x,
+    trigger_subtab_anim,
+};
 use crate::components::controls::{
     action_button, chip, divider, help_icon, page_scroll, paged_header_layout, ButtonKind,
 };
@@ -169,6 +172,7 @@ pub struct Customization {
     /// Optional comma-separated options for `SELECT` fields.
     pub new_field_options: String,
     content_anim: Animation<bool>,
+    subtab_anim: Animation<bool>,
 }
 
 impl Customization {
@@ -229,6 +233,7 @@ impl Customization {
             new_field_type: "TEXT".to_string(),
             new_field_options: String::new(),
             content_anim: content_anim(),
+            subtab_anim: subtab_anim(),
         }
     }
 
@@ -242,9 +247,17 @@ impl Customization {
         restart_content_anim(&mut self.content_anim, 260, now);
     }
 
-    /// Returns `true` while the page content fade-in animation is running.
+    /// Switches the active customization tab and triggers the horizontal micro-glide animation.
+    pub fn select_tab(&mut self, tab: CustomizationTab, now: Instant) {
+        if self.tab != tab {
+            self.tab = tab;
+            trigger_subtab_anim(&mut self.subtab_anim, now);
+        }
+    }
+
+    /// Returns `true` while the page content fade-in or tab micro-glide animation is running.
     pub fn is_animating(&self, now: Instant) -> bool {
-        self.content_anim.is_animating(now)
+        self.content_anim.is_animating(now) || self.subtab_anim.is_animating(now)
     }
 }
 
@@ -260,7 +273,8 @@ pub fn view(
 ) -> Element<'_, Message> {
     let pad = (ww * 0.035).clamp(16.0, 34.0);
     let title_size = (ww * 0.025).clamp(20.0, 28.0);
-    let body_alpha = alpha * c.content_anim.interpolate(0.0, 1.0, now);
+    let body_alpha = subtab_alpha(alpha * c.content_anim.interpolate(0.0, 1.0, now), &c.subtab_anim, now);
+    let tab_offset = subtab_offset_x(&c.subtab_anim, now);
 
     let header = row![
         column![
@@ -361,7 +375,7 @@ pub fn view(
     ]
     .spacing(8.0);
 
-    let mut body = column![tabs].spacing(16.0).width(Length::Fill);
+    let mut tab_body = column![].spacing(16.0).width(Length::Fill);
 
     if !c.error.is_empty() {
         let err_banner = container(
@@ -378,22 +392,34 @@ pub fn view(
             10.0,
             body_alpha,
         ));
-        body = body.push(err_banner);
+        tab_body = tab_body.push(err_banner);
     }
 
     match c.tab {
-        CustomizationTab::Tags => body = body.push(tags_section(c, body_alpha)),
-        CustomizationTab::Fields => body = body.push(fields_section(c, body_alpha)),
-        CustomizationTab::Trash => body = body.push(trash_section(c, body_alpha)),
-        CustomizationTab::Modules => body = body.push(modules_section(c, body_alpha)),
-        CustomizationTab::Roles => body = body.push(roles_section(c, body_alpha)),
-        CustomizationTab::Templates => body = body.push(templates_section(c, body_alpha)),
-        CustomizationTab::Automation => body = body.push(automation_section(c, body_alpha)),
-        CustomizationTab::Security => body = body.push(security_section(c, body_alpha)),
-        CustomizationTab::Inventory => body = body.push(inventory_section(c, body_alpha)),
-        CustomizationTab::Currency => body = body.push(currency_section(c, body_alpha)),
-        CustomizationTab::Deadlines => body = body.push(deadlines_section(c, body_alpha)),
+        CustomizationTab::Tags => tab_body = tab_body.push(tags_section(c, body_alpha)),
+        CustomizationTab::Fields => tab_body = tab_body.push(fields_section(c, body_alpha)),
+        CustomizationTab::Trash => tab_body = tab_body.push(trash_section(c, body_alpha)),
+        CustomizationTab::Modules => tab_body = tab_body.push(modules_section(c, body_alpha)),
+        CustomizationTab::Roles => tab_body = tab_body.push(roles_section(c, body_alpha)),
+        CustomizationTab::Templates => tab_body = tab_body.push(templates_section(c, body_alpha)),
+        CustomizationTab::Automation => tab_body = tab_body.push(automation_section(c, body_alpha)),
+        CustomizationTab::Security => tab_body = tab_body.push(security_section(c, body_alpha)),
+        CustomizationTab::Inventory => tab_body = tab_body.push(inventory_section(c, body_alpha)),
+        CustomizationTab::Currency => tab_body = tab_body.push(currency_section(c, body_alpha)),
+        CustomizationTab::Deadlines => tab_body = tab_body.push(deadlines_section(c, body_alpha)),
     }
+
+    let body = column![
+        tabs,
+        container(tab_body)
+            .width(Length::Fill)
+            .padding(iced::Padding {
+                left: tab_offset,
+                ..iced::Padding::ZERO
+            }),
+    ]
+    .spacing(16.0)
+    .width(Length::Fill);
 
     let scroll = page_scroll(
         Page::Customization,

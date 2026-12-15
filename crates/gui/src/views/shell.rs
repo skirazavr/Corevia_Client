@@ -408,7 +408,7 @@ impl Shell {
             notifications: Notifications::new(),
             current_page: Page::Dashboard,
             previous_page: None,
-            page_transition: anim_out(true, 320),
+            page_transition: anim_out(true, 240),
             nav_selected,
             nav_hovered: std::array::from_fn(|_| anim_hover(false, 200)),
             page_scroll_y: [0.0; PAGE_COUNT],
@@ -466,7 +466,7 @@ impl Shell {
         self.session = session;
         self.current_page = Page::Dashboard;
         self.previous_page = None;
-        self.page_transition = anim_out(true, 320);
+        self.page_transition = anim_out(true, 240);
         self.nav_selected = std::array::from_fn(|i| anim_hover(i == Page::Dashboard.index(), 210));
         self.nav_hovered = std::array::from_fn(|_| anim_hover(false, 200));
         self.page_scroll_y = [0.0; PAGE_COUNT];
@@ -673,10 +673,10 @@ impl Shell {
 
         if prev.shows_home() && page.shows_home() {
             self.previous_page = None;
-            self.page_transition = anim_out(true, 320);
+            self.page_transition = anim_out(true, 240);
         } else {
             self.previous_page = Some(prev);
-            self.page_transition = anim_out(false, 320);
+            self.page_transition = anim_out(false, 240);
             self.page_transition.go_mut(true, now);
         }
     }
@@ -2542,26 +2542,20 @@ fn back_to_top_overlay<'a>(
 /// Dispatches rendering of `page` at the given viewport geometry and transition
 /// opacity, falling back to `dashboard_layer` when a restricted page is hidden.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn page_layer(
     s: &Shell,
     page: Page,
     wx: f32,
-    pad: f32,
+    wy: f32,
     ww: f32,
     ph: f32,
-    intro: f32,
-    amount: f32,
-    alpha: f32,
+    page_alpha: f32,
     now: Instant,
 ) -> Element<'_, Message> {
-    let page_alpha = alpha * amount;
-
     if page.shows_home() {
-        let wy = pad - (1.0 - amount) * 14.0 + (1.0 - intro) * 20.0;
         dashboard_layer(s, wx, wy, ww, ph, page_alpha, now)
     } else {
-        let wy = pad + (1.0 - amount) * 14.0 + (1.0 - intro) * 20.0;
-
         match page {
             Page::Profile => profile::view(&s.profile, wx, wy, ww, ph, page_alpha, now),
             Page::Users if s.session.can_administer => {
@@ -2666,25 +2660,30 @@ pub fn view<'a>(
     let t = s.page_transition.interpolate(0.0, 1.0, now);
 
     if let Some(prev) = s.previous_page {
-        let out_amount = 1.0 - t;
-        if out_amount > 0.01 {
+        let out_alpha = (1.0 - t * 2.2).clamp(0.0, 1.0) * alpha;
+        if out_alpha > 0.01 {
+            let out_wy = pad - t * 8.0 + (1.0 - intro) * 18.0;
             layers.push(page_layer(
-                s, prev, wx, pad, ww, ph, intro, out_amount, alpha, now,
+                s, prev, wx, out_wy, ww, ph, out_alpha, now,
             ));
         }
     }
 
-    if t > 0.01 {
+    let in_alpha = if s.previous_page.is_some() {
+        ((t - 0.12) / 0.88).clamp(0.0, 1.0) * alpha
+    } else {
+        alpha
+    };
+    if in_alpha > 0.01 {
+        let in_wy = pad + (1.0 - t) * 12.0 + (1.0 - intro) * 18.0;
         layers.push(page_layer(
             s,
             s.current_page,
             wx,
-            pad,
+            in_wy,
             ww,
             ph,
-            intro,
-            t,
-            alpha,
+            in_alpha,
             now,
         ));
     }

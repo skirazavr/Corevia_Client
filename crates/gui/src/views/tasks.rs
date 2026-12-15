@@ -106,6 +106,7 @@ pub struct Tasks {
     pub selected_ids: std::collections::HashSet<String>,
     pub dragging_task_id: Option<String>,
     pub drag_over_status: Option<&'static str>,
+    view_mode_anim: Animation<bool>,
     data_version: u64,
     filter_cache: std::cell::RefCell<TasksFilterCache>,
 }
@@ -195,6 +196,7 @@ impl Tasks {
             selected_ids: std::collections::HashSet::new(),
             dragging_task_id: None,
             drag_over_status: None,
+            view_mode_anim: crate::components::animation::subtab_anim(),
             data_version: 0,
             filter_cache: std::cell::RefCell::new(TasksFilterCache::default()),
         }
@@ -337,10 +339,21 @@ impl Tasks {
         false
     }
 
-    /// Returns `true` while any task modal animation is running.
+    /// Toggles between Kanban and Bucket list view with a horizontal micro-glide animation.
+    pub fn toggle_kanban(&mut self, now: Instant) {
+        self.kanban_mode = !self.kanban_mode;
+        crate::components::animation::trigger_subtab_anim(&mut self.view_mode_anim, now);
+    }
+
+    /// Returns `true` while any task modal or view-mode animation is running.
     pub fn animating(&self, now: Instant) -> bool {
         crate::components::animation::any_animating(
-            &[&self.view_anim, &self.create_anim, &self.reassign_anim],
+            &[
+                &self.view_anim,
+                &self.create_anim,
+                &self.reassign_anim,
+                &self.view_mode_anim,
+            ],
             now,
         )
     }
@@ -1168,12 +1181,17 @@ pub fn view<'a>(
     }
 
     let scroll_extra = 11.0_f32.min(page_padding);
-    let board_scroll = page_scroll(Page::Tasks, 
-        column(scroll_items).spacing(14.0).width(Length::Fill),
+    let mode_offset = crate::components::animation::subtab_offset_x(&t.view_mode_anim, now);
+    let board_scroll = page_scroll(
+        Page::Tasks,
+        container(column(scroll_items).spacing(14.0).width(Length::Fill)).padding(Padding {
+            left: mode_offset,
+            ..Padding::ZERO
+        }),
         4.0,
         scroll_extra,
         8.0,
-        alpha,
+        crate::components::animation::subtab_alpha(alpha, &t.view_mode_anim, now),
     );
 
     let body = container(

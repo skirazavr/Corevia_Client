@@ -49,7 +49,7 @@ pub struct Documents {
     pub error_message: String,
     /// Keys of documents currently being downloaded so their buttons stay disabled.
     pub downloading: HashSet<String>,
-    content_anim: Animation<bool>,
+    pub(crate) content_anim: Animation<bool>,
     data_version: u64,
     filter_cache: std::cell::RefCell<DocumentsFilterCache>,
 }
@@ -654,7 +654,8 @@ pub fn view<'a>(
     let compact_toolbar = content_w < 980.0;
     let compact_cards = content_w < 1020.0;
     let title_size = (ww * 0.032).clamp(20.0, 27.0);
-    let body_alpha = alpha * d.content_anim.interpolate(0.0, 1.0, now);
+    let body_alpha = crate::components::animation::subtab_alpha(alpha, &d.content_anim, now);
+    let body_offset = crate::components::animation::subtab_offset_x(&d.content_anim, now);
 
     let (query, total_filtered, agreement_indices, order_indices) = {
         let mut cache = d.filter_cache.borrow_mut();
@@ -897,8 +898,12 @@ pub fn view<'a>(
     }
 
     let scroll_extra = 11.0_f32.min(page_padding);
-    let scroll_body = page_scroll(Page::Documents, 
-        column(scroll_items).spacing(16.0).width(Length::Fill),
+    let scroll_body = page_scroll(
+        Page::Documents,
+        container(column(scroll_items).spacing(16.0).width(Length::Fill)).padding(Padding {
+            left: body_offset,
+            ..Padding::ZERO
+        }),
         4.0,
         scroll_extra,
         8.0,

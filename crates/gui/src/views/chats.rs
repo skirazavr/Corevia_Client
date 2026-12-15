@@ -119,7 +119,7 @@ pub struct Chats {
     pub typing_until: Option<Instant>,
     /// Timestamp of the last outbound typing event sent by the local user (for throttling).
     pub last_typing_sent: Option<Instant>,
-    content_anim: Animation<bool>,
+    pub(crate) content_anim: Animation<bool>,
 }
 
 impl Chats {
@@ -1223,7 +1223,8 @@ pub fn view<'a>(
 ) -> Element<'a, Message> {
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
     let title_size = (ww * 0.025).clamp(20.0, 28.0);
-    let body_alpha = alpha * c.content_anim.interpolate(0.0, 1.0, now);
+    let body_alpha = crate::components::animation::subtab_alpha(alpha, &c.content_anim, now);
+    let body_offset = crate::components::animation::subtab_offset_x(&c.content_anim, now);
 
     let subtitle_text = if is_protected_admin {
         "chats.encrypted_messaging_aes_256_gcm_right_click_a_me"
@@ -1475,7 +1476,10 @@ pub fn view<'a>(
 
         let feed = page_scroll(
             Page::Chats,
-            column(msg_items).spacing(8.0).width(Length::Fill),
+            container(column(msg_items).spacing(8.0).width(Length::Fill)).padding(Padding {
+                left: body_offset,
+                ..Padding::ZERO
+            }),
             4.0,
             6.0,
             8.0,

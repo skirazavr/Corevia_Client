@@ -23,9 +23,32 @@ pub fn anim_in_out(initial: bool, ms: u64) -> Animation<bool> {
         .duration(Duration::from_millis(ms))
 }
 
-/// Returns the standard modal transition (`false` initial, `210 ms`, `EaseOutQuart`).
+/// Returns the standard modal scale-pop transition (`false` initial, `220 ms`, `EaseOutQuart`).
 pub fn modal_anim() -> Animation<bool> {
-    anim_out(false, 210)
+    anim_out(false, 220)
+}
+
+/// Returns the standard in-page tab/mode/filter transition (`true` initial, `180 ms`, `EaseOutQuart`).
+pub fn subtab_anim() -> Animation<bool> {
+    anim_out(true, 180)
+}
+
+/// Starts a smooth horizontal micro-glide transition for an in-page tab, mode, or filter switch.
+pub fn trigger_subtab_anim(anim: &mut Animation<bool>, now: Instant) {
+    *anim = anim_out(false, 180);
+    anim.go_mut(true, now);
+}
+
+/// Computes the smooth `0.28..1.0` opacity multiplier for an active `subtab_anim`.
+pub fn subtab_alpha(base_alpha: f32, anim: &Animation<bool>, now: Instant) -> f32 {
+    let t = anim.interpolate(0.0, 1.0, now);
+    base_alpha * (0.28 + 0.72 * t)
+}
+
+/// Computes the smooth `10.0 -> 0.0` horizontal micro-glide offset for an active `subtab_anim`.
+pub fn subtab_offset_x(anim: &Animation<bool>, now: Instant) -> f32 {
+    let t = anim.interpolate(0.0, 1.0, now);
+    (1.0 - t) * 10.0
 }
 
 /// Returns the standard page content fade-in transition (`true` initial, `260 ms`, `EaseOutQuart`).

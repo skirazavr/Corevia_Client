@@ -102,7 +102,7 @@ pub struct Payments {
     pub cal_month: u32,
     pub cal_day: u32,
 
-    content_anim: Animation<bool>,
+    pub(crate) content_anim: Animation<bool>,
     data_version: u64,
     filter_cache: std::cell::RefCell<PaymentsFilterCache>,
 }
@@ -664,7 +664,8 @@ pub fn view<'a>(
     let content_h = (ph - page_padding * 2.0).max(0.0);
     let compact = content_w < 1040.0;
     let title_size = (ww * 0.032).clamp(20.0, 27.0);
-    let body_alpha = alpha * p.content_anim.interpolate(0.0, 1.0, now);
+    let body_alpha = crate::components::animation::subtab_alpha(alpha, &p.content_anim, now);
+    let body_offset = crate::components::animation::subtab_offset_x(&p.content_anim, now);
 
     let (summary, query_lower, filtered_indices) = {
         let mut cache = p.filter_cache.borrow_mut();
@@ -899,8 +900,12 @@ pub fn view<'a>(
     }
 
     let scroll_extra = 11.0_f32.min(page_padding);
-    let scroll_body = page_scroll(Page::Payments, 
-        column(scroll_items).spacing(16.0).width(Length::Fill),
+    let scroll_body = page_scroll(
+        Page::Payments,
+        container(column(scroll_items).spacing(16.0).width(Length::Fill)).padding(Padding {
+            left: body_offset,
+            ..Padding::ZERO
+        }),
         4.0,
         scroll_extra,
         8.0,

@@ -4295,8 +4295,14 @@ impl App {
                 }
             }
             Message::DocumentsFilterSelected(filter) => {
-                self.shell.documents.filter = filter;
-                self.shell.documents.page = 0;
+                if self.shell.documents.filter != filter {
+                    self.shell.documents.filter = filter;
+                    self.shell.documents.page = 0;
+                    crate::components::animation::trigger_subtab_anim(
+                        &mut self.shell.documents.content_anim,
+                        now,
+                    );
+                }
                 return self.load_documents_task(now);
             }
             Message::DocumentsSearchChanged(value) => {
@@ -4482,8 +4488,14 @@ impl App {
                 }
             }
             Message::PaymentsFilterSelected(filter) => {
-                self.shell.payments.filter = filter;
-                self.shell.payments.page = 0;
+                if self.shell.payments.filter != filter {
+                    self.shell.payments.filter = filter;
+                    self.shell.payments.page = 0;
+                    crate::components::animation::trigger_subtab_anim(
+                        &mut self.shell.payments.content_anim,
+                        now,
+                    );
+                }
                 if self.authenticated && self.shell.session.can_view_finance {
                     return self.load_debtors_task(None, now);
                 }
@@ -6952,7 +6964,14 @@ impl App {
                 }
             }
             Message::ChatSelect(chat_id) => {
+                let changed = self.shell.chats.active_chat_id.as_deref() != Some(chat_id.as_str());
                 self.shell.chats.active_chat_id = Some(chat_id.clone());
+                if changed {
+                    crate::components::animation::trigger_subtab_anim(
+                        &mut self.shell.chats.content_anim,
+                        now,
+                    );
+                }
                 self.shell.chats.loading_messages = true;
                 let api = self.api.clone();
                 return Task::perform(
@@ -7487,8 +7506,14 @@ impl App {
                 Err(error) => self.shell.audit.apply_error(error),
             },
             Message::AuditFilterChanged(filter) => {
-                self.shell.audit.entity_filter = filter;
-                self.shell.audit.page = 0;
+                if self.shell.audit.entity_filter != filter {
+                    self.shell.audit.entity_filter = filter;
+                    self.shell.audit.page = 0;
+                    crate::components::animation::trigger_subtab_anim(
+                        &mut self.shell.audit.content_anim,
+                        now,
+                    );
+                }
                 if self.authenticated && self.shell.session.can_administer {
                     return self.load_audit_task();
                 }
@@ -8154,7 +8179,7 @@ impl App {
             }
 
             Message::TasksToggleKanban => {
-                self.shell.tasks.kanban_mode = !self.shell.tasks.kanban_mode;
+                self.shell.tasks.toggle_kanban(now);
             }
             Message::TaskQuickStatus(task_id, status) => {
                 let api = self.api.clone();
@@ -8271,8 +8296,14 @@ impl App {
                 }
             }
             Message::LeadFilterStage(stage) => {
-                self.shell.leads.stage_filter = stage;
-                self.shell.leads.page = 0;
+                if self.shell.leads.stage_filter != stage {
+                    self.shell.leads.stage_filter = stage;
+                    self.shell.leads.page = 0;
+                    crate::components::animation::trigger_subtab_anim(
+                        &mut self.shell.leads.content_anim,
+                        now,
+                    );
+                }
                 return self.load_leads_task();
             }
             Message::LeadSearchChanged(v) => {
@@ -8422,8 +8453,14 @@ impl App {
                 }
             }
             Message::QuoteFilterStatus(st) => {
-                self.shell.quotes.status_filter = st;
-                self.shell.quotes.page = 0;
+                if self.shell.quotes.status_filter != st {
+                    self.shell.quotes.status_filter = st;
+                    self.shell.quotes.page = 0;
+                    crate::components::animation::trigger_subtab_anim(
+                        &mut self.shell.quotes.content_anim,
+                        now,
+                    );
+                }
                 return self.load_quotes_task();
             }
             Message::QuotesPageSelected(page) => {
@@ -9509,6 +9546,10 @@ impl App {
             }
             Message::LeadsToggleKanban => {
                 self.shell.leads.kanban_view = !self.shell.leads.kanban_view;
+                crate::components::animation::trigger_subtab_anim(
+                    &mut self.shell.leads.content_anim,
+                    now,
+                );
             }
             Message::LeadToggleSelect(id) => {
                 if !self.shell.leads.selected_ids.remove(&id) {
@@ -9805,7 +9846,7 @@ impl App {
                 );
             }
             Message::CustomSelectTab(tab) => {
-                self.shell.customization.tab = tab;
+                self.shell.customization.select_tab(tab, now);
             }
             Message::CustomTagNameChanged(v) => self.shell.customization.new_tag_name = v,
             Message::CustomTagColorChanged(v) => self.shell.customization.new_tag_color = v,
