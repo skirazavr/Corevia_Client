@@ -296,7 +296,7 @@ pub enum NoticeKind {
     Success,
 }
 
-use crate::components::animation::{anim_out, MacSpring, MACOS_SNAPPY};
+use crate::components::animation::{anim_out, smooth_ease_in_out, MacSpring, MACOS_SNAPPY};
 use iced_anim::AnimationBuilder;
 
 /// Creates an `EaseOutCubic` hover/selection animation with `ms` duration.
@@ -408,7 +408,7 @@ impl Shell {
             notifications: Notifications::new(),
             current_page: Page::Dashboard,
             prev_page: None,
-            page_transition: MacSpring::new(1.0, 280),
+            page_transition: MacSpring::new(1.0, 450),
             nav_selected,
             nav_hovered: std::array::from_fn(|_| anim_hover(false, 220)),
             page_scroll_y: [0.0; PAGE_COUNT],
@@ -460,7 +460,7 @@ impl Shell {
         self.session = session;
         self.current_page = Page::Dashboard;
         self.prev_page = None;
-        self.page_transition = MacSpring::new(1.0, 280);
+        self.page_transition = MacSpring::new(1.0, 450);
         self.nav_selected = std::array::from_fn(|i| anim_hover(i == Page::Dashboard.index(), 260));
         self.nav_hovered = std::array::from_fn(|_| anim_hover(false, 220));
         self.page_scroll_y = [0.0; PAGE_COUNT];
@@ -2661,15 +2661,14 @@ pub fn view<'a>(
     }
 
     let raw = s.page_transition.progress(now);
-    let eased = s.page_transition.value_at(now).clamp(0.0, 1.0);
     let wy = pad + (1.0 - intro) * 14.0;
 
     if let Some(prev) = s.prev_page
-        && raw < 0.40
+        && raw < 0.55
     {
-        let out_k = (1.0 - raw / 0.40).clamp(0.0, 1.0);
-        let out_alpha = alpha * out_k * out_k;
-        let out_wx = wx - (1.0 - out_k) * 3.0;
+        let out_t = smooth_ease_in_out((raw / 0.55).clamp(0.0, 1.0));
+        let out_alpha = alpha * (1.0 - out_t);
+        let out_wx = wx - out_t * 6.0;
         layers.push(page_layer(
             s,
             prev,
@@ -2682,8 +2681,9 @@ pub fn view<'a>(
         ));
     }
 
-    let in_alpha = alpha * eased;
-    let in_wx = wx + (1.0 - eased) * 5.0;
+    let in_t = smooth_ease_in_out(((raw - 0.12) / 0.88).clamp(0.0, 1.0));
+    let in_alpha = alpha * in_t;
+    let in_wx = wx + (1.0 - in_t) * 10.0;
     layers.push(page_layer(
         s,
         s.current_page,

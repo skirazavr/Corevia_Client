@@ -9,7 +9,18 @@ use iced::Animation;
 pub use iced_anim::spring::Motion;
 use std::time::{Duration, Instant};
 
+/// Evaluates a smooth cubic S-curve (`EaseInOutCubic`) with zero velocity at both ends.
+pub fn smooth_ease_in_out(t: f32) -> f32 {
+    let x = t.clamp(0.0, 1.0);
+    if x < 0.5 {
+        4.0 * x * x * x
+    } else {
+        1.0 - (-2.0 * x + 2.0).powi(3) * 0.5
+    }
+}
+
 /// Evaluates Apple's `cubic-bezier(0.22, 1.0, 0.36, 1.0)` curve for `t` in `0.0..=1.0`.
+#[allow(dead_code)]
 pub fn apple_ease_out(t: f32) -> f32 {
     let x = t.clamp(0.0, 1.0);
     if x <= 0.0 || x >= 1.0 {
@@ -112,7 +123,7 @@ impl MacSpring {
         if !self.active {
             return self.to;
         }
-        self.from + (self.to - self.from) * apple_ease_out(self.progress(now))
+        self.from + (self.to - self.from) * smooth_ease_in_out(self.progress(now))
     }
 
     /// Returns `true` while the transition is still actively running at `now`.
@@ -121,11 +132,11 @@ impl MacSpring {
     }
 }
 
-/// Creates a boolean animation using `EaseOutCubic` over `ms` milliseconds,
-/// typically used for modal entrances and content reveals.
+/// Creates a boolean animation using `EaseInOutCubic` over `ms` milliseconds,
+/// providing zero initial jerk for modal entrances, subtabs, and content reveals.
 pub fn anim_out(initial: bool, ms: u64) -> Animation<bool> {
     Animation::new(initial)
-        .easing(Easing::EaseOutCubic)
+        .easing(Easing::EaseInOutCubic)
         .duration(Duration::from_millis(ms))
 }
 
