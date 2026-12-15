@@ -172,6 +172,7 @@ pub enum Message {
     NotificationsPageSelected(usize),
     WsRealtime(corevia_core::notifications::WsRealtimeEvent),
     PresenceToggle,
+    SidebarToggleGroup(usize),
     PresenceLoaded(Result<Vec<corevia_core::notifications::OnlineUserPresence>, String>),
     NotificationsTogglePanel,
     NotificationsClosePanel,
@@ -2713,6 +2714,11 @@ impl App {
             }
             Message::PresenceToggle => {
                 self.shell.presence_expanded = !self.shell.presence_expanded;
+            }
+            Message::SidebarToggleGroup(idx) => {
+                if idx < self.shell.sidebar_groups.len() {
+                    self.shell.sidebar_groups[idx] = !self.shell.sidebar_groups[idx];
+                }
             }
             Message::PresenceLoaded(result) => {
                 if let Ok(users) = result {

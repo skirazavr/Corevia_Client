@@ -17,10 +17,9 @@ use crate::components::controls::{
     get_page_scroll_overflow, get_page_scroll_y, page_scroll, reset_all_page_scrolls,
     set_page_scroll_y, unread_badge,
 };
-use crate::components::styles::glass_opacity;
 use crate::theme::{
-    at, card_shadow, faded, is_light, mix, rgb, rgba, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM,
-    FONT_SEMIBOLD,
+    at, card_shadow, faded, is_light, mix, rgb, rgba, FONT_BOLD, FONT_ITALIC, FONT_LIGHT,
+    FONT_MEDIUM, FONT_SEMIBOLD,
 };
 use crate::views::ai_chat::{self, AiChat};
 use crate::views::audit::{self, Audit};
@@ -105,6 +104,31 @@ pub enum Page {
 }
 
 impl Page {
+    /// Primary workspace group (`Main`).
+    pub const GROUP_MAIN: &'static [Page] = &[
+        Page::Dashboard,
+        Page::Assistant,
+        Page::Chats,
+        Page::Tasks,
+    ];
+
+    /// CRM & Sales group (`Sales & CRM`).
+    pub const GROUP_CRM: &'static [Page] = &[
+        Page::Leads,
+        Page::Quotes,
+        Page::Clients,
+        Page::Companies,
+        Page::Products,
+        Page::Deals,
+    ];
+
+    /// Finance & Reporting group (`Finance`).
+    pub const GROUP_FINANCE: &'static [Page] = &[
+        Page::Payments,
+        Page::Documents,
+        Page::Reports,
+    ];
+
     /// Ordered list of workspace pages displayed in the primary sidebar section.
     pub const WORKSPACE: &'static [Page] = &[
         Page::Dashboard,
@@ -348,6 +372,7 @@ pub struct Shell {
     pub ws_connected: bool,
     pub online_users: Vec<OnlineUserPresence>,
     pub presence_expanded: bool,
+    pub sidebar_groups: [bool; 4],
     pub enabled_features: std::collections::HashMap<String, bool>,
 }
 
@@ -395,6 +420,7 @@ impl Shell {
             ws_connected: false,
             online_users: Vec::new(),
             presence_expanded: false,
+            sidebar_groups: [true, true, true, false],
             enabled_features: std::collections::HashMap::new(),
         }
     }
@@ -617,6 +643,15 @@ impl Shell {
         self.search_scroll_check = None;
         self.nav_selected[prev.index()].go_mut(false, now);
         self.current_page = page;
+        if Page::GROUP_MAIN.contains(&page) {
+            self.sidebar_groups[0] = true;
+        } else if Page::GROUP_CRM.contains(&page) {
+            self.sidebar_groups[1] = true;
+        } else if Page::GROUP_FINANCE.contains(&page) {
+            self.sidebar_groups[2] = true;
+        } else if Page::ADMIN.contains(&page) {
+            self.sidebar_groups[3] = true;
+        }
         self.nav_selected[page.index()].go_mut(true, now);
         self.scroll_top_anim.go_mut(
             page != Page::Assistant
@@ -742,6 +777,350 @@ impl Shell {
     }
 }
 
+struct NavIconGlyph {
+    page: Page,
+    color: Color,
+}
+
+impl canvas::Program<Message> for NavIconGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let h = bounds.height;
+        let s = Stroke::default()
+            .with_color(self.color)
+            .with_width(1.35)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        let rect_path = |x: f32, y: f32, rw: f32, rh: f32| {
+            Path::new(|b| {
+                b.move_to(Point::new(x, y));
+                b.line_to(Point::new(x + rw, y));
+                b.line_to(Point::new(x + rw, y + rh));
+                b.line_to(Point::new(x, y + rh));
+                b.close();
+            })
+        };
+
+        match self.page {
+            Page::Dashboard => {
+                frame.stroke(&rect_path(w * 0.14, h * 0.14, w * 0.30, h * 0.30), s);
+                frame.stroke(&rect_path(w * 0.56, h * 0.14, w * 0.30, h * 0.30), s);
+                frame.stroke(&rect_path(w * 0.14, h * 0.56, w * 0.30, h * 0.30), s);
+                frame.stroke(&rect_path(w * 0.56, h * 0.56, w * 0.30, h * 0.30), s);
+            }
+            Page::Assistant => {
+                let star = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.50, h * 0.10));
+                    b.line_to(Point::new(w * 0.62, h * 0.38));
+                    b.line_to(Point::new(w * 0.90, h * 0.50));
+                    b.line_to(Point::new(w * 0.62, h * 0.62));
+                    b.line_to(Point::new(w * 0.50, h * 0.90));
+                    b.line_to(Point::new(w * 0.38, h * 0.62));
+                    b.line_to(Point::new(w * 0.10, h * 0.50));
+                    b.line_to(Point::new(w * 0.38, h * 0.38));
+                    b.close();
+                });
+                frame.stroke(&star, s);
+            }
+            Page::Chats => {
+                let bubble = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.16, h * 0.22));
+                    b.line_to(Point::new(w * 0.84, h * 0.22));
+                    b.line_to(Point::new(w * 0.84, h * 0.68));
+                    b.line_to(Point::new(w * 0.42, h * 0.68));
+                    b.line_to(Point::new(w * 0.22, h * 0.86));
+                    b.line_to(Point::new(w * 0.22, h * 0.68));
+                    b.line_to(Point::new(w * 0.16, h * 0.68));
+                    b.close();
+                });
+                frame.stroke(&bubble, s);
+            }
+            Page::Tasks => {
+                frame.stroke(&Path::circle(Point::new(w * 0.5, h * 0.5), w * 0.36), s);
+                let check = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.33, h * 0.51));
+                    b.line_to(Point::new(w * 0.46, h * 0.64));
+                    b.line_to(Point::new(w * 0.69, h * 0.38));
+                });
+                frame.stroke(&check, s);
+            }
+            Page::Leads => {
+                let funnel = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.14, h * 0.20));
+                    b.line_to(Point::new(w * 0.86, h * 0.20));
+                    b.line_to(Point::new(w * 0.58, h * 0.54));
+                    b.line_to(Point::new(w * 0.58, h * 0.84));
+                    b.line_to(Point::new(w * 0.42, h * 0.76));
+                    b.line_to(Point::new(w * 0.42, h * 0.54));
+                    b.close();
+                });
+                frame.stroke(&funnel, s);
+            }
+            Page::Quotes | Page::Documents | Page::Audit => {
+                let doc = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.22, h * 0.14));
+                    b.line_to(Point::new(w * 0.64, h * 0.14));
+                    b.line_to(Point::new(w * 0.78, h * 0.28));
+                    b.line_to(Point::new(w * 0.78, h * 0.86));
+                    b.line_to(Point::new(w * 0.22, h * 0.86));
+                    b.close();
+                });
+                frame.stroke(&doc, s);
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.35, h * 0.48), Point::new(w * 0.65, h * 0.48)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.35, h * 0.66), Point::new(w * 0.60, h * 0.66)),
+                    s,
+                );
+            }
+            Page::Clients | Page::Users | Page::Profile => {
+                frame.stroke(&Path::circle(Point::new(w * 0.50, h * 0.33), w * 0.16), s);
+                let shoulders = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.20, h * 0.84));
+                    b.quadratic_curve_to(
+                        Point::new(w * 0.24, h * 0.58),
+                        Point::new(w * 0.50, h * 0.58),
+                    );
+                    b.quadratic_curve_to(
+                        Point::new(w * 0.76, h * 0.58),
+                        Point::new(w * 0.80, h * 0.84),
+                    );
+                });
+                frame.stroke(&shoulders, s);
+            }
+            Page::Companies => {
+                frame.stroke(&rect_path(w * 0.20, h * 0.16, w * 0.60, h * 0.70), s);
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.36, h * 0.34), Point::new(w * 0.44, h * 0.34)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.56, h * 0.34), Point::new(w * 0.64, h * 0.34)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.36, h * 0.52), Point::new(w * 0.44, h * 0.52)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.56, h * 0.52), Point::new(w * 0.64, h * 0.52)),
+                    s,
+                );
+                frame.stroke(&rect_path(w * 0.43, h * 0.66, w * 0.14, h * 0.20), s);
+            }
+            Page::Products => {
+                let hex = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.50, h * 0.14));
+                    b.line_to(Point::new(w * 0.84, h * 0.32));
+                    b.line_to(Point::new(w * 0.84, h * 0.68));
+                    b.line_to(Point::new(w * 0.50, h * 0.86));
+                    b.line_to(Point::new(w * 0.16, h * 0.68));
+                    b.line_to(Point::new(w * 0.16, h * 0.32));
+                    b.close();
+                });
+                frame.stroke(&hex, s);
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.16, h * 0.32), Point::new(w * 0.50, h * 0.50)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.84, h * 0.32), Point::new(w * 0.50, h * 0.50)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.50, h * 0.50), Point::new(w * 0.50, h * 0.86)),
+                    s,
+                );
+            }
+            Page::Deals => {
+                frame.stroke(&rect_path(w * 0.16, h * 0.32, w * 0.68, h * 0.50), s);
+                let handle = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.36, h * 0.32));
+                    b.line_to(Point::new(w * 0.36, h * 0.20));
+                    b.line_to(Point::new(w * 0.64, h * 0.20));
+                    b.line_to(Point::new(w * 0.64, h * 0.32));
+                });
+                frame.stroke(&handle, s);
+            }
+            Page::Payments => {
+                frame.stroke(&rect_path(w * 0.14, h * 0.24, w * 0.72, h * 0.52), s);
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.14, h * 0.42), Point::new(w * 0.86, h * 0.42)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.26, h * 0.60), Point::new(w * 0.44, h * 0.60)),
+                    s,
+                );
+            }
+            Page::Reports => {
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.18, h * 0.82), Point::new(w * 0.84, h * 0.82)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.28, h * 0.82), Point::new(w * 0.28, h * 0.54)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.50, h * 0.82), Point::new(w * 0.50, h * 0.30)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.72, h * 0.82), Point::new(w * 0.72, h * 0.42)),
+                    s,
+                );
+            }
+            Page::Scheduler => {
+                frame.stroke(&Path::circle(Point::new(w * 0.50, h * 0.50), w * 0.35), s);
+                let hands = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.50, h * 0.28));
+                    b.line_to(Point::new(w * 0.50, h * 0.50));
+                    b.line_to(Point::new(w * 0.66, h * 0.58));
+                });
+                frame.stroke(&hands, s);
+            }
+            Page::Webhooks => {
+                frame.stroke(&Path::circle(Point::new(w * 0.28, h * 0.32), w * 0.12), s);
+                frame.stroke(&Path::circle(Point::new(w * 0.72, h * 0.32), w * 0.12), s);
+                frame.stroke(&Path::circle(Point::new(w * 0.50, h * 0.72), w * 0.12), s);
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.36, h * 0.40), Point::new(w * 0.44, h * 0.62)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.64, h * 0.40), Point::new(w * 0.56, h * 0.62)),
+                    s,
+                );
+            }
+            Page::Customization => {
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.16, h * 0.32), Point::new(w * 0.84, h * 0.32)),
+                    s,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(w * 0.16, h * 0.68), Point::new(w * 0.84, h * 0.68)),
+                    s,
+                );
+                frame.stroke(&Path::circle(Point::new(w * 0.38, h * 0.32), w * 0.10), s);
+                frame.stroke(&Path::circle(Point::new(w * 0.64, h * 0.68), w * 0.10), s);
+            }
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+struct SearchLensGlyph {
+    color: Color,
+}
+
+impl canvas::Program<Message> for SearchLensGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let h = bounds.height;
+        let s = Stroke::default()
+            .with_color(self.color)
+            .with_width(1.35)
+            .with_line_cap(LineCap::Round);
+        frame.stroke(&Path::circle(Point::new(w * 0.44, h * 0.44), w * 0.28), s);
+        frame.stroke(
+            &Path::line(Point::new(w * 0.65, h * 0.65), Point::new(w * 0.86, h * 0.86)),
+            s,
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
+struct ChevronGlyph {
+    expanded: bool,
+    color: Color,
+}
+
+impl canvas::Program<Message> for ChevronGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let h = bounds.height;
+        let s = Stroke::default()
+            .with_color(self.color)
+            .with_width(1.3)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+        let path = if self.expanded {
+            Path::new(|b| {
+                b.move_to(Point::new(w * 0.22, h * 0.36));
+                b.line_to(Point::new(w * 0.50, h * 0.64));
+                b.line_to(Point::new(w * 0.78, h * 0.36));
+            })
+        } else {
+            Path::new(|b| {
+                b.move_to(Point::new(w * 0.36, h * 0.22));
+                b.line_to(Point::new(w * 0.64, h * 0.50));
+                b.line_to(Point::new(w * 0.36, h * 0.78));
+            })
+        };
+        frame.stroke(&path, s);
+        vec![frame.into_geometry()]
+    }
+}
+
+fn muted_count_badge<'a>(count: usize, alpha: f32) -> Element<'a, Message> {
+    container(
+        text(count.to_string())
+            .font(FONT_SEMIBOLD)
+            .size(9.5)
+            .color(faded(rgb(0xa8a39e), alpha)),
+    )
+    .padding(Padding {
+        top: 2.0,
+        bottom: 2.0,
+        left: 6.0,
+        right: 6.0,
+    })
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgba(0xffffff10), alpha))),
+        border: Border {
+            radius: 7.0.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
 fn nav_button(
     s: &Shell,
     page: Page,
@@ -753,16 +1132,18 @@ fn nav_button(
     let sel = s.nav_selected[idx].interpolate(0.0, 1.0, now);
     let hov = s.nav_hovered[idx].interpolate(0.0, 1.0, now);
 
-    let idle_bg = mix(Color::TRANSPARENT, rgb(0x25282c), hov);
+    let idle_bg = mix(Color::TRANSPARENT, rgb(0x22252a), hov);
     let bg = faded(mix(idle_bg, rgb(0x30231f), sel), alpha);
-    let border_color = faded(rgb(0x76503f), sel * 0.72 * alpha);
+    let border_color = faded(rgb(0x76503f), sel * 0.65 * alpha);
     let idle_text = mix(rgb(0xa8a39e), rgb(0xe8e4df), hov);
     let text_color = faded(mix(idle_text, rgb(0xf2dcd3), sel), alpha);
+    let idle_icon = mix(rgb(0x898d91), rgb(0xe8e4df), hov);
+    let icon_color = faded(mix(idle_icon, rgb(0xd97757), sel), alpha);
     let pill_color = faded(rgb(0xd97757), sel * alpha);
-    let font_size = (height * 0.30).clamp(10.5, 12.5);
+    let font_size = (height * 0.30).clamp(10.5, 12.2);
 
     let indicator = container(space())
-        .width(3.0)
+        .width(2.5)
         .height((16.0 * (0.35 + 0.65 * sel)).max(4.0))
         .style(move |_| container::Style {
             background: Some(Background::Color(pill_color)),
@@ -773,8 +1154,16 @@ fn nav_button(
             ..container::Style::default()
         });
 
+    let icon = Canvas::new(NavIconGlyph {
+        page,
+        color: icon_color,
+    })
+    .width(15.0)
+    .height(15.0);
+
     let mut nav_row: Vec<Element<'_, Message>> = vec![
         indicator.into(),
+        icon.into(),
         text(page.label())
             .font(if s.current_page == page {
                 FONT_SEMIBOLD
@@ -787,16 +1176,36 @@ fn nav_button(
             .into(),
     ];
 
-    if page == Page::Chats {
-        let unread = s.chats.total_unread();
-        if unread > 0 {
-            nav_row.push(unread_badge(unread, alpha));
+    match page {
+        Page::Chats => {
+            let unread = s.chats.total_unread();
+            if unread > 0 {
+                nav_row.push(unread_badge(unread, alpha));
+            }
         }
+        Page::Tasks => {
+            let active_tasks = s.tasks.board.active.len() + s.tasks.board.overdue.len();
+            if active_tasks > 0 {
+                nav_row.push(muted_count_badge(active_tasks, alpha));
+            }
+        }
+        Page::Deals => {
+            let open_deals = s
+                .orders
+                .items
+                .iter()
+                .filter(|o| !o.closed && !o.is_cancelled())
+                .count();
+            if open_deals > 0 {
+                nav_row.push(muted_count_badge(open_deals, alpha));
+            }
+        }
+        _ => {}
     }
 
     let box_el = container(
         row(nav_row)
-            .spacing(10.0)
+            .spacing(9.0)
             .align_y(Vertical::Center)
             .width(Length::Fill),
     )
@@ -814,7 +1223,7 @@ fn nav_button(
             border: Border {
                 color: border_color,
                 width: 1.0,
-                radius: 10.0.into(),
+                radius: 9.0.into(),
             },
             ..container::Style::default()
         });
@@ -830,9 +1239,9 @@ fn nav_button(
 fn section_header<'a>(title: &str, alpha: f32) -> Element<'a, Message> {
     container(
         text(crate::i18n::t_owned(title.to_string()))
-            .font(FONT_SEMIBOLD)
-            .size(10.0)
-            .color(faded(rgb(0x7d8286), alpha)),
+            .font(FONT_ITALIC)
+            .size(10.5)
+            .color(faded(rgb(0x898d91), alpha)),
     )
         .width(Length::Fill)
         .padding(Padding {
@@ -844,13 +1253,49 @@ fn section_header<'a>(title: &str, alpha: f32) -> Element<'a, Message> {
         .into()
 }
 
-/// Renders the floating left sidebar with brand header, `Ctrl+K` quick-search
-/// trigger, workspace/admin/favorite navigation items, and WebSocket online
-/// presence footer.
+fn accordion_section_header<'a>(
+    group_idx: usize,
+    title_key: &str,
+    expanded: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    button(
+        row![
+            text(crate::i18n::t_owned(title_key.to_string()))
+                .font(FONT_ITALIC)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .width(Length::Fill),
+            Canvas::new(ChevronGlyph {
+                expanded,
+                color: faded(rgb(0x7d8286), alpha),
+            })
+            .width(10.0)
+            .height(10.0),
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .padding(Padding {
+        top: 6.0,
+        bottom: 4.0,
+        left: 12.0,
+        right: 10.0,
+    })
+    .width(Length::Fill)
+    .on_press(Message::SidebarToggleGroup(group_idx))
+    .style(crate::components::styles::ghost_button_style(6.0, alpha))
+    .into()
+}
+
+/// Renders the full-height docked left sidebar with brand header, `Ctrl+K` quick-search
+/// trigger, favorites, collapsible navigation groups with outline icons, and WebSocket
+/// online presence footer.
 #[allow(clippy::too_many_arguments)]
 fn sidebar<'a>(
     s: &'a Shell,
-    w: f32,
+    _w: f32,
     sx: f32,
     sy: f32,
     sw: f32,
@@ -860,8 +1305,7 @@ fn sidebar<'a>(
     now: Instant,
 ) -> Element<'a, Message> {
     let f = move |c: Color| faded(c, alpha);
-    let radius = (w * 0.012).min(16.0);
-    let item_h = nav_h.clamp(34.0, 40.0);
+    let item_h = nav_h.clamp(33.0, 38.0);
 
     let brand_header = container(brand_wordmark(20.0, alpha))
         .padding(Padding {
@@ -875,9 +1319,14 @@ fn sidebar<'a>(
     let quick_search_btn = container(
         button(
             row![
+                Canvas::new(SearchLensGlyph {
+                    color: f(rgb(0x898d91)),
+                })
+                .width(13.0)
+                .height(13.0),
                 text(crate::i18n::t("shell.search_crm"))
                     .font(FONT_LIGHT)
-                    .size(10.0)
+                    .size(10.5)
                     .color(f(rgb(0xa8a39e)))
                     .width(Length::Fill),
                 text("Ctrl+K")
@@ -885,7 +1334,7 @@ fn sidebar<'a>(
                     .size(9.0)
                     .color(f(rgb(0xd97757))),
             ]
-                .spacing(6.0)
+                .spacing(8.0)
                 .align_y(Vertical::Center)
                 .width(Length::Fill),
         )
@@ -925,53 +1374,8 @@ fn sidebar<'a>(
     let sep = || divider(rgba(0xffffff14), alpha);
 
     let mut nav_items: Vec<Element<'a, Message>> = Vec::new();
-    nav_items.push(section_header(
-        crate::i18n::t("shell.workspace"),
-        alpha,
-    ));
-
-    for &page in Page::WORKSPACE {
-        if s.is_page_visible(page) {
-            nav_items.push(nav_button(s, page, item_h, alpha, now));
-        }
-    }
-
-    if s.session.can_administer {
-        nav_items.push(
-            container(sep())
-                .padding(Padding {
-                    top: 6.0,
-                    bottom: 2.0,
-                    left: 8.0,
-                    right: 8.0,
-                })
-                .width(Length::Fill)
-                .into(),
-        );
-        nav_items.push(section_header(
-            crate::i18n::t("shell.administration"),
-            alpha,
-        ));
-
-        for &page in Page::ADMIN {
-            if s.is_page_visible(page) {
-                nav_items.push(nav_button(s, page, item_h, alpha, now));
-            }
-        }
-    }
 
     if !s.palette.pins.is_empty() {
-        nav_items.push(
-            container(sep())
-                .padding(Padding {
-                    top: 6.0,
-                    bottom: 2.0,
-                    left: 8.0,
-                    right: 8.0,
-                })
-                .width(Length::Fill)
-                .into(),
-        );
         nav_items.push(section_header("common.favorites", alpha));
         for pin in s.palette.pins.iter().take(5) {
             nav_items.push(
@@ -1001,6 +1405,57 @@ fn sidebar<'a>(
                     .style(crate::components::styles::ghost_button_style(8.0, alpha))
                     .into(),
             );
+        }
+        nav_items.push(
+            container(sep())
+                .padding(Padding {
+                    top: 6.0,
+                    bottom: 4.0,
+                    left: 8.0,
+                    right: 8.0,
+                })
+                .width(Length::Fill)
+                .into(),
+        );
+    }
+
+    let groups: [(usize, &str, &'static [Page]); 4] = [
+        (0, "shell.group_main", Page::GROUP_MAIN),
+        (1, "shell.group_crm", Page::GROUP_CRM),
+        (2, "shell.group_finance", Page::GROUP_FINANCE),
+        (3, "shell.administration", Page::ADMIN),
+    ];
+
+    let mut any_group_pushed = false;
+    for &(group_idx, title_key, pages) in &groups {
+        let visible_pages: Vec<Page> = pages
+            .iter()
+            .copied()
+            .filter(|&page| s.is_page_visible(page))
+            .collect();
+        if visible_pages.is_empty() {
+            continue;
+        }
+        if any_group_pushed {
+            nav_items.push(
+                container(sep())
+                    .padding(Padding {
+                        top: 6.0,
+                        bottom: 2.0,
+                        left: 8.0,
+                        right: 8.0,
+                    })
+                    .width(Length::Fill)
+                    .into(),
+            );
+        }
+        any_group_pushed = true;
+        let expanded = s.sidebar_groups[group_idx];
+        nav_items.push(accordion_section_header(group_idx, title_key, expanded, alpha));
+        if expanded {
+            for page in visible_pages {
+                nav_items.push(nav_button(s, page, item_h, alpha, now));
+            }
         }
     }
 
@@ -1117,9 +1572,7 @@ fn sidebar<'a>(
         })
         .width(Length::Fill);
 
-    let sidebar_glass_k = glass_opacity(0.84, 0.78);
-
-    let panel = container(
+    let panel_body = container(
         column![
             brand_header,
             quick_search_btn,
@@ -1148,15 +1601,25 @@ fn sidebar<'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .style(move |_| container::Style {
-            background: Some(Background::Color(faded(rgb(0x1b1d20), sidebar_glass_k * alpha))),
+            background: Some(Background::Color(faded(rgb(0x16181b), alpha))),
             border: Border {
-                color: f(rgba(0xffffff26)),
-                width: 1.0,
-                radius: radius.into(),
+                radius: 0.0.into(),
+                ..Border::default()
             },
-            shadow: card_shadow(alpha),
             ..container::Style::default()
         });
+
+    let right_hairline = container(space())
+        .width(1.0)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(f(rgba(0xffffff14)))),
+            ..container::Style::default()
+        });
+
+    let panel = row![panel_body, right_hairline]
+        .width(Length::Fill)
+        .height(Length::Fill);
 
     at(sx, sy, sw, ph, panel)
 }
@@ -2146,17 +2609,20 @@ pub fn view<'a>(
     let nav_h = (h * 0.075).clamp(34.0, 46.0);
     let sidebar_hidden = w < 760.0;
     let pad = (w * 0.018).min(h * 0.025);
-    let sw = if sidebar_hidden { 0.0 } else { (w * 0.19).min(250.0) };
-    let sgap = if sidebar_hidden { 0.0 } else { pad };
-    let wx = pad + sw + sgap;
+    let sw = if sidebar_hidden {
+        0.0
+    } else {
+        (w * 0.19).clamp(228.0, 256.0)
+    };
+    let wx = if sidebar_hidden { pad } else { sw + pad };
     let ww = (w - wx - pad).max(0.0);
     let ph = (h - pad * 2.0).max(0.0);
 
     let mut layers: Vec<Element<'a, Message>> = Vec::new();
 
-    let sx = pad - (1.0 - intro) * 40.0;
+    let sx = -(1.0 - intro) * 40.0;
     if !sidebar_hidden {
-        layers.push(sidebar(s, w, sx, pad, sw, ph, nav_h, alpha, now));
+        layers.push(sidebar(s, w, sx, 0.0, sw, h, nav_h, alpha, now));
     }
 
     let t = s.page_transition.interpolate(0.0, 1.0, now);
