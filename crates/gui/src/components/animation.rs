@@ -88,25 +88,26 @@ pub fn anim_in_out(initial: bool, ms: u64) -> Animation<bool> {
         .duration(Duration::from_millis(ms))
 }
 
-/// Returns the standard smooth modal sheet transition (`false` initial, `400 ms`, `EaseInOutCubic`).
+/// Returns the standard smooth modal sheet transition (`false` initial, `300 ms`, `EaseInOutCubic`).
 pub fn modal_anim() -> Animation<bool> {
-    anim_out(false, 400)
+    anim_out(false, 300)
 }
 
-/// Returns the standard in-page card/tab/mode transition (`true` initial, `400 ms`, `EaseInOutCubic`).
+/// Returns the standard in-page card/tab/mode transition (`true` initial, `240 ms`, `EaseInOutCubic`).
 pub fn subtab_anim() -> Animation<bool> {
-    anim_out(true, 400)
+    anim_out(true, 240)
 }
 
-/// Starts a smooth `400 ms` `EaseInOutCubic` fade settle for an in-page card, tab, or mode switch.
+/// Starts a gentle `240 ms` `EaseInOutCubic` settle for an in-page card, tab, or mode switch.
 pub fn trigger_subtab_anim(anim: &mut Animation<bool>, now: Instant) {
-    *anim = anim_out(false, 400);
+    *anim = anim_out(false, 240);
     anim.go_mut(true, now);
 }
 
-/// Computes the smooth `0.0..1.0` `EaseInOutCubic` opacity multiplier for an active `subtab_anim`.
+/// Computes the gentle `0.72..1.0` opacity multiplier for an active `subtab_anim` without blanking content.
 pub fn subtab_alpha(base_alpha: f32, anim: &Animation<bool>, now: Instant) -> f32 {
-    base_alpha * anim.interpolate(0.0, 1.0, now)
+    let t = anim.interpolate(0.0, 1.0, now);
+    base_alpha * (0.72 + 0.28 * t)
 }
 
 /// Returns the standard page content fade-in transition (`true` initial, `400 ms`, `EaseInOutCubic`).
@@ -114,9 +115,8 @@ pub fn content_anim() -> Animation<bool> {
     anim_out(true, 400)
 }
 
-/// Starts a smooth fade-in transition for `anim` with at least `400 ms` duration.
-pub fn restart_content_anim(anim: &mut Animation<bool>, ms: u64, now: Instant) {
-    *anim = anim_out(false, ms.max(400));
+/// Ensures `anim` transitions toward `true` at `now` without resetting opacity to `0.0`.
+pub fn restart_content_anim(anim: &mut Animation<bool>, _ms: u64, now: Instant) {
     anim.go_mut(true, now);
 }
 
