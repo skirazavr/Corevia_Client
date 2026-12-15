@@ -296,7 +296,7 @@ pub enum NoticeKind {
     Success,
 }
 
-use crate::components::animation::anim_out;
+use crate::components::animation::{anim_in_out, anim_out};
 
 /// Creates an `EaseOutCubic` hover/selection animation with `ms` duration.
 fn anim_hover(initial: bool, ms: u64) -> Animation<bool> {
@@ -373,6 +373,7 @@ pub struct Shell {
     pub online_users: Vec<OnlineUserPresence>,
     pub presence_expanded: bool,
     pub sidebar_groups: [bool; 4],
+    sidebar_group_anims: [Animation<bool>; 4],
     pub enabled_features: std::collections::HashMap<String, bool>,
 }
 
@@ -421,6 +422,12 @@ impl Shell {
             online_users: Vec::new(),
             presence_expanded: false,
             sidebar_groups: [true, true, true, false],
+            sidebar_group_anims: [
+                anim_in_out(true, 220),
+                anim_in_out(true, 220),
+                anim_in_out(true, 220),
+                anim_in_out(false, 220),
+            ],
             enabled_features: std::collections::HashMap::new(),
         }
     }
@@ -645,12 +652,16 @@ impl Shell {
         self.current_page = page;
         if Page::GROUP_MAIN.contains(&page) {
             self.sidebar_groups[0] = true;
+            self.sidebar_group_anims[0].go_mut(true, now);
         } else if Page::GROUP_CRM.contains(&page) {
             self.sidebar_groups[1] = true;
+            self.sidebar_group_anims[1].go_mut(true, now);
         } else if Page::GROUP_FINANCE.contains(&page) {
             self.sidebar_groups[2] = true;
+            self.sidebar_group_anims[2].go_mut(true, now);
         } else if Page::ADMIN.contains(&page) {
             self.sidebar_groups[3] = true;
+            self.sidebar_group_anims[3].go_mut(true, now);
         }
         self.nav_selected[page.index()].go_mut(true, now);
         self.scroll_top_anim.go_mut(
@@ -667,6 +678,15 @@ impl Shell {
             self.previous_page = Some(prev);
             self.page_transition = anim_out(false, 320);
             self.page_transition.go_mut(true, now);
+        }
+    }
+
+    /// Toggles accordion group `idx` and starts its smooth expand/collapse animation.
+    pub fn toggle_sidebar_group(&mut self, idx: usize, now: Instant) {
+        if idx < self.sidebar_groups.len() {
+            let next = !self.sidebar_groups[idx];
+            self.sidebar_groups[idx] = next;
+            self.sidebar_group_anims[idx].go_mut(next, now);
         }
     }
 
@@ -774,6 +794,7 @@ impl Shell {
             || self.audit.animating(now)
             || self.nav_selected.iter().any(|a| a.is_animating(now))
             || self.nav_hovered.iter().any(|a| a.is_animating(now))
+            || self.sidebar_group_anims.iter().any(|a| a.is_animating(now))
     }
 }
 
@@ -1056,7 +1077,7 @@ impl canvas::Program<Message> for SearchLensGlyph {
 }
 
 struct ChevronGlyph {
-    expanded: bool,
+    open_t: f32,
     color: Color,
 }
 
@@ -1074,24 +1095,25 @@ impl canvas::Program<Message> for ChevronGlyph {
         let mut frame = Frame::new(renderer, bounds.size());
         let w = bounds.width;
         let h = bounds.height;
+        let cx = w * 0.5;
+        let cy = h * 0.5;
         let s = Stroke::default()
             .with_color(self.color)
             .with_width(1.3)
             .with_line_cap(LineCap::Round)
             .with_line_join(LineJoin::Round);
-        let path = if self.expanded {
-            Path::new(|b| {
-                b.move_to(Point::new(w * 0.22, h * 0.36));
-                b.line_to(Point::new(w * 0.50, h * 0.64));
-                b.line_to(Point::new(w * 0.78, h * 0.36));
-            })
-        } else {
-            Path::new(|b| {
-                b.move_to(Point::new(w * 0.36, h * 0.22));
-                b.line_to(Point::new(w * 0.64, h * 0.50));
-                b.line_to(Point::new(w * 0.36, h * 0.78));
-            })
-        };
+
+        let angle = self.open_t * std::f32::consts::FRAC_PI_2;
+        let (sin_a, cos_a) = angle.sin_cos();
+        let rot = |dx: f32, dy: f32| Point::new(cx + dx * cos_a - dy * sin_a, cy + dx * sin_a + dy * cos_a);
+
+        // At open_t = 0.0 points right ('>'); at open_t = 1.0 points down ('v')
+        let r = w.min(h) * 0.24;
+        let path = Path::new(|b| {
+            b.move_to(rot(-r * 0.55, -r));
+            b.line_to(rot(r * 0.65, 0.0));
+            b.line_to(rot(-r * 0.55, r));
+        });
         frame.stroke(&path, s);
         vec![frame.into_geometry()]
     }
@@ -1132,19 +1154,18 @@ fn nav_button(
     let sel = s.nav_selected[idx].interpolate(0.0, 1.0, now);
     let hov = s.nav_hovered[idx].interpolate(0.0, 1.0, now);
 
-    let idle_bg = mix(Color::TRANSPARENT, rgb(0x22252a), hov);
+    let idle_bg = mix(Color::TRANSPARENT, rgb(0x232120), hov);
     let bg = faded(mix(idle_bg, rgb(0x30231f), sel), alpha);
-    let border_color = faded(rgb(0x76503f), sel * 0.65 * alpha);
     let idle_text = mix(rgb(0xa8a39e), rgb(0xe8e4df), hov);
     let text_color = faded(mix(idle_text, rgb(0xf2dcd3), sel), alpha);
     let idle_icon = mix(rgb(0x898d91), rgb(0xe8e4df), hov);
     let icon_color = faded(mix(idle_icon, rgb(0xd97757), sel), alpha);
     let pill_color = faded(rgb(0xd97757), sel * alpha);
-    let font_size = (height * 0.30).clamp(10.5, 12.2);
+    let font_size = (height * 0.34).clamp(10.5, 11.8);
 
     let indicator = container(space())
         .width(2.5)
-        .height((16.0 * (0.35 + 0.65 * sel)).max(4.0))
+        .height((height * 0.52 * (0.35 + 0.65 * sel)).max(4.0))
         .style(move |_| container::Style {
             background: Some(Background::Color(pill_color)),
             border: Border {
@@ -1163,7 +1184,9 @@ fn nav_button(
 
     let mut nav_row: Vec<Element<'_, Message>> = vec![
         indicator.into(),
+        space().width(9.5).into(),
         icon.into(),
+        space().width(9.0).into(),
         text(page.label())
             .font(if s.current_page == page {
                 FONT_SEMIBOLD
@@ -1205,7 +1228,7 @@ fn nav_button(
 
     let box_el = container(
         row(nav_row)
-            .spacing(9.0)
+            .spacing(0.0)
             .align_y(Vertical::Center)
             .width(Length::Fill),
     )
@@ -1214,16 +1237,16 @@ fn nav_button(
         .padding(Padding {
             top: 0.0,
             bottom: 0.0,
-            left: 8.0,
+            left: 0.0,
             right: 10.0,
         })
         .align_y(Vertical::Center)
         .style(move |_| container::Style {
             background: Some(Background::Color(bg)),
             border: Border {
-                color: border_color,
-                width: 1.0,
-                radius: 9.0.into(),
+                color: Color::TRANSPARENT,
+                width: 0.0,
+                radius: 8.0.into(),
             },
             ..container::Style::default()
         });
@@ -1256,7 +1279,7 @@ fn section_header<'a>(title: &str, alpha: f32) -> Element<'a, Message> {
 fn accordion_section_header<'a>(
     group_idx: usize,
     title_key: &str,
-    expanded: bool,
+    open_t: f32,
     alpha: f32,
 ) -> Element<'a, Message> {
     button(
@@ -1267,7 +1290,7 @@ fn accordion_section_header<'a>(
                 .color(faded(rgb(0x898d91), alpha))
                 .width(Length::Fill),
             Canvas::new(ChevronGlyph {
-                expanded,
+                open_t,
                 color: faded(rgb(0x7d8286), alpha),
             })
             .width(10.0)
@@ -1278,8 +1301,8 @@ fn accordion_section_header<'a>(
         .width(Length::Fill),
     )
     .padding(Padding {
-        top: 6.0,
-        bottom: 4.0,
+        top: 5.0,
+        bottom: 3.0,
         left: 12.0,
         right: 10.0,
     })
@@ -1287,6 +1310,15 @@ fn accordion_section_header<'a>(
     .on_press(Message::SidebarToggleGroup(group_idx))
     .style(crate::components::styles::ghost_button_style(6.0, alpha))
     .into()
+}
+
+/// Returns the docked sidebar width in logical pixels for a window width `w` (`0.0` when hidden).
+pub fn sidebar_width(w: f32) -> f32 {
+    if w < 760.0 {
+        0.0
+    } else {
+        (w * 0.19).clamp(224.0, 248.0)
+    }
 }
 
 /// Renders the full-height docked left sidebar with brand header, `Ctrl+K` quick-search
@@ -1305,12 +1337,12 @@ fn sidebar<'a>(
     now: Instant,
 ) -> Element<'a, Message> {
     let f = move |c: Color| faded(c, alpha);
-    let item_h = nav_h.clamp(33.0, 38.0);
+    let item_h = nav_h.clamp(29.0, 33.0);
 
     let brand_header = container(brand_wordmark(20.0, alpha))
         .padding(Padding {
-            top: 16.0,
-            bottom: 12.0,
+            top: 6.0,
+            bottom: 10.0,
             left: 16.0,
             right: 14.0,
         })
@@ -1365,7 +1397,7 @@ fn sidebar<'a>(
     )
         .padding(Padding {
             top: 0.0,
-            bottom: 10.0,
+            bottom: 8.0,
             left: 10.0,
             right: 10.0,
         })
@@ -1450,19 +1482,29 @@ fn sidebar<'a>(
             );
         }
         any_group_pushed = true;
-        let expanded = s.sidebar_groups[group_idx];
-        nav_items.push(accordion_section_header(group_idx, title_key, expanded, alpha));
-        if expanded {
-            for page in visible_pages {
-                nav_items.push(nav_button(s, page, item_h, alpha, now));
-            }
+        let open_t = s.sidebar_group_anims[group_idx].interpolate(0.0, 1.0, now);
+        nav_items.push(accordion_section_header(group_idx, title_key, open_t, alpha));
+        if open_t > 0.005 {
+            let buttons: Vec<Element<'a, Message>> = visible_pages
+                .into_iter()
+                .map(|page| nav_button(s, page, item_h, alpha * open_t, now))
+                .collect();
+            let target_h = buttons.len() as f32 * item_h
+                + buttons.len().saturating_sub(1) as f32 * 2.0;
+            nav_items.push(
+                container(column(buttons).spacing(2.0).width(Length::Fill))
+                    .width(Length::Fill)
+                    .height((target_h * open_t).max(0.0))
+                    .clip(true)
+                    .into(),
+            );
         }
     }
 
-    nav_items.push(space().height(12.0).into());
+    nav_items.push(space().height(8.0).into());
 
     let nav_list = container(app_scroll(
-        column(nav_items).spacing(3.0).width(Length::Fill),
+        column(nav_items).spacing(2.0).width(Length::Fill),
         3.0,
         4.0,
         0.0,
@@ -1471,10 +1513,10 @@ fn sidebar<'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(Padding {
-            top: 6.0,
-            bottom: 8.0,
+            top: 4.0,
+            bottom: 6.0,
             left: 8.0,
-            right: 4.0,
+            right: 10.0,
         });
 
     let dot_color = if s.ws_connected {
@@ -1601,7 +1643,7 @@ fn sidebar<'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .style(move |_| container::Style {
-            background: Some(Background::Color(faded(rgb(0x16181b), alpha))),
+            background: Some(Background::Color(faded(rgb(0x181716), alpha))),
             border: Border {
                 radius: 0.0.into(),
                 ..Border::default()
@@ -2607,13 +2649,9 @@ pub fn view<'a>(
     let (w, h) = (size.width, size.height);
 
     let nav_h = (h * 0.075).clamp(34.0, 46.0);
-    let sidebar_hidden = w < 760.0;
+    let sw = sidebar_width(w);
+    let sidebar_hidden = sw <= 0.0;
     let pad = (w * 0.018).min(h * 0.025);
-    let sw = if sidebar_hidden {
-        0.0
-    } else {
-        (w * 0.19).clamp(228.0, 256.0)
-    };
     let wx = if sidebar_hidden { pad } else { sw + pad };
     let ww = (w - wx - pad).max(0.0);
     let ph = (h - pad * 2.0).max(0.0);
