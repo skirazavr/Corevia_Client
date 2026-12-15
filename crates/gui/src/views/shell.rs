@@ -296,7 +296,7 @@ pub enum NoticeKind {
     Success,
 }
 
-use crate::components::animation::{anim_in_out, anim_out};
+use crate::components::animation::anim_out;
 
 /// Creates an `EaseOutCubic` hover/selection animation with `ms` duration.
 fn anim_hover(initial: bool, ms: u64) -> Animation<bool> {
@@ -379,8 +379,8 @@ pub struct Shell {
 impl Shell {
     /// Creates a new `Shell` with default sub-page states and `Page::Dashboard` selected.
     pub fn new() -> Self {
-        let mut nav_selected = std::array::from_fn(|_| anim_hover(false, 210));
-        nav_selected[Page::Dashboard.index()] = anim_hover(true, 210);
+        let mut nav_selected = std::array::from_fn(|_| anim_hover(false, 150));
+        nav_selected[Page::Dashboard.index()] = anim_hover(true, 150);
 
         Self {
             session: Session::default(),
@@ -406,9 +406,9 @@ impl Shell {
             audit: Audit::new(),
             notifications: Notifications::new(),
             current_page: Page::Dashboard,
-            page_transition: anim_out(true, 160),
+            page_transition: anim_out(true, 150),
             nav_selected,
-            nav_hovered: std::array::from_fn(|_| anim_hover(false, 200)),
+            nav_hovered: std::array::from_fn(|_| anim_hover(false, 120)),
             page_scroll_y: [0.0; PAGE_COUNT],
             page_scroll_rel_y: [0.0; PAGE_COUNT],
             scroll_top_anim: anim_out(false, 260),
@@ -421,10 +421,10 @@ impl Shell {
             presence_expanded: false,
             sidebar_groups: [true, true, true, false],
             sidebar_group_anims: [
-                anim_in_out(true, 220),
-                anim_in_out(true, 220),
-                anim_in_out(true, 220),
-                anim_in_out(false, 220),
+                anim_out(true, 240),
+                anim_out(true, 240),
+                anim_out(true, 240),
+                anim_out(false, 240),
             ],
             enabled_features: std::collections::HashMap::new(),
         }
@@ -463,9 +463,9 @@ impl Shell {
         self.notifications.clear();
         self.session = session;
         self.current_page = Page::Dashboard;
-        self.page_transition = anim_out(true, 160);
-        self.nav_selected = std::array::from_fn(|i| anim_hover(i == Page::Dashboard.index(), 210));
-        self.nav_hovered = std::array::from_fn(|_| anim_hover(false, 200));
+        self.page_transition = anim_out(true, 150);
+        self.nav_selected = std::array::from_fn(|i| anim_hover(i == Page::Dashboard.index(), 150));
+        self.nav_hovered = std::array::from_fn(|_| anim_hover(false, 120));
         self.page_scroll_y = [0.0; PAGE_COUNT];
         self.page_scroll_rel_y = [0.0; PAGE_COUNT];
         reset_all_page_scrolls();
@@ -668,7 +668,7 @@ impl Shell {
             now,
         );
 
-        self.page_transition = anim_out(false, 160);
+        self.page_transition = anim_out(false, 150);
         self.page_transition.go_mut(true, now);
     }
 
@@ -2649,8 +2649,8 @@ pub fn view<'a>(
     }
 
     let t = s.page_transition.interpolate(0.0, 1.0, now);
-    let in_alpha = alpha * (0.35 + 0.65 * t);
-    let in_wy = pad + (1.0 - t) * 6.0 + (1.0 - intro) * 18.0;
+    let in_alpha = alpha * (0.20 + 0.80 * t);
+    let in_wy = pad + (1.0 - intro) * 14.0;
     layers.push(page_layer(
         s,
         s.current_page,

@@ -23,26 +23,26 @@ pub fn anim_in_out(initial: bool, ms: u64) -> Animation<bool> {
         .duration(Duration::from_millis(ms))
 }
 
-/// Returns the standard modal transition (`false` initial, `160 ms`, `EaseOutQuart`).
+/// Returns the standard macOS-style sheet modal transition (`false` initial, `240 ms`, `EaseOutQuart`).
 pub fn modal_anim() -> Animation<bool> {
-    anim_out(false, 160)
+    anim_out(false, 240)
 }
 
-/// Returns the standard in-page tab/mode/filter transition (`true` initial, `130 ms`, `EaseOutQuart`).
+/// Returns the standard in-page tab/mode/filter transition (`true` initial, `140 ms`, `EaseOutQuart`).
 pub fn subtab_anim() -> Animation<bool> {
-    anim_out(true, 130)
+    anim_out(true, 140)
 }
 
 /// Starts a crisp zero-reflow fade settle for an in-page tab, mode, or filter switch.
 pub fn trigger_subtab_anim(anim: &mut Animation<bool>, now: Instant) {
-    *anim = anim_out(false, 130);
+    *anim = anim_out(false, 140);
     anim.go_mut(true, now);
 }
 
-/// Computes the smooth `0.60..1.0` opacity multiplier for an active `subtab_anim`.
+/// Computes the smooth `0.50..1.0` opacity multiplier for an active `subtab_anim`.
 pub fn subtab_alpha(base_alpha: f32, anim: &Animation<bool>, now: Instant) -> f32 {
     let t = anim.interpolate(0.0, 1.0, now);
-    base_alpha * (0.60 + 0.40 * t)
+    base_alpha * (0.50 + 0.50 * t)
 }
 
 /// Returns the standard page content fade-in transition (`true` initial, `260 ms`, `EaseOutQuart`).

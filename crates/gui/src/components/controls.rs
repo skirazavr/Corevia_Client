@@ -2506,11 +2506,11 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
     on_close: M,
     noop: M,
 ) -> Element<'a, M> {
-    let alpha = progress * shell_alpha;
-    if alpha <= 0.001 {
+    let card_alpha = (progress * 1.25).clamp(0.0, 1.0) * shell_alpha;
+    let scrim_alpha = progress * shell_alpha;
+    if scrim_alpha <= 0.001 && card_alpha <= 0.001 {
         return space().into();
     }
-    let scrim_alpha = (progress * 1.35).clamp(0.0, 1.0) * shell_alpha;
 
     let top_min = crate::components::title_bar::HEIGHT + 8.0;
     let panel_w = (size.width - 32.0).min(max_width).max(240.0);
@@ -2522,7 +2522,7 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
     let mut title_col: Vec<Element<'a, M>> = vec![text(crate::i18n::t_owned(title.into()))
         .font(FONT_BOLD)
         .size(16.5)
-        .color(faded(rgb(0xf5f2ee), alpha))
+        .color(faded(rgb(0xf5f2ee), card_alpha))
         .width(Length::Fill)
         .into()];
 
@@ -2531,7 +2531,7 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
             text(crate::i18n::t_owned(sub))
                 .font(FONT_LIGHT)
                 .size(10.0)
-                .color(faded(rgb(0x898d91), alpha))
+                .color(faded(rgb(0x898d91), card_alpha))
                 .width(Length::Fill)
                 .into(),
         );
@@ -2546,7 +2546,7 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
         header_items.push(container(badge).align_y(Vertical::Center).into());
     }
 
-    header_items.push(close_circle_button(on_close.clone(), alpha));
+    header_items.push(close_circle_button(on_close.clone(), card_alpha));
 
     let header = row(header_items)
         .spacing(12.0)
@@ -2563,8 +2563,8 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
 
     let mut modal_rows: Vec<Element<'a, M>> = vec![
         header.into(),
-        divider(rgba(0xffffff18), alpha),
-        modal_scroll(body, max_body_h, alpha),
+        divider(rgba(0xffffff18), card_alpha),
+        modal_scroll(body, max_body_h, card_alpha),
     ];
 
     if let Some(err) = error_text.filter(|s| !s.is_empty()) {
@@ -2572,13 +2572,13 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
             text(crate::i18n::t_str(err))
                 .font(FONT_MEDIUM)
                 .size(10.0)
-                .color(faded(rgb(0xe18b79), alpha))
+                .color(faded(rgb(0xe18b79), card_alpha))
                 .width(Length::Fill)
                 .into(),
         );
     }
 
-    modal_rows.push(divider(rgba(0xffffff18), alpha));
+    modal_rows.push(divider(rgba(0xffffff18), card_alpha));
     modal_rows.push(container(footer).width(Length::Fill).height(44.0).into());
 
     let card = mouse_area(
@@ -2587,13 +2587,13 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
             .height(Length::Shrink)
             .padding(24.0)
             .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0x1a1d21), alpha))),
+                background: Some(Background::Color(faded(rgb(0x1a1d21), card_alpha))),
                 border: Border {
-                    color: faded(rgba(0xffffff26), alpha),
+                    color: faded(rgba(0xffffff26), card_alpha),
                     width: 1.0,
                     radius: 14.0.into(),
                 },
-                shadow: modal_shadow(alpha),
+                shadow: modal_shadow(card_alpha),
                 ..container::Style::default()
             }),
     )
@@ -2605,7 +2605,7 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(Padding {
-            top: top_min + (1.0 - progress) * 12.0,
+            top: (top_min - (1.0 - progress) * 28.0).max(0.0),
             bottom: 16.0,
             left: 16.0,
             right: 16.0,
