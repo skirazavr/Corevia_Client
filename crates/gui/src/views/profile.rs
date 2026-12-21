@@ -169,6 +169,11 @@ pub struct Profile {
     pub mfa_code_input: String,
     pub mfa_busy: bool,
     pub mfa_error: String,
+    pub passkeys: Vec<corevia_core::flexibility::PasskeyEntry>,
+    pub passkey_label: String,
+    pub passkey_busy: bool,
+    pub passkey_error: String,
+    pub webauthn_available: bool,
 
     card_hover: [Animation<bool>; 3],
     btn_hover: [Animation<bool>; ProfileButton::COUNT],
@@ -218,6 +223,11 @@ impl Profile {
             mfa_code_input: String::new(),
             mfa_busy: false,
             mfa_error: String::new(),
+            passkeys: Vec::new(),
+            passkey_label: String::new(),
+            passkey_busy: false,
+            passkey_error: String::new(),
+            webauthn_available: corevia_core::webauthn::is_available(),
 
             card_hover: std::array::from_fn(|_| anim_in_out(false, 150)),
             btn_hover: std::array::from_fn(|_| anim_in_out(false, 150)),
@@ -264,6 +274,10 @@ impl Profile {
         self.mfa_code_input.clear();
         self.mfa_busy = false;
         self.mfa_error.clear();
+        self.passkeys.clear();
+        self.passkey_label.clear();
+        self.passkey_busy = false;
+        self.passkey_error.clear();
         self.card_hover = std::array::from_fn(|_| anim_in_out(false, 150));
         self.btn_hover = std::array::from_fn(|_| anim_in_out(false, 150));
         self.btn_press = std::array::from_fn(|_| anim_in_out(false, 120));
@@ -1413,6 +1427,151 @@ pub fn view<'a>(
         .width(Length::Fill)
         .style(crate::components::styles::surface_card_style(alpha));
 
+    // Passkeys & Hardware Security Keys (FIDO2 / Windows Hello) card
+    let mut pk_items: Vec<Element<'_, Message>> = vec![
+        row![
+            column![
+                text("profile.passkeys_title")
+                    .font(FONT_BOLD)
+                    .size(13.5)
+                    .color(faded(rgb(0xf5f2ee), alpha)),
+                text("profile.passkeys_desc")
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), alpha)),
+            ]
+            .spacing(3.0)
+            .width(Length::Fill),
+            chip(
+                if p.webauthn_available {
+                    "Windows Hello · FIDO2"
+                } else {
+                    "profile.mfa_disabled"
+                },
+                if p.webauthn_available {
+                    rgb(0x8faf9a)
+                } else {
+                    rgb(0x898d91)
+                },
+                alpha,
+            ),
+        ]
+        .spacing(12.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into(),
+    ];
+
+    if !p.passkey_error.is_empty() {
+        pk_items.push(
+            text(&p.passkey_error)
+                .font(FONT_MEDIUM)
+                .size(10.5)
+                .color(faded(rgb(0xe18b79), alpha))
+                .into(),
+        );
+    }
+
+    if p.passkeys.is_empty() {
+        pk_items.push(
+            text("profile.passkey_none")
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+        );
+    } else {
+        for key in &p.passkeys {
+            let cid = key.credential_id.clone();
+            let meta = if !key.last_used.is_empty() {
+                format!("{} · {}", key.created.get(..10).unwrap_or(&key.created), key.last_used.get(..10).unwrap_or(&key.last_used))
+            } else {
+                key.created.get(..10).unwrap_or(&key.created).to_string()
+            };
+            pk_items.push(
+                container(
+                    row![
+                        column![
+                            text(&key.label)
+                                .font(FONT_SEMIBOLD)
+                                .size(11.5)
+                                .color(faded(rgb(0xf0ece8), alpha)),
+                            text(meta)
+                                .font(FONT_LIGHT)
+                                .size(9.5)
+                                .color(faded(rgb(0x898d91), alpha)),
+                        ]
+                        .spacing(2.0)
+                        .width(Length::Fill),
+                        container(action_button(
+                            "common.delete",
+                            ButtonKind::Danger,
+                            30.0,
+                            p.passkey_busy,
+                            Message::ProfilePasskeyDelete(cid),
+                            alpha,
+                        ))
+                        .width(96.0),
+                    ]
+                    .spacing(10.0)
+                    .align_y(Vertical::Center)
+                    .width(Length::Fill),
+                )
+                .padding([8, 12])
+                .width(Length::Fill)
+                .style(crate::components::styles::bordered_surface_style(
+                    rgb(0x212428),
+                    rgba(0xffffff14),
+                    10.0,
+                    alpha,
+                ))
+                .into(),
+            );
+        }
+    }
+
+    if p.webauthn_available {
+        pk_items.push(
+            row![
+                text_input(
+                    crate::i18n::t("profile.passkey_label_placeholder"),
+                    &p.passkey_label,
+                )
+                .font(FONT)
+                .size(11.5)
+                .padding(10.0)
+                .on_input(Message::ProfilePasskeyLabelChanged)
+                .style(crate::components::styles::form_input_style(alpha))
+                .width(Length::Fill),
+                container(action_button(
+                    "profile.passkey_add",
+                    ButtonKind::Primary,
+                    36.0,
+                    p.passkey_busy,
+                    Message::ProfilePasskeyAdd,
+                    alpha,
+                ))
+                .width(168.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center)
+            .into(),
+        );
+    } else {
+        pk_items.push(
+            text("profile.passkey_unavailable")
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+        );
+    }
+
+    let passkeys_card = container(column(pk_items).spacing(10.0).width(Length::Fill))
+        .padding(card_padding)
+        .width(Length::Fill)
+        .style(crate::components::styles::surface_card_style(alpha));
+
     let sessions_card = profile_card(
         p,
         ProfileCardId::Sessions,
@@ -1424,7 +1583,7 @@ pub fn view<'a>(
 
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(Page::Profile, 
-        column![avatar_card, password_card, mfa_card, sessions_card]
+        column![avatar_card, password_card, mfa_card, passkeys_card, sessions_card]
             .spacing(20.0)
             .width(Length::Fill),
         4.0,

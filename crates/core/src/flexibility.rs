@@ -584,6 +584,46 @@ pub struct PortalCommentEntry {
     pub created_at: String,
 }
 
+/// Registered FIDO2 / WebAuthn passkey or hardware security key (`GET /api/account/passkeys`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyEntry {
+    pub credential_id: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub created: String,
+    #[serde(default)]
+    pub last_used: String,
+}
+
+/// Challenge & Relying Party options for registering a new passkey (`POST /api/account/passkeys/register/options`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyRegisterOptions {
+    pub request_id: String,
+    pub challenge: String,
+    pub rp_id: String,
+    pub rp_name: String,
+    pub user_id: String,
+    pub username: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub exclude_credentials: Vec<String>,
+}
+
+/// Challenge & allowed credential IDs for signing in with a passkey (`POST /api/auth/passkey/options`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyAssertionOptions {
+    pub request_id: String,
+    pub challenge: String,
+    pub rp_id: String,
+    #[serde(default)]
+    pub allow_credentials: Vec<String>,
+}
+
 /// Parses a CSS hex color string (such as `"#22b8a6"`) into a `u32` `0xRRGGBB` value.
 ///
 /// Falls back to emerald teal (`0x22b8a6`) when the input is malformed.

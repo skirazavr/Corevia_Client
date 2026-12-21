@@ -694,6 +694,12 @@ pub enum Message {
     ProfileSessionsLoaded(Result<Vec<corevia_core::platform::UserSessionEntry>, String>),
     ProfileMfaStatusLoaded(Result<corevia_core::flexibility::MfaStatus, String>),
     ProfileMfaBeginSetup,
+    ProfilePasskeysLoaded(Result<Vec<corevia_core::flexibility::PasskeyEntry>, String>),
+    ProfilePasskeyLabelChanged(String),
+    ProfilePasskeyAdd,
+    ProfilePasskeyAdded(Result<corevia_core::flexibility::PasskeyEntry, String>),
+    ProfilePasskeyDelete(String),
+    ProfilePasskeyDeleted(Result<String, String>),
     ProfileMfaSetupLoaded(Result<corevia_core::flexibility::MfaSetupResponse, String>),
     ProfileMfaCodeChanged(String),
     ProfileMfaConfirm,
@@ -858,6 +864,8 @@ pub enum Message {
     AiToggleUseRag,
     LoginOidcProvidersLoaded(Vec<corevia_core::flexibility::OidcProviderEntry>),
     LoginOidcStart(String),
+    LoginPasskeyStart,
+    LoginPasskeyFinished(Result<corevia_core::session::Session, String>),
     EntityUploadAttachmentPick(String, i64),
     EntityAttachmentUploaded(String, i64, Result<corevia_core::flexibility::AttachmentEntry, String>),
     EntityDeleteAttachment(String, i64, i64),
@@ -2545,6 +2553,7 @@ impl App {
                         self.shell.profile.sessions_loading = true;
                         let api = self.api.clone();
                         let api_mfa = self.api.clone();
+                        let api_pk = self.api.clone();
                         Task::batch([
                             Task::perform(
                                 async move { api.account_sessions().await.map_err(|e| e.to_string()) },
@@ -2553,6 +2562,10 @@ impl App {
                             Task::perform(
                                 async move { api_mfa.get_mfa_status().await },
                                 Message::ProfileMfaStatusLoaded,
+                            ),
+                            Task::perform(
+                                async move { api_pk.list_passkeys().await },
+                                Message::ProfilePasskeysLoaded,
                             ),
                         ])
                     } else if page == Page::Users && self.shell.session.can_administer {
@@ -8198,6 +8211,104 @@ impl App {
                     self.shell.profile.mfa_remaining_codes = st.remaining_recovery_codes;
                 }
             }
+            Message::ProfilePasskeysLoaded(res) => {
+                if let Ok(list) = res {
+                    self.shell.profile.passkeys = list;
+                }
+            }
+            Message::ProfilePasskeyLabelChanged(v) => {
+                self.shell.profile.passkey_label = v;
+            }
+            Message::ProfilePasskeyAdd => {
+                if !self.shell.profile.passkey_busy {
+                    self.shell.profile.passkey_busy = true;
+                    self.shell.profile.passkey_error.clear();
+                    let api = self.api.clone();
+                    let label = {
+                        let raw = self.shell.profile.passkey_label.trim().to_string();
+                        if raw.is_empty() {
+                            "Windows Hello / Security Key".to_string()
+                        } else {
+                            raw
+                        }
+                    };
+                    return Task::perform(
+                        async move {
+                            let opts = api.begin_passkey_register().await?;
+                            let origin = api.origin_url().to_string();
+                            let (tx, rx) = iced::futures::channel::oneshot::channel();
+                            let opts_bg = opts.clone();
+                            std::thread::spawn(move || {
+                                let res = corevia_core::webauthn::make_credential(
+                                    &opts_bg.rp_id,
+                                    &opts_bg.rp_name,
+                                    &origin,
+                                    &opts_bg.challenge,
+                                    &opts_bg.user_id,
+                                    &opts_bg.username,
+                                    &opts_bg.display_name,
+                                    &opts_bg.exclude_credentials,
+                                );
+                                let _ = tx.send(res);
+                            });
+                            let created = rx
+                                .await
+                                .map_err(|_| "WebAuthn ceremony aborted".to_string())??;
+                            api.finish_passkey_register(&opts.request_id, &label, &created)
+                                .await
+                        },
+                        Message::ProfilePasskeyAdded,
+                    );
+                }
+            }
+            Message::ProfilePasskeyAdded(res) => {
+                self.shell.profile.passkey_busy = false;
+                match res {
+                    Ok(entry) => {
+                        self.shell.profile.passkeys.push(entry);
+                        self.shell.profile.passkey_label.clear();
+                        return self.show_notice(
+                            i18n::t("profile.passkey_added").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        );
+                    }
+                    Err(e) => self.shell.profile.passkey_error = e,
+                }
+            }
+            Message::ProfilePasskeyDelete(credential_id) => {
+                if !self.shell.profile.passkey_busy {
+                    self.shell.profile.passkey_busy = true;
+                    self.shell.profile.passkey_error.clear();
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.delete_passkey(&credential_id).await?;
+                            Ok(credential_id)
+                        },
+                        Message::ProfilePasskeyDeleted,
+                    );
+                }
+            }
+            Message::ProfilePasskeyDeleted(res) => {
+                self.shell.profile.passkey_busy = false;
+                match res {
+                    Ok(cid) => {
+                        self.shell
+                            .profile
+                            .passkeys
+                            .retain(|k| k.credential_id != cid);
+                        return self.show_notice(
+                            i18n::t("profile.passkey_deleted").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        );
+                    }
+                    Err(e) => self.shell.profile.passkey_error = e,
+                }
+            }
             Message::ProfileMfaBeginSetup => {
                 self.shell.profile.mfa_busy = true;
                 self.shell.profile.mfa_error.clear();
@@ -9678,6 +9789,47 @@ impl App {
                 let _ = std::process::Command::new("cmd")
                     .args(["/C", "start", "", &url])
                     .spawn();
+            }
+            Message::LoginPasskeyStart => {
+                if !self.login.passkey_busy && !self.login.busy && !self.authenticated {
+                    self.login.passkey_busy = true;
+                    self.login.set_error("", now);
+                    let api = self.api.clone();
+                    let username = self.login.username.trim().to_string();
+                    return Task::perform(
+                        async move {
+                            let opts = api.begin_passkey_login(&username).await?;
+                            let origin = api.origin_url().to_string();
+                            let (tx, rx) = iced::futures::channel::oneshot::channel();
+                            let opts_bg = opts.clone();
+                            std::thread::spawn(move || {
+                                let res = corevia_core::webauthn::get_assertion(
+                                    &opts_bg.rp_id,
+                                    &origin,
+                                    &opts_bg.challenge,
+                                    &opts_bg.allow_credentials,
+                                );
+                                let _ = tx.send(res);
+                            });
+                            let assertion = rx
+                                .await
+                                .map_err(|_| "WebAuthn sign-in aborted".to_string())??;
+                            api.finish_passkey_login(&opts.request_id, &assertion).await
+                        },
+                        Message::LoginPasskeyFinished,
+                    );
+                }
+            }
+            Message::LoginPasskeyFinished(res) => {
+                self.login.passkey_busy = false;
+                match res {
+                    Ok(session) => {
+                        return self.update(Message::LoggedIn(Ok(session)));
+                    }
+                    Err(e) => {
+                        self.login.set_error(e, now);
+                    }
+                }
             }
             Message::EntityUploadAttachmentPick(entity_type, entity_id) => {
                 if entity_type == "ORDER" {

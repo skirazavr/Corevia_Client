@@ -44,6 +44,8 @@ pub struct Login {
     pub remember_me: bool,
     pub biometric_available: bool,
     pub biometric_busy: bool,
+    pub passkey_available: bool,
+    pub passkey_busy: bool,
     /// Whether the password input is currently revealed in plaintext.
     pub show_password: bool,
     /// Whether the password input currently holds keyboard focus (`operation::is_focused`).
@@ -130,6 +132,8 @@ impl Login {
             remember_me,
             biometric_available: false,
             biometric_busy: false,
+            passkey_available: corevia_core::webauthn::is_available(),
+            passkey_busy: false,
             show_password: false,
             password_focused: false,
             oidc_providers: Vec::new(),
@@ -764,6 +768,45 @@ fn login_card<'a>(
             }
         });
         card_rows.push(bio_btn.into());
+    }
+
+    if s.passkey_available {
+        let pk_disabled = disabled || s.passkey_busy;
+        let pk_btn = button(
+            container(
+                text(if s.passkey_busy {
+                    "login.biometric_verifying"
+                } else {
+                    "login.passkey_sign_in"
+                })
+                .font(FONT_MEDIUM)
+                .size(11.5)
+                .color(f(rgb(0xf0ece8)))
+                .align_x(Horizontal::Center),
+            )
+            .width(Length::Fill)
+            .center_y(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(40.0)
+        .on_press_maybe((!pk_disabled).then_some(Message::LoginPasskeyStart))
+        .style(move |_theme, status| {
+            let bg = match status {
+                button::Status::Hovered if !pk_disabled => rgb(0x283038),
+                _ => rgb(0x1f242a),
+            };
+            button::Style {
+                background: Some(Background::Color(f(bg))),
+                text_color: f(rgb(0xf0ece8)),
+                border: Border {
+                    color: f(rgba(0x7fa8d155)),
+                    width: 1.0,
+                    radius: 11.0.into(),
+                },
+                ..button::Style::default()
+            }
+        });
+        card_rows.push(pk_btn.into());
     }
 
     if !s.oidc_providers.is_empty() {

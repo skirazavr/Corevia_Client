@@ -1866,4 +1866,13 @@ define_i18n!(
         "dashboard.trend_attention" => ("Attention", "Внимание", "Увага"),
         "dashboard.trend_active" => ("Active", "В работе", "У працы"),
         "profile.mfa_scan_qr" => ("Scan this QR code in Google Authenticator, Authy, or 1Password, or enter the secret key manually:", "Отсканируйте QR-код в Google Authenticator, Authy или 1Password, либо введите секретный ключ вручную:", "Адсканіруйце QR-код у Google Authenticator, Authy або 1Password, або ўвядзіце сакрэтны ключ уручную:"),
+        "profile.passkeys_title" => ("Passkeys & Security Keys (FIDO2 / Windows Hello)", "Ключи доступа и безопасности (FIDO2 / Windows Hello)", "Ключы доступу і бяспекі (FIDO2 / Windows Hello)"),
+        "profile.passkeys_desc" => ("Register Windows Hello (PIN, fingerprint, face) or a USB YubiKey to sign in without a TOTP code.", "Добавьте Windows Hello (PIN, отпечаток, лицо) или USB-ключ YubiKey для входа без TOTP-кода.", "Дадайце Windows Hello (PIN, адбітак, твар) або USB-ключ YubiKey для ўваходу без TOTP-кода."),
+        "profile.passkey_label_placeholder" => ("Key name (e.g. Windows Hello PC / YubiKey)", "Название ключа (напр. Windows Hello ПК / YubiKey)", "Назва ключа (напр. Windows Hello ПК / YubiKey)"),
+        "profile.passkey_add" => ("Add Security Key", "Добавить ключ", "Дадаць ключ"),
+        "profile.passkey_none" => ("No passkeys or security keys registered yet", "Ключи доступа пока не добавлены", "Ключы доступу пакуль не дададзены"),
+        "profile.passkey_added" => ("Security key registered successfully", "Ключ безопасности успешно добавлен", "Ключ бяспекі паспяхова дададзены"),
+        "profile.passkey_deleted" => ("Security key removed", "Ключ безопасности удалён", "Ключ бяспекі выдалены"),
+        "profile.passkey_unavailable" => ("Native FIDO2 / Windows Hello is available on Windows 10/11", "Нативный FIDO2 / Windows Hello доступен в Windows 10/11", "Натыўны FIDO2 / Windows Hello даступны ў Windows 10/11"),
+        "login.passkey_sign_in" => ("Sign in with Passkey / Security Key", "Войти по ключу доступа / Windows Hello", "Увайсці па ключы доступу / Windows Hello"),
 );

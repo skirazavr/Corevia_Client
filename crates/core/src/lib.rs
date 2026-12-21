@@ -20,6 +20,8 @@ pub mod audit;
 pub mod avatar;
 /// OS-native biometric verification (Windows Hello / Touch ID / Linux).
 pub mod biometrics;
+/// Native Windows WebAuthn / FIDO2 (`webauthn.dll`) passkey and hardware security key support.
+pub mod webauthn;
 /// Local JSON reference cache for instant warm-start and offline read-only fallback.
 pub mod cache;
 /// Internal team chat peers, summaries, messages, and WebSocket event models.

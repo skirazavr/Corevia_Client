@@ -989,6 +989,180 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Returns the configured backend base URL (origin for WebAuthn `clientDataJSON`).
+    pub fn origin_url(&self) -> &str {
+        self.base_url.trim_end_matches('/')
+    }
+
+    /// Lists current user's registered FIDO2 / WebAuthn passkeys (`GET /api/account/passkeys`).
+    pub async fn list_passkeys(
+        &self,
+    ) -> Result<Vec<corevia_core::flexibility::PasskeyEntry>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/account/passkeys", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| friendly_net_err("Failed to load passkeys", e))?;
+        if !resp.status().is_success() {
+            return Err(friendly_http_err(resp.status(), ""));
+        }
+        resp.json::<Vec<corevia_core::flexibility::PasskeyEntry>>()
+            .await
+            .map_err(|e| friendly_net_err("Invalid passkeys response", e))
+    }
+
+    /// Begins FIDO2 / WebAuthn passkey registration (`POST /api/account/passkeys/register/options`).
+    pub async fn begin_passkey_register(
+        &self,
+    ) -> Result<corevia_core::flexibility::PasskeyRegisterOptions, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!(
+                        "{}/api/account/passkeys/register/options",
+                        self.base_url
+                    ))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| friendly_net_err("Failed to start passkey registration", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(friendly_http_err(status, &text));
+        }
+        resp.json::<corevia_core::flexibility::PasskeyRegisterOptions>()
+            .await
+            .map_err(|e| friendly_net_err("Invalid passkey options response", e))
+    }
+
+    /// Completes FIDO2 / WebAuthn passkey registration (`POST /api/account/passkeys/register`).
+    pub async fn finish_passkey_register(
+        &self,
+        request_id: &str,
+        label: &str,
+        created: &corevia_core::webauthn::CreatedPasskey,
+    ) -> Result<corevia_core::flexibility::PasskeyEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/account/passkeys/register", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "requestId": request_id,
+                        "label": label,
+                        "credentialId": created.credential_id_b64url,
+                        "clientDataJson": created.client_data_json_b64url,
+                        "attestationObject": created.attestation_object_b64url,
+                    })),
+            )
+            .await
+            .map_err(|e| friendly_net_err("Failed to register passkey", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(friendly_http_err(status, &text));
+        }
+        resp.json::<corevia_core::flexibility::PasskeyEntry>()
+            .await
+            .map_err(|e| friendly_net_err("Invalid passkey registration response", e))
+    }
+
+    /// Deletes a registered passkey (`DELETE /api/account/passkeys/{credentialId}`).
+    pub async fn delete_passkey(&self, credential_id: &str) -> Result<(), String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .delete(format!(
+                        "{}/api/account/passkeys/{}",
+                        self.base_url, credential_id
+                    ))
+                    .header(h_name, h_val),
+            )
+            .await
+            .map_err(|e| friendly_net_err("Failed to delete passkey", e))?;
+        if !resp.status().is_success() {
+            return Err(friendly_http_err(resp.status(), ""));
+        }
+        Ok(())
+    }
+
+    /// Begins unauthenticated passkey / FIDO2 login (`POST /api/auth/passkey/options`).
+    pub async fn begin_passkey_login(
+        &self,
+        username: &str,
+    ) -> Result<corevia_core::flexibility::PasskeyAssertionOptions, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/auth/passkey/options", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({ "username": username.trim() })),
+            )
+            .await
+            .map_err(|e| friendly_net_err("Failed to start passkey sign-in", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(friendly_http_err(status, &text));
+        }
+        resp.json::<corevia_core::flexibility::PasskeyAssertionOptions>()
+            .await
+            .map_err(|e| friendly_net_err("Invalid passkey sign-in options", e))
+    }
+
+    /// Completes FIDO2 / WebAuthn passkey login (`POST /api/auth/passkey/login`).
+    pub async fn finish_passkey_login(
+        &self,
+        request_id: &str,
+        assertion: &corevia_core::webauthn::PasskeyAssertion,
+    ) -> Result<corevia_core::session::Session, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/auth/passkey/login", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&json!({
+                        "requestId": request_id,
+                        "credentialId": assertion.credential_id_b64url,
+                        "clientDataJson": assertion.client_data_json_b64url,
+                        "authenticatorData": assertion.authenticator_data_b64url,
+                        "signature": assertion.signature_b64url,
+                        "userHandle": assertion.user_handle_b64url,
+                    })),
+            )
+            .await
+            .map_err(|e| friendly_net_err("Failed to complete passkey sign-in", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(friendly_http_err(status, &text));
+        }
+        let user_json = resp
+            .json::<serde_json::Value>()
+            .await
+            .map_err(|e| friendly_net_err("Invalid passkey login response", e))?;
+        Ok(corevia_core::session::Session::from_user_json(&user_json))
+    }
+
     /// Lists all configured OIDC/SSO providers (`GET /api/admin/security/oidc`).
     pub async fn list_admin_oidc_providers(
         &self,
