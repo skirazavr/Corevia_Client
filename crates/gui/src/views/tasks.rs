@@ -795,7 +795,7 @@ pub fn view<'a>(
     let content_h = (ph - page_padding * 2.0).max(0.0);
     let stacked = content_w < 900.0;
     let compact_toolbar = content_w < 900.0;
-    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let title_size = crate::theme::page_title_size(ww);
     let (query, active_idx, upcoming_idx, overdue_idx) = {
         let mut cache = t.filter_cache.borrow_mut();
         if cache.version != t.data_version

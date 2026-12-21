@@ -716,7 +716,7 @@ fn list_view<'a>(
     let content_w = (ww - page_padding * 2.0).max(0.0);
     let content_h = (ph - page_padding * 2.0).max(0.0);
     let compact = content_w < 1120.0;
-    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let title_size = crate::theme::page_title_size(ww);
     let body_alpha = crate::components::animation::subtab_alpha(alpha, &o.content_anim, now);
 
     let query_lower = o.search_text.trim().to_lowercase();
@@ -1404,7 +1404,7 @@ fn create_subview<'a>(
     let content_w = (ww - page_padding * 2.0).max(0.0);
     let content_h = (ph - page_padding * 2.0).max(0.0);
     let compact = content_w < 920.0;
-    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let title_size = crate::theme::page_title_size(ww);
     let body_alpha = crate::components::animation::subtab_alpha(alpha, &o.content_anim, now);
 
     let selected_company = o
@@ -2178,6 +2178,23 @@ fn detail_modal<'a>(
             alpha,
         ))
         .width(126.0)
+        .into(),
+    );
+    let amount_str = format!("{:.2}", order.total_amount);
+    let ai_prompt = crate::i18n::tf(
+        "ai.prompt_order_followup",
+        &[&order.id, &order.client_name, &amount_str, &order.status],
+    );
+    footer_items.push(
+        container(action_button(
+            "ai.draft_email",
+            ButtonKind::Default,
+            44.0,
+            false,
+            Message::AiDraftFromContext(ai_prompt),
+            alpha,
+        ))
+        .width(116.0)
         .into(),
     );
     footer_items.push(space().width(Length::Fill).into());

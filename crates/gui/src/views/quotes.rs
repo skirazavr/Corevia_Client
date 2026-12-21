@@ -148,7 +148,7 @@ pub fn view<'a>(
     now: Instant,
 ) -> Element<'a, Message> {
     let pad = (ww * 0.035).clamp(16.0, 34.0);
-    let title_size = (ww * 0.025).clamp(20.0, 28.0);
+    let title_size = crate::theme::page_title_size(ww);
     let body_alpha = crate::components::animation::subtab_alpha(alpha, &q.content_anim, now);
 
     let header = row![

@@ -36,9 +36,15 @@ const QUICK_ACTIONS: &[(&str, &str, &str)] = &[
     ("OPEN_AI", "command_palette.act_open_ai", "ai assistant chat ии ассистент"),
     ("OPEN_DEBTORS", "command_palette.act_debtors", "debtors payments долги платежи даўгі"),
     ("OPEN_DOCUMENTS", "command_palette.act_documents", "documents invoices файлы документы дакументы"),
+    ("OPEN_TEMPLATES", "command_palette.act_templates", "templates docx xlsx email шаблоны письма"),
     ("OPEN_INVENTORY", "custom.tab_inventory", "inventory stock склад инвентарь"),
     ("OPEN_CURRENCY", "custom.tab_currency", "currency rates валюта курс"),
     ("OPEN_DEADLINES", "custom.tab_deadlines", "deadlines sla сроки дедлайны"),
+    ("CREATE_BACKUP", "command_palette.act_backup", "backup dump db бэкап резервная копия"),
+    ("SYNC_OFFLINE", "command_palette.act_sync_offline", "sync offline queue синхронизация очередь"),
+    ("SWITCH_LANG", "command_palette.act_switch_lang", "language lang язык мова ru en be"),
+    ("SHORTCUTS", "command_palette.act_shortcuts", "shortcuts hotkeys клавиши шорткаты"),
+    ("LOCK_SCREEN", "command_palette.act_lock", "lock screen блокировка замок"),
     ("TOGGLE_THEME", "command_palette.act_toggle_theme", "theme dark light тема тэма"),
 ];
 
@@ -220,6 +226,29 @@ pub fn modal_view<'a>(
                     .color(faded(rgb(0x898d91), alpha))
                     .into(),
             );
+        } else if p.query.trim().starts_with('>') {
+            let filter = p.query.trim().trim_start_matches('>').trim().to_lowercase();
+            let matched: Vec<Element<'a, Message>> = QUICK_ACTIONS
+                .iter()
+                .filter(|(id, key, keywords)| {
+                    if filter.is_empty() {
+                        return true;
+                    }
+                    let label = crate::i18n::t(key).to_lowercase();
+                    label.contains(&filter)
+                        || keywords.to_lowercase().contains(&filter)
+                        || id.to_lowercase().contains(&filter)
+                })
+                .map(|(id, key, _)| quick_action_btn(id, key, alpha))
+                .collect();
+            items.push(
+                text("command_palette.quick_actions")
+                    .font(FONT_SEMIBOLD)
+                    .size(9.5)
+                    .color(faded(rgb(0xd97757), alpha))
+                    .into(),
+            );
+            items.push(row(matched).spacing(6.0).wrap().into());
         } else if p.query.trim().len() < 2 {
             items.push(
                 text("command_palette.quick_actions")
@@ -229,19 +258,12 @@ pub fn modal_view<'a>(
                     .into(),
             );
             items.push(
-                column![
-                    row(QUICK_ACTIONS[..5]
-                        .iter()
-                        .map(|(id, key, _)| quick_action_btn(id, key, alpha))
-                        .collect::<Vec<_>>())
-                    .spacing(6.0),
-                    row(QUICK_ACTIONS[5..]
-                        .iter()
-                        .map(|(id, key, _)| quick_action_btn(id, key, alpha))
-                        .collect::<Vec<_>>())
-                    .spacing(6.0),
-                ]
+                row(QUICK_ACTIONS
+                    .iter()
+                    .map(|(id, key, _)| quick_action_btn(id, key, alpha))
+                    .collect::<Vec<_>>())
                 .spacing(6.0)
+                .wrap()
                 .into(),
             );
             if !p.pins.is_empty() {

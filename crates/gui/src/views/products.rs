@@ -427,7 +427,7 @@ pub fn view<'a>(
     let content_w = (ww - page_padding * 2.0).max(0.0);
     let content_h = (ph - page_padding * 2.0).max(0.0);
     let compact = content_w < 960.0;
-    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let title_size = crate::theme::page_title_size(ww);
     let body_alpha = alpha * p.content_anim.interpolate(0.0, 1.0, now);
 
     let query_lower = p.search_text.trim().to_lowercase();

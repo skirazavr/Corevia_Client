@@ -36,6 +36,11 @@ fn default_language() -> String {
     "en".to_string()
 }
 
+/// Returns the default page-reset-on-navigation toggle (`true`).
+fn default_reset_page_on_switch() -> bool {
+    true
+}
+
 /// User preferences persisted to `settings.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +60,12 @@ pub struct AppSettings {
     /// Per-user visibility toggle for `?` contextual help tooltips (defaults to `true`).
     #[serde(default)]
     pub help_hints_by_user: HashMap<String, bool>,
+    /// Whether switching to a page resets its pagination to page 1 and scrolls to the top.
+    #[serde(default = "default_reset_page_on_switch")]
+    pub reset_page_on_switch: bool,
+    /// Idle auto-lock timeout in minutes (`0` = disabled; typical values: `0`, `5`, `15`, `30`).
+    #[serde(default)]
+    pub idle_lock_minutes: u32,
 }
 
 impl Default for AppSettings {
@@ -65,6 +76,8 @@ impl Default for AppSettings {
             sound_enabled: default_sound_enabled(),
             language: default_language(),
             help_hints_by_user: HashMap::new(),
+            reset_page_on_switch: default_reset_page_on_switch(),
+            idle_lock_minutes: 0,
         }
     }
 }

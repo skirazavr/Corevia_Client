@@ -392,7 +392,7 @@ pub fn view<'a>(
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
     let content_w = (ww - page_padding * 2.0).max(0.0);
     let content_h = (ph - page_padding * 2.0).max(0.0);
-    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let title_size = crate::theme::page_title_size(ww);
     let query_lower = u.search_text.trim().to_lowercase();
 
     let field_trigger = dropdown_menu(

@@ -6,14 +6,7 @@
 
 use iced::animation::Easing;
 use iced::Animation;
-pub use iced_anim::spring::Motion;
 use std::time::{Duration, Instant};
-
-/// Smooth macOS spring (`360 ms`, `damping: 1.0`) for sidebar disclosure groups.
-pub const MACOS_SNAPPY: Motion = Motion {
-    response: Duration::from_millis(360),
-    damping: 1.0,
-};
 
 /// Evaluates a smooth cubic S-curve (`EaseInOutCubic`) with zero velocity at both ends.
 pub fn smooth_ease_in_out(t: f32) -> f32 {

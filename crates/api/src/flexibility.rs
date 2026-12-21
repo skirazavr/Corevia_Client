@@ -5,13 +5,23 @@
 //! consistently, and mutating requests automatically attach the Spring Security CSRF header
 //! returned by `ApiClient::csrf_header`.
 
-use crate::client::ApiClient;
+use crate::client::{describe_http_error, ApiClient};
 use corevia_core::flexibility::{
     ClientAiSummary, CustomFieldDefinitionEntry, CustomFieldValueEntry, TagEntry, TrashItemEntry,
 };
 use reqwest::header::ACCEPT;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+
+fn friendly_http_err(status: reqwest::StatusCode, body: &str) -> String {
+    corevia_core::log_error!("api", "HTTP {}: {}", status.as_u16(), body);
+    describe_http_error(status.as_u16(), body).to_string()
+}
+
+fn friendly_net_err(context: &str, err: impl std::fmt::Display) -> String {
+    corevia_core::log_error!("api", "{context}: {err}");
+    corevia_core::i18n::t("client.operation_failed_please_try_again_later").to_string()
+}
 
 impl ApiClient {
     /// Lists all available colored tags (`GET /api/tags`).
@@ -24,13 +34,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load tags: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load tags", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load tags (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<TagEntry>>()
             .await
-            .map_err(|e| format!("Invalid tags response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid tags response", e))
     }
 
     /// Creates a new colored tag (`POST /api/tags`).
@@ -46,15 +56,15 @@ impl ApiClient {
                     .json(&json!({ "name": name.trim(), "colorHex": color_hex.trim() })),
             )
             .await
-            .map_err(|e| format!("Failed to create tag: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to create tag", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to create tag (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<TagEntry>()
             .await
-            .map_err(|e| format!("Invalid tag response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid tag response", e))
     }
 
     /// Deletes a tag permanently (`DELETE /api/tags/{id}`).
@@ -68,9 +78,9 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to delete tag: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to delete tag", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to delete tag (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         Ok(())
     }
@@ -92,13 +102,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load entity tags: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load entity tags", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load entity tags (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<TagEntry>>()
             .await
-            .map_err(|e| format!("Invalid entity tags response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid entity tags response", e))
     }
 
     /// Assigns a tag to an entity (`POST /api/tags/assign`).
@@ -123,13 +133,13 @@ impl ApiClient {
                     })),
             )
             .await
-            .map_err(|e| format!("Failed to assign tag: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to assign tag", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to assign tag (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<TagEntry>>()
             .await
-            .map_err(|e| format!("Invalid assign tag response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid assign tag response", e))
     }
 
     /// Removes a tag from an entity (`DELETE /api/tags/assign`).
@@ -152,13 +162,13 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to remove tag: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to remove tag", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to remove tag (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<TagEntry>>()
             .await
-            .map_err(|e| format!("Invalid remove tag response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid remove tag response", e))
     }
 
     /// Lists custom field definitions, optionally filtered by `entity_type`.
@@ -176,7 +186,7 @@ impl ApiClient {
         let resp = self
             .dispatch(client.get(path).header(ACCEPT, "application/json"))
             .await
-            .map_err(|e| format!("Failed to load custom field definitions: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load custom field definitions", e))?;
         if !resp.status().is_success() {
             return Err(format!(
                 "Failed to load custom field definitions (HTTP {})",
@@ -185,7 +195,7 @@ impl ApiClient {
         }
         resp.json::<Vec<CustomFieldDefinitionEntry>>()
             .await
-            .map_err(|e| format!("Invalid custom field definitions response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid custom field definitions response", e))
     }
 
     /// Creates a new custom field definition (`POST /api/custom-fields/definitions`).
@@ -217,15 +227,15 @@ impl ApiClient {
                     })),
             )
             .await
-            .map_err(|e| format!("Failed to create custom field: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to create custom field", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to create custom field (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<CustomFieldDefinitionEntry>()
             .await
-            .map_err(|e| format!("Invalid custom field definition response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid custom field definition response", e))
     }
 
     /// Deletes a custom field definition (`DELETE /api/custom-fields/definitions/{id}`).
@@ -242,7 +252,7 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to delete custom field: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to delete custom field", e))?;
         if !resp.status().is_success() {
             return Err(format!(
                 "Failed to delete custom field (HTTP {})",
@@ -269,7 +279,7 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load custom field values: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load custom field values", e))?;
         if !resp.status().is_success() {
             return Err(format!(
                 "Failed to load custom field values (HTTP {})",
@@ -278,7 +288,7 @@ impl ApiClient {
         }
         resp.json::<Vec<CustomFieldValueEntry>>()
             .await
-            .map_err(|e| format!("Invalid custom field values response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid custom field values response", e))
     }
 
     /// Saves custom field values for an entity (`PUT /api/custom-fields/values`).
@@ -303,7 +313,7 @@ impl ApiClient {
                     })),
             )
             .await
-            .map_err(|e| format!("Failed to save custom field values: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to save custom field values", e))?;
         if !resp.status().is_success() {
             return Err(format!(
                 "Failed to save custom field values (HTTP {})",
@@ -312,7 +322,7 @@ impl ApiClient {
         }
         resp.json::<Vec<CustomFieldValueEntry>>()
             .await
-            .map_err(|e| format!("Invalid save custom field values response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid save custom field values response", e))
     }
 
     /// Lists all items currently in the administrator recycle bin (`GET /api/trash`).
@@ -325,13 +335,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load recycle bin: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load recycle bin", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load recycle bin (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<TrashItemEntry>>()
             .await
-            .map_err(|e| format!("Invalid recycle bin response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid recycle bin response", e))
     }
 
     /// Restores a deleted item from the recycle bin (`POST /api/trash/{id}/restore`).
@@ -346,11 +356,11 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to restore item: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to restore item", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to restore item (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         let body: Value = resp.json().await.unwrap_or(Value::Null);
         let name = body
@@ -371,7 +381,7 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to delete trash item: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to delete trash item", e))?;
         if !resp.status().is_success() {
             return Err(format!(
                 "Failed to delete trash item (HTTP {})",
@@ -392,7 +402,7 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to purge recycle bin: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to purge recycle bin", e))?;
         if !resp.status().is_success() {
             return Err(format!(
                 "Failed to purge recycle bin (HTTP {})",
@@ -422,15 +432,15 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to generate client summary: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to generate client summary", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to generate client summary (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<ClientAiSummary>()
             .await
-            .map_err(|e| format!("Invalid client summary response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid client summary response", e))
     }
 
     /// Loads the enabled module feature map (`GET /api/features`).
@@ -443,13 +453,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load feature flags: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load feature flags", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load feature flags (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<HashMap<String, bool>>()
             .await
-            .map_err(|e| format!("Invalid feature flags response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid feature flags response", e))
     }
 
     /// Lists all configurable module flags (`GET /api/admin/features`).
@@ -464,13 +474,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load module flags: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load module flags", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load module flags (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::ModuleFlagEntry>>()
             .await
-            .map_err(|e| format!("Invalid module flags response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid module flags response", e))
     }
 
     /// Toggles an optional platform module (`PUT /api/admin/features/{moduleKey}`).
@@ -490,15 +500,15 @@ impl ApiClient {
                     .json(&json!({ "enabled": enabled })),
             )
             .await
-            .map_err(|e| format!("Failed to update module flag: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to update module flag", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to update module flag (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<corevia_core::flexibility::ModuleFlagEntry>()
             .await
-            .map_err(|e| format!("Invalid module flag response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid module flag response", e))
     }
 
     /// Lists all available granular RBAC permissions (`GET /api/admin/rbac/permissions`).
@@ -513,13 +523,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load permissions: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load permissions", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load permissions (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::PermissionDescriptor>>()
             .await
-            .map_err(|e| format!("Invalid permissions response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid permissions response", e))
     }
 
     /// Lists all system and custom RBAC roles (`GET /api/admin/rbac/roles`).
@@ -534,13 +544,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load roles: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load roles", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load roles (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::CustomRoleEntry>>()
             .await
-            .map_err(|e| format!("Invalid roles response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid roles response", e))
     }
 
     /// Creates a custom RBAC role (`POST /api/admin/rbac/roles`).
@@ -567,15 +577,15 @@ impl ApiClient {
                     })),
             )
             .await
-            .map_err(|e| format!("Failed to create role: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to create role", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to create role (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<corevia_core::flexibility::CustomRoleEntry>()
             .await
-            .map_err(|e| format!("Invalid role response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid role response", e))
     }
 
     /// Deletes a custom RBAC role (`DELETE /api/admin/rbac/roles/{id}`).
@@ -589,11 +599,11 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to delete role: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to delete role", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to delete role (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         Ok(())
     }
@@ -610,13 +620,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load templates: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load templates", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load templates (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::DocumentTemplateEntry>>()
             .await
-            .map_err(|e| format!("Invalid templates response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid templates response", e))
     }
 
     /// Resets a binary DOCX/XLSX template back to its built-in default
@@ -631,9 +641,9 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to reset template: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to reset template", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to reset template (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         Ok(())
     }
@@ -655,13 +665,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load attachments: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load attachments", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load attachments (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::AttachmentEntry>>()
             .await
-            .map_err(|e| format!("Invalid attachments response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid attachments response", e))
     }
 
     /// Deletes an attachment (`DELETE /api/attachments/{id}`).
@@ -675,9 +685,9 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to delete attachment: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to delete attachment", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to delete attachment (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         Ok(())
     }
@@ -692,13 +702,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load 2FA status: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load 2FA status", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load 2FA status (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<corevia_core::flexibility::MfaStatus>()
             .await
-            .map_err(|e| format!("Invalid 2FA status response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid 2FA status response", e))
     }
 
     /// Lists all event-driven automation rules (`GET /api/admin/automation/rules`).
@@ -713,13 +723,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load automation rules: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load automation rules", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load automation rules (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::AutomationRuleEntry>>()
             .await
-            .map_err(|e| format!("Invalid automation rules response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid automation rules response", e))
     }
 
     /// Creates a new automation rule (`POST /api/admin/automation/rules`).
@@ -748,15 +758,15 @@ impl ApiClient {
                     })),
             )
             .await
-            .map_err(|e| format!("Failed to create automation rule: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to create automation rule", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to create automation rule (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<corevia_core::flexibility::AutomationRuleEntry>()
             .await
-            .map_err(|e| format!("Invalid automation rule response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid automation rule response", e))
     }
 
     /// Enables or disables an automation rule (`PUT /api/admin/automation/rules/{id}/toggle`).
@@ -771,9 +781,9 @@ impl ApiClient {
                     .json(&json!({ "enabled": enabled })),
             )
             .await
-            .map_err(|e| format!("Failed to toggle automation rule: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to toggle automation rule", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to toggle automation rule (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         Ok(())
     }
@@ -790,9 +800,9 @@ impl ApiClient {
                     .json(&json!({})),
             )
             .await
-            .map_err(|e| format!("Failed to test automation rule: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to test automation rule", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to test automation rule (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         Ok(())
     }
@@ -808,9 +818,9 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to delete automation rule: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to delete automation rule", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to delete automation rule (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         Ok(())
     }
@@ -832,13 +842,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load client revisions: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load client revisions", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load client revisions (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::ClientRevisionEntry>>()
             .await
-            .map_err(|e| format!("Invalid client revisions response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid client revisions response", e))
     }
 
     /// Restores a client to a historical Envers revision
@@ -856,11 +866,11 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to restore client revision: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to restore client revision", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to restore client revision (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         Ok(())
     }
@@ -882,13 +892,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load order revisions: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load order revisions", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load order revisions (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::OrderRevisionEntry>>()
             .await
-            .map_err(|e| format!("Invalid order revisions response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid order revisions response", e))
     }
 
     /// Checks whether PGVector RAG semantic search is active (`GET /api/ai/rag/status`).
@@ -901,13 +911,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to check RAG status: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to check RAG status", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to check RAG status (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<corevia_core::flexibility::RagStatus>()
             .await
-            .map_err(|e| format!("Invalid RAG status response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid RAG status response", e))
     }
 
     /// Initiates TOTP 2FA setup (`POST /api/account/mfa/setup`).
@@ -924,13 +934,13 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to start 2FA setup: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to start 2FA setup", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to start 2FA setup (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<corevia_core::flexibility::MfaSetupResponse>()
             .await
-            .map_err(|e| format!("Invalid 2FA setup response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid 2FA setup response", e))
     }
 
     /// Confirms TOTP 2FA setup (`POST /api/account/mfa/confirm`).
@@ -949,15 +959,15 @@ impl ApiClient {
                     .json(&json!({ "code": code.trim() })),
             )
             .await
-            .map_err(|e| format!("Failed to confirm 2FA: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to confirm 2FA", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Invalid 2FA code (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<corevia_core::flexibility::MfaConfirmResponse>()
             .await
-            .map_err(|e| format!("Invalid 2FA confirm response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid 2FA confirm response", e))
     }
 
     /// Disables TOTP 2FA (`POST /api/account/mfa/disable`).
@@ -972,9 +982,9 @@ impl ApiClient {
                     .json(&json!({ "code": code.trim() })),
             )
             .await
-            .map_err(|e| format!("Failed to disable 2FA: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to disable 2FA", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Invalid 2FA code (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         Ok(())
     }
@@ -991,13 +1001,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load OIDC providers: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load OIDC providers", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load OIDC providers (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::AdminOidcProviderEntry>>()
             .await
-            .map_err(|e| format!("Invalid OIDC providers response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid OIDC providers response", e))
     }
 
     /// Upserts an OIDC/SSO provider (`POST /api/admin/security/oidc`).
@@ -1028,15 +1038,15 @@ impl ApiClient {
                     })),
             )
             .await
-            .map_err(|e| format!("Failed to save OIDC provider: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to save OIDC provider", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to save OIDC provider (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<corevia_core::flexibility::AdminOidcProviderEntry>()
             .await
-            .map_err(|e| format!("Invalid OIDC provider response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid OIDC provider response", e))
     }
 
     /// Deletes an OIDC/SSO provider (`DELETE /api/admin/security/oidc/{id}`).
@@ -1050,9 +1060,9 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to delete OIDC provider: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to delete OIDC provider", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to delete OIDC provider (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         Ok(())
     }
@@ -1081,15 +1091,15 @@ impl ApiClient {
                     .multipart(form),
             )
             .await
-            .map_err(|e| format!("Failed to upload attachment: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to upload attachment", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to upload attachment (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<corevia_core::flexibility::AttachmentEntry>()
             .await
-            .map_err(|e| format!("Invalid attachment response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid attachment response", e))
     }
 
     /// Downloads an attachment's raw bytes (`GET /api/attachments/{id}/download`).
@@ -1098,14 +1108,14 @@ impl ApiClient {
         let resp = self
             .dispatch(client.get(format!("{}/api/attachments/{id}/download", self.base_url)))
             .await
-            .map_err(|e| format!("Failed to download attachment: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to download attachment", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to download attachment (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.bytes()
             .await
             .map(|b| b.to_vec())
-            .map_err(|e| format!("Failed to read attachment bytes: {e}"))
+            .map_err(|e| friendly_net_err("Failed to read attachment bytes", e))
     }
 
     /// Restores an order to a specific Hibernate Envers revision
@@ -1124,11 +1134,11 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to restore order revision: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to restore order revision", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to restore order revision (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         Ok(format!("Restored order #{order_id} to revision #{revision}"))
     }
@@ -1153,43 +1163,158 @@ impl ApiClient {
                     .multipart(form),
             )
             .await
-            .map_err(|e| format!("Failed to upload template: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to upload template", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to upload template (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<corevia_core::flexibility::DocumentTemplateEntry>()
             .await
-            .map_err(|e| format!("Invalid template response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid template response", e))
     }
 
-    /// Renders a template preview with sample variables (`POST /api/admin/templates/{code}/preview`).
+    /// Renders a template preview with optional draft overrides and sample variables
+    /// (`POST /api/admin/templates/{code}/preview`).
     pub async fn preview_template(
         &self,
         code: &str,
+        subject_draft: Option<&str>,
+        body_draft: Option<&str>,
         variables: &std::collections::HashMap<String, String>,
     ) -> Result<corevia_core::flexibility::RenderedTemplatePreview, String> {
         let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
         let client = self.client().map_err(|e| e.to_string())?;
+        let mut payload = serde_json::Map::new();
+        if let Some(s) = subject_draft {
+            payload.insert("subjectTemplate".to_string(), serde_json::Value::String(s.to_string()));
+        }
+        if let Some(b) = body_draft {
+            payload.insert("bodyTemplate".to_string(), serde_json::Value::String(b.to_string()));
+        }
+        if !variables.is_empty() {
+            payload.insert(
+                "variables".to_string(),
+                serde_json::to_value(variables).unwrap_or(serde_json::Value::Null),
+            );
+        }
         let resp = self
             .dispatch(
                 client
                     .post(format!("{}/api/admin/templates/{code}/preview", self.base_url))
                     .header(ACCEPT, "application/json")
                     .header(h_name, h_val)
-                    .json(variables),
+                    .json(&serde_json::Value::Object(payload)),
             )
             .await
-            .map_err(|e| format!("Failed to preview template: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to preview template", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to preview template (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<corevia_core::flexibility::RenderedTemplatePreview>()
             .await
-            .map_err(|e| format!("Invalid template preview response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid template preview response", e))
+    }
+
+    /// Creates or updates a template's subject and body (`POST /api/admin/templates`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn upsert_template(
+        &self,
+        code: &str,
+        name: &str,
+        kind: &str,
+        subject_template: Option<&str>,
+        body_template: Option<&str>,
+        available_variables: &str,
+    ) -> Result<corevia_core::flexibility::DocumentTemplateEntry, String> {
+        let (h_name, h_val) = self.csrf_header().await.map_err(|e| e.to_string())?;
+        let client = self.client().map_err(|e| e.to_string())?;
+        let body = serde_json::json!({
+            "code": code,
+            "name": name,
+            "kind": kind,
+            "subjectTemplate": subject_template,
+            "bodyTemplate": body_template,
+            "availableVariables": available_variables,
+            "active": true,
+        });
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/admin/templates", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&body),
+            )
+            .await
+            .map_err(|e| friendly_net_err("Failed to save template", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(friendly_http_err(status, &text));
+        }
+        resp.json::<corevia_core::flexibility::DocumentTemplateEntry>()
+            .await
+            .map_err(|e| friendly_net_err("Invalid template response", e))
+    }
+
+    /// Downloads the active DOCX/XLSX template binary (`GET /api/admin/templates/{code}/download`).
+    pub async fn download_template_binary(&self, code: &str) -> Result<Vec<u8>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(client.get(format!("{}/api/admin/templates/{code}/download", self.base_url)))
+            .await
+            .map_err(|e| friendly_net_err("Failed to download template", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(friendly_http_err(status, &text));
+        }
+        resp.bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|e| friendly_net_err("Failed to read template bytes", e))
+    }
+
+    /// Generates and downloads a filled sample DOCX/XLSX document (`GET /api/admin/templates/{code}/test-render`).
+    pub async fn test_render_template_binary(&self, code: &str) -> Result<Vec<u8>, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(client.get(format!("{}/api/admin/templates/{code}/test-render", self.base_url)))
+            .await
+            .map_err(|e| friendly_net_err("Failed to test-render template", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(friendly_http_err(status, &text));
+        }
+        resp.bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|e| friendly_net_err("Failed to read rendered template bytes", e))
+    }
+
+    /// Fetches live server diagnostics (`GET /api/admin/diagnostics`).
+    pub async fn system_diagnostics(&self) -> Result<corevia_core::flexibility::SystemDiagnostics, String> {
+        let client = self.client().map_err(|e| e.to_string())?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/admin/diagnostics", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await
+            .map_err(|e| friendly_net_err("Failed to load diagnostics", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(friendly_http_err(status, &text));
+        }
+        resp.json::<corevia_core::flexibility::SystemDiagnostics>()
+            .await
+            .map_err(|e| friendly_net_err("Invalid diagnostics response", e))
     }
 
     /// Uploads and chunks a knowledge-base text/markdown file into PGVector RAG
@@ -1216,11 +1341,11 @@ impl ApiClient {
                     .multipart(form),
             )
             .await
-            .map_err(|e| format!("Failed to upload RAG document: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to upload RAG document", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to upload RAG document (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         Ok(file_name)
     }
@@ -1242,15 +1367,15 @@ impl ApiClient {
                     .json(&json!({ "query": query, "topK": top_k })),
             )
             .await
-            .map_err(|e| format!("Failed to search RAG: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to search RAG", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("RAG search failed (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<Vec<corevia_core::flexibility::RagSearchHit>>()
             .await
-            .map_err(|e| format!("Invalid RAG search response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid RAG search response", e))
     }
 
     /// Lists enabled public OIDC/SSO providers for the login screen
@@ -1266,13 +1391,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load OIDC providers: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load OIDC providers", e))?;
         if !resp.status().is_success() {
             return Ok(Vec::new());
         }
         resp.json::<Vec<corevia_core::flexibility::OidcProviderEntry>>()
             .await
-            .map_err(|e| format!("Invalid public OIDC providers response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid public OIDC providers response", e))
     }
 
     /// Lists inventory balances for all catalog products (`GET /api/inventory/summary`).
@@ -1287,13 +1412,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load inventory: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load inventory", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load inventory (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::InventoryItemEntry>>()
             .await
-            .map_err(|e| format!("Invalid inventory response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid inventory response", e))
     }
 
     /// Adjusts stock quantity for a product (`POST /api/inventory/products/{id}/adjust`).
@@ -1319,15 +1444,15 @@ impl ApiClient {
                     })),
             )
             .await
-            .map_err(|e| format!("Failed to adjust stock: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to adjust stock", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to adjust stock (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<corevia_core::flexibility::InventoryItemEntry>()
             .await
-            .map_err(|e| format!("Invalid inventory adjust response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid inventory adjust response", e))
     }
 
     /// Updates inventory tracking settings for a product (`PUT /api/inventory/products/{id}/settings`).
@@ -1351,13 +1476,13 @@ impl ApiClient {
                     })),
             )
             .await
-            .map_err(|e| format!("Failed to update inventory settings: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to update inventory settings", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to update inventory settings (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<corevia_core::flexibility::InventoryItemEntry>()
             .await
-            .map_err(|e| format!("Invalid inventory settings response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid inventory settings response", e))
     }
 
     /// Retrieves active multi-currency settings (`GET /api/currency/settings`).
@@ -1372,13 +1497,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load currency settings: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load currency settings", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load currency settings (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<corevia_core::flexibility::CurrencySettingsEntry>()
             .await
-            .map_err(|e| format!("Invalid currency settings response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid currency settings response", e))
     }
 
     /// Updates base currency and selectable exchange rate source (`PUT /api/currency/settings`).
@@ -1403,15 +1528,15 @@ impl ApiClient {
                     })),
             )
             .await
-            .map_err(|e| format!("Failed to save currency settings: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to save currency settings", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to save currency settings (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<corevia_core::flexibility::CurrencySettingsEntry>()
             .await
-            .map_err(|e| format!("Invalid currency settings response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid currency settings response", e))
     }
 
     /// Lists all stored exchange rate pairs (`GET /api/currency/rates`).
@@ -1426,13 +1551,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load exchange rates: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load exchange rates", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load exchange rates (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::ExchangeRateEntry>>()
             .await
-            .map_err(|e| format!("Invalid exchange rates response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid exchange rates response", e))
     }
 
     /// Upserts a manual exchange rate pair (`POST /api/currency/rates`).
@@ -1457,15 +1582,15 @@ impl ApiClient {
                     })),
             )
             .await
-            .map_err(|e| format!("Failed to save exchange rate: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to save exchange rate", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Failed to save exchange rate (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<corevia_core::flexibility::ExchangeRateEntry>()
             .await
-            .map_err(|e| format!("Invalid exchange rate response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid exchange rate response", e))
     }
 
     /// Deletes a stored exchange rate pair (`DELETE /api/currency/rates/{id}`).
@@ -1479,9 +1604,9 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to delete exchange rate: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to delete exchange rate", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to delete exchange rate (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         Ok(())
     }
@@ -1500,15 +1625,15 @@ impl ApiClient {
                     .header(h_name, h_val),
             )
             .await
-            .map_err(|e| format!("Failed to sync exchange rates: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to sync exchange rates", e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Rate sync failed (HTTP {status}): {text}"));
+            return Err(friendly_http_err(status, &text));
         }
         resp.json::<Vec<corevia_core::flexibility::ExchangeRateEntry>>()
             .await
-            .map_err(|e| format!("Invalid sync rates response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid sync rates response", e))
     }
 
     /// Converts an amount between currencies (`GET /api/currency/convert`).
@@ -1529,13 +1654,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to convert currency: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to convert currency", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Currency conversion failed (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<corevia_core::flexibility::ConvertedAmountEntry>()
             .await
-            .map_err(|e| format!("Invalid conversion response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid conversion response", e))
     }
 
     /// Lists recent automation rule executions (`GET /api/admin/automation/executions`).
@@ -1550,13 +1675,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load automation executions: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load automation executions", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load automation executions (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::AutomationExecutionEntry>>()
             .await
-            .map_err(|e| format!("Invalid automation executions response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid automation executions response", e))
     }
 
     /// Lists unified deadlines across tasks, unpaid invoices, and active quotes
@@ -1572,13 +1697,13 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load calendar deadlines: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load calendar deadlines", e))?;
         if !resp.status().is_success() {
-            return Err(format!("Failed to load calendar deadlines (HTTP {})", resp.status()));
+            return Err(friendly_http_err(resp.status(), ""));
         }
         resp.json::<Vec<corevia_core::flexibility::DeadlineEventEntry>>()
             .await
-            .map_err(|e| format!("Invalid calendar deadlines response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid calendar deadlines response", e))
     }
 
     /// Lists customer portal comments for an order (`GET /api/portal/orders/{orderId}/comments`).
@@ -1594,12 +1719,12 @@ impl ApiClient {
                     .header(ACCEPT, "application/json"),
             )
             .await
-            .map_err(|e| format!("Failed to load portal comments: {e}"))?;
+            .map_err(|e| friendly_net_err("Failed to load portal comments", e))?;
         if !resp.status().is_success() {
             return Ok(Vec::new());
         }
         resp.json::<Vec<corevia_core::flexibility::PortalCommentEntry>>()
             .await
-            .map_err(|e| format!("Invalid portal comments response: {e}"))
+            .map_err(|e| friendly_net_err("Invalid portal comments response", e))
     }
 }

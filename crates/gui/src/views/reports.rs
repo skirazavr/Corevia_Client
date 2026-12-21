@@ -1143,7 +1143,7 @@ pub fn view<'a>(
     let content_h = (ph - page_padding * 2.0).max(0.0);
     let compact = content_w < 700.0;
     let wide = content_w >= 1000.0;
-    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let title_size = crate::theme::page_title_size(ww);
     let kpi_cols = if content_w >= 1100.0 {
         6
     } else if content_w >= 640.0 {

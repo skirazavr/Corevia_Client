@@ -32,6 +32,11 @@ pub const FONT_LIGHT_ITALIC: Font = Font {
     ..COREVIA_FONT
 };
 
+/// Standard responsive top page title font size shared across all workspace views.
+pub fn page_title_size(ww: f32) -> f32 {
+    (ww * 0.028).clamp(22.0, 27.0)
+}
+
 /// Default body font (`Merriweather`, Normal).
 pub const FONT: Font = Font {
     weight: Weight::Normal,

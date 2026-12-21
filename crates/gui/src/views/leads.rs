@@ -211,7 +211,7 @@ pub fn view<'a>(
     now: Instant,
 ) -> Element<'a, Message> {
     let pad = (ww * 0.035).clamp(16.0, 34.0);
-    let title_size = (ww * 0.025).clamp(20.0, 28.0);
+    let title_size = crate::theme::page_title_size(ww);
     let body_alpha = crate::components::animation::subtab_alpha(alpha, &l.content_anim, now);
 
     let header = row![
@@ -604,6 +604,24 @@ fn lead_card<'a>(item: &'a LeadEntry, selected: bool, busy: bool, alpha: f32) ->
     } else {
         actions.push(chip("leads.converted", rgb(0x8faf9a), alpha));
     }
+    let val_str = format!("{:.2}", item.expected_value);
+    let cur_str = if item.currency.is_empty() { "EUR" } else { &item.currency };
+    let lead_ai_prompt = crate::i18n::tf(
+        "ai.prompt_lead_outreach",
+        &[&item.title, &item.stage, &val_str, cur_str],
+    );
+    actions.push(
+        container(action_button(
+            "ai.draft_email",
+            ButtonKind::Default,
+            32.0,
+            busy,
+            Message::AiDraftFromContext(lead_ai_prompt),
+            alpha,
+        ))
+        .width(104.0)
+        .into(),
+    );
     actions.push(
         container(action_button(
             "common.delete",

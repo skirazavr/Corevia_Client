@@ -751,7 +751,7 @@ pub fn view<'a>(
     let avatar_size = if narrow { 80.0 } else { 96.0 };
     let stacked_buttons = content_w < 680.0;
     let avatar_row_h = if stacked_buttons { 140.0 } else { avatar_size };
-    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let title_size = crate::theme::page_title_size(ww);
 
     let header = row![
         text("profile.profile")

@@ -16,6 +16,9 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod components;
 mod desktop_notify;
 mod i18n;
@@ -181,6 +184,14 @@ pub enum Message {
     SettingsSetTheme(ThemeMode),
     SettingsSetLanguage(i18n::Language),
     SettingsSetHelpHints(bool),
+    SettingsSetResetPageOnSwitch(bool),
+    SettingsSetIdleLock(u32),
+    IdleLockTick,
+    ScreenLockBiometric,
+    ScreenLockBiometricResult(corevia_core::biometrics::BiometricResult),
+    CustomTestRenderTemplateBinary(String),
+    CustomRefreshDiagnostics,
+    CustomDiagnosticsLoaded(Result<corevia_core::flexibility::SystemDiagnostics, String>),
     SystemThemeChanged(bool),
     NetworkConnectivityChanged(bool),
     SettingsOpenProfile,
@@ -812,7 +823,25 @@ pub enum Message {
     CustomDeleteRole(i64),
     CustomResetTemplateBinary(String),
     CustomUploadTemplatePick(String),
+    CustomDownloadTemplateBinary(String),
+    CustomTemplateDownloaded(Result<String, String>),
     CustomTemplateUploaded(Result<corevia_core::flexibility::DocumentTemplateEntry, String>),
+    CustomEditTemplate(String),
+    CustomCloseTemplateEditor,
+    CustomTemplateSubjectChanged(String),
+    CustomTemplateBodyAction(iced::widget::text_editor::Action),
+    CustomTemplateInsertVar(String),
+    CustomTemplateCopyVar(String),
+    CustomTemplatePreviewDebounced(u64),
+    CustomSaveTemplate,
+    CustomToggleTemplatePreviewMobile,
+    CustomOpenTemplateInBrowser,
+    ShortcutsToggle,
+    ScreenLock,
+    ScreenLockPasswordChanged(String),
+    ScreenLockSubmit,
+    ScreenLockVerified(Result<(), String>),
+    ClearClipboardIfUnchanged(u64),
     CustomPreviewTemplate(String),
     CustomTemplatePreviewLoaded(Result<corevia_core::flexibility::RenderedTemplatePreview, String>),
     CustomRagQueryChanged(String),
@@ -866,6 +895,9 @@ pub enum Message {
     LeadBulkDelete,
     LeadBulkDone(Result<usize, String>),
     PaletteQuickAction(&'static str),
+    AiDraftFromContext(String),
+    SyncOfflineQueue,
+    OfflineQueueSynced(usize),
     TrayEvent(native_tray::TrayEvent),
     UsersCustomRolesLoaded(Result<Vec<corevia_core::flexibility::CustomRoleEntry>, String>),
     UsersToggleCustomRole(i64),
@@ -990,6 +1022,13 @@ struct App {
     ai_stream_handle: Option<iced::task::Handle>,
     now: Instant,
     shell: Shell,
+    shortcuts_open: bool,
+    screen_locked: bool,
+    lock_password: String,
+    lock_error: String,
+    lock_busy: bool,
+    clipboard_secret_seq: u64,
+    last_activity: Instant,
 }
 
 /// Builds an Iced `window::Icon` from the cached dark or light PNG logo.
@@ -1144,6 +1183,13 @@ impl App {
             ai_stream_handle: None,
             now: Instant::now(),
             shell: Shell::new(),
+            shortcuts_open: false,
+            screen_locked: false,
+            lock_password: String::new(),
+            lock_error: String::new(),
+            lock_busy: false,
+            clipboard_secret_seq: 0,
+            last_activity: Instant::now(),
         };
 
         let bio_probe = Task::perform(
@@ -2327,6 +2373,13 @@ impl App {
                 return focus_task;
             }
             Message::Escape => {
+                if self.shortcuts_open {
+                    self.shortcuts_open = false;
+                    return Task::none();
+                }
+                if self.screen_locked {
+                    return Task::none();
+                }
                 if self.settings.handle_escape(now) {
                 } else if self.authenticated {
                     if self.shell.palette.handle_escape(now)
@@ -2464,6 +2517,17 @@ impl App {
             }
             Message::Navigate(page) => {
                 if self.authenticated {
+                    self.last_activity = now;
+                    let switching_page = page != self.shell.current_page;
+                    let scroll_reset = if switching_page && self.settings.reset_page_on_switch {
+                        self.shell.reset_page_state(page);
+                        iced::widget::operation::scroll_to(
+                            page.scroll_id(),
+                            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
+                        )
+                    } else {
+                        Task::none()
+                    };
                     self.shell.navigate(page, now);
                     if let Ok(guard) = self.ws_page_tx.lock()
                         && let Some(tx) = guard.as_ref()
@@ -2471,11 +2535,11 @@ impl App {
                         tx.send_page(page.presence_key());
                     }
 
-                    if page == Page::Profile {
+                    let load_task = if page == Page::Profile {
                         self.shell.profile.sessions_loading = true;
                         let api = self.api.clone();
                         let api_mfa = self.api.clone();
-                        return Task::batch([
+                        Task::batch([
                             Task::perform(
                                 async move { api.account_sessions().await.map_err(|e| e.to_string()) },
                                 Message::ProfileSessionsLoaded,
@@ -2484,61 +2548,35 @@ impl App {
                                 async move { api_mfa.get_mfa_status().await },
                                 Message::ProfileMfaStatusLoaded,
                             ),
-                        ]);
-                    }
-
-                    if page == Page::Users && self.shell.session.can_administer {
-                        return self.load_users_task();
-                    }
-
-                    if page == Page::Tasks && !self.shell.tasks.loading {
-                        return self.load_tasks_task();
-                    }
-
-                    if page == Page::Reports && self.shell.session.can_view_finance {
+                        ])
+                    } else if page == Page::Users && self.shell.session.can_administer {
+                        self.load_users_task()
+                    } else if page == Page::Tasks && !self.shell.tasks.loading {
+                        self.load_tasks_task()
+                    } else if page == Page::Reports && self.shell.session.can_view_finance {
                         let year = self.shell.reports.year;
-                        return self.load_report_task(year, now);
-                    }
-
-                    if page == Page::Scheduler && self.shell.session.can_administer {
-                        return self.load_scheduler_task(now);
-                    }
-
-                    if page == Page::Audit && self.shell.session.can_administer {
-                        return self.load_audit_task();
-                    }
-
-                    if page == Page::Documents {
-                        return self.load_documents_task(now);
-                    }
-
-                    if page == Page::Payments && self.shell.session.can_view_finance {
-                        return self.load_debtors_task(None, now);
-                    }
-
-                    if page == Page::Products {
-                        return self.load_products_task(now);
-                    }
-
-                    if page == Page::Companies {
-                        return self.load_companies_task(now);
-                    }
-
-                    if page == Page::Clients {
-                        return self.load_clients_task(now);
-                    }
-
-                    if page == Page::Deals {
+                        self.load_report_task(year, now)
+                    } else if page == Page::Scheduler && self.shell.session.can_administer {
+                        self.load_scheduler_task(now)
+                    } else if page == Page::Audit && self.shell.session.can_administer {
+                        self.load_audit_task()
+                    } else if page == Page::Documents {
+                        self.load_documents_task(now)
+                    } else if page == Page::Payments && self.shell.session.can_view_finance {
+                        self.load_debtors_task(None, now)
+                    } else if page == Page::Products {
+                        self.load_products_task(now)
+                    } else if page == Page::Companies {
+                        self.load_companies_task(now)
+                    } else if page == Page::Clients {
+                        self.load_clients_task(now)
+                    } else if page == Page::Deals {
                         self.shell.orders.back_to_list(now);
-                        return self.load_orders_page_task(now);
-                    }
-
-                    if page == Page::Leads {
+                        self.load_orders_page_task(now)
+                    } else if page == Page::Leads {
                         self.shell.leads.restart_anim(now);
-                        return self.load_leads_task();
-                    }
-
-                    if page == Page::Quotes {
+                        self.load_leads_task()
+                    } else if page == Page::Quotes {
                         self.shell.quotes.restart_anim(now);
                         let mut tasks = vec![self.load_quotes_task()];
                         if self.shell.companies.items.is_empty() {
@@ -2550,20 +2588,14 @@ impl App {
                         if self.shell.products.items.is_empty() {
                             tasks.push(self.load_products_task(now));
                         }
-                        return Task::batch(tasks);
-                    }
-
-                    if page == Page::Webhooks && self.shell.session.can_administer {
+                        Task::batch(tasks)
+                    } else if page == Page::Webhooks && self.shell.session.can_administer {
                         self.shell.webhooks.restart_anim(now);
-                        return self.load_webhooks_task();
-                    }
-
-                    if page == Page::Customization && self.shell.session.can_administer {
+                        self.load_webhooks_task()
+                    } else if page == Page::Customization && self.shell.session.can_administer {
                         self.shell.customization.restart_anim(now);
-                        return self.load_customization_task();
-                    }
-
-                    if page == Page::Chats {
+                        self.load_customization_task()
+                    } else if page == Page::Chats {
                         let api1 = self.api.clone();
                         let api2 = self.api.clone();
                         self.shell.chats.loading_list = true;
@@ -2587,10 +2619,8 @@ impl App {
                                 Message::ChatMessageDeleted,
                             ));
                         }
-                        return Task::batch(tasks);
-                    }
-
-                    if page == Page::Assistant {
+                        Task::batch(tasks)
+                    } else if page == Page::Assistant {
                         let mut tasks = Vec::new();
                         if !self.shell.ai.status_loaded {
                             let api = self.api.clone();
@@ -2609,10 +2639,11 @@ impl App {
                                 Message::AiSessionsLoaded,
                             ));
                         }
-                        if !tasks.is_empty() {
-                            return Task::batch(tasks);
-                        }
-                    }
+                        Task::batch(tasks)
+                    } else {
+                        Task::none()
+                    };
+                    return Task::batch([scroll_reset, load_task]);
                 }
             }
             Message::NavHover(page, hovered) => self.shell.set_nav_hover(page, hovered, now),
@@ -2717,7 +2748,7 @@ impl App {
                 self.shell.presence_expanded = !self.shell.presence_expanded;
             }
             Message::SidebarToggleGroup(idx) => {
-                self.shell.toggle_sidebar_group(idx);
+                self.shell.toggle_sidebar_group(idx, now);
             }
             Message::PresenceLoaded(result) => {
                 if let Ok(users) = result {
@@ -2960,6 +2991,99 @@ impl App {
                     enabled,
                 );
             }
+            Message::SettingsSetResetPageOnSwitch(enabled) => {
+                self.settings.reset_page_on_switch = enabled;
+                let mut stored = corevia_core::settings::AppSettings::load_or_create();
+                stored.reset_page_on_switch = enabled;
+                stored.save();
+            }
+            Message::SettingsSetIdleLock(minutes) => {
+                self.settings.idle_lock_minutes = minutes;
+                self.last_activity = now;
+                let mut stored = corevia_core::settings::AppSettings::load_or_create();
+                stored.idle_lock_minutes = minutes;
+                stored.save();
+            }
+            Message::IdleLockTick => {
+                let mins = self.settings.idle_lock_minutes;
+                if self.authenticated
+                    && !self.screen_locked
+                    && mins > 0
+                    && now.saturating_duration_since(self.last_activity)
+                        >= Duration::from_secs(u64::from(mins) * 60)
+                {
+                    return self.update(Message::ScreenLock);
+                }
+            }
+            Message::ScreenLockBiometric => {
+                if self.screen_locked && !self.lock_busy {
+                    self.lock_busy = true;
+                    let prompt = i18n::t("lock.unlock_biometric").to_string();
+                    return Task::perform(
+                        async move {
+                            let (tx, rx) = iced::futures::channel::oneshot::channel();
+                            std::thread::spawn(move || {
+                                let _ = tx.send(corevia_core::biometrics::verify_user(&prompt));
+                            });
+                            rx.await
+                                .unwrap_or(corevia_core::biometrics::BiometricResult::Unavailable)
+                        },
+                        Message::ScreenLockBiometricResult,
+                    );
+                }
+            }
+            Message::ScreenLockBiometricResult(result) => {
+                self.lock_busy = false;
+                if result == corevia_core::biometrics::BiometricResult::Verified {
+                    self.screen_locked = false;
+                    self.lock_password.clear();
+                    self.lock_error.clear();
+                    self.last_activity = now;
+                }
+            }
+            Message::CustomTestRenderTemplateBinary(code) => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                let ext = self
+                    .shell
+                    .customization
+                    .templates
+                    .iter()
+                    .find(|t| t.code == code)
+                    .map(|t| if t.kind == "XLSX" { "xlsx" } else { "docx" })
+                    .unwrap_or("docx");
+                let default_name = format!("{}-test-preview.{}", code.to_lowercase(), ext);
+                return Task::perform(
+                    async move {
+                        let bytes = api.test_render_template_binary(&code).await?;
+                        let handle = rfd::AsyncFileDialog::new()
+                            .set_file_name(&default_name)
+                            .add_filter("Rendered document", &[ext])
+                            .save_file()
+                            .await;
+                        let Some(file) = handle else {
+                            return Err(String::new());
+                        };
+                        file.write(&bytes)
+                            .await
+                            .map_err(|e| format!("Failed to save file: {e}"))?;
+                        Ok(default_name)
+                    },
+                    Message::CustomTemplateDownloaded,
+                );
+            }
+            Message::CustomRefreshDiagnostics => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.system_diagnostics().await },
+                    Message::CustomDiagnosticsLoaded,
+                );
+            }
+            Message::CustomDiagnosticsLoaded(res) => {
+                if let Ok(diag) = res {
+                    self.shell.customization.diagnostics = Some(diag);
+                }
+            }
             Message::SystemThemeChanged(light) => {
                 if self.settings.theme_mode == ThemeMode::System {
                     return self.apply_theme(light, now);
@@ -2983,8 +3107,9 @@ impl App {
                                     }
                                     let _ = queue.save();
                                 }
+                                queue.pending_count()
                             },
-                            |()| Message::Noop,
+                            Message::OfflineQueueSynced,
                         );
                         return Task::batch([replay, self.load_notifications_task()]);
                     }
@@ -8649,14 +8774,23 @@ impl App {
                 self.shell.quotes.busy = false;
                 return match res {
                     Ok(link) => {
+                        self.clipboard_secret_seq = self.clipboard_secret_seq.wrapping_add(1);
+                        let seq = self.clipboard_secret_seq;
                         let copy = iced::clipboard::write(link.url.clone());
+                        let clear_later = Task::perform(
+                            async move {
+                                corevia_api::sleep_ms(45_000).await;
+                                seq
+                            },
+                            Message::ClearClipboardIfUnchanged,
+                        );
                         let notice = self.show_notice(
                             format!("{}: {}", i18n::t("portal.link_copied"), link.url),
                             NoticeKind::Success,
                             Some(Duration::from_secs(5)),
                             now,
                         );
-                        Task::batch([copy, notice])
+                        Task::batch([copy, notice, clear_later])
                     }
                     Err(e) => {
                         self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now)
@@ -9127,16 +9261,306 @@ impl App {
                     Err(_) => {}
                 }
             }
+            Message::CustomDownloadTemplateBinary(code) => {
+                self.shell.customization.busy = true;
+                let api = self.api.clone();
+                let ext = self
+                    .shell
+                    .customization
+                    .templates
+                    .iter()
+                    .find(|t| t.code == code)
+                    .map(|t| if t.kind == "XLSX" { "xlsx" } else { "docx" })
+                    .unwrap_or("docx");
+                let default_name = format!("{}.{}", code.to_lowercase(), ext);
+                return Task::perform(
+                    async move {
+                        let bytes = api.download_template_binary(&code).await?;
+                        let handle = rfd::AsyncFileDialog::new()
+                            .set_file_name(&default_name)
+                            .add_filter("Template", &[ext])
+                            .save_file()
+                            .await;
+                        let Some(file) = handle else {
+                            return Err(String::new());
+                        };
+                        file.write(&bytes)
+                            .await
+                            .map_err(|e| format!("Failed to save file: {e}"))?;
+                        Ok(default_name)
+                    },
+                    Message::CustomTemplateDownloaded,
+                );
+            }
+            Message::CustomTemplateDownloaded(res) => {
+                self.shell.customization.busy = false;
+                match res {
+                    Ok(_) => {
+                        return self.show_notice(
+                            i18n::t("custom.tpl_downloaded").to_string(),
+                            NoticeKind::Success,
+                            Some(Duration::from_secs(3)),
+                            now,
+                        );
+                    }
+                    Err(e) if !e.is_empty() => {
+                        return self.show_notice(e, NoticeKind::Error, Some(Duration::from_secs(5)), now);
+                    }
+                    Err(_) => {}
+                }
+            }
+            Message::CustomEditTemplate(code) => {
+                if let Some(tpl) = self
+                    .shell
+                    .customization
+                    .templates
+                    .iter()
+                    .find(|t| t.code == code)
+                    .cloned()
+                {
+                    let subject = tpl.subject_template.unwrap_or_default();
+                    let body = tpl.body_template.unwrap_or_default();
+                    self.shell.customization.editing_template_code = Some(code.clone());
+                    self.shell.customization.tpl_subject_draft = subject.clone();
+                    self.shell.customization.tpl_body_draft =
+                        iced::widget::text_editor::Content::with_text(&body);
+                    self.shell.customization.busy = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            let vars = std::collections::HashMap::new();
+                            api.preview_template(&code, Some(&subject), Some(&body), &vars)
+                                .await
+                        },
+                        Message::CustomTemplatePreviewLoaded,
+                    );
+                }
+            }
+            Message::CustomCloseTemplateEditor => {
+                self.shell.customization.editing_template_code = None;
+            }
+            Message::CustomTemplateSubjectChanged(v) => {
+                self.shell.customization.tpl_subject_draft = v;
+                self.shell.customization.tpl_preview_seq =
+                    self.shell.customization.tpl_preview_seq.wrapping_add(1);
+                let seq = self.shell.customization.tpl_preview_seq;
+                return Task::perform(
+                    async move {
+                        corevia_api::sleep_ms(350).await;
+                        seq
+                    },
+                    Message::CustomTemplatePreviewDebounced,
+                );
+            }
+            Message::CustomTemplateBodyAction(action) => {
+                let is_edit = action.is_edit();
+                self.shell.customization.tpl_body_draft.perform(action);
+                if is_edit {
+                    self.shell.customization.tpl_preview_seq =
+                        self.shell.customization.tpl_preview_seq.wrapping_add(1);
+                    let seq = self.shell.customization.tpl_preview_seq;
+                    return Task::perform(
+                        async move {
+                            corevia_api::sleep_ms(350).await;
+                            seq
+                        },
+                        Message::CustomTemplatePreviewDebounced,
+                    );
+                }
+            }
+            Message::CustomTemplateInsertVar(token) => {
+                self.shell.customization.tpl_body_draft.perform(
+                    iced::widget::text_editor::Action::Edit(
+                        iced::widget::text_editor::Edit::Paste(std::sync::Arc::new(token)),
+                    ),
+                );
+                if let Some(code) = self.shell.customization.editing_template_code.clone() {
+                    let subject = self.shell.customization.tpl_subject_draft.clone();
+                    let body = self.shell.customization.tpl_body_draft.text();
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            let vars = std::collections::HashMap::new();
+                            api.preview_template(&code, Some(&subject), Some(&body), &vars)
+                                .await
+                        },
+                        Message::CustomTemplatePreviewLoaded,
+                    );
+                }
+            }
+            Message::CustomTemplateCopyVar(token) => {
+                let msg = i18n::tf("custom.tpl_var_copied", &[&token]);
+                let notice = self.show_notice(
+                    msg,
+                    NoticeKind::Success,
+                    Some(Duration::from_secs(2)),
+                    now,
+                );
+                return Task::batch([iced::clipboard::write(token), notice]);
+            }
+            Message::CustomTemplatePreviewDebounced(seq) => {
+                if seq == self.shell.customization.tpl_preview_seq
+                    && let Some(code) = self.shell.customization.editing_template_code.clone()
+                {
+                    let subject = self.shell.customization.tpl_subject_draft.clone();
+                    let body = self.shell.customization.tpl_body_draft.text();
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            let vars = std::collections::HashMap::new();
+                            api.preview_template(&code, Some(&subject), Some(&body), &vars)
+                                .await
+                        },
+                        Message::CustomTemplatePreviewLoaded,
+                    );
+                }
+            }
+            Message::CustomSaveTemplate => {
+                if let Some(code) = self.shell.customization.editing_template_code.clone()
+                    && let Some(tpl) = self
+                        .shell
+                        .customization
+                        .templates
+                        .iter()
+                        .find(|t| t.code == code)
+                        .cloned()
+                {
+                    let subject = self.shell.customization.tpl_subject_draft.clone();
+                    let body = self.shell.customization.tpl_body_draft.text();
+                    self.shell.customization.busy = true;
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move {
+                            api.upsert_template(
+                                &tpl.code,
+                                &tpl.name,
+                                &tpl.kind,
+                                Some(&subject),
+                                Some(&body),
+                                &tpl.available_variables,
+                            )
+                            .await
+                            .map(|_| "custom.tpl_saved")
+                        },
+                        Message::CustomMutated,
+                    );
+                }
+            }
+            Message::CustomToggleTemplatePreviewMobile => {
+                self.shell.customization.tpl_preview_mobile =
+                    !self.shell.customization.tpl_preview_mobile;
+            }
+            Message::ShortcutsToggle => {
+                if self.authenticated && !self.screen_locked {
+                    self.settings.close_panel(now);
+                    self.shortcuts_open = !self.shortcuts_open;
+                }
+            }
+            Message::ScreenLock => {
+                if self.authenticated && !self.screen_locked {
+                    self.settings.close_panel(now);
+                    self.shortcuts_open = false;
+                    self.shell.palette.close_search(now);
+                    self.screen_locked = true;
+                    self.lock_password.clear();
+                    self.lock_error.clear();
+                    self.lock_busy = false;
+                }
+            }
+            Message::ScreenLockPasswordChanged(v) => {
+                self.lock_password = v;
+                self.lock_error.clear();
+            }
+            Message::ScreenLockSubmit => {
+                if !self.screen_locked || self.lock_busy || self.lock_password.is_empty() {
+                    return Task::none();
+                }
+                let username = self.shell.session.username.clone();
+                let password = self.lock_password.clone();
+                let api = self.api.clone();
+                self.lock_busy = true;
+                self.lock_error.clear();
+                return Task::perform(
+                    async move {
+                        api.login(&username, &password)
+                            .await
+                            .map(|_| ())
+                            .map_err(|_| i18n::t("lock.wrong_password").to_string())
+                    },
+                    Message::ScreenLockVerified,
+                );
+            }
+            Message::ScreenLockVerified(res) => {
+                self.lock_busy = false;
+                match res {
+                    Ok(()) => {
+                        self.screen_locked = false;
+                        self.lock_password.clear();
+                        self.lock_error.clear();
+                    }
+                    Err(e) => {
+                        self.lock_error = e;
+                    }
+                }
+            }
+            Message::ClearClipboardIfUnchanged(seq) => {
+                if seq == self.clipboard_secret_seq {
+                    return iced::clipboard::write(String::new());
+                }
+            }
+            Message::CustomOpenTemplateInBrowser => {
+                if let Some(prev) = &self.shell.customization.template_preview {
+                    let subject = prev.subject.as_deref().unwrap_or(&prev.code);
+                    let body = prev.body.as_deref().unwrap_or("");
+                    let doc = format!(
+                        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>{subject}</title>\
+                        <style>body{{font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:32px auto;padding:24px;background:#f5f6f8;color:#1c1f24;}}\
+                        .card{{background:#fff;border:1px solid #d5dae2;border-radius:10px;padding:24px;}}\
+                        .subj{{font-size:14px;color:#5b626e;border-bottom:1px solid #e6e9ef;padding-bottom:10px;margin-bottom:16px;}}</style>\
+                        </head><body><div class=\"card\"><div class=\"subj\"><b>{subject}</b></div>{body}</div></body></html>"
+                    );
+                    let path = std::env::temp_dir().join("corevia_template_preview.html");
+                    if std::fs::write(&path, doc).is_ok() {
+                        #[cfg(windows)]
+                        {
+                            let _ = std::process::Command::new("cmd")
+                                .args(["/C", "start", "", &path.to_string_lossy()])
+                                .spawn();
+                        }
+                        #[cfg(target_os = "macos")]
+                        {
+                            let _ = std::process::Command::new("open").arg(&path).spawn();
+                        }
+                        #[cfg(all(unix, not(target_os = "macos")))]
+                        {
+                            let _ = std::process::Command::new("xdg-open").arg(&path).spawn();
+                        }
+                    }
+                }
+            }
             Message::CustomPreviewTemplate(code) => {
                 self.shell.customization.busy = true;
                 let api = self.api.clone();
+                let is_editing_this = self
+                    .shell
+                    .customization
+                    .editing_template_code
+                    .as_deref()
+                    == Some(code.as_str());
+                let subject_draft = is_editing_this
+                    .then(|| self.shell.customization.tpl_subject_draft.clone());
+                let body_draft = is_editing_this
+                    .then(|| self.shell.customization.tpl_body_draft.text());
                 return Task::perform(
                     async move {
-                        let mut vars = std::collections::HashMap::new();
-                        vars.insert("clientName".to_string(), "Acme Corp".to_string());
-                        vars.insert("orderNumber".to_string(), "ORD-2026-0001".to_string());
-                        vars.insert("totalAmount".to_string(), "1 250.00 EUR".to_string());
-                        api.preview_template(&code, &vars).await
+                        let vars = std::collections::HashMap::new();
+                        api.preview_template(
+                            &code,
+                            subject_draft.as_deref(),
+                            body_draft.as_deref(),
+                            &vars,
+                        )
+                        .await
                     },
                     Message::CustomTemplatePreviewLoaded,
                 );
@@ -9646,6 +10070,11 @@ impl App {
                     "OPEN_DOCUMENTS" => {
                         return self.update(Message::Navigate(Page::Documents));
                     }
+                    "OPEN_TEMPLATES" => {
+                        self.shell.customization.tab =
+                            views::customization::CustomizationTab::Templates;
+                        return self.update(Message::Navigate(Page::Customization));
+                    }
                     "OPEN_INVENTORY" => {
                         self.shell.customization.tab = views::customization::CustomizationTab::Inventory;
                         return self.update(Message::Navigate(Page::Customization));
@@ -9658,6 +10087,29 @@ impl App {
                         self.shell.customization.tab = views::customization::CustomizationTab::Deadlines;
                         return self.update(Message::Navigate(Page::Customization));
                     }
+                    "CREATE_BACKUP" => {
+                        return Task::batch([
+                            self.update(Message::Navigate(Page::Scheduler)),
+                            self.update(Message::SchedulerBackupCreate),
+                        ]);
+                    }
+                    "SYNC_OFFLINE" => {
+                        return self.update(Message::SyncOfflineQueue);
+                    }
+                    "SWITCH_LANG" => {
+                        let next_lang = match i18n::current() {
+                            i18n::Language::En => i18n::Language::Ru,
+                            i18n::Language::Ru => i18n::Language::Be,
+                            i18n::Language::Be => i18n::Language::En,
+                        };
+                        return self.update(Message::SettingsSetLanguage(next_lang));
+                    }
+                    "SHORTCUTS" => {
+                        return self.update(Message::ShortcutsToggle);
+                    }
+                    "LOCK_SCREEN" => {
+                        return self.update(Message::ScreenLock);
+                    }
                     "TOGGLE_THEME" => {
                         let next_mode = if theme::is_light() {
                             ThemeMode::Dark
@@ -9667,6 +10119,54 @@ impl App {
                         return self.update(Message::SettingsSetTheme(next_mode));
                     }
                     _ => {}
+                }
+            }
+            Message::AiDraftFromContext(prompt) => {
+                self.shell.orders.handle_escape(now);
+                self.shell.leads.handle_escape(now);
+                self.shell.ai.input = prompt.clone();
+                let nav = self.update(Message::Navigate(Page::Assistant));
+                if self.shell.ai.status.configured && !self.shell.ai.busy {
+                    let send = self.update(Message::AiQuickPrompt(prompt));
+                    return Task::batch([nav, send]);
+                }
+                return nav;
+            }
+            Message::SyncOfflineQueue => {
+                if !self.authenticated || self.shell.offline_syncing {
+                    return Task::none();
+                }
+                self.shell.offline_syncing = true;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        let mut queue = corevia_core::offline_queue::OfflineQueue::load();
+                        if queue.pending_count() > 0 {
+                            let items = queue.items.clone();
+                            for item in items {
+                                match api.replay_offline_mutation(&item).await {
+                                    Ok(_) => queue.mark_synced(&item.id),
+                                    Err(err) => queue.record_failure(&item.id, err.to_string()),
+                                }
+                            }
+                            let _ = queue.save();
+                        }
+                        queue.pending_count()
+                    },
+                    Message::OfflineQueueSynced,
+                );
+            }
+            Message::OfflineQueueSynced(remaining) => {
+                let prev = self.shell.offline_queue_count;
+                self.shell.offline_syncing = false;
+                self.shell.offline_queue_count = remaining;
+                if prev > 0 && remaining == 0 {
+                    return self.show_notice(
+                        i18n::t("shell.offline_synced").to_string(),
+                        NoticeKind::Success,
+                        Some(Duration::from_secs(3)),
+                        now,
+                    );
                 }
             }
             Message::TrayEvent(ev) => match ev {
@@ -9848,6 +10348,11 @@ impl App {
             }
             Message::CustomSelectTab(tab) => {
                 self.shell.customization.select_tab(tab, now);
+                if tab == views::customization::CustomizationTab::Security
+                    && self.shell.customization.diagnostics.is_none()
+                {
+                    return self.update(Message::CustomRefreshDiagnostics);
+                }
             }
             Message::CustomTagNameChanged(v) => self.shell.customization.new_tag_name = v,
             Message::CustomTagColorChanged(v) => self.shell.customization.new_tag_color = v,
@@ -10312,6 +10817,35 @@ impl App {
                             Message::ImportProductsDone,
                         );
                     }
+                    Page::Customization if ext == "docx" || ext == "xlsx" => {
+                        let code = if ext == "docx" {
+                            "CLIENT_CONTRACT"
+                        } else {
+                            "PROFORMA_INVOICE"
+                        };
+                        self.shell.customization.busy = true;
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move { api.upload_template_binary(code, file_name, bytes).await },
+                            Message::CustomTemplateUploaded,
+                        );
+                    }
+                    Page::Customization if ext == "txt" || ext == "md" => {
+                        self.shell.customization.rag_busy = true;
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move { api.rag_upload_file(file_name, bytes, None).await },
+                            Message::CustomRagUploaded,
+                        );
+                    }
+                    Page::Scheduler if ext == "dump" => {
+                        self.shell.scheduler.pending_restore =
+                            Some(views::scheduler::PendingBackupRestore::Uploaded {
+                                file_name,
+                                bytes,
+                            });
+                        return Task::none();
+                    }
                     Page::Chats => {
                         if let Some(cid) = self.shell.chats.active_chat_id.clone() {
                             let api = self.api.clone();
@@ -10529,6 +11063,148 @@ impl App {
             );
         }
 
+        if self.authenticated && self.shortcuts_open && !self.screen_locked {
+            let shortcut_rows = iced::widget::column![
+                iced::widget::row![
+                    i18n::text("shortcuts.title")
+                        .size(16.0)
+                        .font(theme::FONT_BOLD)
+                        .color(rgb(0xf5f2ee))
+                        .width(Length::Fill),
+                    iced::widget::container(components::controls::action_button(
+                        "custom.tpl_close_editor",
+                        components::controls::ButtonKind::Default,
+                        28.0,
+                        false,
+                        Message::ShortcutsToggle,
+                        1.0,
+                    ))
+                    .width(96.0),
+                ]
+                .align_y(iced::alignment::Vertical::Center),
+                components::controls::divider(theme::rgba(0xffffff16), 1.0),
+                shortcut_item("Ctrl + K", "shortcuts.search"),
+                shortcut_item("Ctrl + /", "shortcuts.help"),
+                shortcut_item("Ctrl + L", "shortcuts.lock"),
+                shortcut_item("Alt + 1..6", "shortcuts.nav_pages"),
+                shortcut_item("Esc", "shortcuts.escape"),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill);
+
+            let card = container(shortcut_rows)
+                .padding([18, 22])
+                .width(500.0)
+                .style(components::styles::bordered_surface_style(
+                    rgb(0x1b1e22),
+                    theme::rgba(0xffffff20),
+                    14.0,
+                    1.0,
+                ));
+
+            root_layers.push(
+                container(card)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill)
+                    .style(|_| container::Style {
+                        background: Some(iced::Background::Color(iced::Color::from_rgba8(
+                            0, 0, 0, 0.62,
+                        ))),
+                        ..Default::default()
+                    })
+                    .into(),
+            );
+        }
+
+        if self.authenticated && self.screen_locked {
+            let mut lock_col = iced::widget::column![
+                i18n::text("lock.title")
+                    .size(20.0)
+                    .font(theme::FONT_BOLD)
+                    .color(rgb(0xf5f2ee)),
+                i18n::text("lock.subtitle")
+                    .size(11.5)
+                    .font(theme::FONT_LIGHT)
+                    .color(rgb(0xa8a39e)),
+                iced::widget::text_input(
+                    i18n::t("lock.password_placeholder"),
+                    &self.lock_password,
+                )
+                .secure(true)
+                .font(theme::FONT)
+                .size(13.0)
+                .padding([10, 14])
+                .on_input(Message::ScreenLockPasswordChanged)
+                .on_submit(Message::ScreenLockSubmit)
+                .width(Length::Fill)
+                .style(components::styles::form_input_style(1.0)),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill);
+
+            if !self.lock_error.is_empty() {
+                lock_col = lock_col.push(
+                    iced::widget::text(&self.lock_error)
+                        .size(11.0)
+                        .font(theme::FONT_MEDIUM)
+                        .color(rgb(0xe18b79)),
+                );
+            }
+
+            lock_col = lock_col.push(
+                container(components::controls::action_button(
+                    "lock.unlock",
+                    components::controls::ButtonKind::Primary,
+                    38.0,
+                    self.lock_busy || self.lock_password.is_empty(),
+                    Message::ScreenLockSubmit,
+                    1.0,
+                ))
+                .width(Length::Fill),
+            );
+
+            if self.login.biometric_available {
+                lock_col = lock_col.push(
+                    container(components::controls::action_button(
+                        "lock.unlock_biometric",
+                        components::controls::ButtonKind::Default,
+                        36.0,
+                        self.lock_busy,
+                        Message::ScreenLockBiometric,
+                        1.0,
+                    ))
+                    .width(Length::Fill),
+                );
+            }
+
+            let lock_card = container(lock_col)
+                .padding([24, 28])
+                .width(380.0)
+                .style(components::styles::bordered_surface_style(
+                    rgb(0x1b1e22),
+                    theme::rgba(0xd9775755),
+                    14.0,
+                    1.0,
+                ));
+
+            root_layers.push(
+                container(lock_card)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill)
+                    .style(|_| container::Style {
+                        background: Some(iced::Background::Color(iced::Color::from_rgba8(
+                            14, 13, 12, 0.94,
+                        ))),
+                        ..Default::default()
+                    })
+                    .into(),
+            );
+        }
+
         let user_initials = settings::user_initials(
             &self.shell.session.display_name,
             &self.shell.session.username,
@@ -10587,6 +11263,11 @@ impl App {
                 },
                 watch_realtime,
             ));
+            if self.settings.idle_lock_minutes > 0 && !self.screen_locked {
+                subscriptions.push(
+                    iced::time::every(Duration::from_secs(30)).map(|_| Message::IdleLockTick),
+                );
+            }
         }
 
         let now = Instant::now();
@@ -10673,6 +11354,33 @@ fn watch_network_connectivity() -> impl Stream<Item = Message> {
 
 /// Global Iced event filter translating window focus changes, mouse clicks (chat context menu),
 /// `Tab` / `Shift+Tab` focus traversal, `Ctrl+K` global search, and `Escape` into `Message`.
+fn shortcut_item<'a>(keys: &'static str, label_key: &'static str) -> Element<'a, Message> {
+    iced::widget::row![
+        i18n::text(label_key)
+            .size(11.5)
+            .font(theme::FONT)
+            .color(rgb(0xe8e4df))
+            .width(Length::Fill),
+        container(
+            iced::widget::text(keys)
+                .size(10.0)
+                .font(theme::FONT_SEMIBOLD)
+                .color(rgb(0xf2dcd3)),
+        )
+        .padding([3, 8])
+        .style(components::styles::bordered_surface_style(
+            rgb(0x30231f),
+            theme::rgba(0xd9775755),
+            6.0,
+            1.0,
+        )),
+    ]
+    .spacing(12.0)
+    .align_y(iced::alignment::Vertical::Center)
+    .width(Length::Fill)
+    .into()
+}
+
 fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> Option<Message> {
     match event {
         iced::Event::Window(window::Event::Focused) => Some(Message::MainFocused(true)),
@@ -10706,6 +11414,33 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
         {
             Some(Message::GlobalSearchOpen)
         }
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Character(ref ch),
+            modifiers,
+            ..
+        }) if modifiers.command() && matches!(ch.as_str(), "/" | "?" | ".") => {
+            Some(Message::ShortcutsToggle)
+        }
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Character(ref ch),
+            modifiers,
+            ..
+        }) if modifiers.command() && matches!(ch.as_str(), "l" | "L") => {
+            Some(Message::ScreenLock)
+        }
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Character(ref ch),
+            modifiers,
+            ..
+        }) if modifiers.alt() && !modifiers.command() => match ch.as_str() {
+            "1" => Some(Message::Navigate(Page::Dashboard)),
+            "2" => Some(Message::Navigate(Page::Tasks)),
+            "3" => Some(Message::Navigate(Page::Leads)),
+            "4" => Some(Message::Navigate(Page::Clients)),
+            "5" => Some(Message::Navigate(Page::Deals)),
+            "6" => Some(Message::Navigate(Page::Payments)),
+            _ => None,
+        },
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Named(keyboard::key::Named::Escape),
             ..

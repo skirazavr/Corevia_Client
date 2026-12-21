@@ -358,16 +358,88 @@ pub struct RagStatus {
     pub backend: String,
 }
 
-/// Rendered template preview returned by `POST /api/admin/templates/{code}/preview`.
+/// Structured DOCX paragraph or table block returned by template preview.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewDocumentBlock {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub align: String,
+    #[serde(default)]
+    pub bold: bool,
+    #[serde(default)]
+    pub font_size: f32,
+    #[serde(default)]
+    pub rows: Vec<Vec<String>>,
+}
+
+/// Single spreadsheet cell returned by XLSX template preview.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewSheetCell {
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub bold: bool,
+    #[serde(default)]
+    pub align: String,
+}
+
+/// Single spreadsheet tab returned by XLSX template preview.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewSheet {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub max_cols: usize,
+    #[serde(default)]
+    pub rows: Vec<Vec<PreviewSheetCell>>,
+}
+
+/// Rendered template preview returned by `POST /api/admin/templates/{code}/preview`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderedTemplatePreview {
     #[serde(default)]
     pub code: String,
     #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
     pub subject: Option<String>,
     #[serde(default)]
     pub body: Option<String>,
+    #[serde(default)]
+    pub found_variables: Vec<String>,
+    #[serde(default)]
+    pub unknown_variables: Vec<String>,
+    #[serde(default)]
+    pub document_blocks: Vec<PreviewDocumentBlock>,
+    #[serde(default)]
+    pub sheets: Vec<PreviewSheet>,
+}
+
+/// Live server diagnostics snapshot returned by `GET /api/admin/diagnostics`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemDiagnostics {
+    #[serde(default)]
+    pub database_up: bool,
+    #[serde(default)]
+    pub jvm_used_mb: u64,
+    #[serde(default)]
+    pub jvm_max_mb: u64,
+    #[serde(default)]
+    pub uptime_seconds: u64,
+    #[serde(default)]
+    pub disk_free_gb: u64,
+    #[serde(default)]
+    pub disk_total_gb: u64,
+    #[serde(default)]
+    pub java_version: String,
 }
 
 /// Semantic search hit returned by `POST /api/ai/rag/search`.

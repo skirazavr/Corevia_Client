@@ -44,7 +44,11 @@
 
 ### Daily CRM Workflow
 - **Dashboard** — your home overview: active KPIs, upcoming tasks, open deals, recent notifications, and overdue balances.
-- **Global Search (`Ctrl+K` / `Cmd+K`)** — instant command palette that jumps directly to any client, company, lead, quote, deal, task, product, or page. Supports sidebar **Favorites (Pins)** and **Recents**.
+- **Global Search & Quick Commands (`Ctrl+K` / `Cmd+K`)** — instant command palette that jumps directly to any client, company, lead, quote, deal, task, product, or page, plus `>` command mode (theme, language, backups, sync, lock screen). Supports sidebar **Favorites (Pins)** and **Recents**.
+- **Keyboard Shortcuts (`Ctrl+/`) & Quick Switch (`Alt+1..6`)** — built-in shortcuts reference modal and 1-keystroke switching between Dashboard, Tasks, Leads, Clients, Deals, and Payments.
+- **Screen Lock (`Ctrl+L`) & Idle Auto-Lock** — lock the workspace immediately or after configurable inactivity (5 / 15 / 30 min) without losing open tabs or drafts; unlock with password or **Windows Hello** biometrics. Sensitive copied portal links auto-clear from the clipboard after 45 seconds.
+- **Template Studio & Native Preview** — inline split-view HTML email editor with live debounced preview, Desktop/Mobile (380 px) toggle, **Open in Browser**, variable validation chips, click-to-copy DOCX/XLSX placeholders, native Word A4 sheet & Excel grid preview, and 1-click **Test file** export.
+- **Native Performance** — uses `mimalloc` global allocator, clean native Sans-Serif UI typography (`Merriweather` display headers), and optional page-1 reset when switching views (`settings.json`).
 - **Leads & Pipeline** — capture inbound or manual leads, move them through pipeline stages (`NEW → QUALIFIED → PROPOSAL → NEGOTIATION → WON / LOST`), and convert qualified leads into Clients & Deals in one click.
 - **Commercial Quotes** — build multi-line proposals with discounts, VAT, and validity dates. From each quote row you can:
   - Copy the **Public Client Portal Link** to send in any messenger.

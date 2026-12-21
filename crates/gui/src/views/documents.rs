@@ -653,7 +653,7 @@ pub fn view<'a>(
     let content_h = (ph - page_padding * 2.0).max(0.0);
     let compact_toolbar = content_w < 980.0;
     let compact_cards = content_w < 1020.0;
-    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let title_size = crate::theme::page_title_size(ww);
     let body_alpha = crate::components::animation::subtab_alpha(alpha, &d.content_anim, now);
 
     let (query, total_filtered, agreement_indices, order_indices) = {

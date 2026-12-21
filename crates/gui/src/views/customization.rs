@@ -114,6 +114,18 @@ pub struct Customization {
     pub templates: Vec<DocumentTemplateEntry>,
     /// Last rendered template preview, if requested.
     pub template_preview: Option<corevia_core::flexibility::RenderedTemplatePreview>,
+    /// Code of the email/text template currently open in the inline editor.
+    pub editing_template_code: Option<String>,
+    /// Draft email subject being edited.
+    pub tpl_subject_draft: String,
+    /// Draft HTML/text template body being edited.
+    pub tpl_body_draft: iced::widget::text_editor::Content,
+    /// Monotonic sequence counter for debounced live template previews.
+    pub tpl_preview_seq: u64,
+    /// When `true`, renders HTML email previews at a 380 px mobile viewport width.
+    pub tpl_preview_mobile: bool,
+    /// Live server diagnostics snapshot (`GET /api/admin/diagnostics`).
+    pub diagnostics: Option<corevia_core::flexibility::SystemDiagnostics>,
     /// Semantic RAG search query & results.
     pub rag_query: String,
     pub rag_hits: Vec<corevia_core::flexibility::RagSearchHit>,
@@ -187,6 +199,12 @@ impl Customization {
             available_permissions: Vec::new(),
             templates: Vec::new(),
             template_preview: None,
+            editing_template_code: None,
+            tpl_subject_draft: String::new(),
+            tpl_body_draft: iced::widget::text_editor::Content::new(),
+            tpl_preview_seq: 0,
+            tpl_preview_mobile: false,
+            diagnostics: None,
             rag_query: String::new(),
             rag_hits: Vec::new(),
             rag_busy: false,
@@ -271,7 +289,7 @@ pub fn view(
     now: Instant,
 ) -> Element<'_, Message> {
     let pad = (ww * 0.035).clamp(16.0, 34.0);
-    let title_size = (ww * 0.025).clamp(20.0, 28.0);
+    let title_size = crate::theme::page_title_size(ww);
     let body_alpha = subtab_alpha(alpha * c.content_anim.interpolate(0.0, 1.0, now), &c.subtab_anim, now);
 
     let header = row![
@@ -303,75 +321,34 @@ pub fn view(
     .spacing(10.0)
     .align_y(Vertical::Center);
 
-    let tabs = row![
-        tab_button(
-            "custom.tab_tags",
-            c.tab == CustomizationTab::Tags,
-            Message::CustomSelectTab(CustomizationTab::Tags),
-            body_alpha,
+    let nav_groups: &[(&str, &[(&str, CustomizationTab)])] = &[
+        (
+            "custom.group_data",
+            &[
+                ("custom.tab_tags", CustomizationTab::Tags),
+                ("custom.tab_fields", CustomizationTab::Fields),
+                ("custom.tab_inventory", CustomizationTab::Inventory),
+                ("custom.tab_currency", CustomizationTab::Currency),
+                ("custom.tab_deadlines", CustomizationTab::Deadlines),
+                ("custom.tab_trash", CustomizationTab::Trash),
+            ],
         ),
-        tab_button(
-            "custom.tab_fields",
-            c.tab == CustomizationTab::Fields,
-            Message::CustomSelectTab(CustomizationTab::Fields),
-            body_alpha,
+        (
+            "custom.group_automation",
+            &[
+                ("custom.tab_templates", CustomizationTab::Templates),
+                ("custom.tab_automation", CustomizationTab::Automation),
+                ("custom.tab_modules", CustomizationTab::Modules),
+            ],
         ),
-        tab_button(
-            "custom.tab_trash",
-            c.tab == CustomizationTab::Trash,
-            Message::CustomSelectTab(CustomizationTab::Trash),
-            body_alpha,
+        (
+            "custom.group_platform",
+            &[
+                ("custom.tab_roles", CustomizationTab::Roles),
+                ("custom.tab_security", CustomizationTab::Security),
+            ],
         ),
-        tab_button(
-            "custom.tab_modules",
-            c.tab == CustomizationTab::Modules,
-            Message::CustomSelectTab(CustomizationTab::Modules),
-            body_alpha,
-        ),
-        tab_button(
-            "custom.tab_roles",
-            c.tab == CustomizationTab::Roles,
-            Message::CustomSelectTab(CustomizationTab::Roles),
-            body_alpha,
-        ),
-        tab_button(
-            "custom.tab_templates",
-            c.tab == CustomizationTab::Templates,
-            Message::CustomSelectTab(CustomizationTab::Templates),
-            body_alpha,
-        ),
-        tab_button(
-            "custom.tab_automation",
-            c.tab == CustomizationTab::Automation,
-            Message::CustomSelectTab(CustomizationTab::Automation),
-            body_alpha,
-        ),
-        tab_button(
-            "custom.tab_security",
-            c.tab == CustomizationTab::Security,
-            Message::CustomSelectTab(CustomizationTab::Security),
-            body_alpha,
-        ),
-        tab_button(
-            "custom.tab_inventory",
-            c.tab == CustomizationTab::Inventory,
-            Message::CustomSelectTab(CustomizationTab::Inventory),
-            body_alpha,
-        ),
-        tab_button(
-            "custom.tab_currency",
-            c.tab == CustomizationTab::Currency,
-            Message::CustomSelectTab(CustomizationTab::Currency),
-            body_alpha,
-        ),
-        tab_button(
-            "custom.tab_deadlines",
-            c.tab == CustomizationTab::Deadlines,
-            Message::CustomSelectTab(CustomizationTab::Deadlines),
-            body_alpha,
-        ),
-    ]
-    .spacing(8.0);
+    ];
 
     let mut tab_body = column![].spacing(16.0).width(Length::Fill);
 
@@ -407,7 +384,76 @@ pub fn view(
         CustomizationTab::Deadlines => tab_body = tab_body.push(deadlines_section(c, body_alpha)),
     }
 
-    let body = column![tabs, tab_body].spacing(16.0).width(Length::Fill);
+    let body: Element<'_, Message> = if ww >= 960.0 {
+        let mut side_col = column![].spacing(12.0).width(Length::Fill);
+        for &(group_key, items) in nav_groups {
+            let mut g_col = column![
+                text(group_key)
+                    .size(9.5)
+                    .font(FONT_SEMIBOLD)
+                    .color(faded(rgb(0x898d91), alpha)),
+            ]
+            .spacing(4.0)
+            .width(Length::Fill);
+
+            for &(label_key, tab) in items {
+                let active = c.tab == tab;
+                let bg = if active { rgb(0x30231f) } else { rgb(0x1b1e22) };
+                let bd = if active { rgba(0xd9775766) } else { rgba(0xffffff00) };
+                let fg = if active { rgb(0xf5f2ee) } else { rgb(0xa8a39e) };
+                g_col = g_col.push(
+                    button(
+                        text(label_key)
+                            .size(11.0)
+                            .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+                            .color(faded(fg, alpha))
+                            .width(Length::Fill),
+                    )
+                    .padding([7, 10])
+                    .width(Length::Fill)
+                    .on_press(Message::CustomSelectTab(tab))
+                    .style(move |_, status| {
+                        let hovered = matches!(status, button::Status::Hovered);
+                        let cur_bg = if active {
+                            bg
+                        } else if hovered {
+                            rgb(0x212428)
+                        } else {
+                            bg
+                        };
+                        crate::components::styles::bordered_button_style(cur_bg, bd, 8.0, alpha)
+                    }),
+                );
+            }
+            side_col = side_col.push(g_col);
+        }
+
+        let side_nav = container(side_col)
+            .padding([12, 10])
+            .width(214.0)
+            .style(surface_card_style(alpha));
+
+        row![side_nav, tab_body]
+            .spacing(16.0)
+            .width(Length::Fill)
+            .into()
+    } else {
+        let mut pills = row![].spacing(6.0);
+        for &(_, items) in nav_groups {
+            for &(label_key, tab) in items {
+                pills = pills.push(tab_button(
+                    label_key,
+                    c.tab == tab,
+                    Message::CustomSelectTab(tab),
+                    body_alpha,
+                ));
+            }
+        }
+        column![pills.wrap(), tab_body]
+            .spacing(14.0)
+            .width(Length::Fill)
+            .into()
+    };
 
     let scroll = page_scroll(
         Page::Customization,
@@ -1217,16 +1263,76 @@ fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
             );
         }
         if !tpl.available_variables.is_empty() {
-            info = info.push(
-                text(format!("{{{{ {} }}}}", tpl.available_variables))
-                    .size(9.5)
-                    .font(FONT_LIGHT)
-                    .color(faded(rgb(0x898d91), alpha)),
-            );
+            if tpl.kind == "DOCX" || tpl.kind == "XLSX" {
+                let mut copy_row = row![
+                    text("custom.tpl_copy_hint")
+                        .size(9.5)
+                        .font(FONT_LIGHT)
+                        .color(faded(rgb(0x898d91), alpha)),
+                ]
+                .spacing(5.0)
+                .align_y(Vertical::Center);
+                for var in tpl
+                    .available_variables
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                {
+                    let token = format!("{{{{{var}}}}}");
+                    copy_row = copy_row.push(
+                        button(
+                            iced::widget::text(token.clone())
+                                .size(9.0)
+                                .font(FONT_MEDIUM)
+                                .color(faded(rgb(0xf2dcd3), alpha)),
+                        )
+                        .padding([2, 6])
+                        .on_press(Message::CustomTemplateCopyVar(token))
+                        .style(move |_, _| {
+                            crate::components::styles::bordered_button_style(
+                                rgb(0x28211f),
+                                rgba(0xd9775740),
+                                5.0,
+                                alpha,
+                            )
+                        }),
+                    );
+                }
+                info = info.push(copy_row.wrap());
+            } else {
+                info = info.push(
+                    text(format!("{{{{ {} }}}}", tpl.available_variables))
+                        .size(9.5)
+                        .font(FONT_LIGHT)
+                        .color(faded(rgb(0x898d91), alpha)),
+                );
+            }
         }
 
-        let mut r = row![info].spacing(10.0).align_y(Vertical::Center);
+        let mut r = row![info].spacing(8.0).align_y(Vertical::Center);
         if tpl.kind == "DOCX" || tpl.kind == "XLSX" {
+            r = r.push(
+                container(action_button(
+                    "custom.tpl_test_render",
+                    ButtonKind::Primary,
+                    28.0,
+                    c.busy,
+                    Message::CustomTestRenderTemplateBinary(tpl.code.clone()),
+                    alpha,
+                ))
+                .width(96.0),
+            );
+            r = r.push(
+                container(action_button(
+                    "custom.tpl_download",
+                    ButtonKind::Default,
+                    28.0,
+                    c.busy,
+                    Message::CustomDownloadTemplateBinary(tpl.code.clone()),
+                    alpha,
+                ))
+                .width(96.0),
+            );
             r = r.push(
                 container(action_button(
                     "custom.tpl_upload",
@@ -1236,7 +1342,19 @@ fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
                     Message::CustomUploadTemplatePick(tpl.code.clone()),
                     alpha,
                 ))
-                .width(104.0),
+                .width(100.0),
+            );
+        } else {
+            r = r.push(
+                container(action_button(
+                    "custom.tpl_edit",
+                    ButtonKind::Primary,
+                    28.0,
+                    c.busy,
+                    Message::CustomEditTemplate(tpl.code.clone()),
+                    alpha,
+                ))
+                .width(118.0),
             );
         }
         r = r.push(
@@ -1260,7 +1378,7 @@ fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
                     Message::CustomResetTemplateBinary(tpl.code.clone()),
                     alpha,
                 ))
-                .width(116.0),
+                .width(110.0),
             );
         }
 
@@ -1272,44 +1390,224 @@ fn templates_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         );
     }
 
-    if let Some(prev) = &c.template_preview {
-        let mut prev_col = column![
-            text(format!("{} — {}", crate::i18n::t("custom.tpl_preview"), prev.code))
-                .size(11.5)
-                .font(FONT_SEMIBOLD)
-                .color(faded(rgb(0xd97757), alpha)),
+    if let Some(edit_code) = &c.editing_template_code
+        && let Some(tpl) = c.templates.iter().find(|t| t.code == *edit_code)
+    {
+        let mut var_row = row![
+            text("custom.tpl_variables_hint")
+                .size(10.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
         ]
-        .spacing(4.0)
-        .width(Length::Fill);
-        if let Some(subj) = &prev.subject {
-            prev_col = prev_col.push(
-                text(subj)
-                    .size(10.5)
-                    .font(FONT_MEDIUM)
-                    .color(faded(rgb(0xf0ece8), alpha)),
+        .spacing(6.0)
+        .align_y(Vertical::Center);
+        for var in tpl
+            .available_variables
+            .split(',')
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            let token = format!("{{{{{var}}}}}");
+            var_row = var_row.push(
+                button(
+                    iced::widget::text(token.clone())
+                        .size(9.5)
+                        .font(FONT_MEDIUM)
+                        .color(faded(rgb(0xf2dcd3), alpha)),
+                )
+                .padding([3, 8])
+                .on_press(Message::CustomTemplateInsertVar(token))
+                .style(move |_, _| {
+                    crate::components::styles::bordered_button_style(
+                        rgb(0x30231f),
+                        rgba(0xd9775748),
+                        6.0,
+                        alpha,
+                    )
+                }),
             );
         }
-        if let Some(body) = &prev.body {
-            let snippet: String = body.chars().take(600).collect();
-            prev_col = prev_col.push(
-                text(snippet)
-                    .size(9.5)
-                    .font(FONT_LIGHT)
-                    .color(faded(rgb(0xc8c4bf), alpha)),
-            );
+
+        let is_dirty = c.tpl_subject_draft != tpl.subject_template.as_deref().unwrap_or("")
+            || c.tpl_body_draft.text() != tpl.body_template.as_deref().unwrap_or("");
+
+        let mut editor_title_row = row![
+            text(template_display_name(&tpl.code, &tpl.name))
+                .size(12.5)
+                .font(FONT_BOLD)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            text(format!("({})", tpl.code))
+                .size(10.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center);
+        if is_dirty {
+            editor_title_row = editor_title_row.push(chip("custom.tpl_unsaved", rgb(0xd97757), alpha));
         }
-        list = list.push(
-            container(prev_col)
-                .padding([10, 14])
-                .width(Length::Fill)
-                .style(bordered_surface_style(rgb(0x1b1e22), rgb(0xd97757), 10.0, alpha)),
+
+        let editor_pane = column![
+            editor_title_row,
+            text("custom.tpl_subject_label")
+                .size(10.5)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xa8a39e), alpha)),
+            text_input(
+                crate::i18n::t("custom.tpl_subject_label"),
+                &c.tpl_subject_draft,
+            )
+            .font(FONT)
+            .size(11.5)
+            .padding([8, 12])
+            .on_input(Message::CustomTemplateSubjectChanged)
+            .width(Length::Fill)
+            .style(form_input_style(alpha)),
+            var_row.wrap(),
+            text("custom.tpl_body_label")
+                .size(10.5)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xa8a39e), alpha)),
+            iced::widget::text_editor(&c.tpl_body_draft)
+                .font(FONT)
+                .size(11.0)
+                .padding(10.0)
+                .height(200.0)
+                .on_action(Message::CustomTemplateBodyAction),
+            row![
+                container(action_button(
+                    "common.save",
+                    ButtonKind::Primary,
+                    32.0,
+                    c.busy,
+                    Message::CustomSaveTemplate,
+                    alpha,
+                ))
+                .width(120.0),
+                container(action_button(
+                    "custom.tpl_preview",
+                    ButtonKind::Default,
+                    32.0,
+                    c.busy,
+                    Message::CustomPreviewTemplate(tpl.code.clone()),
+                    alpha,
+                ))
+                .width(124.0),
+                container(action_button(
+                    "custom.tpl_close_editor",
+                    ButtonKind::Default,
+                    32.0,
+                    c.busy,
+                    Message::CustomCloseTemplateEditor,
+                    alpha,
+                ))
+                .width(100.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(8.0)
+        .width(Length::FillPortion(1));
+
+        let preview_pane = template_preview_card(
+            c.template_preview.as_ref(),
+            c.busy,
+            c.tpl_preview_mobile,
+            alpha,
         );
+
+        list = list.push(
+            container(
+                row![editor_pane, preview_pane]
+                    .spacing(14.0)
+                    .width(Length::Fill),
+            )
+            .padding([14, 16])
+            .width(Length::Fill)
+            .style(bordered_surface_style(rgb(0x1b1e22), rgba(0xd9775766), 10.0, alpha)),
+        );
+    } else if let Some(prev) = &c.template_preview {
+        list = list.push(template_preview_card(
+            Some(prev),
+            c.busy,
+            c.tpl_preview_mobile,
+            alpha,
+        ));
     }
 
     container(list)
         .padding([16, 18])
         .width(Length::Fill)
         .style(surface_card_style(alpha))
+        .into()
+}
+
+fn template_preview_card<'a>(
+    preview: Option<&'a corevia_core::flexibility::RenderedTemplatePreview>,
+    busy: bool,
+    mobile: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let Some(prev) = preview else {
+        return container(
+            text("custom.tpl_preview_empty")
+                .size(10.5)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x898d91), alpha)),
+        )
+        .padding([12, 14])
+        .width(Length::FillPortion(1))
+        .style(bordered_surface_style(rgb(0x171a1e), rgb(0x2c2f33), 10.0, alpha))
+        .into();
+    };
+
+    let mut prev_col = column![
+        text(format!("{} — {}", crate::i18n::t("custom.tpl_preview"), prev.code))
+            .size(11.5)
+            .font(FONT_SEMIBOLD)
+            .color(faded(rgb(0xd97757), alpha)),
+    ]
+    .spacing(8.0)
+    .width(Length::Fill);
+
+    if !prev.found_variables.is_empty() {
+        let mut found_row = row![
+            text("custom.tpl_found_vars")
+                .size(9.5)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0x8faf9a), alpha)),
+        ]
+        .spacing(4.0)
+        .align_y(Vertical::Center);
+        for v in &prev.found_variables {
+            found_row = found_row.push(chip(v, rgb(0x8faf9a), alpha));
+        }
+        prev_col = prev_col.push(found_row.wrap());
+    }
+
+    if !prev.unknown_variables.is_empty() {
+        let mut unk_row = row![
+            text("custom.tpl_unknown_vars")
+                .size(9.5)
+                .font(FONT_MEDIUM)
+                .color(faded(rgb(0xe18b79), alpha)),
+        ]
+        .spacing(4.0)
+        .align_y(Vertical::Center);
+        for v in &prev.unknown_variables {
+            unk_row = unk_row.push(chip(v, rgb(0xe18b79), alpha));
+        }
+        prev_col = prev_col.push(unk_row.wrap());
+    }
+
+    prev_col = prev_col.push(crate::components::template_preview::render_visual_preview(
+        prev, busy, mobile, alpha,
+    ));
+
+    container(prev_col)
+        .padding([12, 14])
+        .width(Length::FillPortion(1))
+        .style(bordered_surface_style(rgb(0x171a1e), rgba(0xd9775755), 10.0, alpha))
         .into()
 }
 
@@ -1548,8 +1846,98 @@ fn security_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         chip("custom.platform_rag_off", rgb(0x898d91), alpha)
     };
 
+    let diag_body: Element<'_, Message> = if let Some(d) = &c.diagnostics {
+        let db_chip = chip(
+            if d.database_up { "UP" } else { "DOWN" },
+            if d.database_up { rgb(0x8faf9a) } else { rgb(0xe18b79) },
+            alpha,
+        );
+        let uptime_h = d.uptime_seconds / 3600;
+        let uptime_m = (d.uptime_seconds % 3600) / 60;
+        row![
+            row![
+                text("custom.diag_db")
+                    .size(10.5)
+                    .font(FONT_MEDIUM)
+                    .color(faded(rgb(0xa8a39e), alpha)),
+                db_chip,
+            ]
+            .spacing(6.0)
+            .align_y(Vertical::Center),
+            iced::widget::text(format!(
+                "{}: {} / {} MB",
+                crate::i18n::t("custom.diag_jvm"),
+                d.jvm_used_mb,
+                d.jvm_max_mb
+            ))
+            .size(10.5)
+            .font(FONT_MEDIUM)
+            .color(faded(rgb(0xe8e4df), alpha)),
+            iced::widget::text(format!(
+                "{}: {} / {} GB",
+                crate::i18n::t("custom.diag_disk"),
+                d.disk_free_gb,
+                d.disk_total_gb
+            ))
+            .size(10.5)
+            .font(FONT_MEDIUM)
+            .color(faded(rgb(0xe8e4df), alpha)),
+            iced::widget::text(format!(
+                "{}: {}h {}m (Java {})",
+                crate::i18n::t("custom.diag_uptime"),
+                uptime_h,
+                uptime_m,
+                d.java_version
+            ))
+            .size(10.5)
+            .font(FONT_LIGHT)
+            .color(faded(rgb(0xa8a39e), alpha)),
+        ]
+        .spacing(14.0)
+        .align_y(Vertical::Center)
+        .wrap()
+        .into()
+    } else {
+        text("common.loading")
+            .size(10.0)
+            .font(FONT_LIGHT)
+            .color(faded(rgb(0x898d91), alpha))
+            .into()
+    };
+
+    let diag_card = container(
+        column![
+            row![
+                text("custom.diagnostics_title")
+                    .size(13.0)
+                    .font(FONT_BOLD)
+                    .color(faded(rgb(0xf0ece8), alpha))
+                    .width(Length::Fill),
+                container(action_button(
+                    "custom.diagnostics_refresh",
+                    ButtonKind::Default,
+                    28.0,
+                    c.busy,
+                    Message::CustomRefreshDiagnostics,
+                    alpha,
+                ))
+                .width(114.0),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center),
+            diag_body,
+        ]
+        .spacing(8.0)
+        .width(Length::Fill),
+    )
+    .padding([12, 16])
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x1f2226), rgba(0xffffff16), 10.0, alpha));
+
     let platform_card = container(
         column![
+            diag_card,
+            divider(rgba(0xffffff12), alpha),
             row![
                 text("custom.platform_title")
                     .size(13.5)

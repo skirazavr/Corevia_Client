@@ -296,8 +296,7 @@ pub enum NoticeKind {
     Success,
 }
 
-use crate::components::animation::{anim_out, smooth_ease_in_out, MacSpring, MACOS_SNAPPY};
-use iced_anim::AnimationBuilder;
+use crate::components::animation::{anim_out, smooth_ease_in_out, MacSpring};
 
 /// Creates an `EaseOutCubic` hover/selection animation with `ms` duration.
 fn anim_hover(initial: bool, ms: u64) -> Animation<bool> {
@@ -355,6 +354,8 @@ pub struct Shell {
     pub webhooks: Webhooks,
     pub customization: Customization,
     pub drop_hovered: bool,
+    pub offline_queue_count: usize,
+    pub offline_syncing: bool,
     pub palette: CommandPalette,
     pub audit: Audit,
     pub notifications: Notifications,
@@ -374,6 +375,7 @@ pub struct Shell {
     pub online_users: Vec<OnlineUserPresence>,
     pub presence_expanded: bool,
     pub sidebar_groups: [bool; 4],
+    sidebar_group_anims: [Animation<bool>; 4],
     pub enabled_features: std::collections::HashMap<String, bool>,
 }
 
@@ -403,6 +405,8 @@ impl Shell {
             webhooks: Webhooks::new(),
             customization: Customization::new(),
             drop_hovered: false,
+            offline_queue_count: corevia_core::offline_queue::OfflineQueue::load().pending_count(),
+            offline_syncing: false,
             palette: CommandPalette::new(),
             audit: Audit::new(),
             notifications: Notifications::new(),
@@ -422,6 +426,12 @@ impl Shell {
             online_users: Vec::new(),
             presence_expanded: false,
             sidebar_groups: [true, true, true, false],
+            sidebar_group_anims: [
+                anim_out(true, 220),
+                anim_out(true, 220),
+                anim_out(true, 220),
+                anim_out(false, 220),
+            ],
             enabled_features: std::collections::HashMap::new(),
         }
     }
@@ -647,12 +657,16 @@ impl Shell {
         self.current_page = page;
         if Page::GROUP_MAIN.contains(&page) {
             self.sidebar_groups[0] = true;
+            self.sidebar_group_anims[0].go_mut(true, now);
         } else if Page::GROUP_CRM.contains(&page) {
             self.sidebar_groups[1] = true;
+            self.sidebar_group_anims[1].go_mut(true, now);
         } else if Page::GROUP_FINANCE.contains(&page) {
             self.sidebar_groups[2] = true;
+            self.sidebar_group_anims[2].go_mut(true, now);
         } else if Page::ADMIN.contains(&page) {
             self.sidebar_groups[3] = true;
+            self.sidebar_group_anims[3].go_mut(true, now);
         }
         self.nav_selected[page.index()].go_mut(true, now);
         self.scroll_top_anim.go_mut(
@@ -665,10 +679,34 @@ impl Shell {
         self.page_transition.restart(now);
     }
 
-    /// Toggles accordion group `idx` (animated smoothly via `iced_anim::AnimationBuilder`).
-    pub fn toggle_sidebar_group(&mut self, idx: usize) {
+    /// Resets pagination to page 1 (`0`) and scroll tracking to top for `page`.
+    pub fn reset_page_state(&mut self, page: Page) {
+        match page {
+            Page::Audit => self.audit.page = 0,
+            Page::Clients => self.clients.page = 0,
+            Page::Companies => self.companies.page = 0,
+            Page::Documents => self.documents.page = 0,
+            Page::Leads => self.leads.page = 0,
+            Page::Deals => self.orders.page = 0,
+            Page::Payments => self.payments.page = 0,
+            Page::Products => self.products.page = 0,
+            Page::Quotes => self.quotes.page = 0,
+            Page::Users => self.users.page = 0,
+            _ => {}
+        }
+        let idx = page.index();
+        if idx < PAGE_COUNT {
+            self.page_scroll_y[idx] = 0.0;
+            self.page_scroll_rel_y[idx] = 0.0;
+        }
+    }
+
+    /// Toggles accordion group `idx` with a smooth native height/opacity animation.
+    pub fn toggle_sidebar_group(&mut self, idx: usize, now: Instant) {
         if idx < self.sidebar_groups.len() {
-            self.sidebar_groups[idx] = !self.sidebar_groups[idx];
+            let next = !self.sidebar_groups[idx];
+            self.sidebar_groups[idx] = next;
+            self.sidebar_group_anims[idx].go_mut(next, now);
         }
     }
 
@@ -759,6 +797,7 @@ impl Shell {
         self.is_any_refreshing()
             || self.page_transition.is_animating_at(now)
             || self.scroll_top_anim.is_animating(now)
+            || self.sidebar_group_anims.iter().any(|a| a.is_animating(now))
             || self.scroll_glide.is_some()
             || self.bottom_glide.is_some()
             || self.search_scroll_check.is_some()
@@ -1467,41 +1506,33 @@ fn sidebar<'a>(
             );
         }
         any_group_pushed = true;
-        let target = if s.sidebar_groups[group_idx] {
-            1.0_f32
-        } else {
-            0.0_f32
-        };
-        let group_widget = AnimationBuilder::new(target, move |raw_t| {
-            let open_t = raw_t.clamp(0.0, 1.0);
-            let mut group_col: Vec<Element<'a, Message>> = vec![accordion_section_header(
-                group_idx,
-                title_key,
-                open_t,
-                alpha,
-            )];
-            if open_t > 0.005 {
-                let buttons: Vec<Element<'a, Message>> = pages
-                    .iter()
-                    .copied()
-                    .filter(|&page| s.is_page_visible(page))
-                    .map(|page| nav_button(s, page, item_h, alpha * open_t, now))
-                    .collect();
-                let target_h = buttons.len() as f32 * item_h
-                    + buttons.len().saturating_sub(1) as f32 * 2.0;
-                group_col.push(
-                    container(column(buttons).spacing(2.0).width(Length::Fill))
-                        .width(Length::Fill)
-                        .height((target_h * open_t).max(0.0))
-                        .clip(true)
-                        .into(),
-                );
-            }
-            column(group_col).spacing(2.0).width(Length::Fill).into()
-        })
-        .animation(MACOS_SNAPPY)
-        .animates_layout(true);
-        nav_items.push(group_widget.into());
+        let open_t = s.sidebar_group_anims[group_idx]
+            .interpolate(0.0_f32, 1.0_f32, now)
+            .clamp(0.0, 1.0);
+        let mut group_col: Vec<Element<'a, Message>> = vec![accordion_section_header(
+            group_idx,
+            title_key,
+            open_t,
+            alpha,
+        )];
+        if open_t > 0.005 {
+            let buttons: Vec<Element<'a, Message>> = pages
+                .iter()
+                .copied()
+                .filter(|&page| s.is_page_visible(page))
+                .map(|page| nav_button(s, page, item_h, alpha * open_t, now))
+                .collect();
+            let target_h = buttons.len() as f32 * item_h
+                + buttons.len().saturating_sub(1) as f32 * 2.0;
+            group_col.push(
+                container(column(buttons).spacing(2.0).width(Length::Fill))
+                    .width(Length::Fill)
+                    .height((target_h * open_t).max(0.0))
+                    .clip(true)
+                    .into(),
+            );
+        }
+        nav_items.push(column(group_col).spacing(2.0).width(Length::Fill).into());
     }
 
     nav_items.push(space().height(8.0).into());
@@ -1549,7 +1580,47 @@ fn sidebar<'a>(
         )
     };
 
-    let mut presence_col: Vec<Element<'a, Message>> = vec![button(
+    let mut presence_col: Vec<Element<'a, Message>> = Vec::new();
+    if s.offline_queue_count > 0 {
+        let queue_label = crate::i18n::tf(
+            "shell.offline_queue",
+            &[&s.offline_queue_count.to_string()],
+        );
+        presence_col.push(
+            button(
+                row![
+                    container(space().width(6.0).height(6.0)).style(move |_| container::Style {
+                        background: Some(Background::Color(f(rgb(0xd9a857)))),
+                        border: Border {
+                            radius: 999.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }),
+                    text(queue_label)
+                        .font(FONT_SEMIBOLD)
+                        .size(10.0)
+                        .color(f(rgb(0xf2dcd3)))
+                        .width(Length::Fill),
+                ]
+                .spacing(6.0)
+                .align_y(Vertical::Center),
+            )
+            .padding([6, 10])
+            .width(Length::Fill)
+            .on_press_maybe((!s.offline_syncing).then_some(Message::SyncOfflineQueue))
+            .style(move |_, _| {
+                crate::components::styles::bordered_button_style(
+                    rgb(0x2b231b),
+                    rgba(0xd9a85755),
+                    8.0,
+                    alpha,
+                )
+            })
+            .into(),
+        );
+    }
+    presence_col.push(button(
         row![
             status_dot,
             text(online_label)
@@ -1575,7 +1646,7 @@ fn sidebar<'a>(
         .width(Length::Fill)
         .on_press(Message::PresenceToggle)
         .style(crate::components::styles::ghost_button_style(8.0, alpha))
-        .into()];
+        .into());
 
     if s.presence_expanded && !s.online_users.is_empty() {
         for u in s.online_users.iter().take(6) {
@@ -1623,8 +1694,8 @@ fn sidebar<'a>(
             quick_search_btn,
             container(sep())
                 .padding(Padding {
-                    top: 0.0,
-                    bottom: 0.0,
+                    top: 2.0,
+                    bottom: 6.0,
                     left: 12.0,
                     right: 12.0,
                 })
@@ -1950,7 +2021,7 @@ fn dashboard_layer<'a>(
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
     let content_w = (ww - page_padding * 2.0).max(240.0);
     let content_h = (ph - page_padding * 2.0).max(0.0);
-    let title_size = (ww * 0.032).clamp(20.0, 27.0);
+    let title_size = crate::theme::page_title_size(ww);
     let loading_any = s.tasks.loading || s.orders.loading || s.payments.loading;
 
     let role_chip = if s.session.can_administer {

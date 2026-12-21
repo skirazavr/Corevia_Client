@@ -129,6 +129,8 @@ pub struct Settings {
     pub theme_mode: ThemeMode,
     pub language: Language,
     pub help_hints_enabled: bool,
+    pub reset_page_on_switch: bool,
+    pub idle_lock_minutes: u32,
     pub server_version: ServerVersionState,
     panel_anim: Animation<bool>,
     subview_anim: Animation<bool>,
@@ -183,6 +185,10 @@ impl Settings {
             theme_mode,
             language: i18n::current(),
             help_hints_enabled: true,
+            reset_page_on_switch: corevia_core::settings::AppSettings::load_or_create()
+                .reset_page_on_switch,
+            idle_lock_minutes: corevia_core::settings::AppSettings::load_or_create()
+                .idle_lock_minutes,
             server_version: ServerVersionState::Idle,
             panel_anim: Animation::new(false)
                 .easing(Easing::EaseOutQuart)
@@ -1223,6 +1229,104 @@ fn back_button_with_msg<'a>(msg: Message, alpha: f32) -> Element<'a, Message> {
     .into()
 }
 
+fn reset_page_selector_card<'a>(enabled: bool, alpha: f32) -> Element<'a, Message> {
+    let seg = |caption: &'static str, value: bool, active: bool| -> Element<'a, Message> {
+        segmented_toggle_button(
+            caption,
+            active,
+            Message::SettingsSetResetPageOnSwitch(value),
+            alpha,
+        )
+    };
+
+    let segments = container(
+        row![
+            seg(i18n::t("settings.help_hints_on"), true, enabled),
+            seg(i18n::t("settings.help_hints_off"), false, !enabled),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+    )
+    .padding(3.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x1a1d20), rgba(0xffffff14), 9.0, alpha));
+
+    container(
+        column![
+            row![
+                glyph_badge(MenuGlyphKind::Gear, rgb(0xd97757), alpha),
+                column![
+                    text(i18n::t("settings.reset_page_on_switch"))
+                        .font(FONT_SEMIBOLD)
+                        .size(11.5)
+                        .color(faded(rgb(0xf5f2ee), alpha))
+                        .width(Length::Fill),
+                    text(i18n::t("settings.reset_page_on_switch_desc"))
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(rgb(0x898d91), alpha))
+                        .width(Length::Fill),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            segments,
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(12.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff14), 12.0, alpha))
+    .into()
+}
+
+fn idle_lock_selector_card<'a>(minutes: u32, alpha: f32) -> Element<'a, Message> {
+    let seg = |caption: &'static str, value: u32, active: bool| -> Element<'a, Message> {
+        segmented_toggle_button(caption, active, Message::SettingsSetIdleLock(value), alpha)
+    };
+
+    let segments = container(
+        row![
+            seg(i18n::t("settings.idle_lock_off"), 0, minutes == 0),
+            seg(i18n::t("settings.idle_lock_5m"), 5, minutes == 5),
+            seg(i18n::t("settings.idle_lock_15m"), 15, minutes == 15),
+            seg(i18n::t("settings.idle_lock_30m"), 30, minutes == 30),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+    )
+    .padding(3.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x1a1d20), rgba(0xffffff14), 9.0, alpha));
+
+    container(
+        column![
+            row![
+                glyph_badge(MenuGlyphKind::Logout, rgb(0xd9a857), alpha),
+                text(i18n::t("settings.idle_lock"))
+                    .font(FONT_SEMIBOLD)
+                    .size(11.5)
+                    .color(faded(rgb(0xf5f2ee), alpha))
+                    .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            segments,
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(12.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff14), 12.0, alpha))
+    .into()
+}
+
 fn appearance_card_body(s: &Settings, alpha: f32) -> Element<'_, Message> {
     let title_block = column![
         text(i18n::t("settings.appearance_menu"))
@@ -1252,6 +1356,8 @@ fn appearance_card_body(s: &Settings, alpha: f32) -> Element<'_, Message> {
         theme_selector_card(s.theme_mode, alpha),
         language_selector_card(s.language, alpha),
         help_hints_selector_card(s.help_hints_enabled, alpha),
+        reset_page_selector_card(s.reset_page_on_switch, alpha),
+        idle_lock_selector_card(s.idle_lock_minutes, alpha),
     ]
     .spacing(10.0)
     .width(Length::Fill)
@@ -1530,6 +1636,24 @@ fn account_card_body<'a>(
             .to_string(),
             None,
             Some(Message::SettingsOpenSubview),
+            alpha,
+        ),
+        settings_menu_item(
+            MenuGlyphKind::About,
+            rgb(0x8faf9a),
+            i18n::t("command_palette.act_shortcuts"),
+            "Ctrl + /".to_string(),
+            None,
+            Some(Message::ShortcutsToggle),
+            alpha,
+        ),
+        settings_menu_item(
+            MenuGlyphKind::Logout,
+            rgb(0xd9a857),
+            i18n::t("command_palette.act_lock"),
+            "Ctrl + L".to_string(),
+            None,
+            Some(Message::ScreenLock),
             alpha,
         ),
     ]

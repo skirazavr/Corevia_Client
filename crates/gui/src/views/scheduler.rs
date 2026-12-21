@@ -793,7 +793,7 @@ pub fn view<'a>(
     let compact = content_w < 680.0;
     let narrow = ww < 480.0;
     let card_padding = if narrow { 16.0 } else { 20.0 };
-    let title_size = (ww * 0.030).clamp(20.0, 26.0);
+    let title_size = crate::theme::page_title_size(ww);
     let body_alpha = alpha * s.content_anim.interpolate(0.0, 1.0, now);
     let disabled = s.busy();
 
@@ -838,31 +838,8 @@ pub fn view<'a>(
     .spacing(3.0)
     .width(Length::Fill);
 
-    let header_bar: Element<'a, Message> = if compact {
-        column![
-            title_col,
-            row![
-                container(reset_btn).width(Length::Fill),
-                container(save_btn).width(Length::Fill),
-            ]
-            .spacing(10.0)
-            .height(38.0)
-            .width(Length::Fill),
-        ]
-        .spacing(12.0)
-        .width(Length::Fill)
-        .into()
-    } else {
-        row![
-            title_col,
-            container(reset_btn).width(168.0),
-            container(save_btn).width(184.0),
-        ]
-        .spacing(10.0)
-        .align_y(Vertical::Center)
-        .width(Length::Fill)
-        .into()
-    };
+    let has_unsaved = s.saved.is_some() && s.has_changes();
+    let header_bar: Element<'a, Message> = title_col.into();
 
     let accent = rgb(0xd97757);
 
@@ -1128,13 +1105,31 @@ pub fn view<'a>(
                 .into(),
         );
     } else if s.backups.is_empty() {
-        backups_items.push(
-            text("scheduler.backup_empty")
-                .font(FONT_LIGHT)
-                .size(11.0)
-                .color(faded(rgb(0x898d91), body_alpha))
-                .into(),
-        );
+        let empty_box = container(
+            column![
+                icon_badge(CardIcon::Backup, accent, body_alpha),
+                text("scheduler.backup_empty")
+                    .font(FONT_SEMIBOLD)
+                    .size(12.0)
+                    .color(faded(rgb(0xf5f2ee), body_alpha)),
+                text("scheduler.backup_empty_hint")
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), body_alpha)),
+            ]
+            .spacing(6.0)
+            .align_x(Horizontal::Center)
+            .width(Length::Fill),
+        )
+        .padding([20, 16])
+        .width(Length::Fill)
+        .style(crate::components::styles::bordered_surface_style(
+            rgb(0x1a1d21),
+            rgba(0xffffff10),
+            10.0,
+            body_alpha,
+        ));
+        backups_items.push(empty_box.into());
     } else {
         for entry in &s.backups {
             let meta = format!(
@@ -1243,17 +1238,85 @@ pub fn view<'a>(
         alpha,
     );
 
-    let body = container(
-        column![
-            container(column![header_bar, space().height(16.0)].width(Length::Fill))
-                .width(content_w),
-            container(scroll_body)
-                .width(Length::Fill)
-                .height(Length::Fill),
-        ]
-        .width(Length::Fill)
-        .height(content_h),
-    )
+    let mut main_col = column![
+        container(column![header_bar, space().height(16.0)].width(Length::Fill))
+            .width(content_w),
+        container(scroll_body)
+            .width(Length::Fill)
+            .height(Length::Fill),
+    ]
+    .width(Length::Fill)
+    .height(content_h);
+
+    if has_unsaved || s.saving {
+        let dot = container(space().width(8.0).height(8.0)).style(move |_| container::Style {
+            background: Some(Background::Color(faded(accent, body_alpha))),
+            border: Border {
+                radius: 999.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
+        let bar_content: Element<'a, Message> = if compact {
+            column![
+                row![
+                    dot,
+                    text("scheduler.unsaved_changes")
+                        .font(FONT_MEDIUM)
+                        .size(11.0)
+                        .color(faded(rgb(0xf5f2ee), body_alpha))
+                        .width(Length::Fill),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+                row![
+                    container(reset_btn).width(Length::Fill),
+                    container(save_btn).width(Length::Fill),
+                ]
+                .spacing(10.0)
+                .height(38.0),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill)
+            .into()
+        } else {
+            row![
+                dot,
+                text("scheduler.unsaved_changes")
+                    .font(FONT_MEDIUM)
+                    .size(11.5)
+                    .color(faded(rgb(0xf5f2ee), body_alpha))
+                    .width(Length::Fill),
+                container(reset_btn).width(168.0),
+                container(save_btn).width(184.0),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill)
+            .into()
+        };
+
+        let sticky_bar = container(
+            container(bar_content)
+                .padding([10, 14])
+                .width(content_w)
+                .style(crate::components::styles::bordered_surface_style(
+                    rgb(0x212428),
+                    rgba(0xd9775766),
+                    12.0,
+                    body_alpha,
+                )),
+        )
+        .padding(Padding {
+            top: 10.0,
+            ..Padding::ZERO
+        })
+        .width(Length::Fill);
+
+        main_col = main_col.push(sticky_bar);
+    }
+
+    let body = container(main_col)
     .padding(Padding {
         top: page_padding,
         bottom: page_padding,

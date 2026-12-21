@@ -1271,6 +1271,7 @@ pub fn search_box<'a, M: Clone + 'a>(
     alpha: f32,
 ) -> Element<'a, M> {
     let placeholder = crate::i18n::t_str(placeholder);
+    let has_value = !value.is_empty();
     let input = text_input(&placeholder, value)
         .on_input(on_input)
         .font(FONT)
@@ -1280,7 +1281,7 @@ pub fn search_box<'a, M: Clone + 'a>(
             top: 15.0,
             bottom: 15.0,
             left: 46.0,
-            right: 14.0,
+            right: if has_value { 38.0 } else { 14.0 },
         })
         .width(Length::Fill)
         .style(move |_, status| {
@@ -1328,10 +1329,41 @@ pub fn search_box<'a, M: Clone + 'a>(
         right: 0.0,
     });
 
-    container(stack![container(input).width(Length::Fill).height(48.0), icon])
+    if has_value {
+        let clear_btn = container(
+            button(
+                iced::widget::text("×")
+                    .font(FONT_SEMIBOLD)
+                    .size(14.0)
+                    .color(faded(rgb(0xa8a39e), alpha)),
+            )
+            .padding([4, 8])
+            .on_press(on_input(String::new()))
+            .style(crate::components::styles::ghost_button_style(6.0, alpha)),
+        )
+        .width(Length::Fill)
+        .height(48.0)
+        .align_x(Horizontal::Right)
+        .align_y(Vertical::Center)
+        .padding(Padding {
+            right: 8.0,
+            ..Padding::ZERO
+        });
+
+        container(stack![
+            container(input).width(Length::Fill).height(48.0),
+            icon,
+            clear_btn
+        ])
         .width(Length::Fill)
         .height(48.0)
         .into()
+    } else {
+        container(stack![container(input).width(Length::Fill).height(48.0), icon])
+            .width(Length::Fill)
+            .height(48.0)
+            .into()
+    }
 }
 
 fn build_highlighted<'a, M: 'a, S: AsRef<str> + text::IntoFragment<'a>>(

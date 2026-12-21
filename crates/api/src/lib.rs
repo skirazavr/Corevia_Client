@@ -35,3 +35,8 @@ pub use auth::MfaRequired;
 pub use client::{default_base_url, ApiClient, SessionEvent, SessionSubscription};
 pub use notifications::{RealtimePageSender, RealtimeSubscription};
 pub use updater::UpdateInfo;
+
+/// Sleeps asynchronously for `ms` milliseconds on the Tokio runtime.
+pub async fn sleep_ms(ms: u64) {
+    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+}

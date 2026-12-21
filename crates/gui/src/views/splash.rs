@@ -15,7 +15,7 @@ use crate::components::backdrop;
 use crate::components::controls::brand_wordmark;
 use crate::components::title_bar::current_logo;
 use crate::theme::{faded, is_light, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
-use crate::views::login::splash_mascot;
+use crate::components::mascot::splash_mascot;
 use crate::Message;
 use iced::alignment::{Horizontal, Vertical};
 use iced::mouse;

@@ -11,21 +11,21 @@ pub mod animation;
 pub mod backdrop;
 /// Interactive month/year calendar grid picker and navigation macro.
 pub mod calendar;
-/// Lightweight `iced::widget::canvas` charts (bar charts and sparklines) for analytics views.
-pub mod charts;
 /// Core interactive widgets, custom canvas icons, search inputs, anchored dropdowns, and modals.
 pub mod controls;
 /// Shared detail-modal key/value rows, action footers, and overlay layer stackers.
 pub mod crud_modal;
 /// Declarative macros implementing common CRUD list, modal, and Escape-key state methods.
 pub mod crud_state;
-/// Reusable Kanban board and card primitives for pipeline and task views.
-pub mod kanban;
 /// Pagination, filter pills, responsive card grids, and search/sort toolbars.
 pub mod list_view;
 /// Lightweight CommonMark/GFM-subset renderer with collapsible `<details>` and entity links.
 pub mod markdown;
+/// Animated Corevia fox mascot canvas (`FoxMascot`) and splash-screen wrapper.
+pub mod mascot;
 /// Reusable Iced container, text-input, and dropdown style closures.
 pub mod styles;
 /// Custom frameless window title bar with app branding, notification/settings triggers, and OS controls.
 pub mod title_bar;
+/// Native document-style preview renderers for Word (DOCX), Excel (XLSX), and HTML email templates.
+pub mod template_preview;
