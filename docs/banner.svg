@@ -1,84 +1,233 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 680" width="1280" height="680">
   <defs>
     <style>
-      @import url('https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700&amp;display=swap');
-      .serif { font-family: 'Merriweather', 'Merriweather 24pt', Georgia, Cambria, 'Times New Roman', serif; }
-      .display { font-family: 'Merriweather 36pt', 'Merriweather', Georgia, Cambria, serif; }
-      .mono { font-family: 'JetBrains Mono', Consolas, ui-monospace, SFMono-Regular, monospace; }
+      @import url('https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700;900&amp;family=Inter:wght@400;500;600;700&amp;display=swap');
+      .display { font-family: 'Merriweather', Georgia, Cambria, serif; }
+      .sans { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     </style>
+
     <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#111010"/>
-      <stop offset="55%" stop-color="#181514"/>
-      <stop offset="100%" stop-color="#2b1c17"/>
+      <stop offset="0%" stop-color="#0d0e11"/>
+      <stop offset="50%" stop-color="#141315"/>
+      <stop offset="100%" stop-color="#1c1514"/>
     </linearGradient>
-    <radialGradient id="glow" cx="78%" cy="35%" r="52%">
-      <stop offset="0%" stop-color="#d97757" stop-opacity="0.24"/>
-      <stop offset="55%" stop-color="#e89b72" stop-opacity="0.08"/>
+
+    <radialGradient id="auroraViolet" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="auroraCyan" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="auroraMagenta" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ec4899" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#ec4899" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="auroraEmerald" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="auroraGold" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="leftGlow" cx="15%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#d97757" stop-opacity="0.16"/>
       <stop offset="100%" stop-color="#d97757" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+
+    <linearGradient id="accentBar" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="#d97757"/>
-      <stop offset="100%" stop-color="#e88c6d"/>
+      <stop offset="55%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#ec4899"/>
     </linearGradient>
-    <filter id="winShadow" x="-5%" y="-5%" width="110%" height="114%">
-      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#000000" flood-opacity="0.45"/>
+
+    <filter id="blurBig" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="38"/>
     </filter>
+    <filter id="foxShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <clipPath id="cardClip">
+      <rect width="1280" height="680" rx="28"/>
+    </clipPath>
   </defs>
 
-  <rect width="1200" height="320" rx="22" fill="url(#bg)"/>
-  <rect width="1200" height="320" rx="22" fill="url(#glow)"/>
-  <rect x="1" y="1" width="1198" height="318" rx="21" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1.5"/>
+  <g clip-path="url(#cardClip)">
+    <!-- Base obsidian canvas -->
+    <rect width="1280" height="680" fill="url(#bg)"/>
+    <rect width="1280" height="680" fill="url(#leftGlow)"/>
 
-  <g opacity="0.14" stroke="#ffffff" stroke-width="1">
-    <line x1="720" y1="0" x2="720" y2="320"/>
-    <line x1="880" y1="0" x2="880" y2="320"/>
-    <line x1="1040" y1="0" x2="1040" y2="320"/>
-    <line x1="680" y1="90" x2="1200" y2="90"/>
-    <line x1="680" y1="180" x2="1200" y2="180"/>
-    <line x1="680" y1="270" x2="1200" y2="270"/>
-  </g>
+    <!-- Subtle architectural grid on left -->
+    <g opacity="0.06" stroke="#ffffff" stroke-width="1">
+      <line x1="0" y1="170" x2="1280" y2="170"/>
+      <line x1="0" y1="340" x2="1280" y2="340"/>
+      <line x1="0" y1="510" x2="1280" y2="510"/>
+      <line x1="256" y1="0" x2="256" y2="680"/>
+      <line x1="512" y1="0" x2="512" y2="680"/>
+      <line x1="768" y1="0" x2="768" y2="680"/>
+      <line x1="1024" y1="0" x2="1024" y2="680"/>
+    </g>
 
-  <rect x="64" y="50" width="166" height="28" rx="14" fill="#2f1f19" stroke="#d97757" stroke-opacity="0.48"/>
-  <circle cx="82" cy="64" r="4" fill="#e88c6d"/>
-  <text x="95" y="68" fill="#f7d8cc" class="serif" font-size="11" font-weight="700" letter-spacing="1.1">RUST · ICED</text>
+    <!-- Smooth blurred RGB Aurora nebula behind the fox -->
+    <g filter="url(#blurBig)">
+      <circle cx="885" cy="245" r="195" fill="url(#auroraViolet)"/>
+      <circle cx="1055" cy="260" r="190" fill="url(#auroraCyan)"/>
+      <circle cx="880" cy="435" r="185" fill="url(#auroraEmerald)"/>
+      <circle cx="1050" cy="445" r="190" fill="url(#auroraMagenta)"/>
+      <circle cx="965" cy="360" r="165" fill="url(#auroraGold)"/>
+    </g>
 
-  <text x="64" y="144" fill="#f5f0ec" class="display" font-size="56" font-weight="700" letter-spacing="1.5">Corevia</text>
-  <rect x="64" y="162" width="104" height="4" rx="2" fill="url(#accent)"/>
+    <!-- Tilted cosmic orbital rings & energy dots -->
+    <g transform="translate(960, 355)">
+      <ellipse cx="0" cy="0" rx="228" ry="88" fill="none" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="1.8" transform="rotate(-22)"/>
+      <ellipse cx="0" cy="0" rx="220" ry="84" fill="none" stroke="#f472b6" stroke-opacity="0.26" stroke-width="1.6" transform="rotate(25)"/>
+      <circle cx="-186" cy="72" r="5" fill="#67e8f9" fill-opacity="0.85"/>
+      <circle cx="192" cy="-58" r="4.5" fill="#f9a8d4" fill-opacity="0.85"/>
+    </g>
 
-  <text x="64" y="202" fill="#e2d7d0" class="serif" font-size="16.5">Native cross-platform desktop client for Corevia CRM</text>
-  <text x="64" y="230" fill="#8a7d75" class="serif" font-size="12.5">Leads · Quotes · Deals · Multi-Provider AI · SMTP Mail · Client Portal · Encrypted Chats</text>
+    <!-- Floating bokeh circles, sparkles, and plus-stars -->
+    <g>
+      <circle cx="770" cy="310" r="12" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.4"/>
+      <circle cx="1162" cy="275" r="10" fill="#a78bfa" fill-opacity="0.16" stroke="#a78bfa" stroke-opacity="0.45" stroke-width="1.4"/>
+      <circle cx="792" cy="482" r="10" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.45" stroke-width="1.4"/>
+      <circle cx="1142" cy="496" r="11" fill="#fb7185" fill-opacity="0.16" stroke="#fb7185" stroke-opacity="0.45" stroke-width="1.4"/>
+      <circle cx="878" cy="126" r="8" fill="#fbbf24" fill-opacity="0.16" stroke="#fbbf24" stroke-opacity="0.45" stroke-width="1.4"/>
 
-  <g transform="translate(756, 48)" filter="url(#winShadow)">
-    <rect width="380" height="224" rx="16" fill="#191615" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1.2"/>
-    <rect x="0" y="0" width="380" height="32" rx="16" fill="#26201d"/>
-    <rect x="0" y="16" width="380" height="16" fill="#26201d"/>
-    <circle cx="20" cy="16" r="5" fill="#fb7185"/>
-    <circle cx="38" cy="16" r="5" fill="#fbbf24"/>
-    <circle cx="56" cy="16" r="5" fill="#8faf9a"/>
-    <text x="190" y="20" text-anchor="middle" fill="#8a7d75" class="serif" font-size="10.5">Corevia Desktop</text>
+      <!-- 4-point sparkles -->
+      <path d="M788 188 Q792 198 802 202 Q792 206 788 216 Q784 206 774 202 Q784 198 788 188 Z" fill="#67e8f9" fill-opacity="0.9"/>
+      <path d="M1146 172 Q1150 181 1159 185 Q1150 189 1146 198 Q1142 189 1133 185 Q1142 181 1146 172 Z" fill="#f472b6" fill-opacity="0.9"/>
+      <path d="M1160 412 Q1163 420 1171 423 Q1163 426 1160 434 Q1157 426 1149 423 Q1157 420 1160 412 Z" fill="#fbbf24" fill-opacity="0.9"/>
+      <path d="M766 410 Q769 417 776 420 Q769 423 766 430 Q763 423 756 420 Q763 417 766 410 Z" fill="#6ee7b7" fill-opacity="0.9"/>
+      <path d="M960 98 Q963 105 970 108 Q963 111 960 118 Q957 111 950 108 Q957 105 960 98 Z" fill="#c4b5fd" fill-opacity="0.9"/>
 
-    <rect x="14" y="46" width="84" height="162" rx="10" fill="#151211" stroke="#ffffff" stroke-opacity="0.09"/>
-    <rect x="24" y="58" width="64" height="14" rx="5" fill="#d97757" fill-opacity="0.28"/>
-    <rect x="24" y="80" width="54" height="10" rx="4" fill="#ffffff" fill-opacity="0.14"/>
-    <rect x="24" y="98" width="60" height="10" rx="4" fill="#ffffff" fill-opacity="0.10"/>
-    <rect x="24" y="116" width="48" height="10" rx="4" fill="#ffffff" fill-opacity="0.10"/>
-    <rect x="24" y="134" width="56" height="10" rx="4" fill="#ffffff" fill-opacity="0.10"/>
-    <circle cx="30" cy="192" r="4" fill="#8faf9a"/>
-    <rect x="40" y="188" width="46" height="8" rx="4" fill="#8faf9a" fill-opacity="0.35"/>
+      <!-- Tiny plus stars -->
+      <g stroke-linecap="round" stroke-width="2.2">
+        <path d="M826 142 v12 M820 148 h12" stroke="#fde047" stroke-opacity="0.8"/>
+        <path d="M1108 242 v12 M1102 248 h12" stroke="#34d399" stroke-opacity="0.8"/>
+        <path d="M816 534 v12 M810 540 h12" stroke="#f472b6" stroke-opacity="0.8"/>
+      </g>
+    </g>
 
-    <rect x="110" y="46" width="122" height="52" rx="10" fill="#151211" stroke="#ffffff" stroke-opacity="0.09"/>
-    <rect x="110" y="46" width="4" height="52" rx="2" fill="#d97757"/>
-    <text x="124" y="66" fill="#8a7d75" class="serif" font-size="9.5">DEALS</text>
-    <text x="124" y="86" fill="#f5f0ec" class="display" font-size="16" font-weight="700">128</text>
+    <!-- Full-Body Friendly Waving Fox Mascot (pure vector, matching Corevia Client mascot) -->
+    <g transform="translate(702, 118) scale(1.62)" filter="url(#foxShadow)">
+      <!-- Ground shadow -->
+      <ellipse cx="160" cy="266" rx="54" ry="8" fill="#000000" fill-opacity="0.38"/>
 
-    <rect x="242" y="46" width="124" height="52" rx="10" fill="#151211" stroke="#ffffff" stroke-opacity="0.09"/>
-    <rect x="242" y="46" width="4" height="52" rx="2" fill="#e89b72"/>
-    <text x="256" y="66" fill="#8a7d75" class="serif" font-size="9.5">ONLINE</text>
-    <text x="256" y="86" fill="#f5f0ec" class="display" font-size="16" font-weight="700">Live WS</text>
+      <!-- Fluffy tail -->
+      <path d="M186 232 C228 236, 256 214, 252 184 C249 170, 236 169, 224 182 C212 195, 205 210, 185 212 Z" fill="#e07852"/>
+      <path d="M217.5 190 L226.5 197 L235 191.5 L246.5 197.5 Q252.8 191.5 252 184 C249 170, 236 169, 224 182 Q220.5 186 217.5 190 Z" fill="#f8f0e6"/>
+      <path d="M186 232 C228 236, 256 214, 252 184 C249 170, 236 169, 224 182 C212 195, 205 210, 185 212 Z" fill="none" stroke="#281c18" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 
-    <rect x="110" y="108" width="256" height="100" rx="10" fill="#151211" stroke="#ffffff" stroke-opacity="0.09"/>
-    <rect x="124" y="122" width="150" height="22" rx="8" fill="#ffffff" fill-opacity="0.08"/>
-    <rect x="196" y="152" width="156" height="24" rx="8" fill="#2f1f19" stroke="#d97757" stroke-opacity="0.48"/>
-    <rect x="124" y="184" width="228" height="14" rx="6" fill="#ffffff" fill-opacity="0.06"/>
+      <!-- Torso, feet, belly -->
+      <path d="M132 166 C116 192, 118 232, 129 246 L129 258 C129 265, 151 265, 151 258 L151 242 Q160 236 169 242 L169 258 C169 265, 191 265, 191 258 L191 246 C202 232, 204 192, 188 166 Z" fill="#e07852"/>
+      <path d="M128 250 Q140 247 151 250 L151 258 C151 265, 128 265, 128 258 Z" fill="#6e4335"/>
+      <path d="M169 250 Q180 247 192 250 L192 258 C192 265, 169 265, 169 258 Z" fill="#6e4335"/>
+      <path d="M160 174 C180 176, 187 212, 176 234 Q160 241 144 234 C133 212, 140 176, 160 174 Z" fill="#f8f0e6"/>
+      <path d="M136 174 Q160 186 184 174 Q160 178 136 174 Z" fill="#e6d6c4"/>
+      <path d="M132 166 C116 192, 118 232, 129 246 L129 258 C129 265, 151 265, 151 258 L151 242 Q160 236 169 242 L169 258 C169 265, 191 265, 191 258 L191 246 C202 232, 204 192, 188 166 Z" fill="none" stroke="#281c18" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <g stroke="#281c18" stroke-width="1.7" stroke-linecap="round">
+        <line x1="136" y1="257" x2="136" y2="262.5"/>
+        <line x1="143" y1="257" x2="143" y2="262.5"/>
+        <line x1="177" y1="257" x2="177" y2="262.5"/>
+        <line x1="184" y1="257" x2="184" y2="262.5"/>
+      </g>
+
+      <!-- Left resting arm (seamless shoulder) -->
+      <path d="M133 168 C113 176, 100 196, 97 217 C95.5 229, 111 232, 114.5 220 C117 210, 119.5 202, 123.5 198 L133 194 Z" fill="#e07852"/>
+      <path d="M98 211 Q106.5 208 115.5 213.5 L114.5 220 C111 232, 95.5 229, 97 217 Z" fill="#6e4335"/>
+      <path d="M133 168 C113 176, 100 196, 97 217 C95.5 229, 111 232, 114.5 220 C117 210, 119.5 202, 122.2 198" fill="none" stroke="#281c18" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="101.8" y1="223" x2="101" y2="227.5" stroke="#281c18" stroke-width="1.7" stroke-linecap="round"/>
+      <line x1="107.8" y1="223.5" x2="107.2" y2="228" stroke="#281c18" stroke-width="1.7" stroke-linecap="round"/>
+
+      <!-- Right waving arm (seamless shoulder) -->
+      <path d="M187 168 C208 175, 227 168, 243 155 C250 148.5, 259.5 151.5, 259.5 160 C259.5 168, 252 174.5, 243.5 175.5 C228 186.5, 212 195.5, 196.5 198 L187 194 Z" fill="#e07852"/>
+      <path d="M238 159.5 Q242.5 167 243.5 175.5 C252 174.5, 259.5 168, 259.5 160 C259.5 151.5, 250 148.5, 243 155 Z" fill="#6e4335"/>
+      <path d="M187 168 C208 175, 227 168, 243 155 C250 148.5, 259.5 151.5, 259.5 160 C259.5 168, 252 174.5, 243.5 175.5 C228 186.5, 212 195.5, 197.8 198" fill="none" stroke="#281c18" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="251.5" y1="154.5" x2="247.5" y2="159" stroke="#281c18" stroke-width="1.7" stroke-linecap="round"/>
+      <line x1="256.5" y1="160.5" x2="251" y2="163.5" stroke="#281c18" stroke-width="1.7" stroke-linecap="round"/>
+
+      <!-- Ears -->
+      <path d="M106 108 C95 82, 94 52, 103 46 C114 42, 132 62, 142 82 Z" fill="#e07852" stroke="#281c18" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M214 108 C225 82, 226 52, 217 46 C206 42, 188 62, 178 82 Z" fill="#e07852" stroke="#281c18" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M111 99 C104 80, 103 61, 107 58 C114 58, 125 72, 132 85 Z" fill="#f8f0e6" stroke="#281c18" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M209 99 C216 80, 217 61, 213 58 C206 58, 195 72, 188 85 Z" fill="#f8f0e6" stroke="#281c18" stroke-width="1.7" stroke-linejoin="round"/>
+
+      <!-- Head & cream muzzle -->
+      <path d="M160 74 C198 74, 218 98, 222 126 L232 134 L223 141 L229 149 C214 168, 188 178, 160 178 C132 178, 106 168, 91 149 L97 141 L88 134 L98 126 C102 98, 122 74, 160 74 Z" fill="#e07852"/>
+      <path d="M91 149 L97 141 L88 134 C116 132, 136 136, 160 144 C184 136, 204 132, 232 134 L223 141 L229 149 C214 168, 188 178, 160 178 C132 178, 106 168, 91 149 Z" fill="#f8f0e6"/>
+      <path d="M160 74 C198 74, 218 98, 222 126 L232 134 L223 141 L229 149 C214 168, 188 178, 160 178 C132 178, 106 168, 91 149 L97 141 L88 134 L98 126 C102 98, 122 74, 160 74 Z" fill="none" stroke="#281c18" stroke-width="2.4" stroke-linejoin="round"/>
+
+      <!-- Rosy blush -->
+      <ellipse cx="119" cy="149" rx="8" ry="4.5" fill="#f29f91" fill-opacity="0.42"/>
+      <ellipse cx="201" cy="149" rx="8" ry="4.5" fill="#f29f91" fill-opacity="0.42"/>
+
+      <!-- Expressive eyes -->
+      <ellipse cx="134" cy="128" rx="10.2" ry="10.6" fill="#ffffff" stroke="#281c18" stroke-width="1.7"/>
+      <ellipse cx="135.5" cy="128.5" rx="7.0" ry="7.6" fill="#211714"/>
+      <circle cx="133.5" cy="126.0" r="2.5" fill="#ffffff"/>
+      <circle cx="137.8" cy="130.6" r="1.15" fill="#ffffff"/>
+
+      <ellipse cx="186" cy="128" rx="10.2" ry="10.6" fill="#ffffff" stroke="#281c18" stroke-width="1.7"/>
+      <ellipse cx="187.5" cy="128.5" rx="7.0" ry="7.6" fill="#211714"/>
+      <circle cx="185.5" cy="126.0" r="2.5" fill="#ffffff"/>
+      <circle cx="189.8" cy="130.6" r="1.15" fill="#ffffff"/>
+
+      <!-- Eyebrows -->
+      <path d="M124 111 Q133 106 141 109" fill="none" stroke="#f8f0e6" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M196 111 Q187 106 179 109" fill="none" stroke="#f8f0e6" stroke-width="2.6" stroke-linecap="round"/>
+
+      <!-- Nose & smile -->
+      <path d="M152 145.5 C154 141.5, 166 141.5, 168 145.5 C168 151, 162.5 154, 160 154 C157.5 154, 152 151, 152 145.5 Z" fill="#211714"/>
+      <circle cx="157.5" cy="145.5" r="1.5" fill="#ffffff" fill-opacity="0.72"/>
+      <path d="M148.5 158 Q154 165 160 159.5 Q166 165 171.5 158" fill="none" stroke="#211714" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="160" y1="154" x2="160" y2="159.5" stroke="#211714" stroke-width="2.2" stroke-linecap="round"/>
+    </g>
+
+    <!-- Left-hand Brand & Title Block -->
+    <g transform="translate(84, 128)">
+      <!-- Platform pill -->
+      <rect x="0" y="0" width="218" height="36" rx="18" fill="#291d19" stroke="#d97757" stroke-opacity="0.52" stroke-width="1.2"/>
+      <circle cx="20" cy="18" r="5" fill="#e88c6d"/>
+      <text x="36" y="23" fill="#f7d8cc" class="sans" font-size="13" font-weight="600" letter-spacing="1.4">RUST · ICED · WGPU</text>
+
+      <!-- App Wordmark -->
+      <text x="0" y="132" class="display" font-size="84" font-weight="700" letter-spacing="1.5">
+        <tspan fill="#f7f3ef">Core</tspan><tspan fill="#e07852">via</tspan>
+      </text>
+      <text x="4" y="182" fill="#a89e98" class="sans" font-size="24" font-weight="500" letter-spacing="0.4">Native Desktop Client</text>
+
+      <!-- Gradient accent underline -->
+      <rect x="0" y="206" width="164" height="5" rx="2.5" fill="url(#accentBar)"/>
+
+      <!-- Tagline -->
+      <text x="0" y="264" fill="#e2d9d2" class="sans" font-size="21" font-weight="400">Fast GPU-rendered CRM &amp; ERP workspace</text>
+      <text x="0" y="296" fill="#988e88" class="sans" font-size="18" font-weight="400">for Windows, macOS, and Linux — zero browser bloat.</text>
+
+      <!-- Feature chips -->
+      <g transform="translate(0, 344)">
+        <rect x="0" y="0" width="128" height="38" rx="19" fill="#1d1a1a" stroke="#ffffff" stroke-opacity="0.12"/>
+        <text x="64" y="24" text-anchor="middle" fill="#e2d7d0" class="sans" font-size="13.5" font-weight="500">AI Assistant</text>
+
+        <rect x="142" y="0" width="152" height="38" rx="19" fill="#1d1a1a" stroke="#ffffff" stroke-opacity="0.12"/>
+        <text x="218" y="24" text-anchor="middle" fill="#e2d7d0" class="sans" font-size="13.5" font-weight="500">Template Studio</text>
+
+        <rect x="308" y="0" width="140" height="38" rx="19" fill="#1d1a1a" stroke="#ffffff" stroke-opacity="0.12"/>
+        <text x="378" y="24" text-anchor="middle" fill="#e2d7d0" class="sans" font-size="13.5" font-weight="500">Live WebSocket</text>
+
+        <rect x="0" y="52" width="150" height="38" rx="19" fill="#1d1a1a" stroke="#ffffff" stroke-opacity="0.12"/>
+        <text x="75" y="76" text-anchor="middle" fill="#e2d7d0" class="sans" font-size="13.5" font-weight="500">Windows Hello</text>
+
+        <rect x="164" y="52" width="144" height="38" rx="19" fill="#1d1a1a" stroke="#ffffff" stroke-opacity="0.12"/>
+        <text x="236" y="76" text-anchor="middle" fill="#e2d7d0" class="sans" font-size="13.5" font-weight="500">EN · RU · BE</text>
+
+        <rect x="322" y="52" width="126" height="38" rx="19" fill="#1d1a1a" stroke="#ffffff" stroke-opacity="0.12"/>
+        <text x="385" y="76" text-anchor="middle" fill="#e2d7d0" class="sans" font-size="13.5" font-weight="500">Offline Sync</text>
+      </g>
+    </g>
+
+    <!-- Crisp outer border -->
+    <rect x="1" y="1" width="1278" height="678" rx="27" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="1.5"/>
   </g>
 </svg>

@@ -1,28 +1,18 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/mascot-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/mascot-light.png">
-  <img alt="Corevia Mascot" src="docs/mascot-dark.png" width="240">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/banner.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/banner-light.svg">
+  <img src="docs/banner.svg" alt="Corevia Client Banner" width="100%"/>
 </picture>
 
-# Corevia Client
-
-**Native cross-platform desktop client for Corevia CRM built with Rust and Iced**
+<br/><br/>
 
 [![Rust](https://img.shields.io/badge/Rust-Native%20Desktop-d97757?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Iced](https://img.shields.io/badge/UI-Iced%20(wgpu)-c25937?style=for-the-badge)](https://iced.rs/)
 [![Platforms](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-a84828?style=for-the-badge)](#building--first-launch)
 [![Themes](https://img.shields.io/badge/Theme-Terracotta%20Dark%20%26%20Light-8f4f3b?style=for-the-badge)](#appearance--localization)
 [![License](https://img.shields.io/badge/License-MIT-594b45?style=for-the-badge)](LICENSE)
-
-<br/>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/banner.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/banner-light.svg">
-  <img src="docs/banner.svg" alt="Corevia Client Banner" width="100%"/>
-</picture>
 
 </div>
 
