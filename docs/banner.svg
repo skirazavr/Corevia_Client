@@ -59,17 +59,6 @@
     <rect width="1280" height="680" fill="url(#bg)"/>
     <rect width="1280" height="680" fill="url(#leftGlow)"/>
 
-    <!-- Subtle architectural grid on left -->
-    <g opacity="0.06" stroke="#ffffff" stroke-width="1">
-      <line x1="0" y1="170" x2="1280" y2="170"/>
-      <line x1="0" y1="340" x2="1280" y2="340"/>
-      <line x1="0" y1="510" x2="1280" y2="510"/>
-      <line x1="256" y1="0" x2="256" y2="680"/>
-      <line x1="512" y1="0" x2="512" y2="680"/>
-      <line x1="768" y1="0" x2="768" y2="680"/>
-      <line x1="1024" y1="0" x2="1024" y2="680"/>
-    </g>
-
     <!-- Smooth blurred RGB Aurora nebula behind the fox -->
     <g filter="url(#blurBig)">
       <circle cx="885" cy="245" r="195" fill="url(#auroraViolet)"/>
