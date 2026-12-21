@@ -118,6 +118,32 @@ pub(crate) fn describe_http_error(status: u16, body: &str) -> anyhow::Error {
     })
 }
 
+/// Translates raw GraphQL `"errors"` messages into a user-friendly localized error,
+/// logging the full technical details for diagnostics.
+pub(crate) fn describe_graphql_error(messages: &str) -> anyhow::Error {
+    corevia_core::log_error!("api", "GraphQL error: {messages}");
+
+    let lower = messages.to_ascii_lowercase();
+    let is_internal = messages.trim().is_empty()
+        || messages.len() > 140
+        || lower.contains("non null")
+        || lower.contains("non-nullable")
+        || lower.contains("graphql specification")
+        || lower.contains("within parent type")
+        || lower.contains("cannot query field")
+        || lower.contains("syntax error")
+        || lower.contains("expected type");
+
+    if is_internal {
+        anyhow!(
+            "{}",
+            corevia_core::i18n::t("client.operation_failed_please_try_again_later")
+        )
+    } else {
+        anyhow!("{messages}")
+    }
+}
+
 impl ApiClient {
     /// Builds a fresh `reqwest::Client` paired with an empty cookie `Jar`,
     /// configured with a 5-second connect timeout and a 30-second request timeout.
@@ -376,7 +402,7 @@ impl ApiClient {
                     .collect::<Vec<_>>()
                     .join("; ");
 
-                return Err(anyhow!("GraphQL: {}", messages));
+                return Err(describe_graphql_error(&messages));
             }
 
         body.get_mut("data")

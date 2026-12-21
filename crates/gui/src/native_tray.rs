@@ -86,6 +86,7 @@ pub fn cleanup() {
 }
 
 #[cfg(windows)]
+#[allow(clippy::upper_case_acronyms)]
 mod win_tray {
     use super::{emit_event, NotifyTarget, TrayEvent, LAST_NOTIFY_TARGET, TRAY_HWND};
     use std::ffi::c_void;

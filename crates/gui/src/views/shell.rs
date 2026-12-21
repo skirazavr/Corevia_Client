@@ -2545,7 +2545,6 @@ fn back_to_top_overlay<'a>(
 /// Dispatches rendering of `page` at the given viewport geometry and transition
 /// opacity, falling back to `dashboard_layer` when a restricted page is hidden.
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn page_layer(
     s: &Shell,
     page: Page,

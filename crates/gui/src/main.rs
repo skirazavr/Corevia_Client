@@ -10412,6 +10412,48 @@ impl App {
                 .into(),
         ];
 
+        if auth > 0.001 && shell_alpha > 0.001 {
+            root_layers.push(
+                responsive(move |size: Size| {
+                    let sw = shell::sidebar_width(size.width);
+                    if sw <= 0.0 {
+                        return iced::widget::space().into();
+                    }
+                    let sx = -(1.0 - auth) * 40.0;
+                    let cap_body = container(iced::widget::space())
+                        .width(Length::Fill)
+                        .height(title_bar::HEIGHT)
+                        .style(move |_| container::Style {
+                            background: Some(iced::Background::Color(crate::theme::faded(
+                                rgb(0x181716),
+                                shell_alpha,
+                            ))),
+                            ..container::Style::default()
+                        });
+                    let cap_hairline = container(iced::widget::space())
+                        .width(1.0)
+                        .height(title_bar::HEIGHT)
+                        .style(move |_| container::Style {
+                            background: Some(iced::Background::Color(crate::theme::faded(
+                                crate::theme::rgba(0xffffff14),
+                                shell_alpha,
+                            ))),
+                            ..container::Style::default()
+                        });
+                    crate::theme::at(
+                        sx,
+                        0.0,
+                        sw,
+                        title_bar::HEIGHT,
+                        iced::widget::row![cap_body, cap_hairline]
+                            .width(Length::Fill)
+                            .height(title_bar::HEIGHT),
+                    )
+                })
+                .into(),
+            );
+        }
+
         if auth > 0.001 && shell_alpha > 0.001 && self.shell.has_modal(now) {
             root_layers.push(
                 responsive(move |size: Size| {
@@ -10484,48 +10526,6 @@ impl App {
             root_layers.push(
                 responsive(move |size: Size| settings::mail_modal_view(&self.settings, size, now))
                     .into(),
-            );
-        }
-
-        if auth > 0.001 && shell_alpha > 0.001 {
-            root_layers.push(
-                responsive(move |size: Size| {
-                    let sw = shell::sidebar_width(size.width);
-                    if sw <= 0.0 {
-                        return iced::widget::space().into();
-                    }
-                    let sx = -(1.0 - auth) * 40.0;
-                    let cap_body = container(iced::widget::space())
-                        .width(Length::Fill)
-                        .height(title_bar::HEIGHT)
-                        .style(move |_| container::Style {
-                            background: Some(iced::Background::Color(crate::theme::faded(
-                                rgb(0x181716),
-                                shell_alpha,
-                            ))),
-                            ..container::Style::default()
-                        });
-                    let cap_hairline = container(iced::widget::space())
-                        .width(1.0)
-                        .height(title_bar::HEIGHT)
-                        .style(move |_| container::Style {
-                            background: Some(iced::Background::Color(crate::theme::faded(
-                                crate::theme::rgba(0xffffff14),
-                                shell_alpha,
-                            ))),
-                            ..container::Style::default()
-                        });
-                    crate::theme::at(
-                        sx,
-                        0.0,
-                        sw,
-                        title_bar::HEIGHT,
-                        iced::widget::row![cap_body, cap_hairline]
-                            .width(Length::Fill)
-                            .height(title_bar::HEIGHT),
-                    )
-                })
-                .into(),
             );
         }
 

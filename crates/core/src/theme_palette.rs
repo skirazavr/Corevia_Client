@@ -15,7 +15,7 @@ pub fn set_expected_sha256(digest: Option<&str>) {
 
 fn parse_rgb_table(bytes: &[u8]) -> HashMap<u32, u32> {
     let mut map = HashMap::with_capacity(bytes.len() / 8);
-    for pair in bytes.chunks_exact(8) {
+    for pair in bytes.as_chunks::<8>().0 {
         let k = u32::from_le_bytes([pair[0], pair[1], pair[2], pair[3]]);
         let v = u32::from_le_bytes([pair[4], pair[5], pair[6], pair[7]]);
         map.insert(k, v);
@@ -103,15 +103,12 @@ pub fn map_light_rgb(hex: u32) -> u32 {
 
 /// Verifies that `theme.cvp` is present and passes SHA-256 integrity verification.
 pub fn verify_libraries() -> bool {
-    if EXTERNAL_THEME.is_some() {
-        return true;
-    }
     #[cfg(all(debug_assertions, feature = "embedded-theme"))]
     {
         true
     }
     #[cfg(not(all(debug_assertions, feature = "embedded-theme")))]
     {
-        false
+        EXTERNAL_THEME.is_some()
     }
 }

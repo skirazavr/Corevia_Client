@@ -500,6 +500,7 @@ define_i18n!(
         "common.bank_address" => ("Bank address", "Адрес банка", "Адрас банка"),
         "common.calendar" => ("Calendar", "Календарь", "Каляндар"),
         "common.cancel" => ("Cancel", "Отмена", "Адмена"),
+        "common.empty" => ("No items", "Нет элементов", "Няма элементаў"),
         "common.cancelled_deals" => ("Cancelled deals", "Отменённые сделки", "Адмененыя здзелкі"),
         "common.chats" => ("Chats", "Чаты", "Чаты"),
         "common.checking" => ("Checking...", "Проверка...", "Праверка..."),

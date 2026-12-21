@@ -766,14 +766,14 @@ fn task_column<'a>(
             )
         });
 
-    if let Some(st) = drop_status {
-        if dragging_task_id.is_some() {
-            return mouse_area(col_surface)
-                .on_enter(Message::TaskDragHover(Some(st)))
-                .on_exit(Message::TaskDragHover(None))
-                .on_release(Message::TaskDragDrop(st))
-                .into();
-        }
+    if let Some(st) = drop_status
+        && dragging_task_id.is_some()
+    {
+        return mouse_area(col_surface)
+            .on_enter(Message::TaskDragHover(Some(st)))
+            .on_exit(Message::TaskDragHover(None))
+            .on_release(Message::TaskDragDrop(st))
+            .into();
     }
 
     col_surface.into()

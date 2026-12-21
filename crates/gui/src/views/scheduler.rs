@@ -728,35 +728,16 @@ fn setting_card<'a>(
     accent: Color,
     title: &'a str,
     subtitle: &'a str,
-    field_label: &'a str,
-    field_desc: &'a str,
-    badge_value: String,
+    _field_label: &'a str,
+    _field_desc: &'a str,
+    _badge_value: String,
     control: Element<'a, Message>,
     hint: Option<&'a str>,
     card_padding: f32,
     alpha: f32,
     now: Instant,
 ) -> Element<'a, Message> {
-    let value_pill = container(
-        iced::widget::text(badge_value)
-            .font(FONT_SEMIBOLD)
-            .size(11.0)
-            .color(faded(rgb(0xf2dcd3), alpha)),
-    )
-    .padding(Padding {
-        top: 4.0,
-        bottom: 4.0,
-        left: 10.0,
-        right: 10.0,
-    })
-    .style(crate::components::styles::bordered_surface_style(
-        rgb(0x30231f),
-        rgba(0xd9775748),
-        999.0,
-        alpha,
-    ));
-
-    let heading = row![
+    let header = row![
         icon_badge(icon, accent, alpha),
         column![
             text(title)
@@ -766,32 +747,11 @@ fn setting_card<'a>(
                 .width(Length::Fill),
             text(subtitle)
                 .font(FONT_LIGHT)
-                .size(10.0)
+                .size(10.5)
                 .color(faded(rgb(0x898d91), alpha))
                 .width(Length::Fill),
         ]
-        .spacing(2.0)
-        .width(Length::Fill),
-        value_pill,
-    ]
-    .spacing(12.0)
-    .align_y(Vertical::Center)
-    .width(Length::Fill);
-
-    let field_row = row![
-        column![
-            text(field_label)
-                .font(FONT_MEDIUM)
-                .size(11.5)
-                .color(faded(rgb(0xe8e4df), alpha))
-                .width(Length::Fill),
-            text(field_desc)
-                .font(FONT_LIGHT)
-                .size(9.8)
-                .color(faded(rgb(0x898d91), alpha))
-                .width(Length::Fill),
-        ]
-        .spacing(2.0)
+        .spacing(3.0)
         .width(Length::Fill),
         control,
     ]
@@ -799,11 +759,7 @@ fn setting_card<'a>(
     .align_y(Vertical::Center)
     .width(Length::Fill);
 
-    let mut items: Vec<Element<'a, Message>> = vec![
-        heading.into(),
-        divider(rgba(0xffffff14), alpha),
-        field_row.into(),
-    ];
+    let mut items: Vec<Element<'a, Message>> = vec![header.into()];
 
     if let Some(hint_text) = hint {
         items.push(hint_box(hint_text, alpha));
@@ -815,7 +771,7 @@ fn setting_card<'a>(
         card_padding,
         alpha,
         now,
-        column(items).spacing(12.0).width(Length::Fill).into(),
+        column(items).spacing(10.0).width(Length::Fill).into(),
     )
 }
 

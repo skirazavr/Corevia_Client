@@ -1930,7 +1930,7 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     .align_y(Vertical::Center);
     for &(code, label) in RATE_SOURCES {
         source_row = source_row.push(crate::components::controls::pill_toggle(
-            label,
+            crate::i18n::t(label),
             c.currency_settings.rate_source == code,
             Message::CustomCurrencySourceChanged(code.to_string()),
             alpha,
