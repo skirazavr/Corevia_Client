@@ -1,9 +1,9 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="crates/gui/assets/icons/app_dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="crates/gui/assets/icons/app_light.png">
-  <img alt="Corevia Logo" src="crates/gui/assets/icons/app_dark.png" width="112" height="112">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/mascot-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/mascot-light.png">
+  <img alt="Corevia Mascot" src="docs/mascot-dark.png" width="240">
 </picture>
 
 # Corevia Client
