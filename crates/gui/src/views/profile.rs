@@ -164,6 +164,7 @@ pub struct Profile {
     pub mfa_remaining_codes: i64,
     pub mfa_setup_secret: Option<String>,
     pub mfa_setup_uri: Option<String>,
+    pub mfa_qr_data: Option<iced::widget::qr_code::Data>,
     pub mfa_recovery_codes: Vec<String>,
     pub mfa_code_input: String,
     pub mfa_busy: bool,
@@ -212,6 +213,7 @@ impl Profile {
             mfa_remaining_codes: 0,
             mfa_setup_secret: None,
             mfa_setup_uri: None,
+            mfa_qr_data: None,
             mfa_recovery_codes: Vec::new(),
             mfa_code_input: String::new(),
             mfa_busy: false,
@@ -257,6 +259,7 @@ impl Profile {
         self.mfa_remaining_codes = 0;
         self.mfa_setup_secret = None;
         self.mfa_setup_uri = None;
+        self.mfa_qr_data = None;
         self.mfa_recovery_codes.clear();
         self.mfa_code_input.clear();
         self.mfa_busy = false;
@@ -264,6 +267,22 @@ impl Profile {
         self.card_hover = std::array::from_fn(|_| anim_in_out(false, 150));
         self.btn_hover = std::array::from_fn(|_| anim_in_out(false, 150));
         self.btn_press = std::array::from_fn(|_| anim_in_out(false, 120));
+    }
+
+    /// Stores freshly generated 2FA setup secret and pre-encodes the `otpauth://` QR matrix.
+    pub fn set_mfa_setup(&mut self, secret: String, otpauth_uri: String) {
+        self.mfa_qr_data = iced::widget::qr_code::Data::new(&otpauth_uri).ok();
+        self.mfa_setup_secret = Some(secret);
+        self.mfa_setup_uri = Some(otpauth_uri);
+        self.mfa_code_input.clear();
+    }
+
+    /// Clears transient 2FA setup secret, URI, and cached QR matrix after confirmation.
+    pub fn clear_mfa_setup(&mut self) {
+        self.mfa_setup_secret = None;
+        self.mfa_setup_uri = None;
+        self.mfa_qr_data = None;
+        self.mfa_code_input.clear();
     }
 
     /// Clears sensitive password fields and closes the avatar deletion modal.
@@ -1303,20 +1322,54 @@ pub fn view<'a>(
             .into(),
         );
     } else if let Some(secret) = &p.mfa_setup_secret {
-        mfa_items.push(
-            column![
-                text("profile.mfa_secret_label")
-                    .font(FONT_LIGHT)
-                    .size(10.0)
-                    .color(faded(rgb(0x898d91), alpha)),
-                text(secret)
-                    .font(FONT_BOLD)
-                    .size(13.0)
-                    .color(faded(rgb(0xd97757), alpha)),
-            ]
-            .spacing(3.0)
-            .into(),
-        );
+        let secret_col = column![
+            text("profile.mfa_scan_qr")
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0xb0aaa6), alpha)),
+            space().height(4.0),
+            text("profile.mfa_secret_label")
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha)),
+            text(secret)
+                .font(FONT_BOLD)
+                .size(13.0)
+                .color(faded(rgb(0xd97757), alpha)),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill);
+
+        if let Some(qr_data) = &p.mfa_qr_data {
+            let qr_widget = container(
+                iced::widget::qr_code(qr_data)
+                    .cell_size(4.2)
+                    .style(move |_| iced::widget::qr_code::Style {
+                        cell: faded(Color::from_rgb8(0x14, 0x14, 0x14), alpha),
+                        background: faded(Color::WHITE, alpha),
+                    }),
+            )
+            .padding(12.0)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(Color::WHITE, alpha))),
+                border: Border {
+                    color: faded(rgba(0xffffff28), alpha),
+                    width: 1.0,
+                    radius: 12.0.into(),
+                },
+                ..container::Style::default()
+            });
+
+            mfa_items.push(
+                row![qr_widget, secret_col]
+                    .spacing(16.0)
+                    .align_y(Vertical::Center)
+                    .width(Length::Fill)
+                    .into(),
+            );
+        } else {
+            mfa_items.push(secret_col.into());
+        }
         mfa_items.push(
             row![
                 text_input(crate::i18n::t("login.mfa_placeholder"), &p.mfa_code_input)

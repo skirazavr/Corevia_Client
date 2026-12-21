@@ -1865,4 +1865,5 @@ define_i18n!(
         "dashboard.trend_ok" => ("On track", "В норме", "У норме"),
         "dashboard.trend_attention" => ("Attention", "Внимание", "Увага"),
         "dashboard.trend_active" => ("Active", "В работе", "У працы"),
+        "profile.mfa_scan_qr" => ("Scan this QR code in Google Authenticator, Authy, or 1Password, or enter the secret key manually:", "Отсканируйте QR-код в Google Authenticator, Authy или 1Password, либо введите секретный ключ вручную:", "Адсканіруйце QR-код у Google Authenticator, Authy або 1Password, або ўвядзіце сакрэтны ключ уручную:"),
 );

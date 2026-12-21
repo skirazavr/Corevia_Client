@@ -8211,9 +8211,7 @@ impl App {
                 self.shell.profile.mfa_busy = false;
                 match res {
                     Ok(setup) => {
-                        self.shell.profile.mfa_setup_secret = Some(setup.secret);
-                        self.shell.profile.mfa_setup_uri = Some(setup.otpauth_uri);
-                        self.shell.profile.mfa_code_input.clear();
+                        self.shell.profile.set_mfa_setup(setup.secret, setup.otpauth_uri);
                     }
                     Err(e) => self.shell.profile.mfa_error = e,
                 }
@@ -8238,9 +8236,7 @@ impl App {
                         self.shell.profile.mfa_enabled = confirmed.enabled;
                         self.shell.profile.mfa_remaining_codes = confirmed.recovery_codes.len() as i64;
                         self.shell.profile.mfa_recovery_codes = confirmed.recovery_codes;
-                        self.shell.profile.mfa_setup_secret = None;
-                        self.shell.profile.mfa_setup_uri = None;
-                        self.shell.profile.mfa_code_input.clear();
+                        self.shell.profile.clear_mfa_setup();
                         return self.show_notice(
                             i18n::t("profile.mfa_enabled_ok").to_string(),
                             NoticeKind::Success,
