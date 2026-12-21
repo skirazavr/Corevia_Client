@@ -186,6 +186,7 @@ pub enum Message {
     SettingsSetHelpHints(bool),
     SettingsSetResetPageOnSwitch(bool),
     SettingsSetIdleLock(u32),
+    SettingsSetCompactMode(bool),
     IdleLockTick,
     ScreenLockBiometric,
     ScreenLockBiometricResult(corevia_core::biometrics::BiometricResult),
@@ -463,6 +464,9 @@ pub enum Message {
     ClientsRefresh,
     ClientsLoaded(Result<corevia_core::pagination::PageResult<ClientEntry>, String>),
     ClientsSearchChanged(String),
+    ClientsResetFilters,
+    ClientOpenQuickView(String),
+    ClientCloseQuickView,
     ClientsToggleFieldDropdown,
     ClientsFieldSelected(ClientSearchField),
     ClientsToggleSortDropdown,
@@ -503,6 +507,7 @@ pub enum Message {
     OrdersLoaded(Result<corevia_core::pagination::PageResult<OrderEntry>, String>),
     OrdersProductsLoaded(Result<Vec<ProductEntry>, String>),
     OrdersSearchChanged(String),
+    OrdersResetFilters,
     OrdersToggleFieldDropdown,
     OrdersFieldSelected(OrderSearchField),
     OrdersToggleStatusDropdown,
@@ -733,6 +738,7 @@ pub enum Message {
     ),
     LeadFilterStage(Option<&'static str>),
     LeadSearchChanged(String),
+    LeadsResetFilters,
     LeadsPageSelected(usize),
     LeadOpenCreate,
     LeadCloseCreate,
@@ -3002,6 +3008,13 @@ impl App {
                 self.last_activity = now;
                 let mut stored = corevia_core::settings::AppSettings::load_or_create();
                 stored.idle_lock_minutes = minutes;
+                stored.save();
+            }
+            Message::SettingsSetCompactMode(compact) => {
+                self.settings.compact_mode = compact;
+                theme::set_compact(compact);
+                let mut stored = corevia_core::settings::AppSettings::load_or_create();
+                stored.compact_mode = compact;
                 stored.save();
             }
             Message::IdleLockTick => {
@@ -5633,6 +5646,18 @@ impl App {
                 self.shell.clients.page = 0;
                 return self.load_clients_task(now);
             }
+            Message::ClientsResetFilters => {
+                self.shell.clients.search_text.clear();
+                self.shell.clients.search_field = corevia_core::clients::ClientSearchField::All;
+                self.shell.clients.page = 0;
+                return self.load_clients_task(now);
+            }
+            Message::ClientOpenQuickView(id) => {
+                self.shell.clients.open_quick_view(id, now);
+            }
+            Message::ClientCloseQuickView => {
+                self.shell.clients.close_quick_view(now);
+            }
             Message::ClientsToggleFieldDropdown => {
                 self.shell.clients.field_dropdown_open = !self.shell.clients.field_dropdown_open;
                 self.shell.clients.sort_dropdown_open = false;
@@ -5716,6 +5741,7 @@ impl App {
                 }
             }
             Message::ClientOpenDetail(id) => {
+                self.shell.clients.close_quick_view(now);
                 if !self.authenticated {
                     return Task::none();
                 }
@@ -6099,6 +6125,13 @@ impl App {
             }
             Message::OrdersSearchChanged(value) => {
                 self.shell.orders.search_text = value;
+                self.shell.orders.page = 0;
+                return self.load_orders_page_task(now);
+            }
+            Message::OrdersResetFilters => {
+                self.shell.orders.search_text.clear();
+                self.shell.orders.search_field = corevia_core::orders::OrderSearchField::All;
+                self.shell.orders.status_filter = corevia_core::orders::OrderStatusFilter::All;
                 self.shell.orders.page = 0;
                 return self.load_orders_page_task(now);
             }
@@ -8434,6 +8467,12 @@ impl App {
             }
             Message::LeadSearchChanged(v) => {
                 self.shell.leads.search = v;
+                self.shell.leads.page = 0;
+                return self.load_leads_task();
+            }
+            Message::LeadsResetFilters => {
+                self.shell.leads.search.clear();
+                self.shell.leads.stage_filter = None;
                 self.shell.leads.page = 0;
                 return self.load_leads_task();
             }

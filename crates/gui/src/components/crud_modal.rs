@@ -257,3 +257,111 @@ pub fn modal_layers<'a, M: 'a>(layers: Vec<Element<'a, M>>) -> Element<'a, M> {
         stack(layers).width(Length::Fill).height(Length::Fill).into()
     }
 }
+
+/// Renders a right-edge slide-over Quick-View Drawer with a plain dark scrim,
+/// smooth horizontal entrance (`t` in `0.0..=1.0`), colored initials avatar,
+/// scrollable body content, and sticky action footer.
+#[allow(clippy::too_many_arguments)]
+pub fn quick_view_drawer<'a, M: Clone + 'a>(
+    win_size: iced::Size,
+    t: f32,
+    shell_alpha: f32,
+    title: String,
+    subtitle: String,
+    initials: String,
+    body: Element<'a, M>,
+    footer: Element<'a, M>,
+    on_close: M,
+) -> Element<'a, M> {
+    let eff = (t * shell_alpha).clamp(0.0, 1.0);
+    let drawer_w = (win_size.width * 0.36).clamp(340.0, 440.0).min(win_size.width);
+    let slide_x = (1.0 - t) * 44.0;
+
+    let scrim = iced::widget::mouse_area(
+        container(space())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgba(0x00000078), eff))),
+                ..container::Style::default()
+            }),
+    )
+    .on_press(on_close.clone());
+
+    let close_btn = action_button("×", ButtonKind::Default, 32.0, false, on_close, eff);
+
+    let header = row![
+        crate::components::controls::person_avatar(40.0, None, &initials, eff),
+        column![
+            text(title)
+                .font(crate::theme::FONT_BOLD)
+                .size(14.5)
+                .color(faded(rgb(0xf5f2ee), eff)),
+            text(subtitle)
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), eff)),
+        ]
+        .spacing(3.0)
+        .width(Length::Fill),
+        container(close_btn).width(34.0),
+    ]
+    .spacing(12.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let panel_inner = column![
+        header,
+        crate::components::controls::divider(rgba(0xffffff16), eff),
+        iced::widget::scrollable(
+            container(body)
+                .padding(iced::Padding {
+                    top: 4.0,
+                    bottom: 8.0,
+                    left: 0.0,
+                    right: 6.0,
+                })
+                .width(Length::Fill),
+        )
+        .height(Length::Fill)
+        .width(Length::Fill),
+        crate::components::controls::divider(rgba(0xffffff16), eff),
+        footer,
+    ]
+    .spacing(14.0)
+    .width(Length::Fill)
+    .height(Length::Fill);
+
+    let drawer = container(panel_inner)
+        .width(drawer_w)
+        .height(Length::Fill)
+        .padding(20.0)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgb(0x1b1d20), eff))),
+            border: Border {
+                color: faded(rgba(0xffffff1f), eff),
+                width: 1.0,
+                radius: iced::border::Radius {
+                    top_left: 16.0,
+                    top_right: 0.0,
+                    bottom_right: 0.0,
+                    bottom_left: 16.0,
+                },
+            },
+            shadow: crate::theme::modal_shadow(eff),
+            ..container::Style::default()
+        });
+
+    let positioned = crate::theme::at(
+        (win_size.width - drawer_w + slide_x).max(0.0),
+        0.0,
+        drawer_w,
+        win_size.height,
+        drawer,
+    );
+
+    stack![scrim, positioned]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}

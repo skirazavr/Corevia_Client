@@ -66,6 +66,9 @@ pub struct AppSettings {
     /// Idle auto-lock timeout in minutes (`0` = disabled; typical values: `0`, `5`, `15`, `30`).
     #[serde(default)]
     pub idle_lock_minutes: u32,
+    /// Whether tables and list cards use compact vertical density (`false` = comfortable).
+    #[serde(default)]
+    pub compact_mode: bool,
 }
 
 impl Default for AppSettings {
@@ -78,6 +81,7 @@ impl Default for AppSettings {
             help_hints_by_user: HashMap::new(),
             reset_page_on_switch: default_reset_page_on_switch(),
             idle_lock_minutes: 0,
+            compact_mode: false,
         }
     }
 }

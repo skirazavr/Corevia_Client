@@ -589,6 +589,27 @@ fn line_chart<'a>(
             ));
         }
 
+        // Vertical hover crosshair guide when inspecting a chart point
+        if let Some((h_chart, h_series, h_point)) = r.hover_point
+            && h_chart == chart_id
+            && let Some(pt) = series.get(h_series).and_then(|s| s.points.get(h_point))
+        {
+            let gx = pad_left + pt.x * plot_w;
+            layers.push(at(
+                gx,
+                pad_top,
+                1.0,
+                plot_h,
+                container(space())
+                    .width(1.0)
+                    .height(Length::Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(faded(rgba(0xffffff2c), alpha))),
+                        ..container::Style::default()
+                    }),
+            ));
+        }
+
         for (si, s) in series.iter().enumerate() {
             if !s.visible {
                 continue;
@@ -774,7 +795,25 @@ struct DonutCanvas<'a> {
 }
 
 impl<'a> DonutCanvas<'a> {
-    fn render_into(&self, frame: &mut Frame, bounds: Rectangle) {
+    fn hovered_segment(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<usize> {
+        let pos = cursor.position_in(bounds)?;
+        let center = Point::new(bounds.width / 2.0, bounds.height / 2.0);
+        let dx = pos.x - center.x;
+        let dy = pos.y - center.y;
+        let dist = (dx * dx + dy * dy).sqrt();
+        if !(46.0..=80.0).contains(&dist) {
+            return None;
+        }
+        let mut frac = (dy.atan2(dx) + FRAC_PI_2) / TAU;
+        if frac < 0.0 {
+            frac += 1.0;
+        }
+        self.segments
+            .iter()
+            .position(|seg| frac >= seg.begin && frac <= seg.finish)
+    }
+
+    fn render_into(&self, frame: &mut Frame, bounds: Rectangle, hovered: Option<usize>) {
         let center = Point::new(bounds.width / 2.0, bounds.height / 2.0);
         let radius = 65.0;
 
@@ -785,7 +824,7 @@ impl<'a> DonutCanvas<'a> {
                 .with_color(faded(rgba(0xffffff0e), self.alpha)),
         );
 
-        for seg in self.segments {
+        for (idx, seg) in self.segments.iter().enumerate() {
             let tip = seg.finish.min(seg.begin + 0.9995);
             if tip - seg.begin <= 0.0008 {
                 continue;
@@ -793,13 +832,49 @@ impl<'a> DonutCanvas<'a> {
             let a0 = seg.begin * TAU - FRAC_PI_2;
             let a1 = tip * TAU - FRAC_PI_2;
             let steps = (((tip - seg.begin) * 64.0).ceil() as usize).max(6);
+            let is_hov = hovered == Some(idx);
+            let dim = if hovered.is_some() && !is_hov {
+                0.42
+            } else {
+                1.0
+            };
 
             frame.stroke(
                 &arc_polyline(center, radius, a0, a1, steps),
                 Stroke::default()
-                    .with_width(12.0)
-                    .with_color(faded(series_color(seg.color), self.alpha)),
+                    .with_width(if is_hov { 16.0 } else { 12.0 })
+                    .with_color(faded(series_color(seg.color), self.alpha * dim)),
             );
+        }
+
+        if let Some(idx) = hovered
+            && let Some(seg) = self.segments.get(idx)
+        {
+            let pct = ((seg.finish - seg.begin) * 100.0).round() as u32;
+            let pill_w = 56.0;
+            let pill_h = 22.0;
+            let pill_x = center.x - pill_w * 0.5;
+            let pill_y = bounds.height - pill_h - 2.0;
+            frame.fill_rectangle(
+                Point::new(pill_x, pill_y),
+                Size::new(pill_w, pill_h),
+                faded(rgb(0x1f2226), self.alpha * 0.96),
+            );
+            frame.stroke(
+                &Path::rectangle(Point::new(pill_x, pill_y), Size::new(pill_w, pill_h)),
+                Stroke::default()
+                    .with_width(1.0)
+                    .with_color(faded(series_color(seg.color), self.alpha * 0.75)),
+            );
+            frame.fill_text(canvas::Text {
+                content: format!("{pct}%"),
+                position: Point::new(center.x, pill_y + 5.0),
+                color: faded(rgb(0xf5f2ee), self.alpha),
+                size: 10.5.into(),
+                font: FONT_SEMIBOLD,
+                align_x: iced::widget::text::Alignment::Center,
+                ..canvas::Text::default()
+            });
         }
     }
 }
@@ -813,16 +888,17 @@ impl<'a> canvas::Program<Message> for DonutCanvas<'a> {
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
-        if self.alpha >= 0.999 {
+        let hovered = self.hovered_segment(bounds, cursor);
+        if self.alpha >= 0.999 && hovered.is_none() {
             let geom = self.cache.draw(renderer, bounds.size(), |frame| {
-                self.render_into(frame, bounds);
+                self.render_into(frame, bounds, None);
             });
             return vec![geom];
         }
         let mut frame = Frame::new(renderer, bounds.size());
-        self.render_into(&mut frame, bounds);
+        self.render_into(&mut frame, bounds, hovered);
         vec![frame.into_geometry()]
     }
 }

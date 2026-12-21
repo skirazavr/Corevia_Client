@@ -289,6 +289,14 @@ pub fn view<'a>(
             body_alpha,
         ));
     }
+    let active_filters = usize::from(!l.search.trim().is_empty()) + usize::from(l.stage_filter.is_some());
+    if active_filters > 0 {
+        stage_pills.push(crate::components::list_view::active_filters_chip(
+            active_filters,
+            Message::LeadsResetFilters,
+            body_alpha,
+        ));
+    }
 
     let search_bar = row![
         text_input(crate::i18n::t("leads.search"), &l.search)

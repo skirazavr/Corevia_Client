@@ -478,7 +478,12 @@ pub fn interactive_card<'a, M: Clone + 'a>(
     on_press: M,
     alpha: f32,
 ) -> Element<'a, M> {
-    let mut inner = container(content).padding(padding).width(Length::Fill);
+    let eff_pad = if crate::theme::is_compact() {
+        (padding * 0.72).max(8.0)
+    } else {
+        padding
+    };
+    let mut inner = container(content).padding(eff_pad).width(Length::Fill);
     if let Some(h) = fixed_height {
         inner = inner.height(h);
     }
@@ -2273,8 +2278,36 @@ pub fn unread_badge<'a, M: 'a>(count: usize, alpha: f32) -> Element<'a, M> {
     .into()
 }
 
+/// Computes a deterministic curated `(bg, fg, border)` avatar color triplet from `initials`.
+fn avatar_palette(initials: &str, light: bool) -> (Color, Color, Color) {
+    let mut hash: u32 = 2_166_136_261;
+    for b in initials.bytes() {
+        hash ^= u32::from(b.to_ascii_uppercase());
+        hash = hash.wrapping_mul(16_777_619);
+    }
+    // 8 harmonious muted-rich tones (dark_bg, dark_fg, light_bg, light_fg)
+    const SWATCHES: [(u32, u32, u32, u32); 8] = [
+        (0x3a241d, 0xf2b59f, 0xf9e5dc, 0x9d4425), // Terracotta
+        (0x1b332e, 0x8cd9c5, 0xdcf4ee, 0x186352), // Emerald Teal
+        (0x212c3f, 0x99bce8, 0xe1ecfa, 0x264e86), // Nordic Blue
+        (0x31233c, 0xc7a3e6, 0xf0e4fa, 0x613285), // Plum Violet
+        (0x392f1b, 0xebc682, 0xfbf0d8, 0x825914), // Warm Amber
+        (0x3a212b, 0xeb9eb9, 0xfbe3ec, 0x8f2c52), // Dusty Rose
+        (0x1f3425, 0x94d4a6, 0xe0f5e6, 0x226638), // Forest Sage
+        (0x243138, 0x97c7d9, 0xe2f1f6, 0x225a6e), // Slate Cyan
+    ];
+    let (d_bg, d_fg, l_bg, l_fg) = SWATCHES[(hash as usize) % SWATCHES.len()];
+    if light {
+        let fg = crate::theme::raw_rgb(l_fg);
+        (crate::theme::raw_rgb(l_bg), fg, Color { a: 0.28, ..fg })
+    } else {
+        let fg = crate::theme::raw_rgb(d_fg);
+        (crate::theme::raw_rgb(d_bg), fg, Color { a: 0.32, ..fg })
+    }
+}
+
 /// Renders a circular user avatar of diameter `size`, displaying `photo` if loaded or
-/// centered `initials` (`"?"` when empty) inside a bordered circle.
+/// centered `initials` (`"?"` when empty) inside a deterministic color-tinted circle.
 pub fn person_avatar<'a, M: 'a>(
     size: f32,
     photo: Option<&'a image::Handle>,
@@ -2286,6 +2319,12 @@ pub fn person_avatar<'a, M: 'a>(
     } else {
         initials.to_string()
     };
+    let has_photo = photo.is_some();
+    let (bg_col, fg_col, border_col) = if has_photo {
+        (rgb(0x2a2d31), rgb(0xc8c4bf), rgba(0xffffff24))
+    } else {
+        avatar_palette(&fallback, crate::theme::is_light())
+    };
 
     let inner: Element<'a, M> = match photo {
         Some(handle) => image(handle.clone())
@@ -2294,7 +2333,7 @@ pub fn person_avatar<'a, M: 'a>(
             .content_fit(ContentFit::Cover)
             .opacity(alpha)
             .into(),
-        None => label(fallback, size * 0.36, faded(rgb(0xc8c4bf), alpha))
+        None => label(fallback, size * 0.36, faded(fg_col, alpha))
             .font(FONT_SEMIBOLD)
             .align_x(Horizontal::Center)
             .into(),
@@ -2304,9 +2343,9 @@ pub fn person_avatar<'a, M: 'a>(
         .width(size)
         .height(size)
         .style(move |_| container::Style {
-            background: Some(Background::Color(faded(rgb(0x2a2d31), alpha))),
+            background: Some(Background::Color(faded(bg_col, alpha))),
             border: Border {
-                color: faded(rgba(0xffffff24), alpha),
+                color: faded(border_col, alpha),
                 width: 1.0,
                 radius: (size / 2.0).into(),
             },

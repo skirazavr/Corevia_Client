@@ -131,6 +131,7 @@ pub struct Settings {
     pub help_hints_enabled: bool,
     pub reset_page_on_switch: bool,
     pub idle_lock_minutes: u32,
+    pub compact_mode: bool,
     pub server_version: ServerVersionState,
     panel_anim: Animation<bool>,
     subview_anim: Animation<bool>,
@@ -189,6 +190,11 @@ impl Settings {
                 .reset_page_on_switch,
             idle_lock_minutes: corevia_core::settings::AppSettings::load_or_create()
                 .idle_lock_minutes,
+            compact_mode: {
+                let c = corevia_core::settings::AppSettings::load_or_create().compact_mode;
+                crate::theme::set_compact(c);
+                c
+            },
             server_version: ServerVersionState::Idle,
             panel_anim: Animation::new(false)
                 .easing(Easing::EaseOutQuart)
@@ -1284,6 +1290,56 @@ fn reset_page_selector_card<'a>(enabled: bool, alpha: f32) -> Element<'a, Messag
     .into()
 }
 
+fn density_selector_card<'a>(compact: bool, alpha: f32) -> Element<'a, Message> {
+    let seg = |caption: &'static str, value: bool, active: bool| -> Element<'a, Message> {
+        segmented_toggle_button(caption, active, Message::SettingsSetCompactMode(value), alpha)
+    };
+
+    let segments = container(
+        row![
+            seg(i18n::t("settings.density_comfortable"), false, !compact),
+            seg(i18n::t("settings.density_compact"), true, compact),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+    )
+    .padding(3.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x1a1d20), rgba(0xffffff14), 9.0, alpha));
+
+    container(
+        column![
+            row![
+                glyph_badge(MenuGlyphKind::Gear, rgb(0x7fa8d1), alpha),
+                column![
+                    text(i18n::t("settings.density"))
+                        .font(FONT_SEMIBOLD)
+                        .size(11.5)
+                        .color(faded(rgb(0xf5f2ee), alpha))
+                        .width(Length::Fill),
+                    text(i18n::t("settings.density_desc"))
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(rgb(0x898d91), alpha))
+                        .width(Length::Fill),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            segments,
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(12.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff14), 12.0, alpha))
+    .into()
+}
+
 fn idle_lock_selector_card<'a>(minutes: u32, alpha: f32) -> Element<'a, Message> {
     let seg = |caption: &'static str, value: u32, active: bool| -> Element<'a, Message> {
         segmented_toggle_button(caption, active, Message::SettingsSetIdleLock(value), alpha)
@@ -1355,6 +1411,7 @@ fn appearance_card_body(s: &Settings, alpha: f32) -> Element<'_, Message> {
         divider(rgba(0xffffff12), alpha),
         theme_selector_card(s.theme_mode, alpha),
         language_selector_card(s.language, alpha),
+        density_selector_card(s.compact_mode, alpha),
         help_hints_selector_card(s.help_hints_enabled, alpha),
         reset_page_selector_card(s.reset_page_on_switch, alpha),
         idle_lock_selector_card(s.idle_lock_minutes, alpha),

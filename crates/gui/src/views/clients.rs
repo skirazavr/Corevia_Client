@@ -194,6 +194,9 @@ pub struct Clients {
     pub cal_day: u32,
 
     content_anim: Animation<bool>,
+    /// Client ID currently shown in the right-side Quick-View Drawer (if open).
+    pub quick_view_id: Option<String>,
+    quick_view_anim: Animation<bool>,
     data_version: u64,
 }
 
@@ -271,6 +274,8 @@ impl Clients {
             cal_day: 0,
 
             content_anim: crate::components::animation::content_anim(),
+            quick_view_id: None,
+            quick_view_anim: modal_anim(),
             data_version: 0,
         }
     }
@@ -540,6 +545,10 @@ impl Clients {
             self.close_detail(now);
             return true;
         }
+        if self.quick_view_id.is_some() && self.quick_view_anim.interpolate(0.0, 1.0, now) > 0.05 {
+            self.close_quick_view(now);
+            return true;
+        }
         if self.field_dropdown_open || self.sort_dropdown_open {
             self.field_dropdown_open = false;
             self.sort_dropdown_open = false;
@@ -548,7 +557,18 @@ impl Clients {
         false
     }
 
-    /// Returns `true` if any of the create, detail, delete, or agreement modals is visible.
+    /// Opens the right-side Quick-View Drawer for client `id`.
+    pub fn open_quick_view(&mut self, id: String, now: Instant) {
+        self.quick_view_id = Some(id);
+        self.quick_view_anim.go_mut(true, now);
+    }
+
+    /// Closes the right-side Quick-View Drawer.
+    pub fn close_quick_view(&mut self, now: Instant) {
+        self.quick_view_anim.go_mut(false, now);
+    }
+
+    /// Returns `true` if any of the create, detail, delete, agreement, or quick-view overlays is visible.
     pub fn modal_visible(&self, now: Instant) -> bool {
         crate::components::animation::any_modal_visible(
             &[
@@ -556,6 +576,7 @@ impl Clients {
                 (self.detail_open, &self.detail_anim),
                 (self.delete_open, &self.delete_anim),
                 (self.agreement_open, &self.agreement_anim),
+                (self.quick_view_id.is_some(), &self.quick_view_anim),
             ],
             now,
         )
@@ -570,6 +591,7 @@ impl Clients {
                 &self.detail_anim,
                 &self.delete_anim,
                 &self.agreement_anim,
+                &self.quick_view_anim,
             ],
             now,
         )
@@ -600,18 +622,29 @@ fn client_card<'a>(
         client.name.as_str()
     };
 
-    let mut top_row: Vec<Element<'a, Message>> = vec![container(highlighted_text(
-        name_display,
-        query_lower,
-        is_hl(ClientSearchField::Name) && !client.name.trim().is_empty(),
-        12.5,
-        rgb(0xf5f2ee),
-        alpha,
-    ))
-    .width(Length::Fill)
-    .height(22.0)
-    .align_y(Vertical::Center)
-    .into()];
+    let initials: String = client
+        .name
+        .split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase();
+
+    let mut top_row: Vec<Element<'a, Message>> = vec![
+        crate::components::controls::person_avatar(26.0, None, &initials, alpha),
+        container(highlighted_text(
+            name_display,
+            query_lower,
+            is_hl(ClientSearchField::Name) && !client.name.trim().is_empty(),
+            12.5,
+            rgb(0xf5f2ee),
+            alpha,
+        ))
+        .width(Length::Fill)
+        .height(26.0)
+        .align_y(Vertical::Center)
+        .into(),
+    ];
 
     if !client.country.trim().is_empty() {
         top_row.push(highlighted_chip(
@@ -623,10 +656,43 @@ fn client_card<'a>(
         ));
     }
 
+    let qv_btn = button(
+        text(crate::i18n::t("ui.quick_view"))
+            .font(FONT_MEDIUM)
+            .size(9.0)
+            .color(faded(rgb(0xb0aaa6), alpha)),
+    )
+    .padding(Padding {
+        top: 3.0,
+        bottom: 3.0,
+        left: 7.0,
+        right: 7.0,
+    })
+    .on_press(Message::ClientOpenQuickView(client.id.clone()))
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(faded(
+                if hovered { rgb(0x30231f) } else { rgb(0x212428) },
+                alpha,
+            ))),
+            border: Border {
+                color: faded(
+                    if hovered { rgb(0xd97757) } else { rgba(0xffffff1a) },
+                    alpha,
+                ),
+                width: 1.0,
+                radius: 6.0.into(),
+            },
+            ..button::Style::default()
+        }
+    });
+    top_row.push(qv_btn.into());
+
     let body = column![
         row(top_row)
             .spacing(8.0)
-            .height(22.0)
+            .height(26.0)
             .align_y(Vertical::Center)
             .width(Length::Fill),
         kv_line(
@@ -790,6 +856,20 @@ pub fn view<'a>(
     );
 
     let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
+
+    let active_filters = usize::from(!c.search_text.trim().is_empty())
+        + usize::from(c.search_field != ClientSearchField::All);
+    if active_filters > 0 {
+        scroll_items.push(
+            row![crate::components::list_view::active_filters_chip(
+                active_filters,
+                Message::ClientsResetFilters,
+                alpha,
+            )]
+            .width(Length::Fill)
+            .into(),
+        );
+    }
 
     if !c.error_message.is_empty() {
         scroll_items.push(crate::components::list_view::error_line(
@@ -1780,6 +1860,63 @@ pub fn modal_view<'a>(
 
     if c.delete_open || c.delete_anim.interpolate(0.0, 1.0, now) > 0.001 {
         layers.push(delete_modal(c, size, now, shell_alpha));
+    }
+
+    let qv_t = c.quick_view_anim.interpolate(0.0, 1.0, now);
+    if qv_t > 0.001
+        && let Some(ref qv_id) = c.quick_view_id
+        && let Some(client) = c.items.iter().find(|it| &it.id == qv_id)
+    {
+        let initials: String = client
+            .name
+            .split_whitespace()
+            .filter_map(|w| w.chars().next())
+            .take(2)
+            .collect::<String>()
+            .to_uppercase();
+        let eff = qv_t * shell_alpha;
+        let subtitle = if client.country.trim().is_empty() {
+            crate::i18n::t("custom.entity.client").to_string()
+        } else {
+            format!("{} · {}", crate::i18n::t("custom.entity.client"), client.country)
+        };
+        let drawer_body = column![
+            crate::components::crud_modal::detail_field("common.vat_id_2", &client.vat_id, false, eff),
+            crate::components::crud_modal::detail_field("common.reg_no", &client.registration_number, false, eff),
+            crate::components::crud_modal::detail_field("E-mail:", &client.email, false, eff),
+            crate::components::crud_modal::detail_field("common.phone_2", &client.phone, false, eff),
+            crate::components::crud_modal::detail_field("clients.signatory", &client.signatory, false, eff),
+            crate::components::crud_modal::detail_field("common.address_2", &client.address, false, eff),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into();
+
+        let drawer_footer = row![
+            action_button(
+                "ui.open_full",
+                ButtonKind::Primary,
+                40.0,
+                false,
+                Message::ClientOpenDetail(client.id.clone()),
+                eff,
+            ),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into();
+
+        layers.push(crate::components::crud_modal::quick_view_drawer(
+            size,
+            qv_t,
+            shell_alpha,
+            client.name.clone(),
+            subtitle,
+            initials,
+            drawer_body,
+            drawer_footer,
+            Message::ClientCloseQuickView,
+        ));
     }
 
     crate::components::crud_modal::modal_layers(layers)

@@ -140,6 +140,27 @@ impl ThemeMode {
 static LIGHT_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Bit-packed `f32` blend factor (`0.0` = dark, `1.0` = light) updated each animation frame.
 static THEME_BLEND: AtomicU32 = AtomicU32::new(0);
+/// Global UI density flag (`false` = comfortable, `true` = compact).
+static COMPACT_MODE: AtomicBool = AtomicBool::new(false);
+
+/// Sets the global UI density mode (`true` = compact, `false` = comfortable).
+pub fn set_compact(compact: bool) {
+    COMPACT_MODE.store(compact, Ordering::Relaxed);
+}
+
+/// Returns `true` when compact UI density mode is enabled.
+pub fn is_compact() -> bool {
+    COMPACT_MODE.load(Ordering::Relaxed)
+}
+
+/// Picks `compact` spacing/padding when compact mode is active, otherwise `comfortable`.
+pub fn density(comfortable: f32, compact: f32) -> f32 {
+    if is_compact() {
+        compact
+    } else {
+        comfortable
+    }
+}
 
 /// Snaps the global theme state immediately to dark (`false`) or light (`true`).
 pub fn set_light(light: bool) {

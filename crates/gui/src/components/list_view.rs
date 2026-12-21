@@ -18,36 +18,111 @@ pub fn error_line<'a, M: 'a>(message: &'a str, alpha: f32) -> Element<'a, M> {
         .into()
 }
 
-/// Renders a surface card displaying a localized loading `caption` while list data is fetched.
+/// Renders a skeleton-loader surface card with 3 placeholder rows and a subtle localized `caption`.
 pub fn loading_state_card<'a, M: 'a>(caption: &'a str, alpha: f32) -> Element<'a, M> {
+    let skel_bar = |w: Length, h: f32, tone: f32| -> Element<'a, M> {
+        container(space())
+            .width(w)
+            .height(h)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x2a2d31), alpha * tone))),
+                border: Border {
+                    radius: (h * 0.5).into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+            .into()
+    };
+
+    let row_item = |w1: f32, w2: f32, pill_w: f32, tone: f32| -> Element<'a, M> {
+        row![
+            container(space())
+                .width(34.0)
+                .height(34.0)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(rgb(0x2a2d31), alpha * tone))),
+                    border: Border {
+                        radius: 17.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+            column![
+                skel_bar(Length::Fixed(w1), 11.0, tone),
+                skel_bar(Length::Fixed(w2), 8.5, tone * 0.75),
+            ]
+            .spacing(7.0)
+            .width(Length::Fill),
+            skel_bar(Length::Fixed(pill_w), 22.0, tone * 0.85),
+        ]
+        .spacing(12.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into()
+    };
+
+    let pad = crate::theme::density(18.0, 12.0);
     container(
-        label(crate::i18n::t_str(caption), 11.0, faded(rgb(0xa5a19d), alpha))
-            .font(FONT_LIGHT)
-            .align_x(Horizontal::Center),
+        column![
+            row_item(190.0, 130.0, 74.0, 0.95),
+            crate::components::controls::divider(rgba(0xffffff10), alpha),
+            row_item(230.0, 150.0, 62.0, 0.78),
+            crate::components::controls::divider(rgba(0xffffff10), alpha),
+            row_item(165.0, 110.0, 82.0, 0.60),
+            container(
+                label(crate::i18n::t_str(caption), 10.0, faded(rgb(0x898d91), alpha))
+                    .font(FONT_LIGHT)
+                    .align_x(Horizontal::Center),
+            )
+            .width(Length::Fill)
+            .padding(Padding { top: 4.0, ..Padding::ZERO }),
+        ]
+        .spacing(crate::theme::density(12.0, 8.0))
+        .width(Length::Fill),
     )
+    .padding(pad)
     .width(Length::Fill)
-    .height(72.0)
     .style(crate::components::styles::surface_card_style(alpha))
     .into()
 }
 
-/// Renders a centered empty-state card with a localized `title` and `subtitle` when no items match.
+/// Renders a centered illustrated empty-state card with a localized `title` and `subtitle`.
 pub fn empty_state_card<'a, M: 'a>(
     title: &'a str,
     subtitle: &'a str,
     alpha: f32,
 ) -> Element<'a, M> {
+    let badge = container(
+        text("◇")
+            .font(FONT_LIGHT)
+            .size(19.0)
+            .color(faded(rgb(0xd97757), alpha * 0.9))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
+    )
+    .width(44.0)
+    .height(44.0)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x28211f), alpha))),
+        border: Border {
+            color: faded(rgba(0xd9775752), alpha),
+            width: 1.0,
+            radius: 22.0.into(),
+        },
+        ..container::Style::default()
+    });
+
     container(
         column![
-            text("—")
-                .font(FONT_LIGHT)
-                .size(22.0)
-                .color(faded(rgb(0x7d8286), alpha))
+            container(badge)
                 .width(Length::Fill)
                 .align_x(Horizontal::Center),
             text(crate::i18n::t_str(title))
-                .font(FONT_LIGHT)
-                .size(15.0)
+                .font(FONT_SEMIBOLD)
+                .size(14.5)
                 .color(faded(rgb(0xf0ece8), alpha))
                 .width(Length::Fill)
                 .align_x(Horizontal::Center),
@@ -58,12 +133,111 @@ pub fn empty_state_card<'a, M: 'a>(
                 .width(Length::Fill)
                 .align_x(Horizontal::Center),
         ]
-        .spacing(6.0)
+        .spacing(8.0)
         .width(Length::Fill),
     )
-    .padding(28.0)
+    .padding(crate::theme::density(28.0, 20.0))
     .width(Length::Fill)
     .style(crate::components::styles::surface_card_style(alpha))
+    .into()
+}
+
+/// Renders a compact illustrated empty-state block with an optional primary CTA button.
+pub fn empty_state_with_action<'a, M: Clone + 'a>(
+    subtitle: &'a str,
+    action_label: &'a str,
+    on_action: M,
+    alpha: f32,
+) -> Element<'a, M> {
+    row![
+        container(
+            text("◇")
+                .font(FONT_LIGHT)
+                .size(13.0)
+                .color(faded(rgb(0xd97757), alpha * 0.85))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Horizontal::Center)
+                .align_y(Vertical::Center),
+        )
+        .width(28.0)
+        .height(28.0)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgb(0x28211f), alpha))),
+            border: Border {
+                color: faded(rgba(0xd9775744), alpha),
+                width: 1.0,
+                radius: 14.0.into(),
+            },
+            ..container::Style::default()
+        }),
+        text(crate::i18n::t_str(subtitle))
+            .font(FONT_LIGHT)
+            .size(11.0)
+            .color(faded(rgb(0x898d91), alpha))
+            .width(Length::Fill),
+        container(action_button(
+            action_label,
+            ButtonKind::Default,
+            30.0,
+            false,
+            on_action,
+            alpha,
+        ))
+        .width(Length::Shrink),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill)
+    .into()
+}
+
+/// Renders a clickable terracotta badge showing the number of active filters (`"Filters: N ×"`)
+/// that resets all active filters in one click.
+pub fn active_filters_chip<'a, M: Clone + 'a>(
+    active_count: usize,
+    on_reset: M,
+    alpha: f32,
+) -> Element<'a, M> {
+    let count_str = active_count.to_string();
+    let caption = format!(
+        "{}  ×",
+        crate::i18n::tf("ui.active_filters", &[&count_str])
+    );
+
+    button(
+        text(caption)
+            .font(FONT_SEMIBOLD)
+            .size(10.5)
+            .color(faded(rgb(0xf2dcd3), alpha))
+            .height(Length::Fill)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
+    )
+    .height(crate::theme::density(34.0, 28.0))
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 12.0,
+        right: 12.0,
+    })
+    .on_press(on_reset)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(faded(
+                if hovered { rgb(0x3c2822) } else { rgb(0x30231f) },
+                alpha,
+            ))),
+            text_color: faded(rgb(0xf2dcd3), alpha),
+            border: Border {
+                color: faded(rgb(0xd97757), alpha * if hovered { 0.85 } else { 0.55 }),
+                width: 1.0,
+                radius: 17.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
     .into()
 }
 
@@ -217,7 +391,7 @@ pub fn filter_pill<'a, M: Clone + 'a>(
             .align_x(Horizontal::Center)
             .align_y(Vertical::Center),
     )
-    .height(40.0)
+    .height(crate::theme::density(40.0, 32.0))
     .padding(Padding {
         top: 0.0,
         bottom: 0.0,
@@ -261,6 +435,7 @@ pub fn card_grid<'a, T, M: 'a>(
     cols: usize,
     mut render_card: impl FnMut(&'a T) -> Element<'a, M>,
 ) -> Element<'a, M> {
+    let gap = crate::theme::density(12.0, 8.0);
     let mut grid_rows: Vec<Element<'a, M>> = Vec::new();
     for chunk in items.chunks(cols) {
         let mut cells: Vec<Element<'a, M>> = Vec::with_capacity(cols);
@@ -274,9 +449,9 @@ pub fn card_grid<'a, T, M: 'a>(
         for _ in chunk.len()..cols {
             cells.push(space().width(Length::FillPortion(1)).into());
         }
-        grid_rows.push(row(cells).spacing(12.0).width(Length::Fill).into());
+        grid_rows.push(row(cells).spacing(gap).width(Length::Fill).into());
     }
-    column(grid_rows).spacing(12.0).width(Length::Fill).into()
+    column(grid_rows).spacing(gap).width(Length::Fill).into()
 }
 
 /// Wraps `card_grid` in a surface card and appends a divider + `pagination_bar`
@@ -307,8 +482,9 @@ pub fn paginated_card_grid<'a, T, M: Clone + 'a>(
         ));
     }
 
-    container(column(card_inner).spacing(16.0).width(Length::Fill))
-        .padding(16.0)
+    let pad = crate::theme::density(16.0, 11.0);
+    container(column(card_inner).spacing(pad).width(Length::Fill))
+        .padding(pad)
         .width(Length::Fill)
         .style(crate::components::styles::surface_card_style(alpha))
         .into()

@@ -866,6 +866,21 @@ fn list_view<'a>(
 
     let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
 
+    let active_filters = usize::from(!o.search_text.trim().is_empty())
+        + usize::from(o.status_filter != OrderStatusFilter::All)
+        + usize::from(o.search_field != OrderSearchField::All);
+    if active_filters > 0 {
+        scroll_items.push(
+            row![crate::components::list_view::active_filters_chip(
+                active_filters,
+                Message::OrdersResetFilters,
+                alpha,
+            )]
+            .width(Length::Fill)
+            .into(),
+        );
+    }
+
     if !o.error_message.is_empty() {
         scroll_items.push(crate::components::list_view::error_line(
             o.error_message.as_str(),

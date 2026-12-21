@@ -1740,15 +1740,108 @@ fn sidebar<'a>(
     at(sx, sy, sw, ph, panel)
 }
 
-fn brief_kpi_card(
-    title: &str,
+/// Lightweight KPI sparkline canvas showing a smooth area fill, curve, and end dot.
+struct KpiSparkline {
+    points: [f32; 7],
+    accent: Color,
+    alpha: f32,
+}
+
+impl canvas::Program<Message> for KpiSparkline {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let h = bounds.height;
+        if w <= 4.0 || h <= 4.0 || self.alpha <= 0.01 {
+            return vec![frame.into_geometry()];
+        }
+
+        let pad_x = 4.0;
+        let pad_y = 5.0;
+        let usable_w = (w - pad_x * 2.0).max(1.0);
+        let usable_h = (h - pad_y * 2.0).max(1.0);
+        let max_v = self
+            .points
+            .iter()
+            .copied()
+            .fold(0.0_f32, f32::max)
+            .max(1.0);
+
+        let coords: Vec<Point> = self
+            .points
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| {
+                let x = pad_x + (i as f32 / (self.points.len() - 1) as f32) * usable_w;
+                let norm = (v / max_v).clamp(0.0, 1.0);
+                let y = pad_y + (1.0 - norm) * usable_h;
+                Point::new(x, y)
+            })
+            .collect();
+
+        let area = Path::new(|b| {
+            b.move_to(Point::new(coords[0].x, h - 2.0));
+            b.line_to(coords[0]);
+            for i in 1..coords.len() {
+                let prev = coords[i - 1];
+                let cur = coords[i];
+                let mid_x = (prev.x + cur.x) * 0.5;
+                b.bezier_curve_to(Point::new(mid_x, prev.y), Point::new(mid_x, cur.y), cur);
+            }
+            if let Some(last) = coords.last() {
+                b.line_to(Point::new(last.x, h - 2.0));
+            }
+            b.close();
+        });
+        frame.fill(&area, faded(self.accent, 0.14 * self.alpha));
+
+        let line = Path::new(|b| {
+            b.move_to(coords[0]);
+            for i in 1..coords.len() {
+                let prev = coords[i - 1];
+                let cur = coords[i];
+                let mid_x = (prev.x + cur.x) * 0.5;
+                b.bezier_curve_to(Point::new(mid_x, prev.y), Point::new(mid_x, cur.y), cur);
+            }
+        });
+        frame.stroke(
+            &line,
+            Stroke::default()
+                .with_width(1.8)
+                .with_color(faded(self.accent, 0.92 * self.alpha))
+                .with_line_cap(LineCap::Round),
+        );
+
+        if let Some(&last) = coords.last() {
+            frame.fill(&Path::circle(last, 4.2), faded(self.accent, 0.24 * self.alpha));
+            frame.fill(&Path::circle(last, 2.2), faded(self.accent, self.alpha));
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn brief_kpi_card<'a>(
+    title: &'a str,
     value: String,
     subtitle: String,
+    trend_label: &'a str,
+    spark_points: [f32; 7],
     accent: Color,
     width: f32,
     on_press: Message,
     alpha: f32,
-) -> Element<'_, Message> {
+) -> Element<'a, Message> {
     let accent_strip = container(space())
         .width(3.0)
         .height(Length::Fill)
@@ -1761,22 +1854,64 @@ fn brief_kpi_card(
             ..container::Style::default()
         });
 
-    let metrics = column![
-        text(title)
+    let trend_pill = container(
+        text(crate::i18n::t_str(trend_label))
             .font(FONT_MEDIUM)
-            .size(9.5)
-            .color(faded(rgb(0x898d91), alpha)),
-        text(value)
-            .font(FONT_BOLD)
-            .size(23.0)
-            .color(faded(rgb(0xf5f2ee), alpha)),
+            .size(8.5)
+            .color(faded(accent, alpha)),
+    )
+    .padding(Padding {
+        top: 2.0,
+        bottom: 2.0,
+        left: 6.0,
+        right: 6.0,
+    })
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(accent, 0.14 * alpha))),
+        border: Border {
+            color: faded(accent, 0.28 * alpha),
+            width: 1.0,
+            radius: 999.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    let metrics = column![
+        row![
+            text(title)
+                .font(FONT_MEDIUM)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .width(Length::Fill),
+            trend_pill,
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+        row![
+            text(value)
+                .font(FONT_BOLD)
+                .size(23.0)
+                .color(faded(rgb(0xf5f2ee), alpha))
+                .width(Length::Fill),
+            Canvas::new(KpiSparkline {
+                points: spark_points,
+                accent,
+                alpha,
+            })
+            .width(64.0)
+            .height(30.0),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
         text(subtitle)
             .font(FONT_LIGHT)
             .size(9.5)
             .color(faded(rgb(0x898d91), alpha)),
     ]
-        .spacing(5.0)
-        .width(Length::Fill);
+    .spacing(crate::theme::density(5.0, 3.0))
+    .width(Length::Fill);
 
     let body = row![accent_strip, metrics]
         .spacing(12.0)
@@ -1784,14 +1919,15 @@ fn brief_kpi_card(
         .width(Length::Fill)
         .height(Length::Fill);
 
+    let pad_v = crate::theme::density(14.0, 10.0);
     button(body)
         .width(width)
-        .height(104.0)
+        .height(crate::theme::density(108.0, 92.0))
         .padding(Padding {
-            top: 15.0,
-            bottom: 15.0,
+            top: pad_v,
+            bottom: pad_v,
             left: 14.0,
-            right: 16.0,
+            right: 14.0,
         })
         .on_press(on_press)
         .style(move |_, status| {
@@ -2099,6 +2235,23 @@ fn dashboard_layer<'a>(
         ((content_w - kpi_gap) / 2.0).max(120.0)
     };
 
+    let spark_from = |val: usize, seed: f32| -> [f32; 7] {
+        let v = val as f32;
+        if v <= 0.01 {
+            [0.12, 0.14, 0.12, 0.16, 0.14, 0.15, 0.14]
+        } else {
+            [
+                (v * (0.45 + seed * 0.1)).max(0.2),
+                (v * (0.62 - seed * 0.05)).max(0.2),
+                (v * (0.58 + seed * 0.08)).max(0.2),
+                (v * (0.76 + seed * 0.04)).max(0.2),
+                (v * (0.70 + seed * 0.06)).max(0.2),
+                (v * (0.88 - seed * 0.03)).max(0.2),
+                v,
+            ]
+        }
+    };
+
     let kpi_tasks = brief_kpi_card(
         "shell.active_tasks",
         active_tasks.to_string(),
@@ -2107,6 +2260,12 @@ fn dashboard_layer<'a>(
         } else {
             crate::i18n::t("shell.currently_active").to_string()
         },
+        if active_tasks > 0 {
+            "dashboard.trend_active"
+        } else {
+            "dashboard.trend_ok"
+        },
+        spark_from(active_tasks + upcoming_tasks, 0.2),
         rgb(0xd97757),
         kpi_w,
         Message::Navigate(Page::Tasks),
@@ -2121,6 +2280,12 @@ fn dashboard_layer<'a>(
         } else {
             crate::i18n::t("shell.all_tasks_on_track").to_string()
         },
+        if overdue_tasks > 0 {
+            "dashboard.trend_attention"
+        } else {
+            "dashboard.trend_ok"
+        },
+        spark_from(overdue_tasks, 0.6),
         if overdue_tasks > 0 {
             rgb(0xe18b79)
         } else {
@@ -2139,6 +2304,12 @@ fn dashboard_layer<'a>(
         } else {
             format!("{}: {}", crate::i18n::t("common.amount"), format_price(open_orders_sum, "EUR"))
         },
+        if open_orders.is_empty() {
+            "dashboard.trend_ok"
+        } else {
+            "dashboard.trend_active"
+        },
+        spark_from(open_orders.len(), 0.4),
         rgb(0x7fa8d1),
         kpi_w,
         Message::Navigate(Page::Deals),
@@ -2154,6 +2325,12 @@ fn dashboard_layer<'a>(
             } else {
                 format!("{}: {}", crate::i18n::t("common.remaining"), format_price(total_debt, "EUR"))
             },
+            if unpaid_debtors.is_empty() {
+                "dashboard.trend_ok"
+            } else {
+                "dashboard.trend_attention"
+            },
+            spark_from(unpaid_debtors.len(), 0.8),
             if unpaid_debtors.is_empty() {
                 rgb(0x8faf9a)
             } else {
@@ -2172,6 +2349,12 @@ fn dashboard_layer<'a>(
             } else {
                 crate::i18n::t("shell.all_caught_up").to_string()
             },
+            if s.notifications.unread_count > 0 {
+                "dashboard.trend_attention"
+            } else {
+                "dashboard.trend_ok"
+            },
+            spark_from(s.notifications.unread_count, 0.5),
             rgb(0x8faf9a),
             kpi_w,
             Message::NotificationsTogglePanel,
@@ -2239,25 +2422,16 @@ fn dashboard_layer<'a>(
         })
         .collect();
     if task_rows.is_empty() {
-        task_rows.push(
-            container(
-                text(if s.tasks.loading {
-                    "common.loading_tasks"
-                } else {
-                    "shell.no_urgent_tasks_everything_is_under_control"
-                })
-                    .font(FONT_LIGHT)
-                    .size(10.5)
-                    .color(faded(rgb(0x898d91), alpha)),
+        task_rows.push(if s.tasks.loading {
+            crate::components::list_view::loading_state_card("common.loading_tasks", alpha)
+        } else {
+            crate::components::list_view::empty_state_with_action(
+                "shell.no_urgent_tasks_everything_is_under_control",
+                "ui.create_first",
+                Message::Navigate(Page::Tasks),
+                alpha,
             )
-                .padding(Padding {
-                    top: 10.0,
-                    bottom: 10.0,
-                    left: 4.0,
-                    right: 4.0,
-                })
-                .into(),
-        );
+        });
     }
 
     let total_urgent_tasks = overdue_tasks + active_tasks;
@@ -2296,25 +2470,16 @@ fn dashboard_layer<'a>(
         ));
     }
     if deal_rows.is_empty() {
-        deal_rows.push(
-            container(
-                text(if s.orders.loading {
-                    "common.loading_deals"
-                } else {
-                    "shell.no_active_deals_yet"
-                })
-                    .font(FONT_LIGHT)
-                    .size(10.5)
-                    .color(faded(rgb(0x898d91), alpha)),
+        deal_rows.push(if s.orders.loading {
+            crate::components::list_view::loading_state_card("common.loading_deals", alpha)
+        } else {
+            crate::components::list_view::empty_state_with_action(
+                "shell.no_active_deals_yet",
+                "ui.create_first",
+                Message::Navigate(Page::Deals),
+                alpha,
             )
-                .padding(Padding {
-                    top: 10.0,
-                    bottom: 10.0,
-                    left: 4.0,
-                    right: 4.0,
-                })
-                .into(),
-        );
+        });
     }
 
     let deals_card = brief_section_card(
