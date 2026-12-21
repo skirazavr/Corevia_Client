@@ -301,6 +301,44 @@ impl canvas::Program<Message> for Eye {
     }
 }
 
+/// Canvas program drawing a crisp minimalist key glyph for the Passkey sign-in button.
+struct PasskeyGlyph {
+    color: Color,
+}
+
+impl canvas::Program<Message> for PasskeyGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let s = (bounds.width / 16.0).min(bounds.height / 16.0);
+        let ox = (bounds.width - 16.0 * s) * 0.5;
+        let oy = (bounds.height - 16.0 * s) * 0.5;
+        let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
+        let stroke = Stroke::default()
+            .with_width((1.6 * s).max(1.1))
+            .with_color(self.color)
+            .with_line_cap(LineCap::Round);
+
+        // Key ring (bow)
+        frame.stroke(&Path::circle(p(5.2, 8.0), 3.4 * s), stroke);
+        // Key shaft
+        frame.stroke(&Path::line(p(8.6, 8.0), p(14.5, 8.0)), stroke);
+        // Key teeth
+        frame.stroke(&Path::line(p(11.8, 8.0), p(11.8, 10.6)), stroke);
+        frame.stroke(&Path::line(p(14.0, 8.0), p(14.0, 11.2)), stroke);
+
+        vec![frame.into_geometry()]
+    }
+}
+
 /// Renders a styled login text input with optional secure masking and `Submit` on Enter.
 fn plain_input<'a>(
     id: &'static str,
@@ -772,36 +810,59 @@ fn login_card<'a>(
 
     if s.passkey_available {
         let pk_disabled = disabled || s.passkey_busy;
+        let key_icon = Canvas::new(PasskeyGlyph {
+            color: f(rgb(0xd97757)),
+        })
+        .width(16.0)
+        .height(16.0);
+
         let pk_btn = button(
             container(
-                text(if s.passkey_busy {
-                    "login.biometric_verifying"
-                } else {
-                    "login.passkey_sign_in"
-                })
-                .font(FONT_MEDIUM)
-                .size(11.5)
-                .color(f(rgb(0xf0ece8)))
-                .align_x(Horizontal::Center),
+                row![
+                    key_icon,
+                    text(if s.passkey_busy {
+                        "login.biometric_verifying"
+                    } else {
+                        "login.passkey_sign_in"
+                    })
+                    .font(FONT_MEDIUM)
+                    .size(11.5)
+                    .color(f(rgb(0xf0ece8))),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
             )
             .width(Length::Fill)
-            .center_y(Length::Fill),
+            .height(Length::Fill)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
         )
         .width(Length::Fill)
-        .height(40.0)
+        .height(42.0)
+        .padding(0)
         .on_press_maybe((!pk_disabled).then_some(Message::LoginPasskeyStart))
         .style(move |_theme, status| {
-            let bg = match status {
-                button::Status::Hovered if !pk_disabled => rgb(0x283038),
-                _ => rgb(0x1f242a),
+            let hovered = !pk_disabled && matches!(status, button::Status::Hovered);
+            let pressed = !pk_disabled && matches!(status, button::Status::Pressed);
+            let bg = if pressed {
+                rgb(0x28211f)
+            } else if hovered {
+                rgb(0x30231f)
+            } else {
+                rgb(0x212428)
+            };
+            let border_col = if hovered || pressed {
+                rgba(0xd9775788)
+            } else {
+                rgba(0xd9775740)
             };
             button::Style {
                 background: Some(Background::Color(f(bg))),
                 text_color: f(rgb(0xf0ece8)),
                 border: Border {
-                    color: f(rgba(0x7fa8d155)),
+                    color: f(border_col),
                     width: 1.0,
-                    radius: 11.0.into(),
+                    radius: 12.0.into(),
                 },
                 ..button::Style::default()
             }

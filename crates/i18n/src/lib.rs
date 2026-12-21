@@ -1874,5 +1874,5 @@ define_i18n!(
         "profile.passkey_added" => ("Security key registered successfully", "Ключ безопасности успешно добавлен", "Ключ бяспекі паспяхова дададзены"),
         "profile.passkey_deleted" => ("Security key removed", "Ключ безопасности удалён", "Ключ бяспекі выдалены"),
         "profile.passkey_unavailable" => ("Native FIDO2 / Windows Hello is available on Windows 10/11", "Нативный FIDO2 / Windows Hello доступен в Windows 10/11", "Натыўны FIDO2 / Windows Hello даступны ў Windows 10/11"),
-        "login.passkey_sign_in" => ("Sign in with Passkey / Security Key", "Войти по ключу доступа / Windows Hello", "Увайсці па ключы доступу / Windows Hello"),
+        "login.passkey_sign_in" => ("Sign in with Passkey", "Войти по ключу доступа", "Увайсці па ключы доступу"),
 );
