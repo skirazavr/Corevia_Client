@@ -34,6 +34,14 @@ use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size}
 use std::collections::HashMap;
 use std::time::Instant;
 
+/// Visual layout mode for the Tasks workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskViewMode {
+    Kanban,
+    List,
+    Calendar,
+}
+
 /// Identifies which anchored dropdown or calendar popup is currently open across
 /// the task detail, create, and reassign modals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +110,10 @@ pub struct Tasks {
     pub reassign_user_title: String,
 
     pub open_picker: Option<TaskPickerId>,
-    pub kanban_mode: bool,
+    pub view_mode: TaskViewMode,
+    pub board_cal_year: i32,
+    pub board_cal_month: u32,
+    pub board_cal_selected_day: Option<u32>,
     pub selected_ids: std::collections::HashSet<String>,
     pub dragging_task_id: Option<String>,
     pub drag_over_status: Option<&'static str>,
@@ -192,7 +203,11 @@ impl Tasks {
             reassign_user_title: String::new(),
 
             open_picker: None,
-            kanban_mode: true,
+            view_mode: TaskViewMode::Kanban,
+            board_cal_year: year,
+            board_cal_month: month,
+            board_cal_selected_day: corevia_core::payments::parse_iso_date(&corevia_core::payments::today_iso())
+                .map(|(_, _, d)| d),
             selected_ids: std::collections::HashSet::new(),
             dragging_task_id: None,
             drag_over_status: None,
@@ -341,8 +356,45 @@ impl Tasks {
 
     /// Toggles between Kanban and Bucket list view with a horizontal micro-glide animation.
     pub fn toggle_kanban(&mut self, now: Instant) {
-        self.kanban_mode = !self.kanban_mode;
+        self.view_mode = match self.view_mode {
+            TaskViewMode::Kanban => TaskViewMode::List,
+            TaskViewMode::List => TaskViewMode::Calendar,
+            TaskViewMode::Calendar => TaskViewMode::Kanban,
+        };
         crate::components::animation::trigger_subtab_anim(&mut self.view_mode_anim, now);
+    }
+
+    pub fn board_cal_step_month(&mut self, delta: i32) {
+        let mut d = self.board_cal_selected_day.unwrap_or(1);
+        crate::components::calendar::step_month(
+            &mut self.board_cal_year,
+            &mut self.board_cal_month,
+            &mut d,
+            delta,
+        );
+        self.board_cal_selected_day = None;
+    }
+
+    pub fn board_cal_jump_today(&mut self) {
+        let today = corevia_core::payments::today_iso();
+        if let Some((y, m, d)) = corevia_core::payments::parse_iso_date(&today) {
+            self.board_cal_year = y;
+            self.board_cal_month = m;
+            self.board_cal_selected_day = Some(d);
+        } else {
+            let (y, m) = current_year_month();
+            self.board_cal_year = y;
+            self.board_cal_month = m;
+            self.board_cal_selected_day = None;
+        }
+    }
+
+    pub fn board_cal_toggle_day(&mut self, day: u32) {
+        if self.board_cal_selected_day == Some(day) {
+            self.board_cal_selected_day = None;
+        } else {
+            self.board_cal_selected_day = Some(day);
+        }
     }
 
     /// Returns `true` while any task modal or view-mode animation is running.
@@ -892,6 +944,19 @@ pub fn view<'a>(
             .height(48.0)
             .width(Length::Fill),
             row![
+                container(action_button(
+                    match t.view_mode {
+                        TaskViewMode::Kanban => "tasks.view_kanban",
+                        TaskViewMode::List => "tasks.view_list",
+                        TaskViewMode::Calendar => "tasks.view_calendar",
+                    },
+                    ButtonKind::Default,
+                    44.0,
+                    false,
+                    Message::TasksToggleKanban,
+                    alpha,
+                ))
+                .width(Length::FillPortion(1)),
                 container(crate::components::controls::refresh_button(
                     44.0,
                     t.loading,
@@ -928,10 +993,10 @@ pub fn view<'a>(
             .width(Length::Fill),
             container(field_trigger).width(196.0),
             container(action_button(
-                if t.kanban_mode {
-                    "tasks.view_kanban"
-                } else {
-                    "tasks.view_list"
+                match t.view_mode {
+                    TaskViewMode::Kanban => "tasks.view_kanban",
+                    TaskViewMode::List => "tasks.view_list",
+                    TaskViewMode::Calendar => "tasks.view_calendar",
                 },
                 ButtonKind::Default,
                 48.0,
@@ -939,7 +1004,7 @@ pub fn view<'a>(
                 Message::TasksToggleKanban,
                 alpha,
             ))
-            .width(126.0),
+            .width(142.0),
             container(crate::components::controls::refresh_button(
                 48.0,
                 t.loading,
@@ -1062,122 +1127,133 @@ pub fn view<'a>(
         );
     }
 
-    let (col_active, col_upcoming, col_overdue) = if t.kanban_mode {
-        let mut todo_tasks: Vec<&TaskEntry> = Vec::new();
-        let mut progress_tasks: Vec<&TaskEntry> = Vec::new();
-        for task in active.iter().chain(upcoming.iter()) {
-            if task.status == "IN_PROGRESS" {
-                progress_tasks.push(task);
-            } else {
-                todo_tasks.push(task);
+    if t.view_mode == TaskViewMode::Calendar {
+        scroll_items.push(tasks_calendar_view(
+            t,
+            &active,
+            &upcoming,
+            &overdue,
+            &query,
+            alpha,
+        ));
+    } else {
+        let (col_active, col_upcoming, col_overdue) = if t.view_mode == TaskViewMode::Kanban {
+            let mut todo_tasks: Vec<&TaskEntry> = Vec::new();
+            let mut progress_tasks: Vec<&TaskEntry> = Vec::new();
+            for task in active.iter().chain(upcoming.iter()) {
+                if task.status == "IN_PROGRESS" {
+                    progress_tasks.push(task);
+                } else {
+                    todo_tasks.push(task);
+                }
             }
-        }
-        (
-            task_column(
-                "tasks.to_do",
-                "tasks.no_pending_tasks",
-                &todo_tasks,
-                &t.selected_ids,
-                t.dragging_task_id.as_deref(),
-                Some("TODO"),
-                t.drag_over_status == Some("TODO"),
-                &query,
-                t.search_field,
-                false,
-                rgb(0x7fa8d1),
-                alpha,
-            ),
-            task_column(
-                "common.in_progress",
-                "tasks.no_tasks_in_progress",
-                &progress_tasks,
-                &t.selected_ids,
-                t.dragging_task_id.as_deref(),
-                Some("IN_PROGRESS"),
-                t.drag_over_status == Some("IN_PROGRESS"),
-                &query,
-                t.search_field,
-                false,
-                rgb(0xd97757),
-                alpha,
-            ),
-            task_column(
-                "common.overdue_2",
-                "tasks.no_overdue_tasks",
-                &overdue,
-                &t.selected_ids,
-                t.dragging_task_id.as_deref(),
-                None,
-                false,
-                &query,
-                t.search_field,
-                true,
-                rgb(0xe18b79),
-                alpha,
-            ),
-        )
-    } else {
-        (
-            task_column(
-                "common.active",
-                "tasks.no_active_tasks",
-                &active,
-                &t.selected_ids,
-                t.dragging_task_id.as_deref(),
-                None,
-                false,
-                &query,
-                t.search_field,
-                false,
-                rgb(0xd97757),
-                alpha,
-            ),
-            task_column(
-                "tasks.later",
-                "tasks.no_scheduled_tasks",
-                &upcoming,
-                &t.selected_ids,
-                t.dragging_task_id.as_deref(),
-                None,
-                false,
-                &query,
-                t.search_field,
-                false,
-                rgb(0x7fa8d1),
-                alpha,
-            ),
-            task_column(
-                "common.overdue_2",
-                "tasks.no_overdue_tasks",
-                &overdue,
-                &t.selected_ids,
-                t.dragging_task_id.as_deref(),
-                None,
-                false,
-                &query,
-                t.search_field,
-                true,
-                rgb(0xe18b79),
-                alpha,
-            ),
-        )
-    };
+            (
+                task_column(
+                    "tasks.to_do",
+                    "tasks.no_pending_tasks",
+                    &todo_tasks,
+                    &t.selected_ids,
+                    t.dragging_task_id.as_deref(),
+                    Some("TODO"),
+                    t.drag_over_status == Some("TODO"),
+                    &query,
+                    t.search_field,
+                    false,
+                    rgb(0x7fa8d1),
+                    alpha,
+                ),
+                task_column(
+                    "common.in_progress",
+                    "tasks.no_tasks_in_progress",
+                    &progress_tasks,
+                    &t.selected_ids,
+                    t.dragging_task_id.as_deref(),
+                    Some("IN_PROGRESS"),
+                    t.drag_over_status == Some("IN_PROGRESS"),
+                    &query,
+                    t.search_field,
+                    false,
+                    rgb(0xd97757),
+                    alpha,
+                ),
+                task_column(
+                    "common.overdue_2",
+                    "tasks.no_overdue_tasks",
+                    &overdue,
+                    &t.selected_ids,
+                    t.dragging_task_id.as_deref(),
+                    None,
+                    false,
+                    &query,
+                    t.search_field,
+                    true,
+                    rgb(0xe18b79),
+                    alpha,
+                ),
+            )
+        } else {
+            (
+                task_column(
+                    "common.active",
+                    "tasks.no_active_tasks",
+                    &active,
+                    &t.selected_ids,
+                    t.dragging_task_id.as_deref(),
+                    None,
+                    false,
+                    &query,
+                    t.search_field,
+                    false,
+                    rgb(0xd97757),
+                    alpha,
+                ),
+                task_column(
+                    "tasks.later",
+                    "tasks.no_scheduled_tasks",
+                    &upcoming,
+                    &t.selected_ids,
+                    t.dragging_task_id.as_deref(),
+                    None,
+                    false,
+                    &query,
+                    t.search_field,
+                    false,
+                    rgb(0x7fa8d1),
+                    alpha,
+                ),
+                task_column(
+                    "common.overdue_2",
+                    "tasks.no_overdue_tasks",
+                    &overdue,
+                    &t.selected_ids,
+                    t.dragging_task_id.as_deref(),
+                    None,
+                    false,
+                    &query,
+                    t.search_field,
+                    true,
+                    rgb(0xe18b79),
+                    alpha,
+                ),
+            )
+        };
 
-    if stacked {
-        scroll_items.push(col_active);
-        scroll_items.push(col_upcoming);
-        scroll_items.push(col_overdue);
-    } else {
-        scroll_items.push(
-            row![
-                container(col_active).width(Length::FillPortion(1)),
-                container(col_upcoming).width(Length::FillPortion(1)),
-                container(col_overdue).width(Length::FillPortion(1)),
-            ]
-            .spacing(16.0)
-            .width(Length::Fill)
-            .into(),
-        );
+        if stacked {
+            scroll_items.push(col_active);
+            scroll_items.push(col_upcoming);
+            scroll_items.push(col_overdue);
+        } else {
+            scroll_items.push(
+                row![
+                    container(col_active).width(Length::FillPortion(1)),
+                    container(col_upcoming).width(Length::FillPortion(1)),
+                    container(col_overdue).width(Length::FillPortion(1)),
+                ]
+                .spacing(16.0)
+                .width(Length::Fill)
+                .into(),
+            );
+        }
     }
 
     let scroll_extra = 11.0_f32.min(page_padding);
@@ -2107,4 +2183,406 @@ pub fn modal_view<'a>(
     }
 
     crate::components::crud_modal::modal_layers(layers)
+}
+
+/// Extracts `(year, month, day)` from an ISO timestamp or `YYYY-MM-DD` due date string.
+fn parse_task_ymd(raw: &str) -> Option<(i32, u32, u32)> {
+    let prefix = raw.trim().get(..10)?;
+    corevia_core::payments::parse_iso_date(prefix)
+}
+
+/// Renders the monthly Tasks Calendar view with colored deadline dots per day and
+/// an interactive task list below for the selected day (or whole month).
+fn tasks_calendar_view<'a>(
+    t: &'a Tasks,
+    active: &[&'a TaskEntry],
+    upcoming: &[&'a TaskEntry],
+    overdue: &[&'a TaskEntry],
+    query_lower: &str,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let year = t.board_cal_year;
+    let month = t.board_cal_month;
+    let today = corevia_core::payments::parse_iso_date(&corevia_core::payments::today_iso());
+
+    // Bucket tasks by day-of-month (1..=31): (task, is_overdue, accent_color)
+    let mut by_day: HashMap<u32, Vec<(&'a TaskEntry, bool, Color)>> = HashMap::new();
+    let mut month_tasks: Vec<(&'a TaskEntry, bool)> = Vec::new();
+
+    for (slice, is_overdue, accent) in [
+        (overdue, true, rgb(0xe18b79)),
+        (active, false, rgb(0xd97757)),
+        (upcoming, false, rgb(0x7fa8d1)),
+    ] {
+        for &task in slice {
+            if let Some((y, m, d)) = parse_task_ymd(&task.due_date)
+                && y == year
+                && m == month
+            {
+                by_day.entry(d).or_default().push((task, is_overdue, accent));
+                month_tasks.push((task, is_overdue));
+            }
+        }
+    }
+
+    let nav_btn = |glyph: &'static str, delta: i32| -> Element<'a, Message> {
+        button(
+            label(glyph, 14.0, faded(rgb(0xe8e4df), alpha))
+                .font(FONT_SEMIBOLD)
+                .align_x(Horizontal::Center),
+        )
+        .width(34.0)
+        .height(34.0)
+        .padding(0)
+        .on_press(Message::TasksCalStepMonth(delta))
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(Background::Color(faded(
+                    if hovered { rgb(0x2c2f33) } else { rgb(0x212428) },
+                    alpha,
+                ))),
+                border: Border {
+                    color: faded(rgba(0xffffff1a), alpha),
+                    width: 1.0,
+                    radius: 8.0.into(),
+                },
+                ..button::Style::default()
+            }
+        })
+        .into()
+    };
+
+    let month_idx = (month.saturating_sub(1) as usize).min(11);
+    let month_title = format!("{} {year}", crate::i18n::calendar_month(month_idx));
+
+    let legend_dot = |col: Color, caption: &'static str| -> Element<'a, Message> {
+        row![
+            container(space())
+                .width(8.0)
+                .height(8.0)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(col, alpha))),
+                    border: Border {
+                        radius: 4.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+            text(caption)
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha)),
+        ]
+        .spacing(5.0)
+        .align_y(Vertical::Center)
+        .into()
+    };
+
+    let header = row![
+        nav_btn("‹", -1),
+        nav_btn("›", 1),
+        container(
+            text(month_title.clone())
+                .font(FONT_BOLD)
+                .size(15.0)
+                .color(faded(rgb(0xf5f2ee), alpha)),
+        )
+        .padding(Padding {
+            left: 6.0,
+            ..Padding::ZERO
+        })
+        .width(Length::Fill),
+        legend_dot(rgb(0xe18b79), "common.overdue_2"),
+        legend_dot(rgb(0xd97757), "common.active"),
+        legend_dot(rgb(0x7fa8d1), "tasks.later"),
+        container(action_button(
+            "tasks.cal_today",
+            ButtonKind::Default,
+            32.0,
+            false,
+            Message::TasksCalToday,
+            alpha,
+        ))
+        .width(96.0),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    let weekdays: Vec<Element<'a, Message>> = crate::i18n::calendar_weekdays()
+        .into_iter()
+        .map(|wd| {
+            container(
+                label(wd, 9.5, faded(rgb(0x898d91), alpha))
+                    .font(FONT_MEDIUM)
+                    .align_x(Horizontal::Center),
+            )
+            .width(Length::FillPortion(1))
+            .height(22.0)
+            .into()
+        })
+        .collect();
+
+    let offset = corevia_core::tasks::first_weekday_offset(year, month) as usize;
+    let total_days = corevia_core::tasks::days_in_month(year, month);
+    let cell_h = crate::theme::density(74.0, 58.0);
+    let mut week_rows: Vec<Element<'a, Message>> = Vec::new();
+    let mut day_cursor: u32 = 1;
+
+    for week in 0..6 {
+        if week > 0 && day_cursor > total_days {
+            break;
+        }
+        let mut cells: Vec<Element<'a, Message>> = Vec::with_capacity(7);
+        for col in 0..7 {
+            let slot = week * 7 + col;
+            if slot < offset || day_cursor > total_days {
+                cells.push(
+                    container(space())
+                        .width(Length::FillPortion(1))
+                        .height(cell_h)
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(faded(rgb(0x171a1e), alpha * 0.5))),
+                            border: Border {
+                                color: faded(rgba(0xffffff0a), alpha),
+                                width: 1.0,
+                                radius: 10.0.into(),
+                            },
+                            ..container::Style::default()
+                        })
+                        .into(),
+                );
+            } else {
+                let d = day_cursor;
+                day_cursor += 1;
+                let is_today = today == Some((year, month, d));
+                let is_selected = t.board_cal_selected_day == Some(d);
+                let day_items = by_day.get(&d);
+                let count = day_items.map_or(0, Vec::len);
+
+                let mut top_bar: Vec<Element<'a, Message>> = vec![text(d.to_string())
+                    .font(if is_today || is_selected {
+                        FONT_BOLD
+                    } else {
+                        FONT_MEDIUM
+                    })
+                    .size(11.5)
+                    .color(faded(
+                        if is_today {
+                            rgb(0xd97757)
+                        } else if is_selected {
+                            rgb(0xf5f2ee)
+                        } else {
+                            rgb(0xc8c4bf)
+                        },
+                        alpha,
+                    ))
+                    .width(Length::Fill)
+                    .into()];
+
+                if count > 0 {
+                    top_bar.push(
+                        container(
+                            text(count.to_string())
+                                .font(FONT_SEMIBOLD)
+                                .size(9.0)
+                                .color(faded(rgb(0xf2dcd3), alpha)),
+                        )
+                        .padding([1, 5])
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(faded(rgb(0x30231f), alpha))),
+                            border: Border {
+                                radius: 999.0.into(),
+                                ..Border::default()
+                            },
+                            ..container::Style::default()
+                        })
+                        .into(),
+                    );
+                }
+
+                let mut cell_col: Vec<Element<'a, Message>> = vec![
+                    row(top_bar)
+                        .align_y(Vertical::Center)
+                        .width(Length::Fill)
+                        .into(),
+                ];
+
+                if let Some(items) = day_items {
+                    let dots: Vec<Element<'a, Message>> = items
+                        .iter()
+                        .take(5)
+                        .map(|&(_, _, col)| {
+                            container(space())
+                                .width(6.0)
+                                .height(6.0)
+                                .style(move |_| container::Style {
+                                    background: Some(Background::Color(faded(col, alpha))),
+                                    border: Border {
+                                        radius: 3.0.into(),
+                                        ..Border::default()
+                                    },
+                                    ..container::Style::default()
+                                })
+                                .into()
+                        })
+                        .collect();
+                    cell_col.push(row(dots).spacing(4.0).into());
+
+                    if let Some((first_task, _, _)) = items.first() {
+                        let preview: String = first_task.title.chars().take(16).collect();
+                        cell_col.push(
+                            text(preview)
+                                .font(FONT_LIGHT)
+                                .size(9.0)
+                                .color(faded(rgb(0x9a9691), alpha))
+                                .into(),
+                        );
+                    }
+                }
+
+                cells.push(
+                    button(
+                        column(cell_col)
+                            .spacing(4.0)
+                            .width(Length::Fill)
+                            .height(Length::Fill),
+                    )
+                    .width(Length::FillPortion(1))
+                    .height(cell_h)
+                    .padding(8.0)
+                    .on_press(Message::TasksCalSelectDay(d))
+                    .style(move |_, status| {
+                        let hovered =
+                            matches!(status, button::Status::Hovered | button::Status::Pressed);
+                        let bg = if is_selected {
+                            rgb(0x28211f)
+                        } else if hovered {
+                            rgb(0x25282c)
+                        } else {
+                            rgb(0x1f2226)
+                        };
+                        let border_col = if is_selected {
+                            rgb(0xd97757)
+                        } else if is_today {
+                            rgba(0xd9775788)
+                        } else if hovered {
+                            rgba(0xffffff28)
+                        } else {
+                            rgba(0xffffff14)
+                        };
+                        button::Style {
+                            background: Some(Background::Color(faded(bg, alpha))),
+                            border: Border {
+                                color: faded(border_col, alpha),
+                                width: if is_selected || is_today { 1.4 } else { 1.0 },
+                                radius: 10.0.into(),
+                            },
+                            ..button::Style::default()
+                        }
+                    })
+                    .into(),
+                );
+            }
+        }
+        week_rows.push(row(cells).spacing(6.0).width(Length::Fill).into());
+    }
+
+    let cal_card = container(
+        column![
+            header,
+            divider(rgba(0xffffff16), alpha),
+            row(weekdays).spacing(6.0).width(Length::Fill),
+            column(week_rows).spacing(6.0).width(Length::Fill),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(16.0)
+    .width(Length::Fill)
+    .style(crate::components::styles::surface_card_style(alpha));
+
+    // Selected day (or whole month) task list below the calendar
+    let (section_title, shown_tasks): (String, Vec<(&TaskEntry, bool)>) =
+        if let Some(d) = t.board_cal_selected_day {
+            let date_str = format!("{d:02}.{month:02}.{year}");
+            let list = by_day
+                .get(&d)
+                .map(|v| v.iter().map(|&(task, ov, _)| (task, ov)).collect())
+                .unwrap_or_default();
+            (
+                crate::i18n::tf("tasks.cal_for_day", &[&date_str]),
+                list,
+            )
+        } else {
+            (
+                crate::i18n::tf("tasks.cal_for_day", &[&month_title]),
+                month_tasks,
+            )
+        };
+
+    let mut day_header_row: Vec<Element<'a, Message>> = vec![
+        text(section_title)
+            .font(FONT_BOLD)
+            .size(13.5)
+            .color(faded(rgb(0xf5f2ee), alpha))
+            .width(Length::Fill)
+            .into(),
+        chip(shown_tasks.len().to_string(), rgb(0xd97757), alpha),
+    ];
+    if let Some(d) = t.board_cal_selected_day {
+        day_header_row.push(
+            container(action_button(
+                "tasks.cal_whole_month",
+                ButtonKind::Default,
+                30.0,
+                false,
+                Message::TasksCalSelectDay(d),
+                alpha,
+            ))
+            .width(126.0)
+            .into(),
+        );
+    }
+
+    let mut day_items_col: Vec<Element<'a, Message>> = vec![
+        row(day_header_row)
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill)
+            .into(),
+        divider(rgba(0xffffff16), alpha),
+    ];
+
+    if shown_tasks.is_empty() {
+        day_items_col.push(crate::components::list_view::empty_state_with_action(
+            "tasks.cal_no_tasks_day",
+            "tasks.create_task",
+            Message::TasksOpenCreate,
+            alpha,
+        ));
+    } else {
+        for (task, is_overdue) in shown_tasks {
+            day_items_col.push(task_card(
+                task,
+                query_lower,
+                t.search_field,
+                is_overdue,
+                t.selected_ids.contains(&task.id),
+                t.dragging_task_id.as_deref() == Some(task.id.as_str()),
+                alpha,
+            ));
+        }
+    }
+
+    let day_card = container(column(day_items_col).spacing(10.0).width(Length::Fill))
+        .padding(16.0)
+        .width(Length::Fill)
+        .style(crate::components::styles::surface_card_style(alpha));
+
+    column![cal_card, day_card]
+        .spacing(14.0)
+        .width(Length::Fill)
+        .into()
 }

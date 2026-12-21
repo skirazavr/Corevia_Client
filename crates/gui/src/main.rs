@@ -711,6 +711,9 @@ pub enum Message {
     ProfileSessionRevoked(Result<(), String>),
 
     TasksToggleKanban,
+    TasksCalStepMonth(i32),
+    TasksCalSelectDay(u32),
+    TasksCalToday,
     TaskQuickStatus(String, String),
     TaskDragStart(String),
     TaskDragHover(Option<&'static str>),
@@ -8446,6 +8449,15 @@ impl App {
 
             Message::TasksToggleKanban => {
                 self.shell.tasks.toggle_kanban(now);
+            }
+            Message::TasksCalStepMonth(delta) => {
+                self.shell.tasks.board_cal_step_month(delta);
+            }
+            Message::TasksCalSelectDay(day) => {
+                self.shell.tasks.board_cal_toggle_day(day);
+            }
+            Message::TasksCalToday => {
+                self.shell.tasks.board_cal_jump_today();
             }
             Message::TaskQuickStatus(task_id, status) => {
                 let api = self.api.clone();
