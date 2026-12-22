@@ -197,6 +197,8 @@ pub struct Clients {
     /// Client ID currently shown in the right-side Quick-View Drawer (if open).
     pub quick_view_id: Option<String>,
     quick_view_anim: Animation<bool>,
+    /// Selected client IDs for bulk actions (bulk CSV export).
+    pub selected_ids: std::collections::HashSet<String>,
     data_version: u64,
 }
 
@@ -276,6 +278,7 @@ impl Clients {
             content_anim: crate::components::animation::content_anim(),
             quick_view_id: None,
             quick_view_anim: modal_anim(),
+            selected_ids: std::collections::HashSet::new(),
             data_version: 0,
         }
     }
@@ -610,6 +613,7 @@ use crate::components::crud_modal::kv_line;
 /// Renders a clickable client directory card with country chip and search-highlighted metadata.
 fn client_card<'a>(
     client: &'a ClientEntry,
+    selected: bool,
     query_lower: &str,
     field: ClientSearchField,
     alpha: f32,
@@ -630,7 +634,21 @@ fn client_card<'a>(
         .collect::<String>()
         .to_uppercase();
 
+    let select_btn = button(
+        text(if selected { "✓" } else { "☐" })
+            .font(FONT_BOLD)
+            .size(11.0)
+            .color(faded(
+                if selected { rgb(0xd97757) } else { rgb(0x898d91) },
+                alpha,
+            )),
+    )
+    .padding([2, 6])
+    .on_press(Message::ClientToggleSelect(client.id.clone()))
+    .style(crate::components::controls::row_item_button_style(selected, alpha));
+
     let mut top_row: Vec<Element<'a, Message>> = vec![
+        select_btn.into(),
         crate::components::controls::person_avatar(26.0, None, &initials, alpha),
         container(highlighted_text(
             name_display,
@@ -871,6 +889,45 @@ pub fn view<'a>(
         );
     }
 
+    if !c.selected_ids.is_empty() {
+        let count_str = c.selected_ids.len().to_string();
+        scroll_items.push(
+            container(
+                row![
+                    text(crate::i18n::tf("ui.bulk_selected", &[&count_str]))
+                        .font(FONT_SEMIBOLD)
+                        .size(11.0)
+                        .color(faded(rgb(0xf0ece8), alpha))
+                        .width(Length::Fill),
+                    container(action_button(
+                        "ui.bulk_export_csv",
+                        ButtonKind::Primary,
+                        28.0,
+                        false,
+                        Message::ClientsBulkExportCsv,
+                        alpha,
+                    ))
+                    .width(118.0),
+                    container(action_button(
+                        "ui.bulk_clear",
+                        ButtonKind::Default,
+                        28.0,
+                        false,
+                        Message::ClientsClearSelection,
+                        alpha,
+                    ))
+                    .width(84.0),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+            )
+            .padding([8, 12])
+            .width(Length::Fill)
+            .style(bordered_surface_style(rgb(0x28211f), rgb(0xd97757), 10.0, alpha))
+            .into(),
+        );
+    }
+
     if !c.error_message.is_empty() {
         scroll_items.push(crate::components::list_view::error_line(
             c.error_message.as_str(),
@@ -904,7 +961,15 @@ pub fn view<'a>(
             PAGE_SIZE,
             Message::ClientsPageSelected,
             body_alpha,
-            |client| client_card(client, &query_lower, c.search_field, body_alpha),
+            |client| {
+                client_card(
+                    client,
+                    c.selected_ids.contains(&client.id),
+                    &query_lower,
+                    c.search_field,
+                    body_alpha,
+                )
+            },
         ));
     }
 
@@ -1416,7 +1481,13 @@ fn detail_modal<'a>(
         column![
             detail_field("common.name", &client.name, false, alpha),
             row![
-                container(detail_field("common.vat_id", &client.vat_id, false, alpha))
+                container(crate::components::crud_modal::copyable_detail_field(
+                    "common.vat_id",
+                    &client.vat_id,
+                    "common.not_specified",
+                    |v| Message::CopyText { value: v, label: crate::i18n::t("common.vat_id").to_string() },
+                    alpha,
+                ))
                     .width(Length::FillPortion(1)),
                 container(detail_field(
                     "common.registration_number",
@@ -1431,13 +1502,25 @@ fn detail_modal<'a>(
             row![
                 container(detail_field("common.country", &client.country, true, alpha))
                     .width(Length::FillPortion(1)),
-                container(detail_field("E-MAIL", &client.email, false, alpha))
+                container(crate::components::crud_modal::copyable_detail_field(
+                    "E-MAIL",
+                    &client.email,
+                    "common.not_specified",
+                    |v| Message::CopyText { value: v, label: "E-mail".to_string() },
+                    alpha,
+                ))
                     .width(Length::FillPortion(1)),
             ]
             .spacing(10.0)
             .width(Length::Fill),
             row![
-                container(detail_field("common.phone", &client.phone, false, alpha))
+                container(crate::components::crud_modal::copyable_detail_field(
+                    "common.phone",
+                    &client.phone,
+                    "common.not_specified",
+                    |v| Message::CopyText { value: v, label: crate::i18n::t("common.phone").to_string() },
+                    alpha,
+                ))
                     .width(Length::FillPortion(1)),
                 container(detail_field("common.signatory", &client.signatory, false, alpha))
                     .width(Length::FillPortion(1)),
@@ -1881,10 +1964,28 @@ pub fn modal_view<'a>(
             format!("{} · {}", crate::i18n::t("custom.entity.client"), client.country)
         };
         let drawer_body = column![
-            crate::components::crud_modal::detail_field("common.vat_id_2", &client.vat_id, false, eff),
+            crate::components::crud_modal::copyable_detail_field(
+                "common.vat_id_2",
+                &client.vat_id,
+                "common.not_specified",
+                |v| Message::CopyText { value: v, label: crate::i18n::t("common.vat_id").to_string() },
+                eff,
+            ),
             crate::components::crud_modal::detail_field("common.reg_no", &client.registration_number, false, eff),
-            crate::components::crud_modal::detail_field("E-mail:", &client.email, false, eff),
-            crate::components::crud_modal::detail_field("common.phone_2", &client.phone, false, eff),
+            crate::components::crud_modal::copyable_detail_field(
+                "E-mail:",
+                &client.email,
+                "common.not_specified",
+                |v| Message::CopyText { value: v, label: "E-mail".to_string() },
+                eff,
+            ),
+            crate::components::crud_modal::copyable_detail_field(
+                "common.phone_2",
+                &client.phone,
+                "common.not_specified",
+                |v| Message::CopyText { value: v, label: crate::i18n::t("common.phone").to_string() },
+                eff,
+            ),
             crate::components::crud_modal::detail_field("clients.signatory", &client.signatory, false, eff),
             crate::components::crud_modal::detail_field("common.address_2", &client.address, false, eff),
         ]

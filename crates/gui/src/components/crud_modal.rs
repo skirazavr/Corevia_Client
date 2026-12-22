@@ -121,6 +121,99 @@ pub fn detail_field<'a, M: 'a>(
     detail_field_with_fallback(caption, value, "common.not_specified", alpha)
 }
 
+/// Renders a read-only detail field card with a compact click-to-copy button when `value` is non-empty.
+pub fn copyable_detail_field<'a, M: Clone + 'a>(
+    caption: &'a str,
+    value: &str,
+    fallback: &str,
+    on_copy: impl FnOnce(String) -> M,
+    alpha: f32,
+) -> Element<'a, M> {
+    let trimmed = value.trim();
+    let empty = trimmed.is_empty();
+    let display = if empty {
+        crate::i18n::t_str(fallback).into_owned()
+    } else {
+        trimmed.to_string()
+    };
+
+    let mut value_row = row![
+        text(display)
+            .font(FONT_LIGHT)
+            .size(11.5)
+            .color(faded(
+                if empty { rgb(0x787c80) } else { rgb(0xf0ece8) },
+                alpha,
+            ))
+            .width(Length::Fill),
+    ]
+    .spacing(6.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
+
+    if !empty {
+        let msg = on_copy(trimmed.to_string());
+        value_row = value_row.push(
+            iced::widget::button(
+                text(crate::i18n::t("ui.copy"))
+                    .font(FONT_LIGHT)
+                    .size(9.5)
+                    .color(faded(rgb(0xd97757), alpha)),
+            )
+            .padding([2, 7])
+            .on_press(msg)
+            .style(move |_, status| {
+                let hovered = matches!(
+                    status,
+                    iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
+                );
+                iced::widget::button::Style {
+                    background: Some(Background::Color(faded(
+                        if hovered {
+                            rgba(0xd9775728)
+                        } else {
+                            rgba(0xffffff0a)
+                        },
+                        alpha,
+                    ))),
+                    text_color: faded(rgb(0xd97757), alpha),
+                    border: Border {
+                        color: faded(rgba(0xd9775740), alpha),
+                        width: 1.0,
+                        radius: 6.0.into(),
+                    },
+                    ..Default::default()
+                }
+            }),
+        );
+    }
+
+    container(
+        column![
+            text(crate::i18n::t_str(caption))
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .width(Length::Fill),
+            value_row,
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+    )
+    .padding(12.0)
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x202327), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff14), alpha),
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
 /// Message bundle for `detail_modal_footer`, covering both view and edit states.
 pub struct DetailFooterActions<M> {
     /// Dispatched when cancelling in-place editing without saving.

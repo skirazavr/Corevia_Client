@@ -912,6 +912,27 @@ pub enum Message {
     LeadBulkDelete,
     LeadBulkDone(Result<usize, String>),
     PaletteQuickAction(&'static str),
+    CopyText { value: String, label: String },
+    LeadsApplyPreset { stage: Option<&'static str>, search: String },
+    LeadsSavePreset,
+    LeadsRemovePreset(usize),
+    TasksSavePreset,
+    TasksRemovePreset(usize),
+    ClientToggleSelect(String),
+    ClientsClearSelection,
+    ClientsBulkExportCsv,
+    OrderToggleSelect(String),
+    OrdersClearSelection,
+    OrdersBulkExportCsv,
+    OrdersApplyPreset { status: OrderStatusFilter, search: String },
+    OrdersSavePreset,
+    OrdersRemovePreset(usize),
+    AiDismissConfirm(usize),
+    AiInsertMention(String),
+    AiSavePromptTemplate,
+    AiRemovePromptTemplate(usize),
+    AiSetReasoningEffort(Option<String>),
+    DashboardAiBrief,
     AiDraftFromContext(String),
     SyncOfflineQueue,
     OfflineQueueSynced(usize),
@@ -992,14 +1013,22 @@ fn spawn_ai_stream_with_rag(
     history: Vec<(String, String)>,
     session_id: Option<String>,
     use_rag: bool,
+    reasoning_effort: Option<String>,
 ) -> Task<Message> {
     Task::stream(stream::channel(
         64,
         move |mut output: mpsc::Sender<Message>| async move {
             let res = api
-                .ai_chat_stream_with_rag(&prompt, &history, session_id.as_deref(), use_rag, |ev| {
-                    let _ = output.try_send(Message::AiStreamEvent(ev));
-                })
+                .ai_chat_stream_with_options(
+                    &prompt,
+                    &history,
+                    session_id.as_deref(),
+                    use_rag,
+                    reasoning_effort.as_deref(),
+                    |ev| {
+                        let _ = output.try_send(Message::AiStreamEvent(ev));
+                    },
+                )
                 .await;
             if let Err(err) = res {
                 let _ = output.try_send(Message::AiStreamEvent(
@@ -6838,6 +6867,7 @@ impl App {
                     let history = self.shell.ai.history_for_api();
                     let session_id = self.shell.ai.active_session_id.clone();
                     let use_rag = self.shell.ai.use_rag;
+                    let effort = self.shell.ai.reasoning_effort.clone();
                     self.shell.ai.push_user_message(prompt.clone());
                     let (task, handle) = spawn_ai_stream_with_rag(
                         self.api.clone(),
@@ -6845,6 +6875,7 @@ impl App {
                         history,
                         session_id,
                         use_rag,
+                        effort,
                     )
                     .abortable();
                     if let Some(prev) = self.ai_stream_handle.replace(handle) {
@@ -6913,6 +6944,7 @@ impl App {
                     let history = self.shell.ai.history_for_retry();
                     let session_id = self.shell.ai.active_session_id.clone();
                     let use_rag = self.shell.ai.use_rag;
+                    let effort = self.shell.ai.reasoning_effort.clone();
                     if let Some(prompt) = self.shell.ai.prepare_retry() {
                         let (task, handle) = spawn_ai_stream_with_rag(
                             self.api.clone(),
@@ -6920,6 +6952,7 @@ impl App {
                             history,
                             session_id,
                             use_rag,
+                            effort,
                         )
                         .abortable();
                         if let Some(prev) = self.ai_stream_handle.replace(handle) {
@@ -7374,6 +7407,7 @@ impl App {
                         let session_id = self.shell.ai.active_session_id.clone();
                         let use_rag = self.shell.ai.use_rag;
                         self.shell.ai.input.clear();
+                        let effort = self.shell.ai.reasoning_effort.clone();
                         self.shell.ai.push_user_message(prompt.clone());
                         self.shell.start_scroll_bottom(Page::Assistant, true, now);
                         let (task, handle) = spawn_ai_stream_with_rag(
@@ -7382,6 +7416,7 @@ impl App {
                             history,
                             session_id,
                             use_rag,
+                            effort,
                         )
                         .abortable();
                         if let Some(prev) = self.ai_stream_handle.replace(handle) {
@@ -10241,6 +10276,194 @@ impl App {
                     }
                 }
             }
+            Message::CopyText { value, label } => {
+                let notice = self.show_notice(
+                    i18n::tf("ui.copied", &[&label]),
+                    NoticeKind::Success,
+                    Some(Duration::from_secs(2)),
+                    now,
+                );
+                return Task::batch([iced::clipboard::write(value), notice]);
+            }
+            Message::LeadsApplyPreset { stage, search } => {
+                self.shell.leads.stage_filter = stage;
+                self.shell.leads.search = search;
+                self.shell.leads.page = 0;
+                return self.load_leads_task();
+            }
+            Message::LeadsSavePreset => {
+                let stage = self.shell.leads.stage_filter;
+                let search = self.shell.leads.search.trim().to_string();
+                let label = match (stage, search.is_empty()) {
+                    (Some(s), true) => i18n::t(corevia_core::growth::lead_stage_label(s)).to_string(),
+                    (Some(s), false) => format!("{}: {}", i18n::t(corevia_core::growth::lead_stage_label(s)), search),
+                    (None, false) => search.clone(),
+                    (None, true) => return Task::none(),
+                };
+                if !self.shell.leads.saved_presets.iter().any(|(_, st, q)| *st == stage && q == &search) {
+                    self.shell.leads.saved_presets.push((label, stage, search));
+                }
+            }
+            Message::LeadsRemovePreset(idx) => {
+                if idx < self.shell.leads.saved_presets.len() {
+                    self.shell.leads.saved_presets.remove(idx);
+                }
+            }
+            Message::TasksSavePreset => {
+                let query = self.shell.tasks.search_text.trim().to_string();
+                if !query.is_empty()
+                    && !self.shell.tasks.saved_presets.iter().any(|(_, q)| q.eq_ignore_ascii_case(&query))
+                {
+                    self.shell.tasks.saved_presets.push((query.clone(), query));
+                }
+            }
+            Message::TasksRemovePreset(idx) => {
+                if idx < self.shell.tasks.saved_presets.len() {
+                    self.shell.tasks.saved_presets.remove(idx);
+                }
+            }
+            Message::ClientToggleSelect(id) => {
+                if !self.shell.clients.selected_ids.remove(&id) {
+                    self.shell.clients.selected_ids.insert(id);
+                }
+            }
+            Message::ClientsClearSelection => {
+                self.shell.clients.selected_ids.clear();
+            }
+            Message::ClientsBulkExportCsv => {
+                let mut csv = String::from("Name,VAT ID,Country,Email,Phone,Address\n");
+                let mut count = 0usize;
+                for c in &self.shell.clients.items {
+                    if self.shell.clients.selected_ids.contains(&c.id) {
+                        count += 1;
+                        let esc = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+                        csv.push_str(&format!(
+                            "{},{},{},{},{},{}\n",
+                            esc(&c.name),
+                            esc(&c.vat_id),
+                            esc(&c.country),
+                            esc(&c.email),
+                            esc(&c.phone),
+                            esc(&c.address),
+                        ));
+                    }
+                }
+                if count > 0 {
+                    let count_str = count.to_string();
+                    let notice = self.show_notice(
+                        i18n::tf("ui.bulk_exported", &[&count_str]),
+                        NoticeKind::Success,
+                        Some(Duration::from_secs(3)),
+                        now,
+                    );
+                    return Task::batch([iced::clipboard::write(csv), notice]);
+                }
+            }
+            Message::OrderToggleSelect(id) => {
+                if !self.shell.orders.selected_ids.remove(&id) {
+                    self.shell.orders.selected_ids.insert(id);
+                }
+            }
+            Message::OrdersClearSelection => {
+                self.shell.orders.selected_ids.clear();
+            }
+            Message::OrdersBulkExportCsv => {
+                let mut csv = String::from("Order Number,Client,Company,Status,Total EUR,Created\n");
+                let mut count = 0usize;
+                for o in &self.shell.orders.items {
+                    if self.shell.orders.selected_ids.contains(&o.id) {
+                        count += 1;
+                        let esc = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+                        csv.push_str(&format!(
+                            "{},{},{},{},{:.2},{}\n",
+                            esc(&o.order_number),
+                            esc(&o.client_name),
+                            esc(&o.company_name),
+                            esc(&o.status),
+                            o.total_amount,
+                            esc(&o.created_display),
+                        ));
+                    }
+                }
+                if count > 0 {
+                    let count_str = count.to_string();
+                    let notice = self.show_notice(
+                        i18n::tf("ui.bulk_exported", &[&count_str]),
+                        NoticeKind::Success,
+                        Some(Duration::from_secs(3)),
+                        now,
+                    );
+                    return Task::batch([iced::clipboard::write(csv), notice]);
+                }
+            }
+            Message::OrdersApplyPreset { status, search } => {
+                self.shell.orders.status_filter = status;
+                self.shell.orders.search_text = search;
+                self.shell.orders.page = 0;
+                return self.load_orders_page_task(now);
+            }
+            Message::OrdersSavePreset => {
+                let status = self.shell.orders.status_filter;
+                let search = self.shell.orders.search_text.trim().to_string();
+                let status_lbl = i18n::t(status.label()).to_string();
+                let label = if search.is_empty() {
+                    status_lbl
+                } else {
+                    format!("{status_lbl}: {search}")
+                };
+                if !self.shell.orders.saved_presets.iter().any(|(_, st, q)| *st == status && q == &search) {
+                    self.shell.orders.saved_presets.push((label, status, search));
+                }
+            }
+            Message::OrdersRemovePreset(idx) => {
+                if idx < self.shell.orders.saved_presets.len() {
+                    self.shell.orders.saved_presets.remove(idx);
+                }
+            }
+            Message::AiDismissConfirm(idx) => {
+                self.shell.ai.dismissed_confirms.insert(idx);
+            }
+            Message::AiInsertMention(mention) => {
+                let mut parts: Vec<&str> = self.shell.ai.input.split_whitespace().collect();
+                if let Some(last) = parts.last_mut()
+                    && (last.starts_with('@') || last.starts_with('#'))
+                {
+                    *last = mention.as_str();
+                    self.shell.ai.input = format!("{} ", parts.join(" "));
+                } else {
+                    if !self.shell.ai.input.ends_with(' ') && !self.shell.ai.input.is_empty() {
+                        self.shell.ai.input.push(' ');
+                    }
+                    self.shell.ai.input.push_str(&mention);
+                    self.shell.ai.input.push(' ');
+                }
+            }
+            Message::AiSavePromptTemplate => {
+                let prompt = self.shell.ai.input.trim().to_string();
+                if !prompt.is_empty()
+                    && !self.shell.ai.saved_prompts.iter().any(|(_, p)| p == &prompt)
+                {
+                    let label: String = prompt.chars().take(24).collect();
+                    let label = if prompt.chars().count() > 24 {
+                        format!("{label}…")
+                    } else {
+                        label
+                    };
+                    self.shell.ai.saved_prompts.push((label, prompt));
+                }
+            }
+            Message::AiRemovePromptTemplate(idx) => {
+                if idx < self.shell.ai.saved_prompts.len() {
+                    self.shell.ai.saved_prompts.remove(idx);
+                }
+            }
+            Message::AiSetReasoningEffort(level) => {
+                self.shell.ai.reasoning_effort = level;
+            }
+            Message::DashboardAiBrief => {
+                let prompt = i18n::t("ai_chat.brief_prompt").to_string();
+                return self.update(Message::AiDraftFromContext(prompt));
+            }
             Message::PaletteQuickAction(action) => {
                 self.shell.palette.close_search(now);
                 match action {
@@ -10253,6 +10476,12 @@ impl App {
                     "NEW_LEAD" => {
                         self.shell.leads.open_create(now);
                         return self.update(Message::Navigate(Page::Leads));
+                    }
+                    "NEW_CLIENT" => {
+                        return Task::batch([
+                            self.update(Message::Navigate(Page::Clients)),
+                            self.update(Message::ClientOpenCreate),
+                        ]);
                     }
                     "NEW_TASK" => {
                         return Task::batch([
@@ -10268,6 +10497,18 @@ impl App {
                     }
                     "OPEN_DOCUMENTS" => {
                         return self.update(Message::Navigate(Page::Documents));
+                    }
+                    "OPEN_REPORTS" => {
+                        return self.update(Message::Navigate(Page::Reports));
+                    }
+                    "OPEN_PROFILE" => {
+                        return self.update(Message::Navigate(Page::Profile));
+                    }
+                    "OPEN_SETTINGS" => {
+                        return self.update(Message::SettingsOpenSubview);
+                    }
+                    "EXPORT_CLIENTS" => {
+                        return self.update(Message::ExportExcel("clients".to_string()));
                     }
                     "OPEN_TEMPLATES" => {
                         self.shell.customization.tab =
@@ -11283,7 +11524,7 @@ impl App {
                 .align_y(iced::alignment::Vertical::Center),
                 components::controls::divider(theme::rgba(0xffffff16), 1.0),
                 shortcut_item("Ctrl + K", "shortcuts.search"),
-                shortcut_item("Ctrl + /", "shortcuts.help"),
+                shortcut_item("F1 / Ctrl + /", "shortcuts.help"),
                 shortcut_item("Ctrl + L", "shortcuts.lock"),
                 shortcut_item("Alt + 1..6", "shortcuts.nav_pages"),
                 shortcut_item("Esc", "shortcuts.escape"),
@@ -11613,6 +11854,10 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
         {
             Some(Message::GlobalSearchOpen)
         }
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::F1),
+            ..
+        }) => Some(Message::ShortcutsToggle),
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Character(ref ch),
             modifiers,

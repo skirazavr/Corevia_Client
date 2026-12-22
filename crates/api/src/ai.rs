@@ -147,17 +147,19 @@ impl ApiClient {
         session_id: Option<&str>,
         on_event: impl FnMut(AiStreamEvent),
     ) -> Result<()> {
-        self.ai_chat_stream_with_rag(message, history, session_id, false, on_event)
+        self.ai_chat_stream_with_options(message, history, session_id, false, None, on_event)
             .await
     }
 
-    /// Streams an AI chat reply over SSE with optional PGVector RAG context enrichment.
-    pub async fn ai_chat_stream_with_rag(
+    /// Streams an AI chat reply over SSE with optional PGVector RAG context enrichment and
+    /// optional dynamic reasoning effort level.
+    pub async fn ai_chat_stream_with_options(
         &self,
         message: &str,
         history: &[(String, String)],
         session_id: Option<&str>,
         use_rag: bool,
+        reasoning_effort: Option<&str>,
         mut on_event: impl FnMut(AiStreamEvent),
     ) -> Result<()> {
         let (header_name, header_value) = self.csrf_header().await?;
@@ -178,6 +180,7 @@ impl ApiClient {
             "history": history_json,
             "sessionId": session_id,
             "useRag": use_rag,
+            "reasoningEffort": reasoning_effort,
         });
 
         let mut response = client

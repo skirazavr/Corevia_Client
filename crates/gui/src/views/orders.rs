@@ -193,6 +193,11 @@ pub struct Orders {
     /// Which entity (`Company` or `Client`) is shown in the preview modal.
     pub preview_kind: Option<OrderEntityPreview>,
 
+    /// Selected order IDs for bulk actions (bulk CSV export).
+    pub selected_ids: std::collections::HashSet<String>,
+    /// User-saved custom filter presets: `(label, status_filter, search_text)`.
+    pub saved_presets: Vec<(String, OrderStatusFilter, String)>,
+
     content_anim: Animation<bool>,
     data_version: u64,
 }
@@ -264,6 +269,8 @@ impl Orders {
             preview_open: false,
             preview_anim: modal_anim(),
             preview_kind: None,
+            selected_ids: std::collections::HashSet::new(),
+            saved_presets: Vec::new(),
 
             content_anim: Animation::new(true)
                 .easing(Easing::EaseOutQuart)
@@ -606,6 +613,7 @@ fn kv_line<'a>(
 /// line-item count, and formatted EUR total.
 fn order_card<'a>(
     order: &'a OrderEntry,
+    selected: bool,
     query_lower: &str,
     field: OrderSearchField,
     alpha: f32,
@@ -613,7 +621,21 @@ fn order_card<'a>(
     let is_hl = |target: OrderSearchField| field == OrderSearchField::All || field == target;
     let badge_color = status_color(order);
 
+    let select_btn = button(
+        text(if selected { "✓" } else { "☐" })
+            .font(FONT_BOLD)
+            .size(11.0)
+            .color(faded(
+                if selected { rgb(0xd97757) } else { rgb(0x898d91) },
+                alpha,
+            )),
+    )
+    .padding([2, 6])
+    .on_press(Message::OrderToggleSelect(order.id.clone()))
+    .style(crate::components::controls::row_item_button_style(selected, alpha));
+
     let title_row = row![
+        select_btn,
         container(row![
             text(format!("{} ", crate::i18n::t("common.deal")))
                 .font(FONT)
@@ -866,17 +888,117 @@ fn list_view<'a>(
 
     let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
 
-    let active_filters = usize::from(!o.search_text.trim().is_empty())
-        + usize::from(o.status_filter != OrderStatusFilter::All)
-        + usize::from(o.search_field != OrderSearchField::All);
-    if active_filters > 0 {
-        scroll_items.push(
-            row![crate::components::list_view::active_filters_chip(
+    {
+        let mut preset_pills: Vec<Element<'a, Message>> = vec![
+            text("ui.presets")
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+            crate::components::controls::filter_pill(
+                "ui.preset_all",
+                o.status_filter == OrderStatusFilter::All && o.search_text.trim().is_empty(),
+                Message::OrdersApplyPreset { status: OrderStatusFilter::All, search: String::new() },
+                alpha,
+            ),
+            crate::components::controls::filter_pill(
+                "ui.preset_active_orders",
+                o.status_filter == OrderStatusFilter::Active && o.search_text.trim().is_empty(),
+                Message::OrdersApplyPreset { status: OrderStatusFilter::Active, search: String::new() },
+                alpha,
+            ),
+            crate::components::controls::filter_pill(
+                "ui.preset_closed_orders",
+                o.status_filter == OrderStatusFilter::Closed && o.search_text.trim().is_empty(),
+                Message::OrdersApplyPreset { status: OrderStatusFilter::Closed, search: String::new() },
+                alpha,
+            ),
+        ];
+        for (idx, (label, st, query)) in o.saved_presets.iter().enumerate() {
+            let is_active = o.status_filter == *st && o.search_text.trim() == query.trim();
+            preset_pills.push(
+                row![
+                    crate::components::controls::filter_pill(
+                        label.as_str(),
+                        is_active,
+                        Message::OrdersApplyPreset { status: *st, search: query.clone() },
+                        alpha,
+                    ),
+                    button(
+                        text("×")
+                            .font(FONT_BOLD)
+                            .size(10.0)
+                            .color(faded(rgb(0x898d91), alpha)),
+                    )
+                    .padding([2, 5])
+                    .on_press(Message::OrdersRemovePreset(idx))
+                    .style(crate::components::controls::row_item_button_style(false, alpha)),
+                ]
+                .spacing(2.0)
+                .align_y(Vertical::Center)
+                .into(),
+            );
+        }
+        let active_filters = usize::from(!o.search_text.trim().is_empty())
+            + usize::from(o.status_filter != OrderStatusFilter::All)
+            + usize::from(o.search_field != OrderSearchField::All);
+        if active_filters > 0 {
+            preset_pills.push(crate::components::list_view::active_filters_chip(
                 active_filters,
                 Message::OrdersResetFilters,
                 alpha,
-            )]
+            ));
+            preset_pills.push(crate::components::controls::filter_pill(
+                "ui.preset_save",
+                false,
+                Message::OrdersSavePreset,
+                alpha,
+            ));
+        }
+        scroll_items.push(
+            row(preset_pills)
+                .spacing(6.0)
+                .align_y(Vertical::Center)
+                .wrap()
+                .into(),
+        );
+    }
+
+    if !o.selected_ids.is_empty() {
+        let count_str = o.selected_ids.len().to_string();
+        scroll_items.push(
+            container(
+                row![
+                    text(crate::i18n::tf("ui.bulk_selected", &[&count_str]))
+                        .font(FONT_SEMIBOLD)
+                        .size(11.0)
+                        .color(faded(rgb(0xf0ece8), alpha))
+                        .width(Length::Fill),
+                    container(action_button(
+                        "ui.bulk_export_csv",
+                        ButtonKind::Primary,
+                        28.0,
+                        false,
+                        Message::OrdersBulkExportCsv,
+                        alpha,
+                    ))
+                    .width(118.0),
+                    container(action_button(
+                        "ui.bulk_clear",
+                        ButtonKind::Default,
+                        28.0,
+                        false,
+                        Message::OrdersClearSelection,
+                        alpha,
+                    ))
+                    .width(84.0),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+            )
+            .padding([8, 12])
             .width(Length::Fill)
+            .style(bordered_surface_style(rgb(0x28211f), rgb(0xd97757), 10.0, alpha))
             .into(),
         );
     }
@@ -914,7 +1036,15 @@ fn list_view<'a>(
             PAGE_SIZE,
             Message::OrdersPageSelected,
             body_alpha,
-            |order| order_card(order, &query_lower, o.search_field, body_alpha),
+            |order| {
+                order_card(
+                    order,
+                    o.selected_ids.contains(&order.id),
+                    &query_lower,
+                    o.search_field,
+                    body_alpha,
+                )
+            },
         ));
     }
 
@@ -2016,6 +2146,16 @@ fn detail_modal<'a>(
     };
 
     let mut body_items: Vec<Element<'a, Message>> = vec![
+        crate::components::crud_modal::copyable_detail_field(
+            "orders.order_number",
+            &format!("#{}", order.order_number),
+            "—",
+            |v| Message::CopyText {
+                value: v,
+                label: crate::i18n::t("orders.order_number").to_string(),
+            },
+            alpha,
+        ),
         row![
             container(detail_field("orders.buyer", &order.client_name, "common.not_specified", alpha))
                 .width(Length::FillPortion(1)),

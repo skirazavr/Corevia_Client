@@ -67,6 +67,8 @@ pub struct AiChat {
     pub input: String,
     /// When `true`, enriches AI prompts with PGVector RAG knowledge-base context.
     pub use_rag: bool,
+    /// Selected reasoning effort level (`None` = model default / Auto).
+    pub reasoning_effort: Option<String>,
     /// Proactive Deal Copilot insights fetched from `/api/ai/copilot`.
     pub copilot_insights: Vec<CopilotInsightItem>,
     /// Whether Deal Copilot analysis is currently refreshing.
@@ -87,6 +89,14 @@ pub struct AiChat {
     pub last_failed_prompt: Option<String>,
     /// Keys of expanded markdown `<details>` sections across rendered messages.
     pub expanded_sections: HashSet<String>,
+    /// Per-message telemetry `(model, approx_tokens, latency_ms)` — no cost calculation.
+    pub msg_meta: std::collections::HashMap<usize, (String, usize, u64)>,
+    /// Cumulative estimated tokens used in the active chat session.
+    pub total_tokens: usize,
+    /// Message indices where the inline confirmation card was dismissed.
+    pub dismissed_confirms: HashSet<usize>,
+    /// User-saved custom prompt templates `(label, prompt)`.
+    pub saved_prompts: Vec<(String, String)>,
     /// Whether the chat-history modal is open.
     pub history_open: bool,
     history_anim: Animation<bool>,
@@ -121,6 +131,7 @@ impl AiChat {
             streaming: false,
             input: String::new(),
             use_rag: false,
+            reasoning_effort: None,
             copilot_insights: Vec::new(),
             copilot_loading: false,
             messages: Vec::new(),
@@ -131,6 +142,10 @@ impl AiChat {
             pending_prompt: None,
             last_failed_prompt: None,
             expanded_sections: HashSet::new(),
+            msg_meta: std::collections::HashMap::new(),
+            total_tokens: 0,
+            dismissed_confirms: HashSet::new(),
+            saved_prompts: Vec::new(),
             history_open: false,
             history_anim: modal_anim(),
             oversight_open: false,
@@ -311,6 +326,11 @@ impl AiChat {
     /// Finalizes a completed assistant turn, registering any newly created session
     /// summary and replacing an in-progress streamed message if present.
     pub fn apply_reply(&mut self, reply: AiChatReply) {
+        let latency_ms = self
+            .busy_since
+            .map(|t| t.elapsed().as_millis() as u64)
+            .unwrap_or(0);
+        let prompt_chars = self.pending_prompt.as_deref().map(str::len).unwrap_or(0);
         self.busy = false;
         self.busy_since = None;
         self.streaming = false;
@@ -333,9 +353,13 @@ impl AiChat {
                 );
             }
         }
-        if !reply.model.is_empty() {
-            self.status.model = reply.model;
-        }
+        let approx_tokens = ((prompt_chars + reply.reply.len()) / 4).max(1);
+        let model_name = if !reply.model.is_empty() {
+            self.status.model = reply.model.clone();
+            reply.model
+        } else {
+            self.status.model.clone()
+        };
         let assistant_msg = AiMessage {
             role: AiChatRole::Assistant,
             content: reply.reply,
@@ -344,15 +368,20 @@ impl AiChat {
             risk_flags: Vec::new(),
             is_error: false,
         };
-        if let Some(last) = self.messages.last_mut()
+        let target_idx = if let Some(last) = self.messages.last_mut()
             && last.role == AiChatRole::Assistant
             && !last.is_error
             && last.actions.is_empty()
         {
             *last = assistant_msg;
+            self.messages.len() - 1
         } else {
             self.messages.push(assistant_msg);
-        }
+            self.messages.len() - 1
+        };
+        self.msg_meta
+            .insert(target_idx, (model_name, approx_tokens, latency_ms));
+        self.total_tokens = self.total_tokens.saturating_add(approx_tokens);
     }
 
     /// Appends a streamed text delta to the active assistant bubble, creating one
@@ -542,14 +571,175 @@ fn estimate_text_width(text_str: &str, min_w: f32, max_w: f32) -> f32 {
     ((max_chars as f32) * 6.0 + 36.0).clamp(min_w, max_w)
 }
 
+/// Strips Markdown formatting while preserving clean line breaks for plain-text clipboard copy.
+fn markdown_to_plain_text(md: &str) -> String {
+    md.lines()
+        .map(|line| {
+            let trimmed = line.trim_start();
+            let stripped_heading = trimmed.trim_start_matches('#').trim_start();
+            stripped_heading
+                .replace("**", "")
+                .replace("__", "")
+                .replace('`', "")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
+/// Shortens long provider/model IDs (e.g. `org/model-name:free`) for compact single-line footers.
+fn compact_model_name(model: &str) -> String {
+    let base = model.rsplit('/').next().unwrap_or(model);
+    let base = base.strip_suffix(":free").unwrap_or(base).trim();
+    if base.is_empty() {
+        return "AI".to_string();
+    }
+    if base.chars().count() > 20 {
+        let short: String = base.chars().take(19).collect();
+        format!("{short}…")
+    } else {
+        base.to_string()
+    }
+}
+
+/// Minimal vector copy-icon (two overlapping rounded rectangles) for compact icon buttons.
+struct CopyIconGlyph {
+    color: Color,
+}
+
+impl<M> iced::widget::canvas::Program<M> for CopyIconGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, LineCap, LineJoin, Path, Stroke};
+        use iced::Point;
+
+        let mut frame = Frame::new(renderer, bounds.size());
+        let stroke = Stroke::default()
+            .with_color(self.color)
+            .with_width(1.25)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        // Front document rectangle
+        let front = Path::rounded_rectangle(
+            Point::new(4.5, 4.5),
+            iced::Size::new(6.5, 7.5),
+            1.4.into(),
+        );
+        frame.stroke(&front, stroke);
+
+        // Back offset corner
+        let back = Path::new(|b| {
+            b.move_to(Point::new(2.5, 9.0));
+            b.line_to(Point::new(2.5, 3.0));
+            b.line_to(Point::new(8.5, 3.0));
+        });
+        frame.stroke(&back, stroke);
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Extracts 2..=12 short bulleted or numbered options ONLY when the AI reply is actually
+/// asking the user to pick/clarify (ignoring `Key: Value` metric summaries).
+fn extract_ai_choices(content: &str) -> Vec<String> {
+    let lower = content.to_lowercase();
+    let asks_choice = content.contains('?')
+        || lower.contains("уточните")
+        || lower.contains("выберите")
+        || lower.contains("что именно")
+        || lower.contains("choose")
+        || lower.contains("select")
+        || lower.contains("which");
+    if !asks_choice {
+        return Vec::new();
+    }
+
+    let mut choices = Vec::new();
+    for raw_line in content.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('|') {
+            continue;
+        }
+        let item = if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("• "))
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
+            Some(rest)
+        } else {
+            let digits = trimmed.bytes().take_while(|b| b.is_ascii_digit()).count();
+            if digits > 0 && digits <= 2 {
+                trimmed[digits..]
+                    .strip_prefix(". ")
+                    .or_else(|| trimmed[digits..].strip_prefix(") "))
+            } else {
+                None
+            }
+        };
+        if let Some(text_part) = item {
+            let clean = text_part
+                .replace("**", "")
+                .replace('`', "")
+                .trim()
+                .trim_end_matches([';', '.', ','])
+                .trim()
+                .to_string();
+            // Skip "Metric: 123" summary lines
+            if let Some((_, rhs)) = clean.split_once(": ") {
+                let r = rhs.trim();
+                if r.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '-' || c == '€' || c == '$' || c == '₽') {
+                    continue;
+                }
+            }
+            let char_count = clean.chars().count();
+            if (2..=72).contains(&char_count) && !choices.contains(&clean) {
+                choices.push(clean);
+            }
+        }
+    }
+    if (2..=12).contains(&choices.len()) {
+        choices
+    } else {
+        Vec::new()
+    }
+}
+
+/// Detects whether an AI reply is asking the user to confirm an action before execution.
+fn needs_action_confirmation(content: &str) -> bool {
+    let lower = content.to_lowercase();
+    (lower.contains("подтверд")
+        || lower.contains("confirm")
+        || lower.contains("пацвердз")
+        || lower.contains("выполнить?")
+        || lower.contains("создать?")
+        || lower.contains("отправить?")
+        || lower.contains("proceed?"))
+        && content.len() < 1600
+}
+
 /// Renders a user or assistant message bubble with markdown content, optional
-/// retry button on errors, and admin tool-execution audit badges.
+/// retry button on errors, clickable quick-choice buttons, confirm card,
+/// telemetry footer (model · tokens · latency, no cost), and copy-markdown action.
+#[allow(clippy::too_many_arguments)]
 fn message_bubble<'a>(
     msg: &'a AiMessage,
     msg_idx: usize,
     expanded_sections: &'a HashSet<String>,
+    meta: Option<&'a (String, usize, u64)>,
     show_tools: bool,
     show_retry: bool,
+    show_choices: bool,
+    show_confirm: bool,
     alpha: f32,
 ) -> Element<'a, Message> {
     match msg.role {
@@ -634,6 +824,153 @@ fn message_bubble<'a>(
                 Message::AiLinkClicked,
             ));
 
+            if show_choices && !msg.is_error && !msg.permission_denied {
+                let choices = extract_ai_choices(&msg.content);
+                if !choices.is_empty() {
+                    body.push(divider(rgba(0xffffff14), alpha));
+                    body.push(
+                        text("ai_chat.quick_choices")
+                            .font(FONT_SEMIBOLD)
+                            .size(9.5)
+                            .color(faded(rgb(0xd97757), alpha))
+                            .into(),
+                    );
+                    let choice_buttons: Vec<Element<'a, Message>> = choices
+                        .into_iter()
+                        .map(|choice| {
+                            let label_text = choice.clone();
+                            button(
+                                text(label_text)
+                                    .font(FONT_MEDIUM)
+                                    .size(10.5)
+                                    .color(faded(rgb(0xf0ece8), alpha)),
+                            )
+                            .padding([5.0, 10.0])
+                            .on_press(Message::AiQuickPrompt(choice))
+                            .style(move |_, status| {
+                                let hovered = matches!(
+                                    status,
+                                    button::Status::Hovered | button::Status::Pressed
+                                );
+                                button::Style {
+                                    background: Some(Background::Color(faded(
+                                        if hovered { rgb(0x30231f) } else { rgb(0x212428) },
+                                        alpha,
+                                    ))),
+                                    text_color: faded(rgb(0xf0ece8), alpha),
+                                    border: Border {
+                                        color: faded(
+                                            if hovered { rgb(0xd97757) } else { rgba(0xffffff1c) },
+                                            alpha,
+                                        ),
+                                        width: 1.0,
+                                        radius: 8.0.into(),
+                                    },
+                                    ..button::Style::default()
+                                }
+                            })
+                            .into()
+                        })
+                        .collect();
+                    body.push(row(choice_buttons).spacing(6.0).wrap().into());
+                }
+            }
+
+            if show_confirm && !msg.is_error && !msg.permission_denied && needs_action_confirmation(&msg.content) {
+                body.push(
+                    container(
+                        row![
+                            text("ai_chat.confirm_action_title")
+                                .font(FONT_SEMIBOLD)
+                                .size(10.5)
+                                .color(faded(rgb(0xf0ece8), alpha))
+                                .width(Length::Fill),
+                            container(action_button(
+                                "ai_chat.confirm_btn",
+                                ButtonKind::Primary,
+                                28.0,
+                                false,
+                                Message::AiQuickPrompt(crate::i18n::t("ai_chat.confirm_btn").to_string()),
+                                alpha,
+                            ))
+                            .width(108.0),
+                            container(action_button(
+                                "ai_chat.dismiss_btn",
+                                ButtonKind::Default,
+                                28.0,
+                                false,
+                                Message::AiDismissConfirm(msg_idx),
+                                alpha,
+                            ))
+                            .width(92.0),
+                        ]
+                        .spacing(8.0)
+                        .align_y(Vertical::Center),
+                    )
+                    .padding([8, 12])
+                    .width(Length::Fill)
+                    .style(bordered_surface_style(
+                        rgba(0xd9775718),
+                        rgba(0xd9775755),
+                        8.0,
+                        alpha,
+                    ))
+                    .into(),
+                );
+            }
+
+            if !msg.is_error {
+                let mut footer_items: Vec<Element<'a, Message>> = Vec::new();
+                if let Some((model, tokens, latency_ms)) = meta {
+                    let lat = if *latency_ms >= 1000 {
+                        format!("{:.1}s", *latency_ms as f64 / 1000.0)
+                    } else {
+                        format!("{latency_ms}ms")
+                    };
+                    let meta_text = format!(
+                        "{} · ~{} {} · {}",
+                        compact_model_name(model),
+                        tokens,
+                        crate::i18n::t("ai_chat.tokens_unit"),
+                        lat,
+                    );
+                    footer_items.push(
+                        text(meta_text)
+                            .font(FONT_LIGHT)
+                            .size(9.5)
+                            .color(faded(rgb(0x898d91), alpha))
+                            .width(Length::Fill)
+                            .into(),
+                    );
+                } else {
+                    footer_items.push(space().width(Length::Fill).into());
+                }
+                let plain_copy = markdown_to_plain_text(&msg.content);
+                footer_items.push(
+                    button(
+                        iced::widget::Canvas::new(CopyIconGlyph {
+                            color: faded(rgb(0xa8a39e), alpha),
+                        })
+                        .width(14.0)
+                        .height(14.0),
+                    )
+                    .padding([5.0, 6.0])
+                    .on_press(Message::CopyText {
+                        value: plain_copy,
+                        label: crate::i18n::t("ui.copy").to_string(),
+                    })
+                    .style(crate::components::controls::row_item_button_style(false, alpha))
+                    .into(),
+                );
+                body.push(
+                    row(footer_items)
+                        .spacing(8.0)
+                        .align_y(Vertical::Center)
+                        .width(Length::Fill)
+                        .into(),
+                );
+            }
+
             if show_retry {
                 body.push(
                     container(action_button(
@@ -668,10 +1005,12 @@ fn message_bubble<'a>(
 
             let min_w = if msg.permission_denied || msg.is_error {
                 260.0
+            } else if meta.is_some() {
+                290.0
             } else if show_tools && !msg.actions.is_empty() {
                 230.0
             } else {
-                160.0
+                180.0
             };
 
             let target_w = if has_wide_block {
@@ -1252,8 +1591,11 @@ pub fn modal_view<'a>(
 
 /// Renders the AI assistant page with role/configuration header actions, welcome
 /// quick prompts, scrollable markdown message feed, and prompt composer.
+#[allow(clippy::too_many_arguments)]
 pub fn view<'a>(
     a: &'a AiChat,
+    mention_clients: &'a [corevia_core::clients::ClientEntry],
+    mention_orders: &'a [corevia_core::orders::OrderEntry],
     wx: f32,
     wy: f32,
     ww: f32,
@@ -1539,12 +1881,17 @@ pub fn view<'a>(
         for (idx, msg) in a.messages.iter().enumerate() {
             let show_retry =
                 idx == last_idx && msg.is_error && a.last_failed_prompt.is_some() && !a.busy;
+            let show_choices = idx == last_idx && !a.busy;
+            let show_confirm = idx == last_idx && !a.busy && !a.dismissed_confirms.contains(&idx);
             feed_items.push(message_bubble(
                 msg,
                 idx,
                 &a.expanded_sections,
+                a.msg_meta.get(&idx),
                 a.status.can_configure,
                 show_retry,
+                show_choices,
+                show_confirm,
                 body_alpha,
             ));
         }
@@ -1679,6 +2026,158 @@ pub fn view<'a>(
         alpha,
     ));
 
+    let mut bottom_items: Vec<Element<'a, Message>> = Vec::new();
+
+    if can_chat {
+        if let Some(last_tok) = a.input.split_whitespace().last() {
+            if let Some(q) = last_tok.strip_prefix('@') {
+                let ql = q.to_lowercase();
+                let matches: Vec<Element<'a, Message>> = mention_clients
+                    .iter()
+                    .filter(|c| ql.is_empty() || c.name.to_lowercase().contains(&ql))
+                    .take(5)
+                    .map(|c| {
+                        let insert = format!("@{}", c.name);
+                        button(
+                            text(insert.clone())
+                                .font(FONT_MEDIUM)
+                                .size(10.0)
+                                .color(faded(rgb(0xf0ece8), alpha)),
+                        )
+                        .padding([4.0, 9.0])
+                        .on_press(Message::AiInsertMention(insert))
+                        .style(crate::components::controls::row_item_button_style(true, alpha))
+                        .into()
+                    })
+                    .collect();
+                if !matches.is_empty() {
+                    bottom_items.push(row(matches).spacing(6.0).wrap().into());
+                }
+            } else if let Some(q) = last_tok.strip_prefix('#') {
+                let ql = q.to_lowercase();
+                let matches: Vec<Element<'a, Message>> = mention_orders
+                    .iter()
+                    .filter(|o| {
+                        ql.is_empty()
+                            || o.order_number.to_lowercase().contains(&ql)
+                            || o.client_name.to_lowercase().contains(&ql)
+                    })
+                    .take(5)
+                    .map(|o| {
+                        let insert = format!("#{} ({})", o.order_number, o.client_name);
+                        button(
+                            text(insert.clone())
+                                .font(FONT_MEDIUM)
+                                .size(10.0)
+                                .color(faded(rgb(0xf0ece8), alpha)),
+                        )
+                        .padding([4.0, 9.0])
+                        .on_press(Message::AiInsertMention(insert))
+                        .style(crate::components::controls::row_item_button_style(true, alpha))
+                        .into()
+                    })
+                    .collect();
+                if !matches.is_empty() {
+                    bottom_items.push(row(matches).spacing(6.0).wrap().into());
+                }
+            }
+        }
+
+        if !a.status.reasoning_efforts.is_empty() {
+            let mut effort_items: Vec<Element<'a, Message>> = vec![
+                text("ai_chat.effort_label")
+                    .font(FONT_LIGHT)
+                    .size(9.5)
+                    .color(faded(rgb(0x898d91), alpha))
+                    .into(),
+                crate::components::controls::filter_pill(
+                    "ai_chat.effort_auto",
+                    a.reasoning_effort.is_none(),
+                    Message::AiSetReasoningEffort(None),
+                    alpha,
+                ),
+            ];
+            for level in &a.status.reasoning_efforts {
+                let is_active = a.reasoning_effort.as_deref() == Some(level.as_str());
+                effort_items.push(crate::components::controls::filter_pill(
+                    level.as_str(),
+                    is_active,
+                    Message::AiSetReasoningEffort(Some(level.clone())),
+                    alpha,
+                ));
+            }
+            bottom_items.push(
+                row(effort_items)
+                    .spacing(6.0)
+                    .align_y(Vertical::Center)
+                    .wrap()
+                    .into(),
+            );
+        }
+
+        let mut tpl_items: Vec<Element<'a, Message>> = vec![
+            text("ai_chat.prompt_templates")
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+            crate::components::controls::filter_pill(
+                "ai_chat.tpl_weekly",
+                false,
+                Message::AiQuickPrompt(crate::i18n::t("ai_chat.tpl_weekly_prompt").to_string()),
+                alpha,
+            ),
+            crate::components::controls::filter_pill(
+                "ai_chat.tpl_debtors",
+                false,
+                Message::AiQuickPrompt(crate::i18n::t("ai_chat.tpl_debtors_prompt").to_string()),
+                alpha,
+            ),
+            crate::components::controls::filter_pill(
+                "ai_chat.tpl_followup",
+                false,
+                Message::AiQuickPrompt(crate::i18n::t("ai_chat.tpl_followup_prompt").to_string()),
+                alpha,
+            ),
+        ];
+        for (idx, (lbl, prompt)) in a.saved_prompts.iter().enumerate() {
+            tpl_items.push(
+                row![
+                    crate::components::controls::filter_pill(
+                        lbl.as_str(),
+                        false,
+                        Message::AiQuickPrompt(prompt.clone()),
+                        alpha,
+                    ),
+                    button(
+                        text("×")
+                            .font(FONT_BOLD)
+                            .size(9.5)
+                            .color(faded(rgb(0x898d91), alpha)),
+                    )
+                    .padding([2, 5])
+                    .on_press(Message::AiRemovePromptTemplate(idx))
+                    .style(crate::components::controls::row_item_button_style(false, alpha)),
+                ]
+                .spacing(2.0)
+                .align_y(Vertical::Center)
+                .into(),
+            );
+        }
+        if !a.input.trim().is_empty() {
+            tpl_items.push(crate::components::controls::filter_pill(
+                "ai_chat.save_prompt",
+                false,
+                Message::AiSavePromptTemplate,
+                alpha,
+            ));
+        }
+        bottom_items.push(row(tpl_items).spacing(6.0).align_y(Vertical::Center).wrap().into());
+    }
+
+    bottom_items.push(composer.into());
+    bottom_items.push(disclaimer.into());
+
     let layout = column![
         container(header_bar)
             .padding(Padding {
@@ -1697,7 +2196,7 @@ pub fn view<'a>(
             })
             .width(Length::Fill)
             .height(Length::Fill),
-        container(column![composer, disclaimer].spacing(8.0).width(Length::Fill))
+        container(column(bottom_items).spacing(8.0).width(Length::Fill))
             .padding(Padding {
                 top: 10.0,
                 bottom: 16.0,

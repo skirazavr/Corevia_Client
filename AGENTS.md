@@ -60,7 +60,14 @@ This document defines the architecture, localization rules, build/security invar
 - Always use `theme::rgb(...)` / `theme::rgba(...)` with hex values present in BOTH `map_dark_rgb` and `map_light_rgb`. If introducing a new hex color, add it to both maps so Dark and Light themes stay consistent.
 - **No modal backdrop blur** — keep plain dark scrim overlays (no screenshot-based blur hacks).
 - **Back-to-top button** is hidden on `Page::Assistant`.
-- **Login mascot**: blush and eye-covering react strictly to actual password input focus (`operation::is_focused(PASSWORD_ID)`).
+- **Login mascot (`crates/gui/src/components/mascot.rs`)**:
+  - Keep mascot rendering in its dedicated module.
+  - Blush and eye-covering react strictly to actual password input focus (`operation::is_focused(PASSWORD_ID)`).
+  - Mouse tracking moves eyes only; keep the head steady.
+  - Use continuous Bezier morphing with damped state (`MascotState`); never snap-swap limb geometry or leave shoulder/wrist seams.
+  - Use 20+ smooth quadratic layers for soft glows and keep glow bounds strictly inside the canvas (no banding or edge clipping).
+- **Passkey UI**: Keep the login button label generic ("Sign in with Passkey"); do not mention "Windows Hello" in the UI text.
+- **README SVG Banners (`docs/banner.svg`, `docs/banner-light.svg`)**: Use clean vector artwork with CSS animations; never add background grid lines.
 - When adding a new `Page` to `shell.rs`:
   1. Update `PAGE_COUNT` in `crates/gui/src/views/shell.rs`.
   2. Update `PAGE_SCROLL_Y` array length in `crates/gui/src/components/controls.rs`.

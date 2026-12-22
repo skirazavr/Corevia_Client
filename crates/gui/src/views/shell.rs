@@ -2192,6 +2192,15 @@ fn dashboard_layer<'a>(
             ]
             .spacing(5.0)
             .width(Length::Fill),
+            container(crate::components::controls::action_button(
+                "dashboard.ai_brief",
+                crate::components::controls::ButtonKind::Primary,
+                38.0,
+                false,
+                Message::DashboardAiBrief,
+                alpha,
+            ))
+            .width(136.0),
             container(crate::components::controls::refresh_button(
                 38.0,
                 loading_any,
@@ -2843,7 +2852,17 @@ fn page_layer(
             Page::Deals => orders::view(&s.orders, wx, wy, ww, ph, page_alpha, now),
             Page::Leads => leads::view(&s.leads, wx, wy, ww, ph, page_alpha, now),
             Page::Quotes => quotes::view(&s.quotes, wx, wy, ww, ph, page_alpha, now),
-            Page::Assistant => ai_chat::view(&s.ai, wx, wy, ww, ph, page_alpha, now),
+            Page::Assistant => ai_chat::view(
+                &s.ai,
+                &s.clients.items,
+                &s.orders.items,
+                wx,
+                wy,
+                ww,
+                ph,
+                page_alpha,
+                now,
+            ),
             Page::Chats => chats::view(
                 &s.chats,
                 &s.online_users,

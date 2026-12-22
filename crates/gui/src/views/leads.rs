@@ -48,6 +48,8 @@ pub struct Leads {
     pub kanban_view: bool,
     /// Selected lead IDs for bulk operations (bulk advance, bulk delete).
     pub selected_ids: std::collections::HashSet<i64>,
+    /// User-saved custom filter presets: `(label, stage_filter, search_query)`.
+    pub saved_presets: Vec<(String, Option<&'static str>, String)>,
     /// Lead ID currently being dragged across Kanban columns.
     pub dragging_lead_id: Option<i64>,
     /// Kanban stage currently hovered during a drag operation.
@@ -95,6 +97,7 @@ impl Leads {
             search: String::new(),
             kanban_view: false,
             selected_ids: std::collections::HashSet::new(),
+            saved_presets: Vec::new(),
             dragging_lead_id: None,
             drag_over_stage: None,
             create_open: false,
@@ -296,6 +299,69 @@ pub fn view<'a>(
             Message::LeadsResetFilters,
             body_alpha,
         ));
+        stage_pills.push(filter_pill(
+            "ui.preset_save",
+            false,
+            Message::LeadsSavePreset,
+            body_alpha,
+        ));
+    }
+
+    let mut preset_pills: Vec<Element<'a, Message>> = vec![
+        text("ui.presets")
+            .font(FONT_LIGHT)
+            .size(10.0)
+            .color(faded(rgb(0x898d91), body_alpha))
+            .into(),
+        filter_pill(
+            "ui.preset_all",
+            l.stage_filter.is_none() && l.search.trim().is_empty(),
+            Message::LeadsApplyPreset { stage: None, search: String::new() },
+            body_alpha,
+        ),
+        filter_pill(
+            "ui.preset_new",
+            l.stage_filter == Some("NEW") && l.search.trim().is_empty(),
+            Message::LeadsApplyPreset { stage: Some("NEW"), search: String::new() },
+            body_alpha,
+        ),
+        filter_pill(
+            "ui.preset_hot",
+            l.stage_filter == Some("PROPOSAL") && l.search.trim().is_empty(),
+            Message::LeadsApplyPreset { stage: Some("PROPOSAL"), search: String::new() },
+            body_alpha,
+        ),
+        filter_pill(
+            "ui.preset_won",
+            l.stage_filter == Some("WON") && l.search.trim().is_empty(),
+            Message::LeadsApplyPreset { stage: Some("WON"), search: String::new() },
+            body_alpha,
+        ),
+    ];
+    for (idx, (label, stage, search)) in l.saved_presets.iter().enumerate() {
+        let is_active = l.stage_filter == *stage && l.search.trim() == search.trim();
+        preset_pills.push(
+            row![
+                filter_pill(
+                    label.as_str(),
+                    is_active,
+                    Message::LeadsApplyPreset { stage: *stage, search: search.clone() },
+                    body_alpha,
+                ),
+                iced::widget::button(
+                    text("×")
+                        .font(FONT_BOLD)
+                        .size(10.0)
+                        .color(faded(rgb(0x898d91), body_alpha)),
+                )
+                .padding([2, 5])
+                .on_press(Message::LeadsRemovePreset(idx))
+                .style(crate::components::controls::row_item_button_style(false, body_alpha)),
+            ]
+            .spacing(2.0)
+            .align_y(Vertical::Center)
+            .into(),
+        );
     }
 
     let search_bar = row![
@@ -325,7 +391,8 @@ pub fn view<'a>(
 
     let mut rows: Vec<Element<'a, Message>> = vec![
         kpi_row.into(),
-        row(stage_pills).spacing(6.0).into(),
+        row(preset_pills).spacing(6.0).align_y(Vertical::Center).wrap().into(),
+        row(stage_pills).spacing(6.0).wrap().into(),
         search_bar.into(),
     ];
 
@@ -653,7 +720,23 @@ fn lead_card<'a>(item: &'a LeadEntry, selected: bool, busy: bool, alpha: f32) ->
                         .font(FONT_SEMIBOLD)
                         .size(13.0)
                         .color(faded(rgb(0xf0ece8), alpha)),
-                    chip(lead_stage_label(&item.stage), stage_color(&item.stage), alpha),
+                    if let Some(next_stage) = next_lead_stage(&item.stage) {
+                        Element::<'a, Message>::from(
+                            iced::widget::button(chip(
+                                lead_stage_label(&item.stage),
+                                stage_color(&item.stage),
+                                alpha,
+                            ))
+                            .padding(0.0)
+                            .on_press_maybe((!busy).then_some(Message::LeadAdvanceStage(item.id, next_stage)))
+                            .style(|_, _| iced::widget::button::Style {
+                                background: None,
+                                ..Default::default()
+                            }),
+                        )
+                    } else {
+                        chip(lead_stage_label(&item.stage), stage_color(&item.stage), alpha)
+                    },
                 ]
                 .spacing(8.0)
                 .align_y(Vertical::Center),

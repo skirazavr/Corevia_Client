@@ -2056,7 +2056,7 @@ pub fn ai_modal_view<'a>(
     } else if s.ai_has_key {
         "settings.key_saved_leave_blank_to_keep_current"
     } else {
-        "sk-..."
+        s.ai_provider.api_key_placeholder()
     };
 
     let busy = s.ai_loading || s.ai_saving || s.ai_checking;
@@ -2096,10 +2096,16 @@ pub fn ai_modal_view<'a>(
     .width(Length::Fill)
     .into();
 
+    let api_url_label = if s.ai_provider == AiProvider::OpenAiCompatible {
+        "settings.api_url_openai_compatible"
+    } else {
+        "settings.api_url"
+    };
+
     let mut form_items: Vec<Element<'a, Message>> = vec![
         provider_selector,
         form_field(
-            "settings.api_url_openai_compatible",
+            api_url_label,
             s.ai_provider.default_base_url(),
             &s.ai_base_url,
             false,
@@ -2199,7 +2205,7 @@ pub fn ai_modal_view<'a>(
         progress,
         1.0,
         "settings.ai_assistant_setup",
-        Some(i18n::t("settings.connect_an_openai_compatible_api_administrators").to_string()),
+        Some(i18n::t("settings.connect_ai_provider_administrators").to_string()),
         Some(badge),
         body,
         None,

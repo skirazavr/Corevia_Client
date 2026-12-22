@@ -69,6 +69,8 @@ pub struct AiStatus {
     pub allowed_action_codes: Vec<String>,
     /// Whether the PGVector RAG knowledge base is enabled and available on the backend.
     pub rag_available: bool,
+    /// Dynamic reasoning effort levels supported by the active model (empty when unsupported).
+    pub reasoning_efforts: Vec<String>,
 }
 
 /// Supported LLM API providers matching backend `AiProvider`.
@@ -157,6 +159,17 @@ impl AiProvider {
     /// Whether an API key is required by this provider.
     pub fn requires_api_key(self) -> bool {
         !matches!(self, Self::Ollama)
+    }
+
+    /// Example API key placeholder matching this provider's key format.
+    pub fn api_key_placeholder(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible | Self::DeepSeek => "sk-...",
+            Self::Anthropic => "sk-ant-...",
+            Self::GoogleGemini => "AIza...",
+            Self::Ollama => "ai.optional_for_ollama",
+            Self::Mistral => "mistral-...",
+        }
     }
 }
 
@@ -313,6 +326,17 @@ pub fn parse_ai_status(value: &Value) -> AiStatus {
         })
         .unwrap_or_default();
 
+    let reasoning_efforts = value
+        .get("reasoningEfforts")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+
     AiStatus {
         configured: value
             .get("configured")
@@ -329,6 +353,7 @@ pub fn parse_ai_status(value: &Value) -> AiStatus {
             .get("ragAvailable")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        reasoning_efforts,
     }
 }
 

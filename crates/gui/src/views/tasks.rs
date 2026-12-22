@@ -115,6 +115,7 @@ pub struct Tasks {
     pub board_cal_month: u32,
     pub board_cal_selected_day: Option<u32>,
     pub selected_ids: std::collections::HashSet<String>,
+    pub saved_presets: Vec<(String, String)>,
     pub dragging_task_id: Option<String>,
     pub drag_over_status: Option<&'static str>,
     view_mode_anim: Animation<bool>,
@@ -209,6 +210,7 @@ impl Tasks {
             board_cal_selected_day: corevia_core::payments::parse_iso_date(&corevia_core::payments::today_iso())
                 .map(|(_, _, d)| d),
             selected_ids: std::collections::HashSet::new(),
+            saved_presets: Vec::new(),
             dragging_task_id: None,
             drag_over_status: None,
             view_mode_anim: crate::components::animation::subtab_anim(),
@@ -573,7 +575,25 @@ fn task_card<'a>(
             .width(Length::Fill)
             .height(22.0)
             .align_y(Vertical::Center),
-            chip(status_text(&task.status), status_color(&task.status), alpha),
+            button(chip(
+                status_text(&task.status),
+                status_color(&task.status),
+                alpha,
+            ))
+            .padding(0.0)
+            .on_press(Message::TaskQuickStatus(
+                task.id.clone(),
+                match task.status.as_str() {
+                    "TODO" => "IN_PROGRESS",
+                    "IN_PROGRESS" => "COMPLETED",
+                    _ => "TODO",
+                }
+                .to_string(),
+            ))
+            .style(|_, _| button::Style {
+                background: None,
+                ..Default::default()
+            }),
         ]
         .spacing(8.0)
         .align_y(Vertical::Center)
@@ -1030,6 +1050,74 @@ pub fn view<'a>(
     };
 
     let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
+
+    {
+        let mut preset_pills: Vec<Element<'a, Message>> = vec![
+            text("ui.presets")
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+            crate::components::controls::filter_pill(
+                "ui.preset_all",
+                t.search_text.trim().is_empty(),
+                Message::TasksSearchChanged(String::new()),
+                alpha,
+            ),
+            crate::components::controls::filter_pill(
+                "ui.preset_high_priority",
+                t.search_text.eq_ignore_ascii_case("HIGH"),
+                Message::TasksSearchChanged("HIGH".to_string()),
+                alpha,
+            ),
+            crate::components::controls::filter_pill(
+                "ui.preset_in_progress",
+                t.search_text.eq_ignore_ascii_case("IN_PROGRESS"),
+                Message::TasksSearchChanged("IN_PROGRESS".to_string()),
+                alpha,
+            ),
+        ];
+        for (idx, (label, query)) in t.saved_presets.iter().enumerate() {
+            let is_active = t.search_text.trim() == query.trim();
+            preset_pills.push(
+                row![
+                    crate::components::controls::filter_pill(
+                        label.as_str(),
+                        is_active,
+                        Message::TasksSearchChanged(query.clone()),
+                        alpha,
+                    ),
+                    button(
+                        text("×")
+                            .font(FONT_BOLD)
+                            .size(10.0)
+                            .color(faded(rgb(0x898d91), alpha)),
+                    )
+                    .padding([2, 5])
+                    .on_press(Message::TasksRemovePreset(idx))
+                    .style(crate::components::controls::row_item_button_style(false, alpha)),
+                ]
+                .spacing(2.0)
+                .align_y(Vertical::Center)
+                .into(),
+            );
+        }
+        if !t.search_text.trim().is_empty() {
+            preset_pills.push(crate::components::controls::filter_pill(
+                "ui.preset_save",
+                false,
+                Message::TasksSavePreset,
+                alpha,
+            ));
+        }
+        scroll_items.push(
+            row(preset_pills)
+                .spacing(6.0)
+                .align_y(Vertical::Center)
+                .wrap()
+                .into(),
+        );
+    }
 
     if !t.error_message.is_empty() {
         scroll_items.push(
