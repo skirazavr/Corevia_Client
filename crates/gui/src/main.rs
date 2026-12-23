@@ -11719,7 +11719,55 @@ impl App {
                         shell_alpha,
                         0.0,
                     );
-                    crate::theme::at(sx, 0.0, sw, title_bar::HEIGHT, cap_glass)
+                    let main_cap = crate::theme::at(sx, 0.0, sw, title_bar::HEIGHT, cap_glass);
+
+                    if self.shell.current_page == Page::Appearance {
+                        let ww = (size.width - sw).max(0.0);
+                        let sub_w = settings::settings_sidebar_width(ww);
+                        if sub_w > 0.0 {
+                            let sub_cap_body = container(iced::widget::space())
+                                .width(Length::Fill)
+                                .height(title_bar::HEIGHT)
+                                .style(move |_| container::Style {
+                                    background: Some(iced::Background::Color(crate::theme::faded(
+                                        if crate::theme::is_light() {
+                                            crate::theme::rgba(0xffffff14)
+                                        } else {
+                                            crate::theme::rgba(0xffffff05)
+                                        },
+                                        shell_alpha,
+                                    ))),
+                                    ..container::Style::default()
+                                });
+                            let sub_cap_hairline = container(iced::widget::space())
+                                .width(1.0)
+                                .height(title_bar::HEIGHT)
+                                .style(move |_| container::Style {
+                                    background: Some(iced::Background::Color(crate::theme::faded(
+                                        crate::theme::rgba(0xffffff12),
+                                        shell_alpha,
+                                    ))),
+                                    ..container::Style::default()
+                                });
+                            let sub_cap_glass = crate::components::kawase_blur::frosted_glass(
+                                iced::widget::row![sub_cap_body, sub_cap_hairline]
+                                    .width(Length::Fill)
+                                    .height(title_bar::HEIGHT),
+                                shell_alpha,
+                                0.0,
+                            );
+                            let sub_cap = crate::theme::at(
+                                sx + sw,
+                                0.0,
+                                sub_w + 1.0,
+                                title_bar::HEIGHT,
+                                sub_cap_glass,
+                            );
+                            return stack![main_cap, sub_cap].into();
+                        }
+                    }
+
+                    main_cap
                 })
                 .into(),
             );
