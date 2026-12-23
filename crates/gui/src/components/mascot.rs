@@ -9,8 +9,8 @@ use crate::theme::{faded, is_light, raw_rgb, raw_rgba};
 use crate::Message;
 use corevia_core::season::{active_season, Season};
 use iced::mouse;
-use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
-use iced::{Color, Element, Point, Rectangle, Renderer, Size, Theme};
+use iced::widget::canvas::{self, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
+use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
 use std::f32::consts::PI;
 
 /// Expressive state of the `FoxMascot` illustration derived from login input and error state.
@@ -43,24 +43,6 @@ pub struct FoxMascot {
     pub shy: f32,
     pub alert: f32,
     pub fade: f32,
-}
-
-/// Renders the animated `FoxMascot` canvas at splash-screen scale (`214x192`),
-/// tracking boot `progress` in `[0.0, 1.0]` with opacity `fade`.
-pub fn splash_mascot(time_s: f32, progress: f32, fade: f32) -> Element<'static, Message> {
-    Canvas::new(FoxMascot {
-        mood: MascotMood::LookingAtUser,
-        time_s,
-        user_progress: progress.clamp(0.0, 1.0),
-        left_closed: 0.0,
-        right_closed: 0.0,
-        shy: 0.0,
-        alert: 0.0,
-        fade,
-    })
-    .width(214.0)
-    .height(192.0)
-    .into()
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {

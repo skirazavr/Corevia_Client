@@ -132,6 +132,7 @@ pub enum Message {
     RevealSplash,
     DragSplash,
     SplashLibrariesVerified(bool),
+    SplashResourcesLoaded,
     MainOpened(window::Id),
     MainHwndReady(Option<isize>),
     MainFocused(bool),
@@ -2200,6 +2201,36 @@ impl App {
             }
             Message::SplashLibrariesVerified(ok) => {
                 self.splash.on_libraries_verified(ok);
+                if ok {
+                    return Task::perform(
+                        async {
+                            let (tx, rx) = iced::futures::channel::oneshot::channel();
+                            std::thread::spawn(move || {
+                                corevia_core::assets::preload_keys(&[
+                                    "icon_dark_png",
+                                    "icon_light_png",
+                                    "notification_mp3",
+                                    "chat_message_mp3",
+                                    "season_christmas_png",
+                                    "season_new_year_png",
+                                    "season_winter_png",
+                                    "season_valentine_png",
+                                    "season_spring_png",
+                                    "season_summer_png",
+                                    "season_autumn_png",
+                                    "season_halloween_png",
+                                ]);
+                                let _ = crate::components::title_bar::current_logo();
+                                let _ = tx.send(());
+                            });
+                            let _ = rx.await;
+                        },
+                        |_| Message::SplashResourcesLoaded,
+                    );
+                }
+            }
+            Message::SplashResourcesLoaded => {
+                self.splash.on_resources_loaded();
             }
             Message::MainOpened(id) => {
                 self.main_window = Some(id);
