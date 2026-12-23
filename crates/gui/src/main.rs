@@ -10462,79 +10462,79 @@ impl App {
             }
             Message::DashboardAiBrief => {
                 let prompt = i18n::t("ai_chat.brief_prompt").to_string();
-                return self.update(Message::AiDraftFromContext(prompt));
+                return Task::done(Message::AiDraftFromContext(prompt));
             }
             Message::PaletteQuickAction(action) => {
                 self.shell.palette.close_search(now);
                 match action {
                     "NEW_ORDER" => {
                         return Task::batch([
-                            self.update(Message::Navigate(Page::Deals)),
-                            self.update(Message::OrdersOpenCreateView),
+                            Task::done(Message::Navigate(Page::Deals)),
+                            Task::done(Message::OrdersOpenCreateView),
                         ]);
                     }
                     "NEW_LEAD" => {
                         self.shell.leads.open_create(now);
-                        return self.update(Message::Navigate(Page::Leads));
+                        return Task::done(Message::Navigate(Page::Leads));
                     }
                     "NEW_CLIENT" => {
                         return Task::batch([
-                            self.update(Message::Navigate(Page::Clients)),
-                            self.update(Message::ClientOpenCreate),
+                            Task::done(Message::Navigate(Page::Clients)),
+                            Task::done(Message::ClientOpenCreate),
                         ]);
                     }
                     "NEW_TASK" => {
                         return Task::batch([
-                            self.update(Message::Navigate(Page::Tasks)),
-                            self.update(Message::TasksOpenCreate),
+                            Task::done(Message::Navigate(Page::Tasks)),
+                            Task::done(Message::TasksOpenCreate),
                         ]);
                     }
                     "OPEN_AI" => {
-                        return self.update(Message::Navigate(Page::Assistant));
+                        return Task::done(Message::Navigate(Page::Assistant));
                     }
                     "OPEN_DEBTORS" => {
-                        return self.update(Message::Navigate(Page::Payments));
+                        return Task::done(Message::Navigate(Page::Payments));
                     }
                     "OPEN_DOCUMENTS" => {
-                        return self.update(Message::Navigate(Page::Documents));
+                        return Task::done(Message::Navigate(Page::Documents));
                     }
                     "OPEN_REPORTS" => {
-                        return self.update(Message::Navigate(Page::Reports));
+                        return Task::done(Message::Navigate(Page::Reports));
                     }
                     "OPEN_PROFILE" => {
-                        return self.update(Message::Navigate(Page::Profile));
+                        return Task::done(Message::Navigate(Page::Profile));
                     }
                     "OPEN_SETTINGS" => {
-                        return self.update(Message::SettingsOpenSubview);
+                        return Task::done(Message::SettingsOpenSubview);
                     }
                     "EXPORT_CLIENTS" => {
-                        return self.update(Message::ExportExcel("clients".to_string()));
+                        return Task::done(Message::ExportExcel("clients".to_string()));
                     }
                     "OPEN_TEMPLATES" => {
                         self.shell.customization.tab =
                             views::customization::CustomizationTab::Templates;
-                        return self.update(Message::Navigate(Page::Customization));
+                        return Task::done(Message::Navigate(Page::Customization));
                     }
                     "OPEN_INVENTORY" => {
                         self.shell.customization.tab = views::customization::CustomizationTab::Inventory;
-                        return self.update(Message::Navigate(Page::Customization));
+                        return Task::done(Message::Navigate(Page::Customization));
                     }
                     "OPEN_CURRENCY" => {
                         self.shell.customization.tab = views::customization::CustomizationTab::Currency;
-                        return self.update(Message::Navigate(Page::Customization));
+                        return Task::done(Message::Navigate(Page::Customization));
                     }
                     "OPEN_DEADLINES" => {
                         self.shell.customization.tab = views::customization::CustomizationTab::Deadlines;
-                        return self.update(Message::Navigate(Page::Customization));
+                        return Task::done(Message::Navigate(Page::Customization));
                     }
                     "CREATE_BACKUP" => {
                         return Task::batch([
-                            self.update(Message::Navigate(Page::Scheduler)),
-                            self.update(Message::SchedulerBackupCreate),
+                            Task::done(Message::Navigate(Page::Scheduler)),
+                            Task::done(Message::SchedulerBackupCreate),
                         ]);
                     }
                     "SYNC_OFFLINE" => {
-                        return self.update(Message::SyncOfflineQueue);
+                        return Task::done(Message::SyncOfflineQueue);
                     }
                     "SWITCH_LANG" => {
                         let next_lang = match i18n::current() {
@@ -10542,13 +10542,13 @@ impl App {
                             i18n::Language::Ru => i18n::Language::Be,
                             i18n::Language::Be => i18n::Language::En,
                         };
-                        return self.update(Message::SettingsSetLanguage(next_lang));
+                        return Task::done(Message::SettingsSetLanguage(next_lang));
                     }
                     "SHORTCUTS" => {
-                        return self.update(Message::ShortcutsToggle);
+                        return Task::done(Message::ShortcutsToggle);
                     }
                     "LOCK_SCREEN" => {
-                        return self.update(Message::ScreenLock);
+                        return Task::done(Message::ScreenLock);
                     }
                     "TOGGLE_THEME" => {
                         let next_mode = if theme::is_light() {
@@ -10556,7 +10556,7 @@ impl App {
                         } else {
                             ThemeMode::Light
                         };
-                        return self.update(Message::SettingsSetTheme(next_mode));
+                        return Task::done(Message::SettingsSetTheme(next_mode));
                     }
                     _ => {}
                 }
@@ -10565,12 +10565,13 @@ impl App {
                 self.shell.orders.handle_escape(now);
                 self.shell.leads.handle_escape(now);
                 self.shell.ai.input = prompt.clone();
-                let nav = self.update(Message::Navigate(Page::Assistant));
                 if self.shell.ai.status.configured && !self.shell.ai.busy {
-                    let send = self.update(Message::AiQuickPrompt(prompt));
-                    return Task::batch([nav, send]);
+                    return Task::batch([
+                        Task::done(Message::Navigate(Page::Assistant)),
+                        Task::done(Message::AiQuickPrompt(prompt)),
+                    ]);
                 }
-                return nav;
+                return Task::done(Message::Navigate(Page::Assistant));
             }
             Message::SyncOfflineQueue => {
                 if !self.authenticated || self.shell.offline_syncing {
