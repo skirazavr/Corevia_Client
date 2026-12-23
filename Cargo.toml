@@ -18,7 +18,7 @@ default-members = [
 version = "1.0.4"
 edition = "2024"
 authors = ["Skirazavr"]
-license = "MIT"
+license-file = "LICENSE"
 publish = false
 
 [profile.dev.package."*"]

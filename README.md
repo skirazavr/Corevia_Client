@@ -12,7 +12,7 @@
 [![Iced](https://img.shields.io/badge/UI-Iced%20(wgpu)-c25937?style=for-the-badge)](https://iced.rs/)
 [![Platforms](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-a84828?style=for-the-badge)](#building--first-launch)
 [![Themes](https://img.shields.io/badge/Theme-Terracotta%20Dark%20%26%20Light-8f4f3b?style=for-the-badge)](#appearance--localization)
-[![License](https://img.shields.io/badge/License-MIT-594b45?style=for-the-badge)](LICENSE)
+[![License](https://img.shields.io/badge/License-Source--Available-594b45?style=for-the-badge)](LICENSE)
 
 </div>
 
@@ -197,4 +197,4 @@ flowchart LR
 ## Contributing & License
 
 - Development guidelines and verification checklists: [`AGENTS.md`](AGENTS.md)
-- Licensed under the [MIT License](LICENSE) © **Skirazavr**.
+- Licensed under the [Corevia Source-Available License](LICENSE) (free to download and modify for personal use; resale and redistribution prohibited) © **Skirazavr**.
