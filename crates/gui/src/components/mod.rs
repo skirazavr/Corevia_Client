@@ -31,6 +31,8 @@ pub mod markdown;
 pub mod mascot;
 /// Non-blocking GPU-accelerated seasonal ambient particles and festive garland overlay.
 pub mod season_overlay;
+/// Single-pass GPU WGSL variable-radius progressive blur for scroll viewport edges.
+pub mod scroll_blur;
 /// Reusable Iced container, text-input, and dropdown style closures.
 pub mod styles;
 /// Custom frameless window title bar with app branding, notification/settings triggers, and OS controls.

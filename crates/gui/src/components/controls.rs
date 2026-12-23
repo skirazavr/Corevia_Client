@@ -12,8 +12,8 @@
 //!   and crisp vector canvas icons (search, chevron, checkmark, close).
 
 use crate::theme::{
-    card_shadow, faded, is_light, label, light_blend, mix, modal_shadow, raw_rgb, rgb,
-    rgba, spaced, FONT, FONT_BOLD, FONT_DISPLAY, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
+    card_shadow, faded, is_light, label, modal_shadow, raw_rgb, rgb, rgba, spaced, FONT, FONT_BOLD,
+    FONT_DISPLAY, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
 };
 use crate::views::shell::Page;
 use crate::Message;
@@ -32,10 +32,9 @@ use iced::widget::{
     button, column, container, image, mouse_area, pin, row, scrollable, space, stack, text,
     text_input, tooltip,
 };
-use iced::gradient;
 use iced::{
-    Animation, Background, Border, Color, ContentFit, Element, Event, Gradient, Length, Padding,
-    Point, Radians, Rectangle, Renderer, Shadow, Size, Theme, Vector,
+    Animation, Background, Border, Color, ContentFit, Element, Event, Length, Padding, Point,
+    Rectangle, Renderer, Shadow, Size, Theme, Vector,
 };
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::OnceLock;
@@ -870,16 +869,11 @@ pub fn get_page_scroll_overflow(page_idx: usize) -> f32 {
         .unwrap_or(0.0)
 }
 
-/// Hermite smoothstep interpolation over `0.0..=1.0`.
-fn smoothstep(t: f32) -> f32 {
-    let x = t.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
-}
-
-/// Wrapper widget that draws subtle top/bottom edge shadows and hairlines over a scrollable
-/// whenever content overflows and is scrolled away from the top or bottom edge.
+/// Wrapper widget that renders a GPU WGSL variable-radius progressive blur at the top and
+/// bottom edges of a scrollable viewport whenever content overflows.
 struct GaussianScrollEdge<'a, M> {
     content: Element<'a, M>,
+    blur: Element<'a, M>,
     page_idx: usize,
     right_inset: f32,
     alpha: f32,
@@ -894,7 +888,33 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
         Size::new(Length::Fill, Length::Fill)
     }
 
-    delegate_single_child_widget!(content);
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content), Tree::new(&self.blur)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&[&self.content, &self.blur]);
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let content_node = self
+            .content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits);
+        let size = content_node.size();
+        let edge_w = (size.width - self.right_inset).max(0.0);
+        let blur_limits = layout::Limits::new(Size::ZERO, Size::new(edge_w, size.height));
+        let blur_node = self
+            .blur
+            .as_widget_mut()
+            .layout(&mut tree.children[1], renderer, &blur_limits);
+        layout::Node::with_children(size, vec![content_node, blur_node])
+    }
 
     fn draw(
         &self,
@@ -906,12 +926,15 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        let Some(content_layout) = layout.children().next() else {
+            return;
+        };
         self.content.as_widget().draw(
             &tree.children[0],
             renderer,
             theme,
             style,
-            layout,
+            content_layout,
             cursor,
             viewport,
         );
@@ -920,11 +943,11 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
             return;
         }
 
-        let bounds = layout.bounds();
-        let Some(content_node) = layout.children().next() else {
+        let bounds = content_layout.bounds();
+        let Some(scroll_inner) = content_layout.children().next() else {
             return;
         };
-        let content_h = content_node.bounds().height;
+        let content_h = scroll_inner.bounds().height;
         let overflow = (content_h - bounds.height).max(0.0);
         set_page_scroll_overflow(self.page_idx, overflow);
         bump_page_scroll_draw_gen(self.page_idx);
@@ -936,105 +959,30 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
             return;
         }
 
-        let scroll_y = raw_y.clamp(0.0, overflow);
-        let top_k = self.alpha * smoothstep(scroll_y / 20.0);
-        let bottom_k = self.alpha * smoothstep((overflow - scroll_y) / 20.0);
-
-        if top_k <= 0.01 && bottom_k <= 0.01 {
-            return;
-        }
-
         let edge_w = (bounds.width - self.right_inset).max(0.0);
         if edge_w <= 16.0 {
             return;
         }
 
-        let blend = light_blend();
-        let hairline = mix(raw_rgb(0xffffff), raw_rgb(0x281812), blend);
-        let shadow_tint = mix(raw_rgb(0x050607), raw_rgb(0x281812), blend);
-        let line_alpha = 0.10 + 0.02 * blend;
-        let shadow_alpha = 0.24 - 0.14 * blend;
-        let depth_h = 10.0_f32;
-
-        iced::advanced::Renderer::with_layer(renderer, bounds, |renderer| {
-            if top_k > 0.01 {
-                let top_grad = gradient::Linear::new(Radians(std::f32::consts::PI))
-                    .add_stop(0.0, faded(shadow_tint, shadow_alpha * top_k))
-                    .add_stop(0.45, faded(shadow_tint, shadow_alpha * 0.30 * top_k))
-                    .add_stop(1.0, Color::TRANSPARENT);
-
-                iced::advanced::Renderer::fill_quad(
+        if let Some(blur_layout) = layout.children().nth(1) {
+            let blur_bounds = Rectangle {
+                x: bounds.x,
+                y: bounds.y,
+                width: edge_w,
+                height: bounds.height,
+            };
+            iced::advanced::Renderer::with_layer(renderer, blur_bounds, |renderer| {
+                self.blur.as_widget().draw(
+                    &tree.children[1],
                     renderer,
-                    renderer::Quad {
-                        bounds: Rectangle {
-                            x: bounds.x,
-                            y: bounds.y,
-                            width: edge_w,
-                            height: depth_h,
-                        },
-                        border: Border::default(),
-                        shadow: Shadow::default(),
-                        snap: false,
-                    },
-                    Background::Gradient(Gradient::Linear(top_grad)),
+                    theme,
+                    style,
+                    blur_layout,
+                    cursor,
+                    &blur_bounds,
                 );
-
-                iced::advanced::Renderer::fill_quad(
-                    renderer,
-                    renderer::Quad {
-                        bounds: Rectangle {
-                            x: bounds.x,
-                            y: bounds.y,
-                            width: edge_w,
-                            height: 1.0,
-                        },
-                        border: Border::default(),
-                        shadow: Shadow::default(),
-                        snap: true,
-                    },
-                    Background::Color(faded(hairline, line_alpha * top_k)),
-                );
-            }
-
-            if bottom_k > 0.01 {
-                let bottom_grad = gradient::Linear::new(Radians(0.0))
-                    .add_stop(0.0, faded(shadow_tint, shadow_alpha * bottom_k))
-                    .add_stop(0.45, faded(shadow_tint, shadow_alpha * 0.30 * bottom_k))
-                    .add_stop(1.0, Color::TRANSPARENT);
-
-                iced::advanced::Renderer::fill_quad(
-                    renderer,
-                    renderer::Quad {
-                        bounds: Rectangle {
-                            x: bounds.x,
-                            y: bounds.y + bounds.height - depth_h,
-                            width: edge_w,
-                            height: depth_h,
-                        },
-                        border: Border::default(),
-                        shadow: Shadow::default(),
-                        snap: false,
-                    },
-                    Background::Gradient(Gradient::Linear(bottom_grad)),
-                );
-
-                iced::advanced::Renderer::fill_quad(
-                    renderer,
-                    renderer::Quad {
-                        bounds: Rectangle {
-                            x: bounds.x,
-                            y: bounds.y + bounds.height - 1.0,
-                            width: edge_w,
-                            height: 1.0,
-                        },
-                        border: Border::default(),
-                        shadow: Shadow::default(),
-                        snap: true,
-                    },
-                    Background::Color(faded(hairline, line_alpha * bottom_k)),
-                );
-            }
-        });
+            });
+        }
     }
 
     fn update(
@@ -1048,10 +996,13 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        let Some(content_layout) = layout.children().next() else {
+            return;
+        };
         if let Event::Mouse(mouse::Event::WheelScrolled {
             delta: mouse::ScrollDelta::Lines { y, .. },
         }) = event
-            && cursor.is_over(layout.bounds())
+            && cursor.is_over(content_layout.bounds())
             && y.abs() > 0.001
             && get_page_scroll_overflow(self.page_idx) > 1.0
         {
@@ -1063,13 +1014,60 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
-            layout,
+            content_layout,
             cursor,
             renderer,
             clipboard,
             shell,
             viewport,
         );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        layout
+            .children()
+            .next()
+            .map(|cl| {
+                self.content
+                    .as_widget()
+                    .mouse_interaction(&tree.children[0], cl, cursor, viewport, renderer)
+            })
+            .unwrap_or_default()
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        if let Some(cl) = layout.children().next() {
+            self.content
+                .as_widget_mut()
+                .operate(&mut tree.children[0], cl, renderer, operation);
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
+        let cl = layout.children().next()?;
+        self.content
+            .as_widget_mut()
+            .overlay(&mut tree.children[0], cl, renderer, viewport, translation)
     }
 }
 
@@ -1187,6 +1185,7 @@ pub fn page_scroll<'a>(
 
     Element::new(GaussianScrollEdge {
         content: scroller.into(),
+        blur: crate::components::scroll_blur::view(page.index(), alpha),
         page_idx: page.index(),
         right_inset: right_pad,
         alpha,
