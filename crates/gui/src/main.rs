@@ -143,8 +143,9 @@ pub enum Message {
     Minimize,
     ToggleMaximize,
     Close,
-    Resized(window::Id),
+    Resized(window::Id, Size),
     Maximized(bool),
+    ExportDiagnostics,
     UsernameChanged(String),
     PasswordChanged(String),
     LoginTotpChanged(String),
@@ -1054,6 +1055,7 @@ struct App {
     main_window: Option<window::Id>,
     main_hwnd: Option<isize>,
     main_focused: bool,
+    main_minimized: bool,
     main_prepared: bool,
     main_revealed: bool,
     main_frames: u8,
@@ -1212,6 +1214,7 @@ impl App {
             main_window: None,
             main_hwnd: None,
             main_focused: true,
+            main_minimized: false,
             main_prepared: false,
             main_revealed: false,
             main_frames: 0,
@@ -1289,9 +1292,14 @@ impl App {
             async {
                 let (tx, rx) = iced::futures::channel::oneshot::channel();
                 std::thread::spawn(move || {
-                    let ok = i18n::verify_libraries()
-                        && corevia_core::theme_palette::verify_libraries()
-                        && corevia_core::assets::verify_libraries();
+                    let ok = std::thread::scope(|s| {
+                        let t_i18n = s.spawn(i18n::verify_libraries);
+                        let t_theme = s.spawn(corevia_core::theme_palette::verify_libraries);
+                        let t_assets = s.spawn(corevia_core::assets::verify_libraries);
+                        t_i18n.join().unwrap_or(false)
+                            && t_theme.join().unwrap_or(false)
+                            && t_assets.join().unwrap_or(false)
+                    });
                     if ok {
                         let _ = crate::components::title_bar::current_logo();
                     }
@@ -2193,6 +2201,9 @@ impl App {
             }
             Message::MainFocused(focused) => {
                 self.main_focused = focused;
+                if focused {
+                    self.main_minimized = false;
+                }
             }
             Message::RevealMain => {
                 if self.main_window.is_some() && !self.main_revealed {
@@ -2327,12 +2338,37 @@ impl App {
 
                 return Task::batch(tasks);
             }
-            Message::Resized(id) => {
+            Message::Resized(id, size) => {
                 if self.main_window == Some(id) {
+                    self.main_minimized = size.width <= 1.0 || size.height <= 1.0;
                     return window::is_maximized(id).map(Message::Maximized);
                 }
             }
             Message::Maximized(value) => self.maximized = value,
+            Message::ExportDiagnostics => {
+                match corevia_core::logging::export_diagnostic_report(env!("CARGO_PKG_VERSION")) {
+                    Ok(path) => {
+                        let msg = i18n::tf(
+                            "settings.diagnostics_saved",
+                            &[&path.display().to_string()],
+                        );
+                        self.shell.show_notice(
+                            msg,
+                            shell::NoticeKind::Success,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
+                    Err(err) => {
+                        self.shell.show_notice(
+                            err.to_string(),
+                            shell::NoticeKind::Error,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
+                }
+            }
             Message::DragWindow => {
                 if let Some(id) = self.main_window {
                     return window::drag(id);
@@ -2340,6 +2376,7 @@ impl App {
             }
             Message::Minimize => {
                 if let Some(id) = self.main_window {
+                    self.main_minimized = true;
                     native_platform::trim_working_set();
                     return window::minimize(id, true);
                 }
@@ -11739,7 +11776,7 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         let mut subscriptions = vec![
             event::listen_with(on_event),
-            window::resize_events().map(|(id, _)| Message::Resized(id)),
+            window::resize_events().map(|(id, size)| Message::Resized(id, size)),
             window::close_requests().map(Message::CloseRequested),
             window::close_events().map(Message::WindowClosed),
             native_tray::subscription().map(Message::TrayEvent),
@@ -11777,17 +11814,18 @@ impl App {
             && self.main_focused
             && corevia_core::season::active_season() != corevia_core::season::Season::None;
 
-        if splash_active
-            || waiting_main
-            || login_mascot_live
-            || seasonal_live
-            || theme::is_ripple_active()
-            || self.login.animating(now)
-            || self.setup.animating(now)
-            || self.settings.animating(now)
-            || self.auth_progress.is_animating(now)
-            || self.theme_anim.is_animating(now)
-            || self.shell.animating(now)
+        if !self.main_minimized
+            && (splash_active
+                || waiting_main
+                || login_mascot_live
+                || seasonal_live
+                || theme::is_ripple_active()
+                || self.login.animating(now)
+                || self.setup.animating(now)
+                || self.settings.animating(now)
+                || self.auth_progress.is_animating(now)
+                || self.theme_anim.is_animating(now)
+                || self.shell.animating(now))
         {
             subscriptions.push(window::frames().map(Message::Tick));
         }

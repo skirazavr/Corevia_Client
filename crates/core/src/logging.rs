@@ -502,9 +502,86 @@ macro_rules! log_error {
     };
 }
 
+/// Redacts sensitive tokens, cookies, passwords, and API keys from diagnostic text.
+pub fn redact_secrets(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for line in input.lines() {
+        let lower = line.to_ascii_lowercase();
+        let sensitive = lower.contains("authorization:")
+            || lower.contains("bearer ")
+            || lower.contains("cookie:")
+            || lower.contains("x-csrf-token")
+            || lower.contains("api_key")
+            || lower.contains("apikey")
+            || lower.contains("password=")
+            || lower.contains("\"password\"")
+            || lower.contains("sk-");
+        if sensitive {
+            // Preserve timestamp/level prefix up to first ": " if present
+            if let Some(idx) = line.find(": ") {
+                out.push_str(&line[..idx + 2]);
+            }
+            out.push_str("[REDACTED]\n");
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Exports a safe, secret-redacted diagnostic bundle (`diagnostic-YYYYMMDD-HHMMSS.txt`)
+/// into the active logs directory containing runtime metadata and the last 400 log lines.
+pub fn export_diagnostic_report(app_version: &str) -> std::io::Result<PathBuf> {
+    flush();
+
+    let dir = logs_dir().unwrap_or_else(std::env::temp_dir);
+    fs::create_dir_all(&dir)?;
+
+    let ts = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let report_path = dir.join(format!("diagnostic-{ts}.txt"));
+    let log_tail = fs::read_to_string(dir.join("corevia.log"))
+        .map(|raw| {
+            let lines: Vec<&str> = raw.lines().collect();
+            let start = lines.len().saturating_sub(400);
+            redact_secrets(&lines[start..].join("\n"))
+        })
+        .unwrap_or_else(|_| "(no corevia.log available)\n".to_string());
+
+    let content = format!(
+        "=== Corevia Client Diagnostic Report ===\n\
+         Version: {app_version}\n\
+         OS: {} ({})\n\
+         Season: {}\n\
+         Generated (UTC): {ts}\n\
+         \n--- Recent Logs (Redacted) ---\n\
+         {log_tail}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        crate::season::active_season().as_str(),
+    );
+
+    fs::write(&report_path, content)?;
+    Ok(report_path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacts_tokens_and_passwords_in_diagnostics() {
+        let sample = "2026-12-23 [INFO] [app] started\n\
+                      2026-12-23 [DEBUG] [api] Authorization: Bearer eyJhbGciOi...\n\
+                      2026-12-23 [DEBUG] [api] Cookie: JSESSIONID=abc123\n\
+                      2026-12-23 [INFO] [app] healthy\n";
+        let scrubbed = redact_secrets(sample);
+        assert!(scrubbed.contains("started"));
+        assert!(scrubbed.contains("healthy"));
+        assert!(!scrubbed.contains("eyJhbGciOi"));
+        assert!(!scrubbed.contains("JSESSIONID"));
+        assert!(scrubbed.contains("[REDACTED]"));
+    }
 
     #[test]
     fn parses_log_levels() {

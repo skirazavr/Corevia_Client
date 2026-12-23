@@ -414,8 +414,10 @@ impl ApiClient {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<WsRealtimeEvent>();
         let task = tokio::spawn(async move {
             let mut last_page = "dashboard".to_string();
-            let mut backoff_secs = 2u64;
+            let mut backoff_ms = 1_500u64;
+            let mut jitter_seed = init_seed();
             loop {
+                let connected_at = std::time::Instant::now();
                 let tx_conn = tx.clone();
                 let res = api
                     .stream_realtime_once(
@@ -431,12 +433,13 @@ impl ApiClient {
                 if tx.is_closed() {
                     return;
                 }
-                if res.is_ok() {
-                    backoff_secs = 2;
+                if res.is_ok() || connected_at.elapsed() >= Duration::from_secs(20) {
+                    backoff_ms = 1_500;
                 } else {
-                    backoff_secs = (backoff_secs + 1).min(5);
+                    backoff_ms = (backoff_ms.saturating_mul(2)).min(20_000);
                 }
-                tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
+                let jitter = (u32::from_ne_bytes(next_mask(&mut jitter_seed)) as u64) % 600;
+                tokio::time::sleep(Duration::from_millis(backoff_ms + jitter)).await;
                 if tx.is_closed() {
                     return;
                 }
@@ -557,13 +560,19 @@ impl ApiClient {
 
         let mut subscribed = false;
         let mut assembled = Vec::new();
+        let mut last_rx = std::time::Instant::now();
         let mut heartbeat = tokio::time::interval(Duration::from_secs(10));
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
         loop {
             tokio::select! {
                 _ = heartbeat.tick() => {
+                    if last_rx.elapsed() > Duration::from_secs(32) {
+                        corevia_core::log_warn!("api", "WebSocket heartbeat timeout (>32s); reconnecting");
+                        return Err(anyhow!("WebSocket heartbeat timeout"));
+                    }
                     write_ws_frame(&mut stream, 0x1, b"\n", &mut seed).await?;
+                    write_ws_frame(&mut stream, 0x9, &[], &mut seed).await?;
                 }
                 Some(cmd) = cmd_rx.recv() => {
                     match cmd {
@@ -590,6 +599,7 @@ impl ApiClient {
                 }
                 frame = read_ws_frame(&mut stream, &mut buf) => {
                     let (fin, opcode, payload) = frame?;
+                    last_rx = std::time::Instant::now();
                     match opcode {
                         0x8 => {
                             let _ = write_ws_frame(&mut stream, 0x8, &[], &mut seed).await;

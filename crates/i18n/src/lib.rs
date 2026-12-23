@@ -1177,6 +1177,8 @@ define_i18n!(
         "settings.avatar_password_and_account_info" => ("Avatar, password, and account info", "Аватар, пароль и данные аккаунта", "Аватар, пароль і даныя акаўнта"),
         "settings.check_for_new_application_releases" => ("Check for new application releases", "Проверка новых версий приложения", "Праверка новых версій праграмы"),
         "settings.check_server" => ("Check server", "Проверить сервер", "Праверыць сервер"),
+        "settings.export_diagnostics" => ("Diagnostics", "Диагностика", "Дыягностыка"),
+        "settings.diagnostics_saved" => ("Diagnostic report saved: {0}", "Отчёт диагностики сохранён: {0}", "Справаздача дыягностыкі захавана: {0}"),
         "settings.client_preferences_and_application_info" => ("Client preferences and application info", "Параметры клиента и сведения о приложении", "Параметры кліента і звесткі пра праграму"),
         "settings.client_version_server_and_author" => ("Client version, server, and author", "Версия клиента, сервера и автор", "Версія кліента, сервера і аўтар"),
         "settings.configured" => ("Configured", "Настроен", "Наладжаны"),

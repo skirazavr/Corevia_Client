@@ -144,13 +144,31 @@ pub(crate) fn describe_graphql_error(messages: &str) -> anyhow::Error {
     }
 }
 
+/// Computes an exponential retry delay with deterministic clock jitter for idempotent GET retries.
+fn retry_backoff_ms(attempt: usize) -> u64 {
+    let base = match attempt {
+        1 => 250,
+        2 => 650,
+        _ => 1200,
+    };
+    let jitter = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| (d.subsec_nanos() as u64) % 120)
+        .unwrap_or(40);
+    base + jitter
+}
+
 impl ApiClient {
     /// Builds a fresh `reqwest::Client` paired with an empty cookie `Jar`,
-    /// configured with a 5-second connect timeout and a 30-second request timeout.
+    /// configured with TCP keep-alive, connection pooling, a 5-second connect
+    /// timeout, and a 30-second request timeout.
     pub(crate) fn build_client_with_jar() -> Result<(Client, Arc<Jar>)> {
         let jar = Arc::new(Jar::default());
         let client = Client::builder()
             .cookie_provider(jar.clone())
+            .tcp_keepalive(Duration::from_secs(30))
+            .pool_idle_timeout(Duration::from_secs(60))
+            .pool_max_idle_per_host(8)
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(30))
             .build()?;
@@ -248,36 +266,87 @@ impl ApiClient {
 
     /// Executes a `RequestBuilder` and centralizes session/connectivity side effects.
     ///
+    /// - Automatically retries idempotent `GET`/`HEAD` requests up to 2 times with
+    ///   exponential backoff + jitter on transient connect/timeout errors or HTTP
+    ///   `502`/`503`/`504`.
     /// - On `401 Unauthorized`, clears cookies via `Self::drop_cookies` and
     ///   broadcasts `SessionEvent::Expired`.
     /// - On `5xx`, logs the server error URL and status code.
     /// - On connect/timeout failures, broadcasts `SessionEvent::Unreachable` and
     ///   returns a localized unavailability error.
     pub(crate) async fn dispatch(&self, request: RequestBuilder) -> Result<Response> {
-        match request.send().await {
-            Ok(response) => {
-                let code = response.status().as_u16();
-                if code == 401 {
-                    corevia_core::log_warn!("api", "HTTP 401 Unauthorized — session expired");
-                    self.drop_cookies();
-                    self.notify(SessionEvent::Expired);
-                } else if code >= 500 {
-                    corevia_core::log_error!("api", "Server error HTTP {code} from {}", response.url());
+        const MAX_IDEMPOTENT_RETRIES: usize = 2;
+
+        let can_retry = request
+            .try_clone()
+            .and_then(|cloned| cloned.build().ok())
+            .is_some_and(|req| matches!(*req.method(), Method::GET | Method::HEAD));
+
+        let mut attempt = 0usize;
+        let mut current = request;
+
+        loop {
+            let next_clone = if can_retry && attempt < MAX_IDEMPOTENT_RETRIES {
+                current.try_clone()
+            } else {
+                None
+            };
+
+            match current.send().await {
+                Ok(response) => {
+                    let code = response.status().as_u16();
+                    if matches!(code, 502..=504)
+                        && let Some(retry_req) = next_clone
+                    {
+                        attempt += 1;
+                        let delay_ms = retry_backoff_ms(attempt);
+                        corevia_core::log_warn!(
+                            "api",
+                            "Transient HTTP {code} on {}, retrying ({attempt}/{MAX_IDEMPOTENT_RETRIES}) in {delay_ms}ms",
+                            response.url()
+                        );
+                        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                        current = retry_req;
+                        continue;
+                    }
+                    if code == 401 {
+                        corevia_core::log_warn!("api", "HTTP 401 Unauthorized — session expired");
+                        self.drop_cookies();
+                        self.notify(SessionEvent::Expired);
+                    } else if code >= 500 {
+                        corevia_core::log_error!(
+                            "api",
+                            "Server error HTTP {code} from {}",
+                            response.url()
+                        );
+                    }
+
+                    return Ok(response);
                 }
+                Err(error) if error.is_connect() || error.is_timeout() => {
+                    if let Some(retry_req) = next_clone {
+                        attempt += 1;
+                        let delay_ms = retry_backoff_ms(attempt);
+                        corevia_core::log_warn!(
+                            "api",
+                            "Transient network error ({error}), retrying ({attempt}/{MAX_IDEMPOTENT_RETRIES}) in {delay_ms}ms"
+                        );
+                        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                        current = retry_req;
+                        continue;
+                    }
 
-                Ok(response)
-            }
-            Err(error) if error.is_connect() || error.is_timeout() => {
-                corevia_core::log_error!("api", "Server unreachable ({}): {error}", self.base_url);
-                self.notify(SessionEvent::Unreachable);
+                    corevia_core::log_error!("api", "Server unreachable ({}): {error}", self.base_url);
+                    self.notify(SessionEvent::Unreachable);
 
-                Err(anyhow!(
-                    corevia_core::i18n::t("setup.server_unavailable_check_your_connection_and_try")
-                ))
-            }
-            Err(error) => {
-                corevia_core::log_error!("api", "HTTP request failed: {error}");
-                Err(error.into())
+                    return Err(anyhow!(
+                        corevia_core::i18n::t("setup.server_unavailable_check_your_connection_and_try")
+                    ));
+                }
+                Err(error) => {
+                    corevia_core::log_error!("api", "HTTP request failed: {error}");
+                    return Err(error.into());
+                }
             }
         }
     }

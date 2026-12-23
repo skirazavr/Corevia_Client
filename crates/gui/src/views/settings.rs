@@ -308,7 +308,7 @@ impl Settings {
         self.close_panel(now);
         self.ai_modal_open = true;
         self.ai_loading = true;
-        self.ai_api_key.clear();
+        corevia_core::security::zeroize_string(&mut self.ai_api_key);
         self.ai_status_text.clear();
         self.ai_status_ok = None;
         self.ai_modal_anim.go_mut(true, now);
@@ -333,7 +333,7 @@ impl Settings {
         self.ai_has_key = loaded.has_api_key;
         self.ai_masked_key = loaded.masked_api_key;
         self.ai_configured = loaded.configured;
-        self.ai_api_key.clear();
+        corevia_core::security::zeroize_string(&mut self.ai_api_key);
         if show_saved_banner {
             self.ai_status_ok = Some(true);
             self.ai_status_text = if loaded.configured {
@@ -362,7 +362,7 @@ impl Settings {
         self.close_panel(now);
         self.mail_modal_open = true;
         self.mail_loading = true;
-        self.mail_password.clear();
+        corevia_core::security::zeroize_string(&mut self.mail_password);
         self.mail_status_text.clear();
         self.mail_status_ok = None;
         self.mail_modal_anim.go_mut(true, now);
@@ -386,7 +386,7 @@ impl Settings {
         self.mail_port = loaded.port.to_string();
         self.mail_username = loaded.username;
         self.mail_has_password = loaded.has_password;
-        self.mail_password.clear();
+        corevia_core::security::zeroize_string(&mut self.mail_password);
         self.mail_from_address = loaded.from_address;
         self.mail_from_name = loaded.from_name;
         self.mail_starttls = loaded.starttls;
@@ -2273,6 +2273,15 @@ pub fn about_modal_view<'a>(
             now,
         ))
         .width(168.0),
+        container(action_button(
+            "settings.export_diagnostics",
+            ButtonKind::Default,
+            40.0,
+            false,
+            Message::ExportDiagnostics,
+            progress,
+        ))
+        .width(142.0),
         space().width(Length::Fill),
         container(action_button(
             "common.close",
