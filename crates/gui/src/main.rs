@@ -11817,11 +11817,13 @@ impl App {
         if self.authenticated && self.shortcuts_open && !self.screen_locked {
             let shortcut_rows = iced::widget::column![
                 iced::widget::row![
-                    i18n::text("shortcuts.title")
-                        .size(16.0)
-                        .font(theme::FONT_BOLD)
-                        .color(rgb(0xf5f2ee))
-                        .width(Length::Fill),
+                    container(theme::seasonal_gradient_text(
+                        i18n::t("shortcuts.title"),
+                        theme::FONT_BOLD,
+                        16.0,
+                        1.0,
+                    ))
+                    .width(Length::Fill),
                     iced::widget::container(components::controls::action_button(
                         "custom.tpl_close_editor",
                         components::controls::ButtonKind::Default,
@@ -11843,38 +11845,46 @@ impl App {
             .spacing(10.0)
             .width(Length::Fill);
 
-            let card = container(shortcut_rows)
-                .padding([18, 22])
-                .width(500.0)
-                .style(components::styles::bordered_surface_style(
-                    rgb(0x1b1e22),
-                    theme::rgba(0xffffff20),
-                    14.0,
-                    1.0,
-                ));
-
-            root_layers.push(
-                container(card)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill)
-                    .style(|_| container::Style {
-                        background: Some(iced::Background::Color(iced::Color::from_rgba8(
-                            0, 0, 0, 0.62,
-                        ))),
-                        ..Default::default()
-                    })
-                    .into(),
+            let card = iced::widget::opaque(
+                iced::widget::mouse_area(
+                    container(shortcut_rows)
+                        .padding([18, 22])
+                        .width(500.0)
+                        .style(components::styles::bordered_surface_style(
+                            rgb(0x1b1e22),
+                            theme::rgba(0xffffff24),
+                            14.0,
+                            1.0,
+                        )),
+                )
+                .on_press(Message::Noop),
             );
+
+            let scrim = iced::widget::mouse_area(components::kawase_blur::view(1.0))
+                .on_press(Message::ShortcutsToggle);
+
+            root_layers.push(iced::widget::opaque(
+                stack![
+                    scrim,
+                    container(card)
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill),
+                ]
+                .width(Length::Fill)
+                .height(Length::Fill),
+            ));
         }
 
         if self.authenticated && self.screen_locked {
             let mut lock_col = iced::widget::column![
-                i18n::text("lock.title")
-                    .size(20.0)
-                    .font(theme::FONT_BOLD)
-                    .color(rgb(0xf5f2ee)),
+                theme::seasonal_gradient_text(
+                    i18n::t("lock.title"),
+                    theme::FONT_BOLD,
+                    20.0,
+                    1.0,
+                ),
                 i18n::text("lock.subtitle")
                     .size(11.5)
                     .font(theme::FONT_LIGHT)
@@ -11930,30 +11940,30 @@ impl App {
                 );
             }
 
-            let lock_card = container(lock_col)
-                .padding([24, 28])
-                .width(380.0)
-                .style(components::styles::bordered_surface_style(
-                    rgb(0x1b1e22),
-                    theme::rgba(0xd9775755),
-                    14.0,
-                    1.0,
-                ));
-
-            root_layers.push(
-                container(lock_card)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill)
-                    .style(|_| container::Style {
-                        background: Some(iced::Background::Color(iced::Color::from_rgba8(
-                            14, 13, 12, 0.94,
-                        ))),
-                        ..Default::default()
-                    })
-                    .into(),
+            let lock_card = iced::widget::opaque(
+                container(lock_col)
+                    .padding([24, 28])
+                    .width(380.0)
+                    .style(components::styles::bordered_surface_style(
+                        rgb(0x1b1e22),
+                        theme::rgba(0xd9775755),
+                        14.0,
+                        1.0,
+                    )),
             );
+
+            root_layers.push(iced::widget::opaque(
+                stack![
+                    components::kawase_blur::view(1.0),
+                    container(lock_card)
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill),
+                ]
+                .width(Length::Fill)
+                .height(Length::Fill),
+            ));
         }
 
         let user_initials = settings::user_initials(

@@ -757,6 +757,7 @@ pub fn view<'a>(
     )
     .padding(4.0)
     .height(48.0)
+    .align_y(Vertical::Center)
     .style(crate::components::styles::bordered_surface_style(rgb(0x1a1d20), rgba(0xffffff18), 10.0, alpha));
 
     let search = search_box(

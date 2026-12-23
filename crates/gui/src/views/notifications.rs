@@ -9,7 +9,7 @@
 
 use crate::components::controls::{chip, divider, popover_overlay};
 use crate::components::title_bar;
-use crate::theme::{faded, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::theme::{faded, rgb, rgba, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use crate::views::shell::NoticeKind;
 use crate::Message;
 use corevia_core::notifications::{badge_text, unread_subtitle, NotificationEntry};
@@ -750,26 +750,26 @@ fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
         text("×")
             .font(FONT_LIGHT)
             .size(13.0)
-            .color(faded(rgb(0x8e9296), progress))
+            .color(faded(rgb(0x9a9ea3), progress))
             .width(Length::Fill)
             .height(Length::Fill)
             .align_x(Horizontal::Center)
             .align_y(Vertical::Center),
     )
-    .width(24.0)
-    .height(24.0)
+    .width(22.0)
+    .height(22.0)
     .padding(0.0)
     .on_press(Message::NotificationToastDismiss(tid))
     .style(move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
             background: Some(Background::Color(if hovered {
-                faded(rgba(0xffffff16), progress)
+                faded(rgba(0xffffff1a), progress)
             } else {
                 Color::TRANSPARENT
             })),
             border: Border {
-                radius: 6.0.into(),
+                radius: 999.0.into(),
                 ..Border::default()
             },
             ..button::Style::default()
@@ -792,9 +792,9 @@ fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
     if !toast.message.is_empty() {
         text_col.push(
             text(toast.message.as_str())
-                .font(FONT)
+                .font(FONT_LIGHT)
                 .size(10.5)
-                .color(faded(rgb(0xc0bbb6), progress))
+                .color(faded(rgb(0xc8c3be), progress))
                 .width(Length::Fill)
                 .into(),
         );
@@ -815,8 +815,8 @@ fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
                 .padding(Padding {
                     top: 3.0,
                     bottom: 3.0,
-                    left: 8.0,
-                    right: 8.0,
+                    left: 9.0,
+                    right: 9.0,
                 })
                 .on_press(Message::NotificationToastOpen {
                     toast_id: tid,
@@ -828,13 +828,14 @@ fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
                         matches!(status, button::Status::Hovered | button::Status::Pressed);
                     button::Style {
                         background: Some(Background::Color(if hovered {
-                            faded(accent, 0.16 * progress)
+                            faded(accent, 0.20 * progress)
                         } else {
-                            Color::TRANSPARENT
+                            faded(accent, 0.08 * progress)
                         })),
                         border: Border {
-                            radius: 6.0.into(),
-                            ..Border::default()
+                            color: faded(accent, 0.30 * progress),
+                            width: 1.0,
+                            radius: 7.0.into(),
                         },
                         ..button::Style::default()
                     }
@@ -845,89 +846,64 @@ fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
         );
     }
 
-    let mut card_rows: Vec<Element<'a, Message>> = vec![row![
-        tone_badge(toast.tone, progress),
-        column(text_col).spacing(4.0).width(Length::Fill),
-    ]
-    .spacing(12.0)
-    .align_y(Vertical::Top)
-    .width(Length::Fill)
-    .into()];
-
-    if let Some(total) = toast.total_ms.filter(|&v| v > 0) {
-        let ratio = (toast.remaining_ms as f32 / total as f32).clamp(0.0, 1.0);
-        let fill_p = (ratio * 1000.0).round() as u16;
-        let empty_p = 1000u16.saturating_sub(fill_p);
-        let mut bar_parts: Vec<Element<'a, Message>> = Vec::new();
-        if fill_p > 0 {
-            bar_parts.push(
-                container(space())
-                    .width(Length::FillPortion(fill_p))
-                    .height(2.5)
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(faded(accent, 0.88 * progress))),
-                        border: Border {
-                            radius: 1.5.into(),
-                            ..Border::default()
-                        },
-                        ..container::Style::default()
-                    })
-                    .into(),
-            );
-        }
-        if empty_p > 0 {
-            bar_parts.push(
-                space()
-                    .width(Length::FillPortion(empty_p))
-                    .height(2.5)
-                    .into(),
-            );
-        }
-        card_rows.push(
-            container(row(bar_parts).width(Length::Fill).height(2.5))
-                .width(Length::Fill)
-                .height(2.5)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(faded(rgba(0xffffff14), progress))),
-                    border: Border {
-                        radius: 1.5.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                })
-                .into(),
-        );
-    }
-
-    let card = container(column(card_rows).spacing(10.0).width(Length::Fill))
-        .padding(Padding {
-            top: 12.0,
-            bottom: 12.0,
-            left: 14.0,
-            right: 12.0,
-        })
-        .width(Length::Fill)
-        .clip(true)
+    let accent_rail = container(space())
+        .width(3.0)
+        .height(28.0)
         .style(move |_| container::Style {
-            background: Some(Background::Color(faded(rgb(0x1c1f24), 0.98 * progress))),
+            background: Some(Background::Color(faded(accent, 0.92 * progress))),
             border: Border {
-                color: faded(rgba(0xffffff22), progress),
-                width: 1.0,
-                radius: 12.0.into(),
-            },
-            shadow: Shadow {
-                color: faded(rgba(0x00000099), progress),
-                offset: Vector::new(0.0, 10.0 * progress),
-                blur_radius: 26.0 * progress,
+                radius: 999.0.into(),
+                ..Border::default()
             },
             ..container::Style::default()
         });
 
-    let slide = (1.0 - progress) * 14.0;
+    let border_tint = crate::theme::mix(rgba(0xffffff24), faded(accent, 0.44), 0.36);
+
+    let inner_card = container(
+        row![
+            accent_rail,
+            tone_badge(toast.tone, progress),
+            column(text_col).spacing(3.5).width(Length::Fill),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .padding(Padding {
+        top: 11.0,
+        bottom: 11.0,
+        left: 11.0,
+        right: 12.0,
+    })
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(
+            rgb(0x1a1d21),
+            (if crate::theme::is_light() { 0.62 } else { 0.50 }) * progress,
+        ))),
+        border: Border {
+            color: faded(border_tint, progress),
+            width: 1.0,
+            radius: 14.0.into(),
+        },
+        shadow: Shadow {
+            color: faded(rgba(0x000000a8), progress),
+            offset: Vector::new(0.0, 12.0 * progress),
+            blur_radius: 28.0 * progress,
+        },
+        ..container::Style::default()
+    });
+
+    let card = crate::components::kawase_blur::frosted_glass(inner_card, progress, 14.0);
+
+    let slide = (1.0 - progress) * 16.0;
     container(
-        mouse_area(card)
-            .on_enter(Message::NotificationToastHover(tid, true))
-            .on_exit(Message::NotificationToastHover(tid, false)),
+        iced::widget::opaque(
+            mouse_area(card)
+                .on_enter(Message::NotificationToastHover(tid, true))
+                .on_exit(Message::NotificationToastHover(tid, false)),
+        ),
     )
     .padding(Padding {
         top: 0.0,

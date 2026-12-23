@@ -1674,18 +1674,6 @@ pub fn view<'a>(
             .width(126.0)
             .into(),
         );
-        header_actions.push(
-            container(action_button(
-                "ai_chat.ai_settings",
-                ButtonKind::Default,
-                36.0,
-                false,
-                Message::SettingsOpenAi,
-                alpha,
-            ))
-            .width(126.0)
-            .into(),
-        );
     }
 
     let heading_text = column![
@@ -1771,7 +1759,7 @@ pub fn view<'a>(
     }
 
     if a.status_loaded && !a.status.configured {
-        let mut not_configured_parts: Vec<Element<'a, Message>> = vec![
+        let not_configured_parts: Vec<Element<'a, Message>> = vec![
             text(spaced("ai_chat.system_not_configured", 0.6, 9.5))
                 .font(FONT_SEMIBOLD)
                 .size(9.5)
@@ -1782,33 +1770,13 @@ pub fn view<'a>(
                 .size(17.0)
                 .color(faded(rgb(0xf5f2ee), body_alpha))
                 .into(),
-            text(if a.status.can_configure {
-                "ai_chat.enter_your_openai_compatible_api_url_api_key_and"
-            } else {
-                "ai_chat.ai_assistant_is_not_configured_yet_please_contac"
-            })
-            .font(FONT_LIGHT)
-            .size(11.5)
-            .line_height(LineHeight::Relative(1.5))
-            .color(faded(rgb(0xa5a19d), body_alpha))
-            .into(),
-        ];
-
-        if a.status.can_configure {
-            not_configured_parts.push(space().height(4.0).into());
-            not_configured_parts.push(
-                container(action_button(
-                    "ai_chat.configure_ai_connection",
-                    ButtonKind::Primary,
-                    42.0,
-                    false,
-                    Message::SettingsOpenAi,
-                    body_alpha,
-                ))
-                .width(230.0)
+            text("ai_chat.ai_assistant_is_not_configured_yet_please_contac")
+                .font(FONT_LIGHT)
+                .size(11.5)
+                .line_height(LineHeight::Relative(1.5))
+                .color(faded(rgb(0xa5a19d), body_alpha))
                 .into(),
-            );
-        }
+        ];
 
         feed_items.push(
             container(
