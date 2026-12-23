@@ -2512,13 +2512,20 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
     let season_tile = |season: Season| -> Element<'a, Message> {
         let selected = s.season_mode == SeasonMode::Fixed(season)
             || (s.season_mode == SeasonMode::Auto && current_calendar_season() == season);
+        let tile_h = 62.0_f32;
         let swatch_bg: Element<'a, Message> = match season_card_handle(season) {
-            Some(handle) => image(handle.clone())
-                .width(Length::Fill)
-                .height(54.0)
-                .content_fit(ContentFit::Fill)
-                .opacity(c2_a)
-                .into(),
+            Some(handle) => container(
+                image(handle.clone())
+                    .width(Length::Fill)
+                    .height(tile_h)
+                    .content_fit(ContentFit::Cover)
+                    .border_radius(10.0)
+                    .opacity(c2_a),
+            )
+            .width(Length::Fill)
+            .height(tile_h)
+            .clip(true)
+            .into(),
             None => Canvas::new(SeasonSwatchCanvas {
                 season,
                 selected,
@@ -2526,7 +2533,7 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
                 alpha: c2_a,
             })
             .width(Length::Fill)
-            .height(54.0)
+            .height(tile_h)
             .into(),
         };
 
@@ -2543,7 +2550,7 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
             right: 42.0,
         })
         .width(Length::Fill)
-        .height(54.0)
+        .height(tile_h)
         .align_y(Vertical::Center);
 
         let selection_overlay: Element<'a, Message> = Canvas::new(SeasonSelectionOverlay {
@@ -2552,7 +2559,7 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
             alpha: c2_a,
         })
         .width(Length::Fill)
-        .height(54.0)
+        .height(tile_h)
         .into();
 
         button(stack![swatch_bg, label_layer, selection_overlay])
