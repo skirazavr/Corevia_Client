@@ -2189,39 +2189,10 @@ fn brief_kpi_card<'a>(
     on_press: Message,
     alpha: f32,
 ) -> Element<'a, Message> {
-    let accent_strip = container(space())
-        .width(3.0)
-        .height(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(faded(accent, 0.85 * alpha))),
-            border: Border {
-                radius: 2.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
-
-    let trend_pill = container(
-        text(crate::i18n::t_str(trend_label))
-            .font(FONT_MEDIUM)
-            .size(8.5)
-            .color(faded(accent, alpha)),
-    )
-    .padding(Padding {
-        top: 2.0,
-        bottom: 2.0,
-        left: 6.0,
-        right: 6.0,
-    })
-    .style(move |_| container::Style {
-        background: Some(Background::Color(faded(accent, 0.14 * alpha))),
-        border: Border {
-            color: faded(accent, 0.28 * alpha),
-            width: 1.0,
-            radius: 999.0.into(),
-        },
-        ..container::Style::default()
-    });
+    let trend_text = text(crate::i18n::t_str(trend_label))
+        .font(FONT_MEDIUM)
+        .size(9.5)
+        .color(faded(accent, alpha));
 
     let metrics = column![
         row![
@@ -2230,7 +2201,7 @@ fn brief_kpi_card<'a>(
                 .size(9.5)
                 .color(faded(rgb(0x898d91), alpha))
                 .width(Length::Fill),
-            trend_pill,
+            trend_text,
         ]
         .spacing(6.0)
         .align_y(Vertical::Center)
@@ -2260,45 +2231,32 @@ fn brief_kpi_card<'a>(
     .spacing(crate::theme::density(5.0, 3.0))
     .width(Length::Fill);
 
-    let body = row![accent_strip, metrics]
-        .spacing(12.0)
-        .align_y(Vertical::Center)
-        .width(Length::Fill)
-        .height(Length::Fill);
-
     let pad_v = crate::theme::density(14.0, 10.0);
-    button(body)
+    button(metrics)
         .width(width)
         .height(crate::theme::density(108.0, 92.0))
         .padding(Padding {
             top: pad_v,
             bottom: pad_v,
-            left: 14.0,
-            right: 14.0,
+            left: 16.0,
+            right: 16.0,
         })
         .on_press(on_press)
         .style(move |_, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
-                background: Some(Background::Color(faded(
-                    if hovered {
-                        rgb(0x23262a)
-                    } else {
-                        rgb(0x1b1d20)
-                    },
-                    alpha,
-                ))),
+                background: Some(Background::Color(faded(rgb(0x1f2226), alpha))),
                 border: Border {
                     color: faded(
                         if hovered {
-                            rgba(0xd9775766)
+                            rgba(0xffffff38)
                         } else {
                             rgba(0xffffff1a)
                         },
                         alpha,
                     ),
                     width: 1.0,
-                    radius: 14.0.into(),
+                    radius: 10.0.into(),
                 },
                 shadow: card_shadow(alpha),
                 ..button::Style::default()

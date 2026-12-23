@@ -584,11 +584,12 @@ pub fn app_authors_display() -> String {
         .join(", ")
 }
 
-/// Returns the package license from `CARGO_PKG_LICENSE` or `"—"` when empty.
+/// Returns the package license from `CARGO_PKG_LICENSE` or `"Source-Available"` when using
+/// a custom `LICENSE` file.
 pub fn app_license_display() -> String {
     let raw = env!("CARGO_PKG_LICENSE").trim();
     if raw.is_empty() {
-        "—".to_string()
+        "Source-Available".to_string()
     } else {
         raw.to_string()
     }
@@ -2495,7 +2496,7 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
     .style(bordered_surface_style(
         rgb(0x212428),
         rgba(0xffffff14),
-        14.0,
+        10.0,
         c1_a,
     ));
 
@@ -2669,7 +2670,7 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
     .style(bordered_surface_style(
         rgb(0x212428),
         rgba(0xffffff14),
-        14.0,
+        10.0,
         c2_a,
     ));
 
@@ -2804,7 +2805,7 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
     .style(bordered_surface_style(
         rgb(0x212428),
         rgba(0xffffff14),
-        14.0,
+        10.0,
         c3_a,
     ));
 
@@ -3210,7 +3211,7 @@ fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Messa
     .style(bordered_surface_style(
         rgb(0x212428),
         rgba(0xffffff14),
-        14.0,
+        10.0,
         a1,
     ));
 
@@ -3375,7 +3376,7 @@ fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'
     .style(bordered_surface_style(
         rgb(0x212428),
         rgba(0xffffff14),
-        14.0,
+        10.0,
         a1,
     ));
 
@@ -3585,7 +3586,7 @@ fn about_page_body<'a>(
     .style(bordered_surface_style(
         rgb(0x212428),
         rgba(0xffffff14),
-        14.0,
+        10.0,
         a1,
     ));
 
@@ -3634,7 +3635,7 @@ fn about_page_body<'a>(
     .style(bordered_surface_style(
         rgb(0x212428),
         rgba(0xffffff14),
-        14.0,
+        10.0,
         a2,
     ));
 
@@ -3751,7 +3752,7 @@ fn ai_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     .style(bordered_surface_style(
         rgb(0x212428),
         rgba(0xffffff14),
-        14.0,
+        10.0,
         a1,
     ));
 
@@ -3938,7 +3939,7 @@ fn mail_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     .style(bordered_surface_style(
         rgb(0x212428),
         rgba(0xffffff14),
-        14.0,
+        10.0,
         a1,
     ));
 

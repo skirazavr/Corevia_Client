@@ -58,27 +58,13 @@ fn seasonal_card_border(base: Color, strength: f32) -> Color {
     }
 }
 
-/// Returns the primary outer frosted-glass card surface style (`12.0 px` radius) used for page panels.
+/// Returns the primary outer native macOS card surface style (`10.0 px` radius) used for page panels.
 pub fn surface_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style {
     let glass_k = glass_opacity(0.86, 0.82);
     move |_| container::Style {
-        background: Some(Background::Color(faded(rgb(0x1b1d20), glass_k * alpha))),
+        background: Some(Background::Color(faded(rgb(0x1f2226), glass_k * alpha))),
         border: Border {
-            color: faded(seasonal_card_border(rgba(0xffffff26), 0.34), alpha),
-            width: 1.0,
-            radius: 12.0.into(),
-        },
-        ..container::Style::default()
-    }
-}
-
-/// Returns a slightly elevated inset frosted-glass card style (`10.0 px` radius) for nested blocks and code.
-pub fn inset_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style {
-    let glass_k = glass_opacity(0.84, 0.78);
-    move |_| container::Style {
-        background: Some(Background::Color(faded(rgb(0x212428), glass_k * alpha))),
-        border: Border {
-            color: faded(seasonal_card_border(rgba(0xffffff1a), 0.28), alpha),
+            color: faded(seasonal_card_border(rgba(0xffffff1a), 0.22), alpha),
             width: 1.0,
             radius: 10.0.into(),
         },
@@ -86,8 +72,22 @@ pub fn inset_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style
     }
 }
 
-/// Wraps `content` in a bordered frosted-glass card whose background and border interpolate with `hover_t`
-/// and emits `on_enter` / `on_exit` pointer events via `mouse_area`.
+/// Returns a slightly elevated inset macOS card style (`10.0 px` radius) for nested blocks and code.
+pub fn inset_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style {
+    let glass_k = glass_opacity(0.84, 0.78);
+    move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x212428), glass_k * alpha))),
+        border: Border {
+            color: faded(seasonal_card_border(rgba(0xffffff14), 0.18), alpha),
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// Wraps `content` in a native macOS `10.0 px` card whose background stays steady on hover
+/// while its border sharpens cleanly with `hover_t` (zero background shift or vertical jump).
 pub fn hover_surface_card<'a, M: Clone + 'a>(
     content: Element<'a, M>,
     padding: f32,
@@ -97,15 +97,15 @@ pub fn hover_surface_card<'a, M: Clone + 'a>(
     on_exit: M,
 ) -> Element<'a, M> {
     let glass_k = glass_opacity(0.86, 0.82);
-    let bg = faded(mix(rgb(0x1b1d20), rgb(0x23262a), hover_t), glass_k);
-    let border = seasonal_card_border(mix(rgba(0xffffff26), rgba(0xffffff40), hover_t), 0.34);
+    let bg = faded(rgb(0x1f2226), glass_k);
+    let border = seasonal_card_border(mix(rgba(0xffffff18), rgba(0xffffff38), hover_t), 0.24);
 
     let card = stack![
         container(content)
             .width(Length::Fill)
             .padding(padding)
-            .style(bordered_surface_style(bg, border, 12.0, alpha)),
-        crate::components::spotlight::border_glow(12.0, alpha),
+            .style(bordered_surface_style(bg, border, 10.0, alpha)),
+        crate::components::spotlight::border_glow(10.0, alpha),
     ]
     .width(Length::Fill);
 

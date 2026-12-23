@@ -496,25 +496,22 @@ pub fn interactive_card<'a, M: Clone + 'a>(
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
             let border = if overdue_accent {
                 if hovered {
-                    rgba(0xe18b7988)
+                    rgba(0xe18b79aa)
                 } else {
                     rgba(0xe18b7952)
                 }
             } else if hovered {
-                rgba(0xffffff2a)
+                rgba(0xffffff38)
             } else {
-                rgba(0xffffff18)
+                rgba(0xffffff16)
             };
 
             button::Style {
-                background: Some(Background::Color(faded(
-                    if hovered { rgb(0x2d3034) } else { rgb(0x25282c) },
-                    alpha,
-                ))),
+                background: Some(Background::Color(faded(rgb(0x212428), alpha))),
                 border: Border {
                     color: faded(border, alpha),
                     width: 1.0,
-                    radius: 12.0.into(),
+                    radius: 10.0.into(),
                 },
                 ..button::Style::default()
             }
@@ -638,7 +635,8 @@ impl<'a, M> Widget<M, Theme, Renderer> for HoverSurface<'a, M> {
     ) {
         let bounds = layout.bounds();
         let hovered = cursor.is_over(bounds);
-        let bg = faded(if hovered { self.hover_bg } else { self.idle_bg }, self.alpha);
+        let _ = self.hover_bg;
+        let bg = faded(self.idle_bg, self.alpha);
         let border_color = faded(
             if hovered {
                 self.hover_border
@@ -648,7 +646,7 @@ impl<'a, M> Widget<M, Theme, Renderer> for HoverSurface<'a, M> {
             self.alpha,
         );
 
-        let shadow = if is_light() && self.radius >= 12.0 && self.idle_bg.r > 0.96 && self.idle_bg.g > 0.96 && self.idle_bg.b > 0.96 {
+        let shadow = if is_light() && self.radius >= 10.0 && self.idle_bg.r > 0.96 && self.idle_bg.g > 0.96 && self.idle_bg.b > 0.96 {
             card_shadow(self.alpha)
         } else {
             Shadow::default()
@@ -2270,30 +2268,40 @@ pub fn form_field<'a, M: Clone + 'a>(
     .into()
 }
 
-/// Renders a compact `22 px` pill badge with localized `caption` and tinted border/fill.
+/// Renders a clean native macOS status indicator (`6.5 px` colored dot + localized label,
+/// zero heavy filled pill boxes or side stripes).
 pub fn chip<'a, M: 'a>(caption: impl Into<String>, tint: Color, alpha: f32) -> Element<'a, M> {
-    let bg = faded(tint, 0.16 * alpha);
-    let border = faded(tint, 0.45 * alpha);
+    let dot = container(space().width(6.5).height(6.5))
+        .width(6.5)
+        .height(6.5)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(tint, alpha))),
+            border: Border {
+                radius: 999.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
 
     container(
-        text(crate::i18n::t_owned(caption.into()))
-            .font(FONT_SEMIBOLD)
-            .size(9.0)
-            .color(faded(tint, alpha))
-            .height(Length::Fill)
-            .align_x(Horizontal::Center)
-            .align_y(Vertical::Center),
+        row![
+            dot,
+            text(crate::i18n::t_owned(caption.into()))
+                .font(FONT_MEDIUM)
+                .size(10.0)
+                .color(faded(rgb(0xc8c4bf), alpha)),
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center),
     )
-    .height(22.0)
+    .height(20.0)
     .padding(Padding {
         top: 0.0,
         bottom: 0.0,
-        left: 11.0,
-        right: 11.0,
+        left: 2.0,
+        right: 4.0,
     })
-    .style(crate::components::styles::bordered_surface_style(
-        bg, border, 11.0, 1.0,
-    ))
+    .align_y(Vertical::Center)
     .into()
 }
 
@@ -3108,4 +3116,340 @@ pub fn pill_toggle(
     .on_press(on_press)
     .style(move |_, _| crate::components::styles::bordered_button_style(bg, bd, 8.0, alpha))
     .into()
+}
+
+/// Vector icon glyph variants for compact macOS-style card row action buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum ActionIconKind {
+    Open,
+    Edit,
+    Delete,
+    Download,
+    Check,
+    Restore,
+    Copy,
+    Comment,
+}
+
+struct ActionIconCanvas {
+    kind: ActionIconKind,
+    color: Color,
+}
+
+impl canvas::Program<Message> for ActionIconCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let side = bounds.width.min(bounds.height);
+        let s = side / 18.0;
+        let ox = (bounds.width - side) * 0.5;
+        let oy = (bounds.height - side) * 0.5;
+        let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
+        let stroke = Stroke::default()
+            .with_width((1.45 * s).max(1.2))
+            .with_color(self.color)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(canvas::LineJoin::Round);
+
+        match self.kind {
+            ActionIconKind::Open => {
+                // Crisp open/inspect eye glyph
+                let upper = Path::new(|b| {
+                    b.move_to(p(2.2, 9.0));
+                    b.bezier_curve_to(p(4.6, 4.6), p(13.4, 4.6), p(15.8, 9.0));
+                    b.bezier_curve_to(p(13.4, 13.4), p(4.6, 13.4), p(2.2, 9.0));
+                    b.close();
+                });
+                frame.stroke(&upper, stroke);
+                frame.stroke(&Path::circle(p(9.0, 9.0), 2.1 * s), stroke);
+            }
+            ActionIconKind::Edit => {
+                // Crisp diagonal pencil
+                let pen = Path::new(|b| {
+                    b.move_to(p(3.2, 14.8));
+                    b.line_to(p(4.4, 10.9));
+                    b.line_to(p(12.2, 3.1));
+                    b.line_to(p(14.9, 5.8));
+                    b.line_to(p(7.1, 13.6));
+                    b.close();
+                });
+                frame.stroke(&pen, stroke);
+                frame.stroke(&Path::line(p(10.6, 4.7), p(13.3, 7.4)), stroke);
+            }
+            ActionIconKind::Delete => {
+                // Minimalist trash bin
+                frame.stroke(&Path::line(p(3.2, 5.2), p(14.8, 5.2)), stroke);
+                let lid = Path::new(|b| {
+                    b.move_to(p(6.8, 5.2));
+                    b.line_to(p(7.4, 3.3));
+                    b.line_to(p(10.6, 3.3));
+                    b.line_to(p(11.2, 5.2));
+                });
+                frame.stroke(&lid, stroke);
+                let bin = Path::new(|b| {
+                    b.move_to(p(4.8, 5.2));
+                    b.line_to(p(5.5, 14.6));
+                    b.line_to(p(12.5, 14.6));
+                    b.line_to(p(13.2, 5.2));
+                });
+                frame.stroke(&bin, stroke);
+                frame.stroke(&Path::line(p(7.6, 8.0), p(7.8, 12.2)), stroke);
+                frame.stroke(&Path::line(p(10.4, 8.0), p(10.2, 12.2)), stroke);
+            }
+            ActionIconKind::Download => {
+                frame.stroke(&Path::line(p(9.0, 3.0), p(9.0, 11.4)), stroke);
+                let tip = Path::new(|b| {
+                    b.move_to(p(5.8, 8.4));
+                    b.line_to(p(9.0, 11.6));
+                    b.line_to(p(12.2, 8.4));
+                });
+                frame.stroke(&tip, stroke);
+                let tray = Path::new(|b| {
+                    b.move_to(p(3.4, 12.2));
+                    b.line_to(p(3.4, 14.6));
+                    b.line_to(p(14.6, 14.6));
+                    b.line_to(p(14.6, 12.2));
+                });
+                frame.stroke(&tray, stroke);
+            }
+            ActionIconKind::Check => {
+                let chk = Path::new(|b| {
+                    b.move_to(p(3.8, 9.2));
+                    b.line_to(p(7.4, 12.8));
+                    b.line_to(p(14.4, 5.4));
+                });
+                frame.stroke(&chk, stroke);
+            }
+            ActionIconKind::Restore => {
+                let arc = Path::new(|b| {
+                    b.move_to(p(4.2, 7.6));
+                    b.bezier_curve_to(p(5.6, 3.8), p(11.6, 3.4), p(13.8, 6.8));
+                    b.bezier_curve_to(p(15.6, 9.8), p(13.4, 14.2), p(9.0, 14.4));
+                    b.bezier_curve_to(p(6.4, 14.5), p(4.5, 13.0), p(3.8, 11.0));
+                });
+                frame.stroke(&arc, stroke);
+                let arrow = Path::new(|b| {
+                    b.move_to(p(3.6, 4.4));
+                    b.line_to(p(4.2, 7.6));
+                    b.line_to(p(7.4, 7.2));
+                });
+                frame.stroke(&arrow, stroke);
+            }
+            ActionIconKind::Copy => {
+                let front = Path::rounded_rectangle(p(6.4, 6.2), Size::new(8.2 * s, 8.8 * s), (2.0 * s).into());
+                frame.stroke(&front, stroke);
+                let back = Path::new(|b| {
+                    b.move_to(p(4.6, 11.4));
+                    b.line_to(p(3.6, 11.4));
+                    b.line_to(p(3.6, 3.2));
+                    b.line_to(p(11.2, 3.2));
+                    b.line_to(p(11.2, 4.4));
+                });
+                frame.stroke(&back, stroke);
+            }
+            ActionIconKind::Comment => {
+                let bubble = Path::new(|b| {
+                    b.move_to(p(4.0, 4.2));
+                    b.line_to(p(14.0, 4.2));
+                    b.line_to(p(14.0, 11.8));
+                    b.line_to(p(8.2, 11.8));
+                    b.line_to(p(5.0, 14.6));
+                    b.line_to(p(5.0, 11.8));
+                    b.line_to(p(4.0, 11.8));
+                    b.close();
+                });
+                frame.stroke(&bubble, stroke);
+            }
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Renders a compact `28x28` macOS-style vector icon action button for card rows.
+pub fn vector_icon_button<'a>(
+    kind: ActionIconKind,
+    btn_kind: ButtonKind,
+    disabled: bool,
+    on_press: Message,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let icon_color = match btn_kind {
+        ButtonKind::Danger => rgb(0xe18b79),
+        ButtonKind::Primary => rgb(0xd97757),
+        ButtonKind::Default => rgb(0xb8b4af),
+    };
+    let effective_alpha = if disabled { alpha * 0.42 } else { alpha };
+
+    let icon: Element<'a, Message> = Canvas::new(ActionIconCanvas {
+        kind,
+        color: faded(icon_color, effective_alpha),
+    })
+    .width(15.0)
+    .height(15.0)
+    .into();
+
+    let btn = button(
+        container(icon)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(Horizontal::Center)
+            .align_y(Vertical::Center),
+    )
+    .width(28.0)
+    .height(28.0)
+    .padding(0.0)
+    .style(move |_, status| {
+        let hovered = !disabled && matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let (bg, border) = if hovered {
+            match btn_kind {
+                ButtonKind::Danger => (rgba(0xe18b7922), rgba(0xe18b7966)),
+                ButtonKind::Primary => (rgba(0xd9775722), rgba(0xd9775766)),
+                ButtonKind::Default => (rgba(0xffffff12), rgba(0xffffff2c)),
+            }
+        } else {
+            (rgba(0xffffff06), rgba(0xffffff12))
+        };
+        button::Style {
+            background: Some(Background::Color(faded(bg, effective_alpha))),
+            border: Border {
+                color: faded(border, effective_alpha),
+                width: 1.0,
+                radius: 7.0.into(),
+            },
+            ..button::Style::default()
+        }
+    });
+
+    if disabled {
+        btn.into()
+    } else {
+        btn.on_press(on_press).into()
+    }
+}
+
+struct CircleCheckboxCanvas {
+    progress: f32,
+    ring_color: Color,
+    fill_color: Color,
+    alpha: f32,
+}
+
+impl canvas::Program<Message> for CircleCheckboxCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let cx = bounds.width * 0.5;
+        let cy = bounds.height * 0.5;
+        let center = Point::new(cx, cy);
+        let base_r = (bounds.width.min(bounds.height) * 0.5 - 2.5).max(5.0);
+        let t = self.progress.clamp(0.0, 1.0);
+
+        // Subtle outer celebration pulse while checking
+        if t > 0.05 && t < 0.95 {
+            let pulse_r = base_r + t * 3.2;
+            let pulse_a = (1.0 - t) * 0.45 * self.alpha;
+            frame.stroke(
+                &Path::circle(center, pulse_r),
+                Stroke::default()
+                    .with_width(1.2)
+                    .with_color(faded(self.fill_color, pulse_a)),
+            );
+        }
+
+        // Base ring (fades smoothly into filled emerald circle)
+        let stroke_col = crate::theme::mix(self.ring_color, self.fill_color, t);
+        frame.stroke(
+            &Path::circle(center, base_r),
+            Stroke::default()
+                .with_width(1.6)
+                .with_color(faded(stroke_col, self.alpha)),
+        );
+
+        // Animated expanding fill
+        if t > 0.01 {
+            let fill_r = base_r * (0.25 + 0.75 * t);
+            frame.fill(
+                &Path::circle(center, fill_r),
+                faded(self.fill_color, t * self.alpha),
+            );
+        }
+
+        // Progressive vector checkmark stroke drawing from t = 0.22..1.0
+        if t > 0.22 {
+            let ct = ((t - 0.22) / 0.78).clamp(0.0, 1.0);
+            let p0 = Point::new(cx - base_r * 0.42, cy + base_r * 0.04);
+            let p1 = Point::new(cx - base_r * 0.10, cy + base_r * 0.38);
+            let p2 = Point::new(cx + base_r * 0.44, cy - base_r * 0.30);
+
+            let check_path = Path::new(|b| {
+                b.move_to(p0);
+                if ct <= 0.42 {
+                    let k = ct / 0.42;
+                    b.line_to(Point::new(p0.x + (p1.x - p0.x) * k, p0.y + (p1.y - p0.y) * k));
+                } else {
+                    let k = (ct - 0.42) / 0.58;
+                    b.line_to(p1);
+                    b.line_to(Point::new(p1.x + (p2.x - p1.x) * k, p1.y + (p2.y - p1.y) * k));
+                }
+            });
+            frame.stroke(
+                &check_path,
+                Stroke::default()
+                    .with_width(1.75)
+                    .with_color(faded(Color::from_rgb8(0x16, 0x19, 0x17), self.alpha))
+                    .with_line_cap(LineCap::Round)
+                    .with_line_join(canvas::LineJoin::Round),
+            );
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Renders an interactive animated circular checkbox (`22x22 px`) for macOS Reminders-style tasks.
+pub fn animated_circle_checkbox<'a>(
+    progress: f32,
+    ring_color: Color,
+    on_press: Message,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let canvas_el: Element<'a, Message> = Canvas::new(CircleCheckboxCanvas {
+        progress,
+        ring_color,
+        fill_color: rgb(0x8faf9a),
+        alpha,
+    })
+    .width(22.0)
+    .height(22.0)
+    .into();
+
+    button(canvas_el)
+        .width(24.0)
+        .height(24.0)
+        .padding(1.0)
+        .on_press(on_press)
+        .style(|_, _| button::Style {
+            background: None,
+            border: Border::default(),
+            ..button::Style::default()
+        })
+        .into()
 }

@@ -8775,6 +8775,8 @@ impl App {
                 self.shell.tasks.board_cal_jump_today();
             }
             Message::TaskQuickStatus(task_id, status) => {
+                let is_done = matches!(status.as_str(), "COMPLETED" | "DONE");
+                self.shell.tasks.animate_check(&task_id, is_done, now);
                 let api = self.api.clone();
                 return Task::perform(
                     async move {

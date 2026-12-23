@@ -118,6 +118,7 @@ pub struct Tasks {
     pub saved_presets: Vec<(String, String)>,
     pub dragging_task_id: Option<String>,
     pub drag_over_status: Option<&'static str>,
+    pub check_anims: HashMap<String, Animation<bool>>,
     view_mode_anim: Animation<bool>,
     data_version: u64,
     filter_cache: std::cell::RefCell<TasksFilterCache>,
@@ -213,6 +214,7 @@ impl Tasks {
             saved_presets: Vec::new(),
             dragging_task_id: None,
             drag_over_status: None,
+            check_anims: HashMap::new(),
             view_mode_anim: crate::components::animation::subtab_anim(),
             data_version: 0,
             filter_cache: std::cell::RefCell::new(TasksFilterCache::default()),
@@ -399,7 +401,31 @@ impl Tasks {
         }
     }
 
-    /// Returns `true` while any task modal or view-mode animation is running.
+    /// Triggers a smooth animated fill + checkmark transition for `task_id`'s circular checkbox.
+    pub fn animate_check(&mut self, task_id: &str, done: bool, now: Instant) {
+        let entry = self
+            .check_anims
+            .entry(task_id.to_string())
+            .or_insert_with(|| {
+                Animation::new(!done)
+                    .easing(iced::animation::Easing::EaseOutBack)
+                    .duration(std::time::Duration::from_millis(320))
+            });
+        entry.go_mut(done, now);
+    }
+
+    /// Returns the animated completion progress (`0.0..=1.0`) for `task_id`'s circular checkbox.
+    pub fn check_progress(&self, task_id: &str, is_done: bool, now: Instant) -> f32 {
+        if let Some(anim) = self.check_anims.get(task_id) {
+            anim.interpolate(0.0_f32, 1.0_f32, now)
+        } else if is_done {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Returns `true` while any task modal, view-mode, or circle-checkbox animation is running.
     pub fn animating(&self, now: Instant) -> bool {
         crate::components::animation::any_animating(
             &[
@@ -409,7 +435,7 @@ impl Tasks {
                 &self.view_mode_anim,
             ],
             now,
-        )
+        ) || self.check_anims.values().any(|a| a.is_animating(now))
     }
 
     /// Confirms the selected calendar date and time (`YYYY-MM-DDTHH:MM`) into
@@ -472,6 +498,7 @@ fn priority_color(priority: &str) -> Color {
 
 /// Renders a task card with search highlighting, status/priority/overdue chips,
 /// assignee, due date, and one-click quick status transition buttons.
+#[allow(clippy::too_many_arguments)]
 fn task_card<'a>(
     task: &'a TaskEntry,
     query_lower: &str,
@@ -479,6 +506,7 @@ fn task_card<'a>(
     overdue: bool,
     selected: bool,
     dragging: bool,
+    check_progress: f32,
     alpha: f32,
 ) -> Element<'a, Message> {
     let hl_title = matches!(search_field, TaskSearchField::All | TaskSearchField::Title);
@@ -560,44 +588,37 @@ fn task_card<'a>(
         iced::mouse::Interaction::Grab
     });
 
+    let is_done = matches!(task.status.as_str(), "COMPLETED" | "DONE");
+    let circle_check = crate::components::controls::animated_circle_checkbox(
+        check_progress,
+        priority_color(&task.priority),
+        Message::TaskQuickStatus(
+            task.id.clone(),
+            if is_done { "TODO" } else { "COMPLETED" }.to_string(),
+        ),
+        alpha,
+    );
+
     let body = column![
         row![
             drag_handle,
-            select_btn,
+            circle_check,
             container(highlighted_text(
                 title,
                 query_lower,
                 hl_title && !task.title.is_empty(),
                 12.0,
-                rgb(0xf5f2ee),
+                if is_done { rgb(0x898d91) } else { rgb(0xf5f2ee) },
                 alpha,
             ))
             .width(Length::Fill)
             .height(22.0)
             .align_y(Vertical::Center),
-            button(chip(
-                status_text(&task.status),
-                status_color(&task.status),
-                alpha,
-            ))
-            .padding(0.0)
-            .on_press(Message::TaskQuickStatus(
-                task.id.clone(),
-                match task.status.as_str() {
-                    "TODO" => "IN_PROGRESS",
-                    "IN_PROGRESS" => "COMPLETED",
-                    _ => "TODO",
-                }
-                .to_string(),
-            ))
-            .style(|_, _| button::Style {
-                background: None,
-                ..Default::default()
-            }),
+            select_btn,
         ]
         .spacing(8.0)
         .align_y(Vertical::Center)
-        .height(22.0)
+        .height(24.0)
         .width(Length::Fill),
         container(highlighted_text(
             order,
@@ -673,61 +694,38 @@ fn task_card<'a>(
         .height(18.0)
         .width(Length::Fill),
         row![
-            if task.status != "IN_PROGRESS" {
-                button(
-                    text("tasks.start")
-                        .font(FONT_MEDIUM)
-                        .size(9.5)
-                        .color(faded(rgb(0xd97757), alpha)),
-                )
-                .padding(Padding {
-                    top: 3.0,
-                    bottom: 3.0,
-                    left: 8.0,
-                    right: 8.0,
-                })
-                .on_press(Message::TaskQuickStatus(
-                    task.id.clone(),
-                    "IN_PROGRESS".to_string(),
-                ))
-                .style(crate::components::controls::row_item_button_style(true, alpha))
-            } else {
-                button(
-                    text("tasks.pending")
-                        .font(FONT_MEDIUM)
-                        .size(9.5)
-                        .color(faded(rgb(0x7fa8d1), alpha)),
-                )
-                .padding(Padding {
-                    top: 3.0,
-                    bottom: 3.0,
-                    left: 8.0,
-                    right: 8.0,
-                })
-                .on_press(Message::TaskQuickStatus(
-                    task.id.clone(),
-                    "TODO".to_string(),
-                ))
-                .style(crate::components::controls::row_item_button_style(true, alpha))
-            },
+            chip(
+                status_text(&task.status),
+                status_color(&task.status),
+                alpha,
+            ),
             space().width(Length::Fill),
-            button(
-                text("tasks.done")
-                    .font(FONT_MEDIUM)
-                    .size(9.5)
-                    .color(faded(rgb(0x8faf9a), alpha)),
-            )
-            .padding(Padding {
-                top: 3.0,
-                bottom: 3.0,
-                left: 8.0,
-                right: 8.0,
-            })
-            .on_press(Message::TaskQuickStatus(
-                task.id.clone(),
-                "COMPLETED".to_string(),
-            ))
-            .style(crate::components::controls::row_item_button_style(true, alpha)),
+            crate::components::controls::vector_icon_button(
+                if task.status == "IN_PROGRESS" {
+                    crate::components::controls::ActionIconKind::Restore
+                } else {
+                    crate::components::controls::ActionIconKind::Check
+                },
+                ButtonKind::Default,
+                false,
+                Message::TaskQuickStatus(
+                    task.id.clone(),
+                    if task.status == "IN_PROGRESS" {
+                        "TODO"
+                    } else {
+                        "IN_PROGRESS"
+                    }
+                    .to_string(),
+                ),
+                alpha,
+            ),
+            crate::components::controls::vector_icon_button(
+                crate::components::controls::ActionIconKind::Open,
+                ButtonKind::Default,
+                false,
+                Message::TaskClicked(task.id.clone()),
+                alpha,
+            ),
         ]
         .spacing(6.0)
         .align_y(Vertical::Center)
@@ -748,6 +746,7 @@ fn task_card<'a>(
 
 #[allow(clippy::too_many_arguments)]
 fn task_column<'a>(
+    t: &'a Tasks,
     title: &'a str,
     empty_text: &'a str,
     tasks: &[&'a TaskEntry],
@@ -760,6 +759,7 @@ fn task_column<'a>(
     overdue: bool,
     accent: Color,
     alpha: f32,
+    now: Instant,
 ) -> Element<'a, Message> {
     let mut items: Vec<Element<'a, Message>> = vec![
         row![
@@ -807,6 +807,7 @@ fn task_column<'a>(
         );
     } else {
         for task in tasks {
+            let is_done = matches!(task.status.as_str(), "COMPLETED" | "DONE");
             items.push(task_card(
                 task,
                 query_lower,
@@ -814,6 +815,7 @@ fn task_column<'a>(
                 overdue,
                 selected_ids.contains(&task.id),
                 dragging_task_id == Some(task.id.as_str()),
+                t.check_progress(&task.id, is_done, now),
                 alpha,
             ));
         }
@@ -1223,6 +1225,7 @@ pub fn view<'a>(
             &overdue,
             &query,
             alpha,
+            now,
         ));
     } else {
         let (col_active, col_upcoming, col_overdue) = if t.view_mode == TaskViewMode::Kanban {
@@ -1237,6 +1240,7 @@ pub fn view<'a>(
             }
             (
                 task_column(
+                    t,
                     "tasks.to_do",
                     "tasks.no_pending_tasks",
                     &todo_tasks,
@@ -1249,8 +1253,10 @@ pub fn view<'a>(
                     false,
                     rgb(0x7fa8d1),
                     alpha,
+                    now,
                 ),
                 task_column(
+                    t,
                     "common.in_progress",
                     "tasks.no_tasks_in_progress",
                     &progress_tasks,
@@ -1263,8 +1269,10 @@ pub fn view<'a>(
                     false,
                     rgb(0xd97757),
                     alpha,
+                    now,
                 ),
                 task_column(
+                    t,
                     "common.overdue_2",
                     "tasks.no_overdue_tasks",
                     &overdue,
@@ -1277,11 +1285,13 @@ pub fn view<'a>(
                     true,
                     rgb(0xe18b79),
                     alpha,
+                    now,
                 ),
             )
         } else {
             (
                 task_column(
+                    t,
                     "common.active",
                     "tasks.no_active_tasks",
                     &active,
@@ -1294,8 +1304,10 @@ pub fn view<'a>(
                     false,
                     rgb(0xd97757),
                     alpha,
+                    now,
                 ),
                 task_column(
+                    t,
                     "tasks.later",
                     "tasks.no_scheduled_tasks",
                     &upcoming,
@@ -1308,8 +1320,10 @@ pub fn view<'a>(
                     false,
                     rgb(0x7fa8d1),
                     alpha,
+                    now,
                 ),
                 task_column(
+                    t,
                     "common.overdue_2",
                     "tasks.no_overdue_tasks",
                     &overdue,
@@ -1322,6 +1336,7 @@ pub fn view<'a>(
                     true,
                     rgb(0xe18b79),
                     alpha,
+                    now,
                 ),
             )
         };
@@ -2283,6 +2298,7 @@ fn parse_task_ymd(raw: &str) -> Option<(i32, u32, u32)> {
 
 /// Renders the monthly Tasks Calendar view with colored deadline dots per day and
 /// an interactive task list below for the selected day (or whole month).
+#[allow(clippy::too_many_arguments)]
 fn tasks_calendar_view<'a>(
     t: &'a Tasks,
     active: &[&'a TaskEntry],
@@ -2290,6 +2306,7 @@ fn tasks_calendar_view<'a>(
     overdue: &[&'a TaskEntry],
     query_lower: &str,
     alpha: f32,
+    now: Instant,
 ) -> Element<'a, Message> {
     let year = t.board_cal_year;
     let month = t.board_cal_month;
@@ -2654,6 +2671,7 @@ fn tasks_calendar_view<'a>(
         ));
     } else {
         for (task, is_overdue) in shown_tasks {
+            let is_done = matches!(task.status.as_str(), "COMPLETED" | "DONE");
             day_items_col.push(task_card(
                 task,
                 query_lower,
@@ -2661,6 +2679,7 @@ fn tasks_calendar_view<'a>(
                 is_overdue,
                 t.selected_ids.contains(&task.id),
                 t.dragging_task_id.as_deref() == Some(task.id.as_str()),
+                t.check_progress(&task.id, is_done, now),
                 alpha,
             ));
         }
