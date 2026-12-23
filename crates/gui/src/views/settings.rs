@@ -2906,7 +2906,6 @@ pub fn appearance_page_view<'a>(
             .spacing(18.0)
             .width(Length::Fill),
     )
-    .max_width(840.0)
     .width(Length::Fill);
 
     let tb = title_bar::HEIGHT;

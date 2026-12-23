@@ -394,7 +394,6 @@ pub fn view(
             .spacing(18.0)
             .width(Length::Fill),
     )
-    .max_width(960.0)
     .width(Length::Fill);
 
     let right_scroll = container(page_scroll(
