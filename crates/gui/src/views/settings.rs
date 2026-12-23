@@ -1178,9 +1178,9 @@ fn theme_selector_card<'a>(mode: ThemeMode, alpha: f32) -> Element<'a, Message> 
         .spacing(10.0)
         .width(Length::Fill),
     )
-    .padding(10.0)
+    .padding(12.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(rgb(0x1f2226), rgba(0xffffff12), 10.0, alpha))
+    .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff14), 12.0, alpha))
     .into()
 }
 
@@ -1264,9 +1264,9 @@ fn language_selector_card<'a>(current: Language, alpha: f32) -> Element<'a, Mess
         .spacing(10.0)
         .width(Length::Fill),
     )
-    .padding(10.0)
+    .padding(12.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(rgb(0x1f2226), rgba(0xffffff12), 10.0, alpha))
+    .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff14), 12.0, alpha))
     .into()
 }
 
@@ -1320,9 +1320,9 @@ fn help_hints_selector_card<'a>(enabled: bool, alpha: f32) -> Element<'a, Messag
         .spacing(10.0)
         .width(Length::Fill),
     )
-    .padding(10.0)
+    .padding(12.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(rgb(0x1f2226), rgba(0xffffff12), 10.0, alpha))
+    .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff14), 12.0, alpha))
     .into()
 }
 

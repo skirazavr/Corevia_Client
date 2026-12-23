@@ -399,11 +399,17 @@ pub fn rgb(hex: u32) -> Color {
         match hex {
             0xf0ece8 => return mix(base, seasonal_heading_color(), 0.78),
             0xd97757 => return seasonal_accent_color(),
-            0xe08666 | 0xe38a6d | 0xe68b6b => {
-                return mix(seasonal_accent_color(), Color::WHITE, 0.14);
+            0xe08666 | 0xe38a6d | 0xe48768 | 0xe68b6b | 0xeb9070 | 0xee9170 | 0xef9575 => {
+                return mix(seasonal_accent_color(), Color::WHITE, 0.16);
             }
-            0xbf6346 | 0xc7694b | 0xc86443 => {
+            0xb85f46 | 0xbf6346 | 0xc7694b | 0xc86443 => {
                 return mix(seasonal_accent_color(), Color::BLACK, 0.14);
+            }
+            0x49403c => {
+                return mix(base, seasonal_accent_color(), 0.16);
+            }
+            0x6b5d56 => {
+                return mix(base, seasonal_accent_color(), 0.42);
             }
             0x30231f | 0x2b201d | 0x382824 | 0x28211f => {
                 let surface = if is_light() {
@@ -413,16 +419,24 @@ pub fn rgb(hex: u32) -> Color {
                 };
                 return mix(surface, seasonal_accent_color(), 0.18);
             }
-            // Gently tint dark graphite and light alabaster surfaces to harmonize with the active season
-            0x141619 | 0x16181c | 0x181b1e | 0x181b20 | 0x1a1d20 | 0x1b1d20 | 0x1b1e21
-            | 0x1c1e21 | 0x1d1f23 | 0x1e2125 | 0x202327 | 0x212428 | 0x23262a | 0x26292e
-            | 0x282b30 => {
+            // Gently tint dark graphite, hover fills, and light alabaster surfaces to harmonize with the active season
+            0x141619 | 0x16181c | 0x181716 | 0x181b1e | 0x181b20 | 0x1a1d20 | 0x1a1d21
+            | 0x1b1d20 | 0x1b1e21 | 0x1c1e21 | 0x1d1f23 | 0x1e2125 | 0x1f2226 | 0x202327
+            | 0x212428 | 0x222426 | 0x222529 | 0x23262a | 0x25282c | 0x26292d | 0x26292e
+            | 0x282b30 | 0x2a2d31 | 0x2d3035 | 0x2e3136 | 0x343638 => {
                 let tint = if let Some((left_hex, _)) = season.backdrop_tint_hexes() {
                     raw_rgb(left_hex)
                 } else {
                     seasonal_accent_color()
                 };
-                let strength = if is_light() { 0.045 } else { 0.07 };
+                let strength = match hex {
+                    0x282b30 | 0x2a2d31 | 0x2d3035 | 0x2e3136 | 0x343638 => {
+                        if is_light() { 0.08 } else { 0.14 }
+                    }
+                    _ => {
+                        if is_light() { 0.045 } else { 0.07 }
+                    }
+                };
                 return mix(base, tint, strength);
             }
             _ => {}
@@ -482,13 +496,32 @@ fn light_rgba(hex: u32) -> Color {
 pub fn rgba(hex: u32) -> Color {
     let t = light_blend();
     let dark = dark_rgba(hex);
-    if t <= 0.001 {
+    let base = if t <= 0.001 {
         dark
     } else if t >= 0.999 {
         light_rgba(hex)
     } else {
         mix(dark, light_rgba(hex), t)
+    };
+    let season = corevia_core::season::active_season();
+    if season != corevia_core::season::Season::None {
+        let rgb_part = (hex >> 8) & 0x00ff_ffff;
+        let alpha = (hex & 0xff) as f32 / 255.0;
+        match rgb_part {
+            0xd97757 => return faded(seasonal_accent_color(), alpha),
+            0xe08666 | 0xe38a6d | 0xe48768 | 0xe68b6b => {
+                return faded(mix(seasonal_accent_color(), Color::WHITE, 0.16), alpha);
+            }
+            0xb85f46 | 0xbf6346 | 0xc7694b | 0xc86443 => {
+                return faded(mix(seasonal_accent_color(), Color::BLACK, 0.14), alpha);
+            }
+            0xffffff if (0x0c..=0x26).contains(&(hex & 0xff)) => {
+                return mix(base, faded(seasonal_accent_color(), base.a), 0.24);
+            }
+            _ => {}
+        }
     }
+    base
 }
 
 /// Multiplies `color.a` by `k` (clamped to `0.0..=1.0`) for animated opacity fade-ins/outs.

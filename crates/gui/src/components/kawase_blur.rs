@@ -402,13 +402,29 @@ impl Primitive for KawaseBlurPrimitive {
         let scale = viewport.scale_factor();
 
         let offset = 0.5 + self.strength.clamp(0.0, 1.0) * 1.9;
-        let scrim_rgb = if self.light {
-            [0.95, 0.94, 0.92, 1.0]
+        let base_scrim = if self.light {
+            [0.95_f32, 0.94, 0.92]
         } else {
-            [0.06, 0.07, 0.08, 1.0]
+            [0.06_f32, 0.07, 0.08]
+        };
+        let scrim_rgb = if let Some((left_hex, _)) =
+            corevia_core::season::active_season().backdrop_tint_hexes()
+        {
+            let tr = ((left_hex >> 16) & 0xff) as f32 / 255.0;
+            let tg = ((left_hex >> 8) & 0xff) as f32 / 255.0;
+            let tb = (left_hex & 0xff) as f32 / 255.0;
+            let k = if self.light { 0.06 } else { 0.14 };
+            [
+                base_scrim[0] + (tr - base_scrim[0]) * k,
+                base_scrim[1] + (tg - base_scrim[1]) * k,
+                base_scrim[2] + (tb - base_scrim[2]) * k,
+                1.0,
+            ]
+        } else {
+            [base_scrim[0], base_scrim[1], base_scrim[2], 1.0]
         };
         let scrim_alpha = if self.rounded_radius.is_some() {
-            if self.light { 0.42 } else { 0.52 }
+            if self.light { 0.34 } else { 0.38 }
         } else {
             self.strength.clamp(0.0, 1.0) * if self.light { 0.28 } else { 0.44 }
         };
@@ -567,8 +583,7 @@ pub fn view<'a, M: 'a>(strength: f32) -> Element<'a, M> {
     .into()
 }
 
-/// Renders a rounded-rectangle SDF Dual Kawase frosted-glass blur panel for popovers and menus.
-#[allow(dead_code)]
+/// Renders a rounded-rectangle SDF Dual Kawase frosted-glass blur panel for sidebars and glass surfaces.
 pub fn frosted_panel<'a, M: 'a>(strength: f32, radius: f32) -> Element<'a, M> {
     iced::widget::shader(KawaseProgram {
         strength: strength.clamp(0.0, 1.0),

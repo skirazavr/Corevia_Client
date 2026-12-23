@@ -1732,7 +1732,10 @@ fn sidebar<'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .style(move |_| container::Style {
-            background: Some(Background::Color(faded(rgb(0x181716), alpha))),
+            background: Some(Background::Color(faded(
+                rgb(0x181716),
+                (if is_light() { 0.42 } else { 0.36 }) * alpha,
+            ))),
             border: Border {
                 radius: 0.0.into(),
                 ..Border::default()
@@ -1752,7 +1755,14 @@ fn sidebar<'a>(
         .width(Length::Fill)
         .height(Length::Fill);
 
-    at(sx, sy, sw, ph, panel)
+    let frosted_panel = stack![
+        crate::components::kawase_blur::frosted_panel(alpha, 0.0),
+        panel,
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill);
+
+    at(sx, sy, sw, ph, frosted_panel)
 }
 
 /// Lightweight KPI sparkline canvas showing a smooth area fill, curve, and end dot.
