@@ -2930,10 +2930,10 @@ pub fn appearance_page_view<'a>(
     .width(Length::Fill);
 
     let tb = title_bar::HEIGHT;
-    let right_scroll = crate::components::controls::page_scroll(
+    let right_scroll = container(crate::components::controls::page_scroll(
         crate::views::shell::Page::Appearance,
         container(right_body).padding(Padding {
-            top: tb + 24.0,
+            top: 24.0,
             bottom: page_padding + 20.0,
             left: page_padding,
             right: page_padding,
@@ -2942,7 +2942,15 @@ pub fn appearance_page_view<'a>(
         6.0,
         12.0,
         alpha,
-    );
+    ))
+    .padding(Padding {
+        top: tb,
+        bottom: 0.0,
+        left: 0.0,
+        right: 4.0,
+    })
+    .width(Length::Fill)
+    .height(Length::Fill);
 
     if !split_layout {
         let mut mobile_tabs: Vec<Element<'a, Message>> = Vec::with_capacity(categories.len());

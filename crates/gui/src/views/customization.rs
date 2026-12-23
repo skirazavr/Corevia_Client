@@ -397,10 +397,10 @@ pub fn view(
     .max_width(960.0)
     .width(Length::Fill);
 
-    let right_scroll = page_scroll(
+    let right_scroll = container(page_scroll(
         Page::Customization,
         container(right_body).padding(iced::Padding {
-            top: tb + 24.0,
+            top: 24.0,
             bottom: page_padding + 20.0,
             left: page_padding,
             right: page_padding,
@@ -409,7 +409,15 @@ pub fn view(
         6.0,
         12.0,
         alpha,
-    );
+    ))
+    .padding(iced::Padding {
+        top: tb,
+        bottom: 0.0,
+        left: 0.0,
+        right: 4.0,
+    })
+    .width(Length::Fill)
+    .height(Length::Fill);
 
     if !split_layout {
         let mut pills = row![].spacing(6.0);
