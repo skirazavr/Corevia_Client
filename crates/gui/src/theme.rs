@@ -455,29 +455,30 @@ pub fn rgb(hex: u32) -> Color {
                 };
                 return mix(surface, seasonal_accent_color(), 0.18);
             }
-            // Gently tint dark graphite, hover fills, and light alabaster surfaces to harmonize with the active season
-            0x141619 | 0x16181c | 0x181716 | 0x181b1e | 0x181b20 | 0x1a1d20 | 0x1a1d21
-            | 0x1b1d20 | 0x1b1e21 | 0x1b1e22 | 0x1c1e21 | 0x1d1f23 | 0x1e2125 | 0x1f2226
-            | 0x202327 | 0x212428 | 0x222426 | 0x222529 | 0x23262a | 0x25282c | 0x26292d
-            | 0x26292e | 0x282b30 | 0x292b2e | 0x2a2d31 | 0x2c2f33 | 0x2d3035 | 0x2e3136
-            | 0x343638 | 0x34373b => {
-                let tint = if let Some((left_hex, _)) = season.backdrop_tint_hexes() {
-                    raw_rgb(left_hex)
-                } else {
-                    seasonal_accent_color()
-                };
-                let strength = match hex {
-                    0x282b30 | 0x2a2d31 | 0x2c2f33 | 0x2d3035 | 0x2e3136 | 0x343638
-                    | 0x34373b => {
+            _ => {
+                // Automatically harmonize ALL neutral dark graphite/charcoal surfaces, hovers,
+                // inputs, dropdown items, and disabled fills with the active seasonal theme.
+                let r = ((hex >> 16) & 0xff) as i32;
+                let g = ((hex >> 8) & 0xff) as i32;
+                let b = (hex & 0xff) as i32;
+                let max_c = r.max(g).max(b);
+                let min_c = r.min(g).min(b);
+                if (0x10..=0x44).contains(&max_c) && (max_c - min_c) <= 14 {
+                    let tint = if let Some((left_hex, _)) = season.backdrop_tint_hexes() {
+                        raw_rgb(left_hex)
+                    } else {
+                        seasonal_accent_color()
+                    };
+                    let strength = if max_c >= 0x28 {
                         if is_light() { 0.08 } else { 0.16 }
-                    }
-                    _ => {
-                        if is_light() { 0.045 } else { 0.07 }
-                    }
-                };
-                return mix(base, tint, strength);
+                    } else if is_light() {
+                        0.045
+                    } else {
+                        0.075
+                    };
+                    return mix(base, tint, strength);
+                }
             }
-            _ => {}
         }
     }
     base

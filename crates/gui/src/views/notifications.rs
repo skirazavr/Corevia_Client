@@ -737,6 +737,121 @@ pub fn bell_icon<'a>(color: Color, size: f32) -> Element<'a, Message> {
 
 /// Renders an individual floating toast card with slide-in animation, hover pause,
 /// optional "Open" deep-link action, and countdown progress bar.
+/// Crisp vector glyph drawn inside the toast status squircle (`34×34 px`).
+struct ToastStatusGlyph {
+    tone: ToastTone,
+    color: Color,
+}
+
+impl canvas::Program<Message> for ToastStatusGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let cx = bounds.width * 0.5;
+        let cy = bounds.height * 0.5;
+        let stroke = Stroke::default()
+            .with_color(self.color)
+            .with_width(2.1)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        match self.tone {
+            ToastTone::Success => {
+                let p = Path::new(|b| {
+                    b.move_to(Point::new(cx - 5.2, cy + 0.3));
+                    b.line_to(Point::new(cx - 1.4, cy + 4.2));
+                    b.line_to(Point::new(cx + 5.6, cy - 3.8));
+                });
+                frame.stroke(&p, stroke);
+            }
+            ToastTone::Error => {
+                frame.stroke(
+                    &Path::line(Point::new(cx - 4.4, cy - 4.4), Point::new(cx + 4.4, cy + 4.4)),
+                    stroke,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(cx + 4.4, cy - 4.4), Point::new(cx - 4.4, cy + 4.4)),
+                    stroke,
+                );
+            }
+            ToastTone::Warning => {
+                frame.stroke(
+                    &Path::line(Point::new(cx, cy - 5.2), Point::new(cx, cy + 1.2)),
+                    stroke,
+                );
+                frame.fill(&Path::circle(Point::new(cx, cy + 4.8), 1.35), self.color);
+            }
+            ToastTone::Info => {
+                frame.fill(&Path::circle(Point::new(cx, cy - 4.6), 1.35), self.color);
+                frame.stroke(
+                    &Path::line(Point::new(cx, cy - 1.0), Point::new(cx, cy + 5.2)),
+                    stroke,
+                );
+            }
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Crisp vector close (`×`) or open-arrow (`→`) glyph for toast action buttons.
+struct ToastActionGlyph {
+    is_arrow: bool,
+    color: Color,
+}
+
+impl canvas::Program<Message> for ToastActionGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let cx = bounds.width * 0.5;
+        let cy = bounds.height * 0.5;
+        let stroke = Stroke::default()
+            .with_color(self.color)
+            .with_width(1.65)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        if self.is_arrow {
+            frame.stroke(
+                &Path::line(Point::new(cx - 4.2, cy), Point::new(cx + 3.8, cy)),
+                stroke,
+            );
+            let head = Path::new(|b| {
+                b.move_to(Point::new(cx + 0.6, cy - 3.4));
+                b.line_to(Point::new(cx + 4.0, cy));
+                b.line_to(Point::new(cx + 0.6, cy + 3.4));
+            });
+            frame.stroke(&head, stroke);
+        } else {
+            frame.stroke(
+                &Path::line(Point::new(cx - 3.8, cy - 3.8), Point::new(cx + 3.8, cy + 3.8)),
+                stroke,
+            );
+            frame.stroke(
+                &Path::line(Point::new(cx + 3.8, cy - 3.8), Point::new(cx - 3.8, cy + 3.8)),
+                stroke,
+            );
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
 fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
     let progress = toast.anim.interpolate(0.0, 1.0, now);
     if progress <= 0.001 {
@@ -746,203 +861,218 @@ fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
     let accent = toast.tone.accent();
     let tid = toast.id;
 
-    let close_btn = button(
-        text("×")
-            .font(FONT_LIGHT)
-            .size(13.0)
-            .color(faded(rgb(0x9a9ea3), progress))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(Horizontal::Center)
-            .align_y(Vertical::Center),
+    let status_emblem = container(
+        Canvas::new(ToastStatusGlyph {
+            tone: toast.tone,
+            color: faded(accent, progress),
+        })
+        .width(20.0)
+        .height(20.0),
     )
-    .width(22.0)
-    .height(22.0)
+    .width(36.0)
+    .height(36.0)
+    .align_x(Horizontal::Center)
+    .align_y(Vertical::Center)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(accent, 0.18 * progress))),
+        border: Border {
+            color: faded(accent, 0.48 * progress),
+            width: 1.2,
+            radius: 11.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    let close_btn = button(
+        container(
+            Canvas::new(ToastActionGlyph {
+                is_arrow: false,
+                color: faded(rgb(0xe8e4df), progress),
+            })
+            .width(14.0)
+            .height(14.0),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Horizontal::Center)
+        .align_y(Vertical::Center),
+    )
+    .width(28.0)
+    .height(28.0)
     .padding(0.0)
     .on_press(Message::NotificationToastDismiss(tid))
     .style(move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
-            background: Some(Background::Color(if hovered {
-                faded(rgba(0xffffff1a), progress)
-            } else {
-                Color::TRANSPARENT
-            })),
+            background: Some(Background::Color(faded(
+                if hovered {
+                    rgba(0xffffff26)
+                } else {
+                    rgba(0xffffff12)
+                },
+                progress,
+            ))),
             border: Border {
-                radius: 999.0.into(),
-                ..Border::default()
+                color: faded(
+                    if hovered {
+                        rgba(0xffffff44)
+                    } else {
+                        rgba(0xffffff22)
+                    },
+                    progress,
+                ),
+                width: 1.0,
+                radius: 9.0.into(),
             },
             ..button::Style::default()
         }
     });
 
-    let mut text_col: Vec<Element<'a, Message>> = vec![row![
-        text(toast.title.as_str())
-            .font(FONT_SEMIBOLD)
-            .size(11.5)
-            .color(faded(rgb(0xf5f2ee), progress))
-            .width(Length::Fill),
-        close_btn,
-    ]
-    .spacing(8.0)
-    .align_y(Vertical::Center)
-    .width(Length::Fill)
-    .into()];
+    let mut text_col: Vec<Element<'a, Message>> = vec![text(toast.title.as_str())
+        .font(FONT_BOLD)
+        .size(12.0)
+        .color(faded(rgb(0xf5f2ee), progress))
+        .width(Length::Fill)
+        .into()];
 
     if !toast.message.is_empty() {
         text_col.push(
             text(toast.message.as_str())
                 .font(FONT_LIGHT)
-                .size(10.5)
-                .color(faded(rgb(0xc8c3be), progress))
+                .size(10.8)
+                .color(faded(rgb(0xd4cfc9), progress))
                 .width(Length::Fill)
                 .into(),
         );
     }
 
+    let mut actions: Vec<Element<'a, Message>> = Vec::new();
     if !toast.link.is_empty() {
         let nid = toast.notification_id.clone().unwrap_or_default();
         let link = toast.link.clone();
-        text_col.push(
-            row![
-                space().width(Length::Fill),
-                button(
-                    text("common.open")
-                        .font(FONT_SEMIBOLD)
-                        .size(10.0)
-                        .color(faded(accent, progress)),
+        actions.push(
+            button(
+                container(
+                    Canvas::new(ToastActionGlyph {
+                        is_arrow: true,
+                        color: faded(accent, progress),
+                    })
+                    .width(14.0)
+                    .height(14.0),
                 )
-                .padding(Padding {
-                    top: 3.0,
-                    bottom: 3.0,
-                    left: 9.0,
-                    right: 9.0,
-                })
-                .on_press(Message::NotificationToastOpen {
-                    toast_id: tid,
-                    notification_id: nid,
-                    link,
-                })
-                .style(move |_, status| {
-                    let hovered =
-                        matches!(status, button::Status::Hovered | button::Status::Pressed);
-                    button::Style {
-                        background: Some(Background::Color(if hovered {
-                            faded(accent, 0.20 * progress)
-                        } else {
-                            faded(accent, 0.08 * progress)
-                        })),
-                        border: Border {
-                            color: faded(accent, 0.30 * progress),
-                            width: 1.0,
-                            radius: 7.0.into(),
-                        },
-                        ..button::Style::default()
-                    }
-                }),
-            ]
-            .width(Length::Fill)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Horizontal::Center)
+                .align_y(Vertical::Center),
+            )
+            .width(28.0)
+            .height(28.0)
+            .padding(0.0)
+            .on_press(Message::NotificationToastOpen {
+                toast_id: tid,
+                notification_id: nid,
+                link,
+            })
+            .style(move |_, status| {
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(Background::Color(faded(
+                        accent,
+                        (if hovered { 0.28 } else { 0.16 }) * progress,
+                    ))),
+                    border: Border {
+                        color: faded(accent, 0.55 * progress),
+                        width: 1.0,
+                        radius: 9.0.into(),
+                    },
+                    ..button::Style::default()
+                }
+            })
             .into(),
         );
     }
+    actions.push(close_btn.into());
 
-    let accent_rail = container(space())
-        .width(3.0)
-        .height(28.0)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(faded(accent, 0.92 * progress))),
-            border: Border {
-                radius: 999.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
-
-    let border_tint = crate::theme::mix(rgba(0xffffff24), faded(accent, 0.44), 0.36);
+    let border_tint = crate::theme::mix(rgba(0xffffff28), faded(accent, 0.55), 0.42);
 
     let inner_card = container(
         row![
-            accent_rail,
-            tone_badge(toast.tone, progress),
-            column(text_col).spacing(3.5).width(Length::Fill),
+            status_emblem,
+            column(text_col).spacing(2.5).width(Length::Fill),
+            row(actions).spacing(6.0).align_y(Vertical::Center),
         ]
-        .spacing(10.0)
+        .spacing(12.0)
         .align_y(Vertical::Center)
         .width(Length::Fill),
     )
     .padding(Padding {
-        top: 11.0,
-        bottom: 11.0,
+        top: 10.0,
+        bottom: 10.0,
         left: 11.0,
-        right: 12.0,
+        right: 11.0,
     })
     .width(Length::Fill)
     .style(move |_| container::Style {
         background: Some(Background::Color(faded(
-            rgb(0x1a1d21),
-            (if crate::theme::is_light() { 0.62 } else { 0.50 }) * progress,
+            rgb(0x16181c),
+            (if crate::theme::is_light() { 0.72 } else { 0.62 }) * progress,
         ))),
         border: Border {
             color: faded(border_tint, progress),
-            width: 1.0,
-            radius: 14.0.into(),
+            width: 1.15,
+            radius: 18.0.into(),
         },
         shadow: Shadow {
-            color: faded(rgba(0x000000a8), progress),
-            offset: Vector::new(0.0, 12.0 * progress),
-            blur_radius: 28.0 * progress,
+            color: faded(rgba(0x000000b8), progress),
+            offset: Vector::new(0.0, 14.0 * progress),
+            blur_radius: 34.0 * progress,
         },
         ..container::Style::default()
     });
 
-    let card = crate::components::kawase_blur::frosted_glass(inner_card, progress, 14.0);
+    let card = crate::components::kawase_blur::frosted_glass(inner_card, progress, 18.0);
 
-    let slide = (1.0 - progress) * 16.0;
-    container(
-        iced::widget::opaque(
-            mouse_area(card)
-                .on_enter(Message::NotificationToastHover(tid, true))
-                .on_exit(Message::NotificationToastHover(tid, false)),
-        ),
-    )
+    let drop_y = (1.0 - progress) * 10.0;
+    container(iced::widget::opaque(
+        mouse_area(card)
+            .on_enter(Message::NotificationToastHover(tid, true))
+            .on_exit(Message::NotificationToastHover(tid, false)),
+    ))
     .padding(Padding {
-        top: 0.0,
+        top: drop_y,
         bottom: 0.0,
-        left: slide,
+        left: 0.0,
         right: 0.0,
     })
     .width(Length::Fill)
     .into()
 }
 
-/// Renders the bottom-right stack of active floating toast notifications.
+/// Renders the top-center Dynamic Island stack of floating frosted-glass toast notifications.
 pub fn toasts_view<'a>(n: &'a Notifications, size: Size, now: Instant) -> Element<'a, Message> {
     if n.toasts.is_empty() {
         return space().into();
     }
 
-    let toast_w = (size.width - 32.0).clamp(240.0, 384.0);
+    let toast_w = (size.width - 40.0).clamp(280.0, 420.0);
     let cards: Vec<Element<'a, Message>> = n
         .toasts
         .iter()
         .map(|toast| toast_card(toast, now))
         .collect();
 
-    container(
-        container(column(cards).spacing(10.0).width(toast_w))
-            .width(toast_w),
-    )
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .padding(Padding {
-        top: title_bar::HEIGHT + 16.0,
-        bottom: 20.0,
-        left: 16.0,
-        right: 20.0,
-    })
-    .align_x(Horizontal::Right)
-    .align_y(Vertical::Bottom)
-    .into()
+    container(container(column(cards).spacing(8.0).width(toast_w)).width(toast_w))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding {
+            top: title_bar::HEIGHT + 12.0,
+            bottom: 20.0,
+            left: 16.0,
+            right: 16.0,
+        })
+        .align_x(Horizontal::Center)
+        .align_y(Vertical::Top)
+        .into()
 }
 
 /// Maps a backend notification kind string to its `ToastTone`.
