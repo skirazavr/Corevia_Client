@@ -18,7 +18,7 @@ use crate::components::controls::{
     action_button, page_scroll, arc_polyline, chevron_icon, confirm_modal,
     dropdown_menu, panel_card_surface, ButtonKind,
 };
-use crate::theme::{at, faded, filled, label, rgb, rgba, spaced, FONT, FONT_BOLD, FONT_LIGHT, FONT_SEMIBOLD};
+use crate::theme::{at, faded, filled, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_SEMIBOLD};
 use crate::Message;
 use corevia_core::reports::{
     available_years, current_year, AnnualReportData, AxisTick, ChartSeries, DonutSegment, KpiItem,
@@ -37,13 +37,13 @@ use iced::{
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::time::{Duration, Instant};
 
-/// Maps a `SeriesColor` enum token to its concrete RGB display color.
+/// Maps a `SeriesColor` enum token to its concrete theme-reactive RGB display color.
 fn series_color(color: SeriesColor) -> Color {
     match color {
-        SeriesColor::Red => rgb(0xd83b45),
-        SeriesColor::Grey => rgb(0x858994),
-        SeriesColor::Green => rgb(0x72b58e),
-        SeriesColor::Muted => rgb(0x777982),
+        SeriesColor::Red => crate::theme::seasonal_accent_color(),
+        SeriesColor::Grey => rgb(0x7fa8d1),
+        SeriesColor::Green => rgb(0x8faf9a),
+        SeriesColor::Muted => rgb(0x7d8286),
     }
 }
 
@@ -282,34 +282,56 @@ fn panel<'a>(
     box_el.into()
 }
 
-fn kpi_card<'a>(item: &'a KpiItem, card_w: f32, alpha: f32) -> Element<'a, Message> {
-    let val_size = ((card_w - 28.0) / 9.0).clamp(13.0, 22.0);
+fn kpi_card<'a>(item: &'a KpiItem, idx: usize, card_w: f32, alpha: f32) -> Element<'a, Message> {
+    let val_size = ((card_w - 32.0) / 8.5).clamp(17.0, 24.0);
+    let dot_col = match idx % 4 {
+        0 => crate::theme::seasonal_accent_color(),
+        1 => rgb(0x8faf9a),
+        2 => rgb(0x7fa8d1),
+        _ => rgb(0xd9a857),
+    };
     let mut rows: Vec<Element<'a, Message>> = vec![
-        container(label(item.label.as_str(), 10.0, faded(rgb(0xa8a39e), alpha)).font(FONT_BOLD))
+        row![
+            container(space().width(6.0).height(6.0))
+                .width(6.0)
+                .height(6.0)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(dot_col, alpha))),
+                    border: Border {
+                        radius: 999.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+            container(label(item.label.as_str(), 10.0, faded(rgb(0xa8a39e), alpha)).font(FONT_SEMIBOLD))
+                .width(Length::Fill)
+                .height(16.0),
+        ]
+        .spacing(7.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into(),
+        container(label(item.value.as_str(), val_size, faded(rgb(0xf5f2ee), alpha)).font(FONT_BOLD))
             .width(Length::Fill)
-            .height(16.0)
-            .into(),
-        container(label(item.value.as_str(), val_size, faded(rgb(0xf3f0ec), alpha)).font(FONT_BOLD))
-            .width(Length::Fill)
-            .height(30.0)
+            .height(34.0)
             .into(),
     ];
 
     if !item.note.is_empty() {
         rows.push(
-            container(label(item.note.as_str(), 9.0, faded(rgb(0x7d8286), alpha)).font(FONT_LIGHT))
+            container(label(item.note.as_str(), 9.5, faded(rgb(0x898d91), alpha)).font(FONT_LIGHT))
                 .width(Length::Fill)
-                .height(14.0)
+                .height(15.0)
                 .into(),
         );
     }
 
     let inner = container(column(rows).spacing(6.0).width(Length::Fill))
         .width(Length::Fill)
-        .height(76.0)
+        .height(82.0)
         .align_y(Vertical::Center);
 
-    panel_card_surface(inner, Padding::from(14.0), None, alpha)
+    panel_card_surface(inner, Padding::from(16.0), None, alpha)
 }
 
 fn card_grid<'a>(
@@ -319,7 +341,7 @@ fn card_grid<'a>(
     alpha: f32,
 ) -> Element<'a, Message> {
     let cols = cols.max(1);
-    let card_w = ((total_w - 12.0 * (cols.saturating_sub(1) as f32)) / cols as f32).max(120.0);
+    let card_w = ((total_w - 14.0 * (cols.saturating_sub(1) as f32)) / cols as f32).max(150.0);
     let row_count = items.len().div_ceil(cols);
     let mut rows: Vec<Element<'a, Message>> = Vec::with_capacity(row_count);
 
@@ -329,18 +351,18 @@ fn card_grid<'a>(
             let idx = r * cols + c;
             if let Some(item) = items.get(idx) {
                 cells.push(
-                    container(kpi_card(item, card_w, alpha))
+                    container(kpi_card(item, idx, card_w, alpha))
                         .width(Length::FillPortion(1))
                         .into(),
                 );
             } else {
-                cells.push(space().width(Length::FillPortion(1)).height(104.0).into());
+                cells.push(space().width(Length::FillPortion(1)).height(114.0).into());
             }
         }
-        rows.push(row(cells).spacing(12.0).width(Length::Fill).into());
+        rows.push(row(cells).spacing(14.0).width(Length::Fill).into());
     }
 
-    column(rows).spacing(12.0).width(Length::Fill).into()
+    column(rows).spacing(14.0).width(Length::Fill).into()
 }
 
 /// Canvas program rendering horizontal gridlines, clipped left-to-right reveal
@@ -415,26 +437,40 @@ impl<'a> LinePlotCanvas<'a> {
                 let bottom_y = self.pad_top + self.plot_h;
                 let area = Path::new(|b| {
                     b.move_to(Point::new(revealed[0].x, bottom_y));
-                    for pt in &revealed {
-                        b.line_to(*pt);
+                    b.line_to(revealed[0]);
+                    for win in revealed.windows(2) {
+                        let p0 = win[0];
+                        let p1 = win[1];
+                        let mx = (p0.x + p1.x) * 0.5;
+                        b.bezier_curve_to(Point::new(mx, p0.y), Point::new(mx, p1.y), p1);
                     }
                     b.line_to(Point::new(revealed[revealed.len() - 1].x, bottom_y));
                     b.close();
                 });
-                frame.fill(&area, faded(col, 0.16 * self.alpha));
+                let grad = canvas::gradient::Linear::new(
+                    Point::new(self.pad_left, self.pad_top),
+                    Point::new(self.pad_left, bottom_y),
+                )
+                .add_stop(0.0, faded(col, 0.24 * self.alpha))
+                .add_stop(0.65, faded(col, 0.08 * self.alpha))
+                .add_stop(1.0, faded(col, 0.0));
+                frame.fill(&area, grad);
             }
 
             if revealed.len() > 1 {
                 let line = Path::new(|b| {
                     b.move_to(revealed[0]);
-                    for pt in &revealed[1..] {
-                        b.line_to(*pt);
+                    for win in revealed.windows(2) {
+                        let p0 = win[0];
+                        let p1 = win[1];
+                        let mx = (p0.x + p1.x) * 0.5;
+                        b.bezier_curve_to(Point::new(mx, p0.y), Point::new(mx, p1.y), p1);
                     }
                 });
                 frame.stroke(
                     &line,
                     Stroke::default()
-                        .with_width(2.5)
+                        .with_width(2.6)
                         .with_color(faded(col, self.alpha))
                         .with_line_cap(LineCap::Round)
                         .with_line_join(LineJoin::Round),
@@ -1013,20 +1049,20 @@ fn status_panel<'a>(
     )
 }
 
-fn table_row<'a>(cells: &[&'a str], head: bool, alpha: f32) -> Element<'a, Message> {
-    let h = if head { 44.0 } else { 38.0 };
+fn table_row<'a>(cells: &[&'a str], head: bool, zebra: bool, alpha: f32) -> Element<'a, Message> {
+    let h = if head { 40.0 } else { 38.0 };
     let mut parts: Vec<Element<'a, Message>> = Vec::with_capacity(cells.len());
 
     for (ci, &cell) in cells.iter().enumerate() {
         let color = if head {
             rgb(0xa8a39e)
         } else if ci == 0 {
-            rgb(0xf0ece8)
+            rgb(0xf5f2ee)
         } else {
             rgb(0xd8d4cf)
         };
-        let txt = label(cell, if head { 9.0 } else { 10.0 }, faded(color, alpha))
-            .font(if head { FONT_SEMIBOLD } else { FONT })
+        let txt = label(cell, if head { 9.0 } else { 10.2 }, faded(color, alpha))
+            .font(if head || ci == 0 { FONT_SEMIBOLD } else { FONT })
             .align_x(if ci == 0 {
                 Horizontal::Left
             } else {
@@ -1034,7 +1070,7 @@ fn table_row<'a>(cells: &[&'a str], head: bool, alpha: f32) -> Element<'a, Messa
             });
 
         if ci == 0 {
-            parts.push(container(txt).width(102.0).height(h).into());
+            parts.push(container(txt).width(106.0).height(h).into());
         } else {
             parts.push(container(txt).width(Length::FillPortion(1)).height(h).into());
         }
@@ -1044,19 +1080,21 @@ fn table_row<'a>(cells: &[&'a str], head: bool, alpha: f32) -> Element<'a, Messa
         .padding(Padding {
             top: 0.0,
             bottom: 0.0,
-            left: 10.0,
-            right: 6.0,
+            left: 12.0,
+            right: 10.0,
         })
         .width(Length::Fill)
         .height(h)
         .style(move |_| container::Style {
             background: Some(Background::Color(if head {
-                faded(rgba(0xffffff0c), alpha)
+                faded(rgba(0xffffff0f), alpha)
+            } else if zebra {
+                faded(rgba(0xffffff05), alpha)
             } else {
                 Color::TRANSPARENT
             })),
             border: Border {
-                radius: 6.0.into(),
+                radius: 8.0.into(),
                 ..Border::default()
             },
             ..container::Style::default()
@@ -1116,32 +1154,34 @@ fn month_card<'a>(cells: &'a [String; 11], alpha: f32) -> Element<'a, Message> {
 
 fn year_picker(r: &Reports, alpha: f32) -> Element<'_, Message> {
     let open = r.year_open;
+    let accent = crate::theme::seasonal_accent_color();
     let trigger = button(
         row![
-            label(r.year.to_string(), 12.0, faded(rgb(0xf3f0ec), alpha)).font(FONT),
+            label(r.year.to_string(), 11.5, faded(rgb(0xf3f0ec), alpha)).font(FONT_SEMIBOLD),
             container(chevron_icon(
                 open,
-                faded(if open { rgb(0xd97757) } else { rgb(0xa5a19d) }, alpha),
+                faded(if open { accent } else { rgb(0xa5a19d) }, alpha),
             ))
             .height(Length::Fill)
             .align_y(Vertical::Center),
         ]
-        .spacing(10.0)
+        .spacing(8.0)
+        .align_y(Vertical::Center)
         .width(Length::Fill)
         .height(Length::Fill),
     )
     .width(Length::Fill)
-    .height(54.0)
+    .height(38.0)
     .padding(Padding {
         top: 0.0,
         bottom: 0.0,
-        left: 16.0,
-        right: 16.0,
+        left: 14.0,
+        right: 12.0,
     })
     .on_press(Message::ReportsToggleYearPicker)
     .style(crate::components::styles::accent_dropdown_style(open, alpha));
 
-    let anchored = dropdown_menu(
+    dropdown_menu(
         trigger,
         open,
         || {
@@ -1157,27 +1197,10 @@ fn year_picker(r: &Reports, alpha: f32) -> Element<'_, Message> {
                 })
                 .collect()
         },
-        220.0,
+        140.0,
         alpha,
         Message::ReportsToggleYearPicker,
-    );
-
-    column![
-        container(
-            label(
-                spaced("reports.report_year", 0.5, 10.0),
-                10.0,
-                faded(rgb(0xa8a39e), alpha),
-            )
-            .font(FONT_SEMIBOLD)
-        )
-        .width(Length::Fill)
-        .height(16.0),
-        space().height(8.0),
-        anchored,
-    ]
-    .width(Length::Fill)
-    .into()
+    )
 }
 
 /// Renders the Annual Reports workspace page with year picker, generation
@@ -1197,12 +1220,12 @@ pub fn view<'a>(
     let compact = content_w < 700.0;
     let wide = content_w >= 1000.0;
     let title_size = crate::theme::page_title_size(ww);
-    let kpi_cols = if content_w >= 1100.0 {
-        6
-    } else if content_w >= 640.0 {
+    let kpi_cols = if content_w >= 820.0 {
         3
-    } else {
+    } else if content_w >= 500.0 {
         2
+    } else {
+        1
     };
     let finance_cols = if content_w >= 1100.0 {
         5
@@ -1222,42 +1245,22 @@ pub fn view<'a>(
         "reports.generate_report"
     };
 
-    let controls: Element<'a, Message> = if compact {
-        column![
-            year_picker(r, alpha),
-            space().height(8.0),
-            action_button(
-                gen_label,
-                ButtonKind::Primary,
-                48.0,
-                r.generating,
-                Message::ReportsGenerate,
-                alpha,
-            ),
-        ]
-        .width(Length::Fill)
-        .into()
-    } else {
-        row![
-            container(year_picker(r, alpha)).width(150.0).height(78.0),
-            container(action_button(
-                gen_label,
-                ButtonKind::Primary,
-                54.0,
-                r.generating,
-                Message::ReportsGenerate,
-                alpha,
-            ))
-            .width(210.0)
-            .height(78.0)
-            .align_y(Vertical::Bottom),
-            space().width(Length::Fill),
-        ]
-        .spacing(14.0)
-        .height(78.0)
-        .width(Length::Fill)
-        .into()
-    };
+    let header_actions: Element<'a, Message> = row![
+        container(year_picker(r, alpha)).width(114.0).height(38.0),
+        container(action_button(
+            gen_label,
+            ButtonKind::Primary,
+            38.0,
+            r.generating,
+            Message::ReportsGenerate,
+            alpha,
+        ))
+        .width(196.0)
+        .height(38.0),
+    ]
+    .spacing(10.0)
+    .align_y(Vertical::Center)
+    .into();
 
     let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
     let has_report = r.data.is_present();
@@ -1303,9 +1306,9 @@ pub fn view<'a>(
                         reveal,
                         body_alpha,
                     ))
-                    .width(Length::FillPortion(1)),
+                    .width(Length::FillPortion(5)),
                     container(status_panel(r, Some(410.0), body_alpha))
-                        .width(Length::FillPortion(1)),
+                        .width(Length::FillPortion(3)),
                 ]
                 .spacing(16.0)
                 .width(Length::Fill)
@@ -1374,10 +1377,10 @@ pub fn view<'a>(
             .into()
         } else if wide {
             let mut rows_vec: Vec<Element<'a, Message>> =
-                vec![table_row(&TABLE_HEADERS, true, body_alpha)];
-            for mrow in &r.derived.month_rows {
+                vec![table_row(&TABLE_HEADERS, true, false, body_alpha)];
+            for (ri, mrow) in r.derived.month_rows.iter().enumerate() {
                 let refs: Vec<&str> = mrow.iter().map(String::as_str).collect();
-                rows_vec.push(table_row(&refs, false, body_alpha));
+                rows_vec.push(table_row(&refs, false, ri % 2 == 1, body_alpha));
             }
             column(rows_vec).spacing(2.0).width(Length::Fill).into()
         } else {
@@ -1416,31 +1419,63 @@ pub fn view<'a>(
         alpha,
     );
 
-    let mut top_rows: Vec<Element<'a, Message>> = vec![
-        container(crate::components::controls::page_title_with_help(
-            "common.reports",
-            "help.page.reports",
-            title_size,
-            alpha,
-        ))
+    let header_block: Element<'a, Message> = if compact {
+        column![
+            container(crate::components::controls::page_title_with_help(
+                "common.reports",
+                "help.page.reports",
+                title_size,
+                alpha,
+            ))
             .width(Length::Fill)
-            .height(38.0)
-            .into(),
-        container(
-            label(
-                "reports.annual_analytics_for_clients_deals_and_finances",
-                10.0,
-                faded(rgb(0x898d91), alpha),
+            .height(38.0),
+            container(
+                label(
+                    "reports.annual_analytics_for_clients_deals_and_finances",
+                    10.0,
+                    faded(rgb(0x898d91), alpha),
+                )
+                .font(FONT_LIGHT),
             )
-            .font(FONT_LIGHT),
-        )
+            .width(Length::Fill)
+            .height(22.0),
+            space().height(10.0),
+            header_actions,
+        ]
         .width(Length::Fill)
-        .height(25.0)
-        .into(),
-        space().height(17.0).into(),
-        controls,
-        space().height(14.0).into(),
-    ];
+        .into()
+    } else {
+        row![
+            column![
+                container(crate::components::controls::page_title_with_help(
+                    "common.reports",
+                    "help.page.reports",
+                    title_size,
+                    alpha,
+                ))
+                .width(Length::Fill)
+                .height(38.0),
+                container(
+                    label(
+                        "reports.annual_analytics_for_clients_deals_and_finances",
+                        10.0,
+                        faded(rgb(0x898d91), alpha),
+                    )
+                    .font(FONT_LIGHT),
+                )
+                .width(Length::Fill)
+                .height(22.0),
+            ]
+            .width(Length::Fill),
+            header_actions,
+        ]
+        .spacing(16.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into()
+    };
+
+    let mut top_rows: Vec<Element<'a, Message>> = vec![header_block, space().height(14.0).into()];
 
     if !r.error_text.is_empty() {
         let status_color = rgb(0xe18b79);
