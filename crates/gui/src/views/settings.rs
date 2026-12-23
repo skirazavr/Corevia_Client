@@ -2203,31 +2203,87 @@ fn compact_segment_tray<'a>(
         .into()
 }
 
-/// Renders a 26x26 rounded tinted icon badge for the frosted Settings sidebar.
-fn settings_nav_badge<'a>(kind: MenuGlyphKind, tint: Color, alpha: f32) -> Element<'a, Message> {
-    let icon: Element<'a, Message> = Canvas::new(MenuGlyph {
-        kind,
-        color: faded(Color::from_rgb8(0xf8, 0xf7, 0xf5), alpha),
-    })
-    .width(14.0)
-    .height(14.0)
-    .into();
+/// Draws a crisp top-layer border and checkmark badge over seasonal artwork cards so the
+/// active selection ring is always clearly visible above the card image.
+struct SeasonSelectionOverlay {
+    selected: bool,
+    accent: Color,
+    alpha: f32,
+}
 
-    container(icon)
-        .width(26.0)
-        .height(26.0)
-        .align_x(Horizontal::Center)
-        .align_y(Vertical::Center)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(faded(tint, alpha * 0.88))),
-            border: Border {
-                color: faded(Color::from_rgba8(0xff, 0xff, 0xff, 0.16), alpha),
-                width: 1.0,
-                radius: 7.0.into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
+impl canvas::Program<Message> for SeasonSelectionOverlay {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let h = bounds.height;
+        let inset = if self.selected { 1.25 } else { 0.75 };
+        let r = 10.0_f32;
+
+        let border_rect = Path::rounded_rectangle(
+            Point::new(inset, inset),
+            Size::new((w - inset * 2.0).max(2.0), (h - inset * 2.0).max(2.0)),
+            r.into(),
+        );
+        frame.stroke(
+            &border_rect,
+            Stroke::default()
+                .with_width(if self.selected { 2.4 } else { 1.0 })
+                .with_color(if self.selected {
+                    faded(self.accent, self.alpha)
+                } else {
+                    faded(Color::from_rgba8(0xff, 0xff, 0xff, 0.20), self.alpha)
+                }),
+        );
+
+        if self.selected {
+            let cx = w - 13.0;
+            let cy = 13.0;
+            frame.fill(
+                &Path::circle(Point::new(cx, cy), 7.5),
+                faded(self.accent, self.alpha),
+            );
+            let check = Path::new(|b| {
+                b.move_to(Point::new(cx - 3.2, cy + 0.2));
+                b.line_to(Point::new(cx - 0.8, cy + 2.6));
+                b.line_to(Point::new(cx + 3.4, cy - 2.4));
+            });
+            frame.stroke(
+                &check,
+                Stroke::default()
+                    .with_width(1.7)
+                    .with_color(faded(Color::from_rgb8(0x1d, 0x16, 0x14), self.alpha))
+                    .with_line_cap(LineCap::Round)
+                    .with_line_join(LineJoin::Round),
+            );
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Renders a minimalist monochrome vector icon for the frosted Settings sidebar.
+fn settings_nav_icon<'a>(kind: MenuGlyphKind, active: bool, alpha: f32) -> Element<'a, Message> {
+    let col = if active {
+        crate::theme::seasonal_accent_color()
+    } else {
+        rgb(0x9a9c9e)
+    };
+    Canvas::new(MenuGlyph {
+        kind,
+        color: faded(col, alpha),
+    })
+    .width(16.0)
+    .height(16.0)
+    .into()
 }
 
 /// Renders a single Settings list row with title/subtitle on the left and a compact control on the right.
@@ -2481,7 +2537,16 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
         .height(54.0)
         .align_y(Vertical::Center);
 
-        button(stack![swatch_bg, label_layer])
+        let selection_overlay: Element<'a, Message> = Canvas::new(SeasonSelectionOverlay {
+            selected,
+            accent,
+            alpha: c2_a,
+        })
+        .width(Length::Fill)
+        .height(54.0)
+        .into();
+
+        button(stack![swatch_bg, label_layer, selection_overlay])
             .padding(0.0)
             .width(Length::Fill)
             .on_press(Message::SettingsSetSeasonMode(SeasonMode::Fixed(season)))
@@ -2490,20 +2555,13 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
                     matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
                     background: if hovered && !selected {
-                        Some(Background::Color(faded(rgba(0xffffff12), c2_a)))
+                        Some(Background::Color(faded(rgba(0xffffff14), c2_a)))
                     } else {
                         None
                     },
                     border: Border {
-                        color: if selected {
-                            faded(accent, c2_a)
-                        } else if hovered {
-                            faded(Color::from_rgba8(0xff, 0xff, 0xff, 0.34), c2_a)
-                        } else {
-                            faded(Color::from_rgba8(0xff, 0xff, 0xff, 0.16), c2_a)
-                        },
-                        width: if selected { 2.0 } else { 1.0 },
                         radius: 10.0.into(),
+                        ..Border::default()
                     },
                     ..button::Style::default()
                 }
@@ -2763,24 +2821,21 @@ pub fn appearance_page_view<'a>(
         UpdateState::Available(_) | UpdateState::Downloading(_)
     );
 
-    let mut categories: Vec<(SettingsTab, &'static str, MenuGlyphKind, Color)> = vec![
+    let mut categories: Vec<(SettingsTab, &'static str, MenuGlyphKind)> = vec![
         (
             SettingsTab::Appearance,
             "settings.appearance_menu",
             MenuGlyphKind::ThemeLight,
-            Color::from_rgb8(0xd9, 0x77, 0x57),
         ),
         (
             SettingsTab::Notifications,
             "settings.notifications_sound",
             MenuGlyphKind::Notifications,
-            Color::from_rgb8(0x88, 0x74, 0xd9),
         ),
         (
             SettingsTab::Updates,
             "settings.updates",
             MenuGlyphKind::Update,
-            Color::from_rgb8(0x46, 0xa8, 0x8e),
         ),
     ];
     if can_manage_ai {
@@ -2788,27 +2843,24 @@ pub fn appearance_page_view<'a>(
             SettingsTab::Ai,
             "common.ai_assistant",
             MenuGlyphKind::Ai,
-            Color::from_rgb8(0xd9, 0xa2, 0x46),
         ));
         categories.push((
             SettingsTab::Mail,
             "mail.smtp_and_portal",
             MenuGlyphKind::Mail,
-            Color::from_rgb8(0x5b, 0x94, 0xd9),
         ));
     }
     categories.push((
         SettingsTab::About,
         "settings.about",
         MenuGlyphKind::About,
-        Color::from_rgb8(0x7d, 0x88, 0x96),
     ));
 
     let query = s.search_query.trim().to_lowercase();
     let active_label_key = categories
         .iter()
-        .find(|(tab, _, _, _)| *tab == s.active_tab)
-        .map(|(_, key, _, _)| *key)
+        .find(|(tab, _, _)| *tab == s.active_tab)
+        .map(|(_, key, _)| *key)
         .unwrap_or("settings.appearance_menu");
 
     let (hdr_a, hdr_y) = crate::components::animation::stagger_slot(0, alpha);
@@ -2869,7 +2921,7 @@ pub fn appearance_page_view<'a>(
 
     if !split_layout {
         let mut mobile_tabs: Vec<Element<'a, Message>> = Vec::with_capacity(categories.len());
-        for (tab, label_key, _, _) in &categories {
+        for (tab, label_key, _) in &categories {
             let active = s.active_tab == *tab;
             mobile_tabs.push(compact_segment_btn(
                 i18n::t(label_key),
@@ -2909,13 +2961,13 @@ pub fn appearance_page_view<'a>(
         .style(move |_, status| {
             let focused = matches!(status, text_input::Status::Focused { .. });
             text_input::Style {
-                background: Background::Color(faded(rgb(0x1a1d20), alpha * 0.85)),
+                background: Background::Color(faded(rgba(0xffffff08), alpha)),
                 border: Border {
                     color: faded(
                         if focused {
                             rgba(0xd97757aa)
                         } else {
-                            rgba(0xffffff16)
+                            rgba(0xffffff14)
                         },
                         alpha,
                     ),
@@ -2929,8 +2981,9 @@ pub fn appearance_page_view<'a>(
             }
         });
 
+    let nav_accent = crate::theme::seasonal_accent_color();
     let mut nav_rows: Vec<Element<'a, Message>> = Vec::new();
-    for (tab, label_key, glyph_kind, tint) in categories {
+    for (tab, label_key, glyph_kind) in categories {
         let label = i18n::t(label_key);
         if !query.is_empty() && !label.to_lowercase().contains(&query) {
             continue;
@@ -2938,13 +2991,31 @@ pub fn appearance_page_view<'a>(
         let active = s.active_tab == tab;
         let show_dot = tab == SettingsTab::Updates && has_update_badge;
 
+        let indicator: Element<'a, Message> = container(space().width(2.5).height(16.0))
+            .width(2.5)
+            .height(16.0)
+            .style(move |_| container::Style {
+                background: if active {
+                    Some(Background::Color(faded(nav_accent, alpha)))
+                } else {
+                    None
+                },
+                border: Border {
+                    radius: 999.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+            .into();
+
         let mut row_items: Vec<Element<'a, Message>> = vec![
-            settings_nav_badge(glyph_kind, tint, alpha),
+            indicator,
+            settings_nav_icon(glyph_kind, active, alpha),
             text(label)
                 .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
                 .size(11.5)
                 .color(faded(
-                    if active { rgb(0xf5f2ee) } else { rgb(0xc8c4bf) },
+                    if active { rgb(0xf5f2ee) } else { rgb(0xb8b3ae) },
                     alpha,
                 ))
                 .width(Length::Fill)
@@ -2972,13 +3043,13 @@ pub fn appearance_page_view<'a>(
 
         let nav_btn = button(
             row(row_items)
-                .spacing(10.0)
+                .spacing(9.0)
                 .align_y(Vertical::Center)
                 .width(Length::Fill),
         )
         .padding(Padding {
-            top: 7.0,
-            bottom: 7.0,
+            top: 8.0,
+            bottom: 8.0,
             left: 8.0,
             right: 10.0,
         })
@@ -2987,9 +3058,9 @@ pub fn appearance_page_view<'a>(
         .style(move |_, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
             let bg = if active {
-                Some(Background::Color(faded(rgba(0xffffff16), alpha)))
+                Some(Background::Color(faded(rgba(0xffffff12), alpha)))
             } else if hovered {
-                Some(Background::Color(faded(rgba(0xffffff0c), alpha)))
+                Some(Background::Color(faded(rgba(0xffffff0a), alpha)))
             } else {
                 None
             };
@@ -2997,12 +3068,12 @@ pub fn appearance_page_view<'a>(
                 background: bg,
                 border: Border {
                     color: if active {
-                        faded(rgba(0xffffff1e), alpha)
+                        faded(rgba(0xffffff18), alpha)
                     } else {
                         Color::TRANSPARENT
                     },
                     width: 1.0,
-                    radius: 10.0.into(),
+                    radius: 9.0.into(),
                 },
                 ..button::Style::default()
             }
