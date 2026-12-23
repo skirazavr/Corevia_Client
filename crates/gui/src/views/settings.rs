@@ -2900,26 +2900,13 @@ pub fn appearance_page_view<'a>(
     crate::components::animation::set_page_elapsed_ms(tab_elapsed_ms);
 
     let (hdr_a, hdr_y) = crate::components::animation::stagger_slot(0, alpha);
-    let breadcrumb = format!(
-        "{}/{}",
-        i18n::t("common.settings"),
-        i18n::t(active_label_key)
-    );
     let header = crate::components::animation::stagger_slide(
-        column![
-            text(breadcrumb)
-                .font(FONT_LIGHT)
-                .size(11.0)
-                .color(faded(rgb(0x898d91), hdr_a)),
-            crate::theme::seasonal_gradient_text(
-                i18n::t(active_label_key),
-                FONT_BOLD,
-                title_size,
-                hdr_a,
-            ),
-        ]
-        .spacing(4.0)
-        .width(Length::Fill),
+        crate::theme::seasonal_gradient_text(
+            i18n::t(active_label_key),
+            FONT_BOLD,
+            title_size,
+            hdr_a,
+        ),
         hdr_y,
         Length::Fill,
     );
