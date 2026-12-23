@@ -690,6 +690,8 @@ pub enum Message {
     GlobalSearchChanged(String),
     GlobalSearchLoaded(Result<Vec<corevia_core::platform::GlobalSearchResult>, String>),
     GlobalSearchSelect(corevia_core::platform::GlobalSearchResult),
+    GlobalSearchMove(isize),
+    GlobalSearchConfirm,
 
     ClientOpenTimeline(i64, String),
     ClientTimelineLoaded(Result<Vec<corevia_core::platform::ClientTimelineEntry>, String>),
@@ -3425,7 +3427,14 @@ impl App {
                     settings::UpdateState::Available(info) => info.clone(),
                     _ => return Task::none(),
                 };
+                let ver = info.version.clone();
                 self.settings.update_state = settings::UpdateState::Downloading(info.clone());
+                self.shell.notifications.start_live_toast(
+                    "update",
+                    i18n::t("settings.updates_title"),
+                    format!("Corevia {ver} · {}", i18n::t("common.loading")),
+                    now,
+                );
                 let api = self.api.clone();
                 return Task::perform(
                     async move { api.download_and_verify_update(&info).await },
@@ -3438,18 +3447,42 @@ impl App {
                         settings::UpdateState::Downloading(info) => info.version.clone(),
                         _ => String::new(),
                     };
-                    self.settings.update_state = settings::UpdateState::Installing(ver);
+                    self.settings.update_state = settings::UpdateState::Installing(ver.clone());
                     match corevia_api::launch_self_update_installer(&archive_path) {
                         Ok(()) => {
+                            self.shell.notifications.finish_live_toast(
+                                "update",
+                                i18n::t("common.ready"),
+                                format!("Corevia {ver}"),
+                                ToastTone::Success,
+                                Duration::from_secs(4),
+                                now,
+                            );
                             corevia_core::logging::flush();
                             std::process::exit(0);
                         }
                         Err(err) => {
+                            self.shell.notifications.finish_live_toast(
+                                "update",
+                                i18n::t("notifications.error"),
+                                err.clone(),
+                                ToastTone::Error,
+                                Duration::from_secs(7),
+                                now,
+                            );
                             self.settings.update_state = settings::UpdateState::Failed(err);
                         }
                     }
                 }
                 Err(err) => {
+                    self.shell.notifications.finish_live_toast(
+                        "update",
+                        i18n::t("notifications.error"),
+                        err.clone(),
+                        ToastTone::Error,
+                        Duration::from_secs(7),
+                        now,
+                    );
                     self.settings.update_state = settings::UpdateState::Failed(err);
                 }
             },
@@ -4568,9 +4601,12 @@ impl App {
                 }
 
                 self.shell.scheduler.saving = true;
-                self.shell
-                    .scheduler
-                    .set_status("app.saving_settings", SchedulerStatusKind::Info);
+                self.shell.notifications.start_live_toast(
+                    "scheduler_save",
+                    i18n::t("common.scheduler"),
+                    i18n::t("app.saving_settings"),
+                    now,
+                );
                 let api = self.api.clone();
 
                 return Task::perform(
@@ -4586,26 +4622,31 @@ impl App {
                 if !self.authenticated {
                     return Task::none();
                 }
-                return match result {
+                match result {
                     Ok(settings) => {
                         self.shell.scheduler.apply_saved(settings);
-                        self.show_notice(
-                            "app.new_schedule_applied",
-                            NoticeKind::Success,
-                            Some(Duration::from_secs(5)),
+                        self.shell.notifications.finish_live_toast(
+                            "scheduler_save",
+                            i18n::t("common.ready"),
+                            i18n::t("app.new_schedule_applied"),
+                            ToastTone::Success,
+                            Duration::from_secs(5),
                             now,
-                        )
+                        );
                     }
                     Err(error) => {
                         self.shell.scheduler.apply_save_error(error.clone());
-                        self.show_notice(
+                        self.shell.notifications.finish_live_toast(
+                            "scheduler_save",
+                            i18n::t("notifications.error"),
                             format!("{}: {error}", i18n::t("app.failed_to_update_schedule")),
-                            NoticeKind::Error,
-                            Some(Duration::from_secs(6)),
+                            ToastTone::Error,
+                            Duration::from_secs(6),
                             now,
-                        )
+                        );
                     }
                 }
+                return Task::none();
             }
             Message::SchedulerBackupsRefresh => {
                 if !self.authenticated {
@@ -4640,6 +4681,12 @@ impl App {
                     return Task::none();
                 }
                 self.shell.scheduler.backup_creating = true;
+                self.shell.notifications.start_live_toast(
+                    "backup",
+                    i18n::t("common.scheduler"),
+                    i18n::t("common.loading"),
+                    now,
+                );
                 let api = self.api.clone();
                 return Task::perform(
                     async move { api.create_backup().await.map_err(|e| e.to_string()) },
@@ -4653,24 +4700,28 @@ impl App {
                 }
                 return match result {
                     Ok(file_name) => {
-                        let notice = self.show_notice(
+                        self.shell.notifications.finish_live_toast(
+                            "backup",
+                            i18n::t("common.ready"),
                             i18n::tf("scheduler.backup_created", &[&file_name]),
-                            NoticeKind::Success,
-                            Some(Duration::from_secs(5)),
+                            ToastTone::Success,
+                            Duration::from_secs(5),
                             now,
                         );
-                        let refresh = self.load_scheduler_backups_task();
-                        Task::batch([notice, refresh])
+                        self.load_scheduler_backups_task()
                     }
                     Err(error) => {
-                        self.show_notice(
+                        self.shell.notifications.finish_live_toast(
+                            "backup",
+                            i18n::t("notifications.error"),
                             format!("{}: {error}", i18n::t("scheduler.backup_create_failed")),
-                            NoticeKind::Error,
-                            Some(Duration::from_secs(6)),
+                            ToastTone::Error,
+                            Duration::from_secs(6),
                             now,
-                        )
+                        );
+                        Task::none()
                     }
-                }
+                };
             }
             Message::SchedulerBackupPickFile => {
                 if !self.authenticated
@@ -4723,6 +4774,12 @@ impl App {
                     return Task::none();
                 };
                 self.shell.scheduler.backup_restoring = true;
+                self.shell.notifications.start_live_toast(
+                    "restore",
+                    i18n::t("common.scheduler"),
+                    i18n::t("common.loading"),
+                    now,
+                );
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -4747,24 +4804,28 @@ impl App {
                 }
                 return match result {
                     Ok(file_name) => {
-                        let notice = self.show_notice(
+                        self.shell.notifications.finish_live_toast(
+                            "restore",
+                            i18n::t("common.ready"),
                             i18n::tf("scheduler.backup_restored", &[&file_name]),
-                            NoticeKind::Success,
-                            Some(Duration::from_secs(6)),
+                            ToastTone::Success,
+                            Duration::from_secs(6),
                             now,
                         );
-                        let refresh = self.load_scheduler_backups_task();
-                        Task::batch([notice, refresh])
+                        self.load_scheduler_backups_task()
                     }
                     Err(error) => {
-                        self.show_notice(
+                        self.shell.notifications.finish_live_toast(
+                            "restore",
+                            i18n::t("notifications.error"),
                             format!("{}: {error}", i18n::t("scheduler.backup_restore_failed")),
-                            NoticeKind::Error,
-                            Some(Duration::from_secs(7)),
+                            ToastTone::Error,
+                            Duration::from_secs(7),
                             now,
-                        )
+                        );
+                        Task::none()
                     }
-                }
+                };
             }
 
             Message::DocumentsRefresh => {
@@ -8122,6 +8183,12 @@ impl App {
                 {
                     self.settings.ai_checking = true;
                     self.settings.ai_status_text.clear();
+                    self.shell.notifications.start_live_toast(
+                        "ai_check",
+                        i18n::t("settings.ai_section"),
+                        i18n::t("common.loading"),
+                        now,
+                    );
                     let api = self.api.clone();
                     let provider = self.settings.ai_provider;
                     let base_url = self.settings.ai_base_url.clone();
@@ -8138,8 +8205,37 @@ impl App {
                 }
             }
             Message::SettingsAiChecked(result) => match result {
-                Ok(check) => self.settings.apply_ai_check(check),
-                Err(error) => self.settings.apply_ai_error(error),
+                Ok(check) => {
+                    let ok = check.connected;
+                    self.settings.apply_ai_check(check);
+                    self.shell.notifications.finish_live_toast(
+                        "ai_check",
+                        if ok {
+                            i18n::t("common.ready")
+                        } else {
+                            i18n::t("notifications.error")
+                        },
+                        self.settings.ai_status_text.clone(),
+                        if ok {
+                            ToastTone::Success
+                        } else {
+                            ToastTone::Error
+                        },
+                        Duration::from_secs(5),
+                        now,
+                    );
+                }
+                Err(error) => {
+                    self.settings.apply_ai_error(error);
+                    self.shell.notifications.finish_live_toast(
+                        "ai_check",
+                        i18n::t("notifications.error"),
+                        self.settings.ai_status_text.clone(),
+                        ToastTone::Error,
+                        Duration::from_secs(6),
+                        now,
+                    );
+                }
             },
             Message::SettingsOpenMail => {
                 if self.authenticated && self.shell.session.can_administer {
@@ -8239,6 +8335,12 @@ impl App {
                 {
                     self.settings.mail_testing = true;
                     self.settings.mail_status_text.clear();
+                    self.shell.notifications.start_live_toast(
+                        "mail_test",
+                        i18n::t("settings.mail_section"),
+                        i18n::t("common.loading"),
+                        now,
+                    );
                     let api = self.api.clone();
                     let recipient = self.settings.mail_test_recipient.clone();
                     return Task::perform(
@@ -8255,14 +8357,29 @@ impl App {
                 Ok(entry) => {
                     self.settings.mail_testing = false;
                     self.settings.mail_status_ok = Some(true);
-                    self.settings.mail_status_text = format!(
-                        "{}: {}",
-                        i18n::t("mail.test_sent"),
-                        entry.recipient_email
-                    );
+                    let msg = format!("{}: {}", i18n::t("mail.test_sent"), entry.recipient_email);
+                    self.settings.mail_status_text = msg.clone();
                     self.settings.mail_logs.insert(0, entry);
+                    self.shell.notifications.finish_live_toast(
+                        "mail_test",
+                        i18n::t("common.ready"),
+                        msg,
+                        ToastTone::Success,
+                        Duration::from_secs(5),
+                        now,
+                    );
                 }
-                Err(error) => self.settings.apply_mail_error(error),
+                Err(error) => {
+                    self.settings.apply_mail_error(error.clone());
+                    self.shell.notifications.finish_live_toast(
+                        "mail_test",
+                        i18n::t("notifications.error"),
+                        error,
+                        ToastTone::Error,
+                        Duration::from_secs(6),
+                        now,
+                    );
+                }
             },
 
             Message::UpdateChecked(Some(info)) => {
@@ -8305,6 +8422,7 @@ impl App {
             }
             Message::GlobalSearchChanged(query) => {
                 self.shell.palette.query = query.clone();
+                self.shell.palette.selected_idx = 0;
                 if query.trim().len() < 2 {
                     self.shell.palette.results.clear();
                     self.shell.palette.loading = false;
@@ -8319,8 +8437,21 @@ impl App {
             }
             Message::GlobalSearchLoaded(res) => {
                 self.shell.palette.loading = false;
+                self.shell.palette.selected_idx = 0;
                 if let Ok(items) = res {
                     self.shell.palette.results = items;
+                }
+            }
+            Message::GlobalSearchMove(delta) => {
+                if self.shell.palette.open {
+                    self.shell.palette.step_selection(delta);
+                }
+            }
+            Message::GlobalSearchConfirm => {
+                if self.shell.palette.open
+                    && let Some(msg) = self.shell.palette.activate_selected()
+                {
+                    return self.update(msg);
                 }
             }
             Message::GlobalSearchSelect(item) => {
@@ -12252,6 +12383,14 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
             "6" => Some(Message::Navigate(Page::Payments)),
             _ => None,
         },
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::ArrowDown),
+            ..
+        }) => Some(Message::GlobalSearchMove(1)),
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::ArrowUp),
+            ..
+        }) => Some(Message::GlobalSearchMove(-1)),
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Named(keyboard::key::Named::Escape),
             ..

@@ -921,21 +921,12 @@ pub fn view<'a>(
         .height(avatar_row_h)
         .width(Length::Fill);
 
-    let avatar_status_text: &str = if !p.avatar_message.is_empty() {
-        p.avatar_message.as_str()
-    } else if p.avatar_pending() {
+    let avatar_status_text: &str = if p.avatar_pending() {
         "profile.file_selected_click_upload_avatar_to_save"
     } else {
         ""
     };
-
-    let avatar_status_color = if p.avatar_message.is_empty() {
-        rgb(0xa8a39e)
-    } else if p.avatar_success {
-        rgb(0xa4c7a6)
-    } else {
-        rgb(0xe18b79)
-    };
+    let avatar_status_color = rgb(0xa8a39e);
 
     let mut avatar_items: Vec<Element<'a, Message>> = vec![
         card_header("common.profile", "profile.your_account_settings", "help.card.avatar", alpha),

@@ -3452,3 +3452,376 @@ pub fn animated_circle_checkbox<'a>(
         })
         .into()
 }
+
+/// Canvas rendering a smooth macOS shimmer skeleton card with a moving light wave.
+struct ShimmerSkeletonCanvas {
+    phase_offset: f32,
+    alpha: f32,
+}
+
+impl canvas::Program<Message> for ShimmerSkeletonCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width.max(1.0);
+        let h = bounds.height.max(1.0);
+        let is_light = crate::theme::is_light();
+
+        // Base skeleton bar colors
+        let base_col = if is_light {
+            faded(Color::from_rgb8(0x00, 0x00, 0x00), 0.055 * self.alpha)
+        } else {
+            faded(Color::from_rgb8(0xff, 0xff, 0xff), 0.045 * self.alpha)
+        };
+        let sub_col = if is_light {
+            faded(Color::from_rgb8(0x00, 0x00, 0x00), 0.035 * self.alpha)
+        } else {
+            faded(Color::from_rgb8(0xff, 0xff, 0xff), 0.028 * self.alpha)
+        };
+
+        // Animated sweep position across [ -0.35 .. 1.35 ]
+        let t = (crate::theme::frame_time_s() * 0.65 + self.phase_offset).fract();
+        let wave_x = (-0.35 + t * 1.70) * w;
+        let wave_w = (w * 0.28).max(80.0);
+
+        let bar_h1 = (h * 0.24).clamp(9.0, 13.0);
+        let bar_h2 = (h * 0.18).clamp(7.0, 10.0);
+        let pad_x = 14.0;
+        let y1 = (h * 0.30 - bar_h1 * 0.5).max(8.0);
+        let y2 = (y1 + bar_h1 + 8.0).min(h - bar_h2 - 6.0);
+
+        let w1 = (w * 0.42).clamp(70.0, (w - pad_x * 2.0).max(70.0));
+        let w2 = (w * 0.26).clamp(48.0, (w - pad_x * 2.0).max(48.0));
+
+        frame.fill(
+            &Path::rounded_rectangle(Point::new(pad_x, y1), Size::new(w1, bar_h1), 4.0.into()),
+            base_col,
+        );
+        if h >= 36.0 {
+            frame.fill(
+                &Path::rounded_rectangle(Point::new(pad_x, y2), Size::new(w2, bar_h2), 4.0.into()),
+                sub_col,
+            );
+        }
+
+        // Right-aligned pill placeholder
+        if w >= 220.0 {
+            let pill_w = 56.0;
+            let pill_h = 18.0;
+            frame.fill(
+                &Path::rounded_rectangle(
+                    Point::new(w - pad_x - pill_w, (h - pill_h) * 0.5),
+                    Size::new(pill_w, pill_h),
+                    9.0.into(),
+                ),
+                sub_col,
+            );
+        }
+
+        // Subtle animated highlight band
+        let sheen_peak = if is_light { 0.085 } else { 0.055 };
+        for step in 0..8 {
+            let frac = step as f32 / 7.0;
+            let bell = (frac * std::f32::consts::PI).sin();
+            let sx = wave_x - wave_w * 0.5 + frac * wave_w;
+            let sw = wave_w / 7.0 + 1.0;
+            if sx + sw < 0.0 || sx > w {
+                continue;
+            }
+            let x0 = sx.max(0.0);
+            let x1 = (sx + sw).min(w);
+            if x1 > x0 {
+                frame.fill_rectangle(
+                    Point::new(x0, 0.0),
+                    Size::new(x1 - x0, h),
+                    faded(Color::WHITE, sheen_peak * bell * self.alpha),
+                );
+            }
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Renders `count` stacked macOS shimmer skeleton cards for async loading states.
+pub fn shimmer_skeleton_rows<'a>(
+    count: usize,
+    row_height: f32,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let mut rows = Vec::with_capacity(count);
+    for i in 0..count {
+        let card = container(
+            Canvas::new(ShimmerSkeletonCanvas {
+                phase_offset: i as f32 * 0.14,
+                alpha,
+            })
+            .width(Length::Fill)
+            .height(row_height),
+        )
+        .width(Length::Fill)
+        .height(row_height)
+        .style(crate::components::styles::surface_card_style(alpha));
+        rows.push(card.into());
+    }
+    column(rows).spacing(8.0).width(Length::Fill).into()
+}
+
+/// Renders a horizontal row of `cols` shimmer KPI cards for analytics loading states.
+pub fn shimmer_kpi_grid<'a>(cols: usize, alpha: f32) -> Element<'a, Message> {
+    let cols = cols.max(1);
+    let mut cells = Vec::with_capacity(cols);
+    for i in 0..cols {
+        let card = container(
+            Canvas::new(ShimmerSkeletonCanvas {
+                phase_offset: i as f32 * 0.12,
+                alpha,
+            })
+            .width(Length::Fill)
+            .height(84.0),
+        )
+        .width(Length::FillPortion(1))
+        .height(84.0)
+        .style(crate::components::styles::surface_card_style(alpha));
+        cells.push(card.into());
+    }
+    row(cells).spacing(12.0).width(Length::Fill).into()
+}
+
+/// Vector artwork category for macOS-style empty state cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum EmptyStateKind {
+    Tasks,
+    Leads,
+    Deals,
+    Clients,
+    Documents,
+    Notifications,
+    Search,
+    Generic,
+}
+
+struct EmptyStateGlyph {
+    kind: EmptyStateKind,
+    color: Color,
+}
+
+impl canvas::Program<Message> for EmptyStateGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let side = bounds.width.min(bounds.height);
+        let s = side / 24.0;
+        let ox = (bounds.width - side) * 0.5;
+        let oy = (bounds.height - side) * 0.5;
+        let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
+
+        let stroke = Stroke::default()
+            .with_color(self.color)
+            .with_width((1.7 * s).max(1.3))
+            .with_line_cap(LineCap::Round)
+            .with_line_join(canvas::LineJoin::Round);
+
+        match self.kind {
+            EmptyStateKind::Tasks => {
+                frame.stroke(&Path::circle(p(12.0, 12.0), 8.5 * s), stroke);
+                let chk = Path::new(|b| {
+                    b.move_to(p(8.2, 12.4));
+                    b.line_to(p(10.8, 15.0));
+                    b.line_to(p(16.0, 9.4));
+                });
+                frame.stroke(&chk, stroke);
+            }
+            EmptyStateKind::Leads => {
+                let funnel = Path::new(|b| {
+                    b.move_to(p(4.0, 5.5));
+                    b.line_to(p(20.0, 5.5));
+                    b.line_to(p(14.0, 12.8));
+                    b.line_to(p(14.0, 18.5));
+                    b.line_to(p(10.0, 16.5));
+                    b.line_to(p(10.0, 12.8));
+                    b.close();
+                });
+                frame.stroke(&funnel, stroke);
+            }
+            EmptyStateKind::Deals => {
+                let bag = Path::rounded_rectangle(
+                    p(4.0, 8.0),
+                    Size::new(16.0 * s, 11.5 * s),
+                    (2.4 * s).into(),
+                );
+                frame.stroke(&bag, stroke);
+                let handle = Path::new(|b| {
+                    b.move_to(p(9.0, 8.0));
+                    b.line_to(p(9.0, 6.2));
+                    b.line_to(p(15.0, 6.2));
+                    b.line_to(p(15.0, 8.0));
+                });
+                frame.stroke(&handle, stroke);
+            }
+            EmptyStateKind::Clients => {
+                frame.stroke(&Path::circle(p(12.0, 8.2), 3.6 * s), stroke);
+                let arc = Path::new(|b| {
+                    b.move_to(p(5.2, 19.2));
+                    b.bezier_curve_to(p(5.8, 14.6), p(18.2, 14.6), p(18.8, 19.2));
+                });
+                frame.stroke(&arc, stroke);
+            }
+            EmptyStateKind::Documents => {
+                let doc = Path::new(|b| {
+                    b.move_to(p(6.5, 4.0));
+                    b.line_to(p(14.0, 4.0));
+                    b.line_to(p(17.5, 7.5));
+                    b.line_to(p(17.5, 20.0));
+                    b.line_to(p(6.5, 20.0));
+                    b.close();
+                });
+                frame.stroke(&doc, stroke);
+                frame.stroke(&Path::line(p(9.2, 12.0), p(14.8, 12.0)), stroke);
+                frame.stroke(&Path::line(p(9.2, 15.5), p(13.2, 15.5)), stroke);
+            }
+            EmptyStateKind::Notifications => {
+                let bell = Path::new(|b| {
+                    b.move_to(p(12.0, 4.5));
+                    b.bezier_curve_to(p(15.5, 4.5), p(17.5, 7.0), p(17.5, 10.6));
+                    b.line_to(p(18.8, 16.5));
+                    b.line_to(p(5.2, 16.5));
+                    b.line_to(p(6.5, 10.6));
+                    b.bezier_curve_to(p(6.5, 7.0), p(8.5, 4.5), p(12.0, 4.5));
+                    b.close();
+                });
+                frame.stroke(&bell, stroke);
+                frame.stroke(&Path::line(p(10.0, 19.5), p(14.0, 19.5)), stroke);
+            }
+            EmptyStateKind::Search => {
+                frame.stroke(&Path::circle(p(10.8, 10.8), 5.6 * s), stroke);
+                frame.stroke(&Path::line(p(15.0, 15.0), p(19.2, 19.2)), stroke);
+            }
+            EmptyStateKind::Generic => {
+                let tray = Path::new(|b| {
+                    b.move_to(p(4.5, 13.0));
+                    b.line_to(p(7.2, 6.0));
+                    b.line_to(p(16.8, 6.0));
+                    b.line_to(p(19.5, 13.0));
+                    b.line_to(p(19.5, 18.5));
+                    b.line_to(p(4.5, 18.5));
+                    b.close();
+                });
+                frame.stroke(&tray, stroke);
+                let dip = Path::new(|b| {
+                    b.move_to(p(4.5, 13.0));
+                    b.line_to(p(9.2, 13.0));
+                    b.line_to(p(10.6, 15.0));
+                    b.line_to(p(13.4, 15.0));
+                    b.line_to(p(14.8, 13.0));
+                    b.line_to(p(19.5, 13.0));
+                });
+                frame.stroke(&dip, stroke);
+            }
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Renders a centered macOS-style empty state card with crisp vector artwork,
+/// title, optional subtitle, and optional primary CTA button.
+pub fn empty_state_card<'a>(
+    kind: EmptyStateKind,
+    title_key: &'a str,
+    subtitle_key: Option<&'a str>,
+    cta: Option<(&'a str, Message)>,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let accent = crate::theme::seasonal_accent_color();
+    let badge = container(
+        Canvas::new(EmptyStateGlyph {
+            kind,
+            color: faded(accent, alpha),
+        })
+        .width(24.0)
+        .height(24.0),
+    )
+    .width(48.0)
+    .height(48.0)
+    .align_x(Horizontal::Center)
+    .align_y(Vertical::Center)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(accent, 0.12 * alpha))),
+        border: Border {
+            color: faded(accent, 0.28 * alpha),
+            width: 1.0,
+            radius: 24.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    let mut content: Vec<Element<'a, Message>> = vec![
+        badge.into(),
+        text(title_key)
+            .font(FONT_SEMIBOLD)
+            .size(13.0)
+            .color(faded(rgb(0xf0ece8), alpha))
+            .into(),
+    ];
+
+    if let Some(sub) = subtitle_key {
+        content.push(
+            text(sub)
+                .font(FONT_LIGHT)
+                .size(10.8)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+        );
+    }
+
+    if let Some((cta_key, msg)) = cta {
+        content.push(space().height(4.0).into());
+        content.push(
+            container(action_button(
+                cta_key,
+                ButtonKind::Primary,
+                34.0,
+                false,
+                msg,
+                alpha,
+            ))
+            .width(180.0)
+            .into(),
+        );
+    }
+
+    container(
+        column(content)
+            .spacing(8.0)
+            .align_x(Horizontal::Center)
+            .width(Length::Fill),
+    )
+    .padding(Padding {
+        top: 28.0,
+        bottom: 28.0,
+        left: 20.0,
+        right: 20.0,
+    })
+    .width(Length::Fill)
+    .align_x(Horizontal::Center)
+    .style(crate::components::styles::surface_card_style(alpha))
+    .into()
+}

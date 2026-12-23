@@ -10,7 +10,7 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::mouse;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
 use iced::widget::{button, column, container, row, space, text};
-use iced::{Background, Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, Theme};
+use iced::{Background, Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, Size, Theme};
 
 struct EmptyInboxGlyph {
     color: Color,
@@ -92,58 +92,116 @@ pub fn error_line<'a, M: 'a>(message: &'a str, alpha: f32) -> Element<'a, M> {
         .into()
 }
 
-/// Renders a skeleton-loader surface card with 3 placeholder rows and a subtle localized `caption`.
-pub fn loading_state_card<'a, M: 'a>(caption: &'a str, alpha: f32) -> Element<'a, M> {
-    let skel_bar = |w: Length, h: f32, tone: f32| -> Element<'a, M> {
-        container(space())
-            .width(w)
-            .height(h)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0x2a2d31), alpha * tone))),
-                border: Border {
-                    radius: (h * 0.5).into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
-            .into()
-    };
+struct ShimmerListRowCanvas {
+    w1: f32,
+    w2: f32,
+    pill_w: f32,
+    phase: f32,
+    alpha: f32,
+}
 
-    let row_item = |w1: f32, w2: f32, pill_w: f32, tone: f32| -> Element<'a, M> {
-        row![
-            container(space())
-                .width(34.0)
-                .height(34.0)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(faded(rgb(0x2a2d31), alpha * tone))),
-                    border: Border {
-                        radius: 17.0.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                }),
-            column![
-                skel_bar(Length::Fixed(w1), 11.0, tone),
-                skel_bar(Length::Fixed(w2), 8.5, tone * 0.75),
-            ]
-            .spacing(7.0)
-            .width(Length::Fill),
-            skel_bar(Length::Fixed(pill_w), 22.0, tone * 0.85),
-        ]
-        .spacing(12.0)
-        .align_y(Vertical::Center)
+impl<M> canvas::Program<M> for ShimmerListRowCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width.max(1.0);
+        let h = bounds.height.max(1.0);
+        let is_light = crate::theme::is_light();
+
+        let base_col = if is_light {
+            faded(Color::from_rgb8(0x00, 0x00, 0x00), 0.06 * self.alpha)
+        } else {
+            faded(Color::from_rgb8(0xff, 0xff, 0xff), 0.055 * self.alpha)
+        };
+        let sub_col = if is_light {
+            faded(Color::from_rgb8(0x00, 0x00, 0x00), 0.038 * self.alpha)
+        } else {
+            faded(Color::from_rgb8(0xff, 0xff, 0xff), 0.032 * self.alpha)
+        };
+
+        // Avatar circle
+        frame.fill(&Path::circle(Point::new(17.0, h * 0.5), 16.0), base_col);
+
+        // Two text bars
+        let text_x = 46.0;
+        let max_text_w = (w - text_x - self.pill_w - 24.0).max(40.0);
+        let w1 = self.w1.min(max_text_w);
+        let w2 = self.w2.min(max_text_w);
+        frame.fill(
+            &Path::rounded_rectangle(Point::new(text_x, h * 0.5 - 12.0), Size::new(w1, 10.5), 5.0.into()),
+            base_col,
+        );
+        frame.fill(
+            &Path::rounded_rectangle(Point::new(text_x, h * 0.5 + 3.5), Size::new(w2, 8.0), 4.0.into()),
+            sub_col,
+        );
+
+        // Right status pill
+        frame.fill(
+            &Path::rounded_rectangle(
+                Point::new((w - self.pill_w).max(text_x), h * 0.5 - 10.0),
+                Size::new(self.pill_w, 20.0),
+                10.0.into(),
+            ),
+            sub_col,
+        );
+
+        // Moving shimmer wave
+        let t = (crate::theme::frame_time_s() * 0.65 + self.phase).fract();
+        let wave_x = (-0.30 + t * 1.60) * w;
+        let wave_w = (w * 0.26).max(80.0);
+        let sheen_peak = if is_light { 0.085 } else { 0.06 };
+        for step in 0..8 {
+            let frac = step as f32 / 7.0;
+            let bell = (frac * std::f32::consts::PI).sin();
+            let sx = wave_x - wave_w * 0.5 + frac * wave_w;
+            let sw = wave_w / 7.0 + 1.0;
+            let x0 = sx.max(0.0);
+            let x1 = (sx + sw).min(w);
+            if x1 > x0 {
+                frame.fill_rectangle(
+                    Point::new(x0, 0.0),
+                    Size::new(x1 - x0, h),
+                    faded(Color::WHITE, sheen_peak * bell * self.alpha),
+                );
+            }
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Renders an animated shimmer skeleton-loader surface card with 3 placeholder rows and a subtle localized `caption`.
+pub fn loading_state_card<'a, M: 'a>(caption: &'a str, alpha: f32) -> Element<'a, M> {
+    let row_item = |w1: f32, w2: f32, pill_w: f32, phase: f32| -> Element<'a, M> {
+        Canvas::new(ShimmerListRowCanvas {
+            w1,
+            w2,
+            pill_w,
+            phase,
+            alpha,
+        })
         .width(Length::Fill)
+        .height(40.0)
         .into()
     };
 
     let pad = crate::theme::density(18.0, 12.0);
     container(
         column![
-            row_item(190.0, 130.0, 74.0, 0.95),
+            row_item(190.0, 130.0, 74.0, 0.0),
             crate::components::controls::divider(rgba(0xffffff10), alpha),
-            row_item(230.0, 150.0, 62.0, 0.78),
+            row_item(230.0, 150.0, 62.0, 0.14),
             crate::components::controls::divider(rgba(0xffffff10), alpha),
-            row_item(165.0, 110.0, 82.0, 0.60),
+            row_item(165.0, 110.0, 82.0, 0.28),
             container(
                 label(crate::i18n::t_str(caption), 10.0, faded(rgb(0x898d91), alpha))
                     .font(FONT_LIGHT)
@@ -167,7 +225,7 @@ pub fn empty_state_card<'a, M: 'a>(
     subtitle: &'a str,
     alpha: f32,
 ) -> Element<'a, M> {
-    let accent = rgb(0xd97757);
+    let accent = crate::theme::seasonal_accent_color();
     let badge = container(
         Canvas::new(EmptyInboxGlyph {
             color: faded(accent, alpha * 0.94),
@@ -180,9 +238,9 @@ pub fn empty_state_card<'a, M: 'a>(
     .align_x(Horizontal::Center)
     .align_y(Vertical::Center)
     .style(move |_| container::Style {
-        background: Some(Background::Color(faded(rgb(0x28211f), alpha))),
+        background: Some(Background::Color(faded(accent, 0.12 * alpha))),
         border: Border {
-            color: faded(accent, alpha * 0.36),
+            color: faded(accent, alpha * 0.32),
             width: 1.0,
             radius: 24.0.into(),
         },

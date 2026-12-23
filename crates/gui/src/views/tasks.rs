@@ -1132,12 +1132,7 @@ pub fn view<'a>(
         && t.board.upcoming.is_empty()
         && t.board.overdue.is_empty()
     {
-        scroll_items.push(
-            container(label("common.loading_tasks", 10.0, faded(rgb(0xa5a19d), alpha)).font(FONT_LIGHT))
-                .width(Length::Fill)
-                .height(24.0)
-                .into(),
-        );
+        scroll_items.push(crate::components::controls::shimmer_skeleton_rows(4, 60.0, alpha));
     }
 
     if !t.selected_ids.is_empty() {

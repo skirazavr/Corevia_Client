@@ -19,11 +19,13 @@ use corevia_core::platform::{
     localize_search_category, localize_timeline_kind, ClientTimelineEntry, GlobalSearchResult,
     UserPinEntry,
 };
-use iced::alignment::Vertical;
+use iced::alignment::{Horizontal, Vertical};
+use iced::mouse;
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
 use iced::widget::text::LineHeight;
 use crate::i18n::text;
 use iced::widget::{button, column, container, row, space, text_input};
-use iced::{Animation, Element, Length, Size};
+use iced::{Animation, Background, Border, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme};
 use std::time::Instant;
 
 /// Widget ID used to programmatically focus the global search input on `Ctrl+K`.
@@ -53,10 +55,110 @@ const QUICK_ACTIONS: &[(&str, &str, &str)] = &[
     ("TOGGLE_THEME", "command_palette.act_toggle_theme", "theme dark light тема тэма"),
 ];
 
-fn quick_action_btn<'a>(id: &'static str, i18n_key: &'static str, alpha: f32) -> Element<'a, Message> {
+/// Crisp vector star glyph for pinning/favoriting Spotlight items.
+struct StarGlyph {
+    filled: bool,
+    color: Color,
+}
+
+impl canvas::Program<Message> for StarGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let cx = bounds.width * 0.5;
+        let cy = bounds.height * 0.5;
+        let r_out = bounds.width.min(bounds.height) * 0.44;
+        let r_in = r_out * 0.44;
+        let star = Path::new(|b| {
+            for i in 0..10 {
+                let angle = -std::f32::consts::FRAC_PI_2 + i as f32 * (std::f32::consts::PI / 5.0);
+                let r = if i % 2 == 0 { r_out } else { r_in };
+                let pt = Point::new(cx + angle.cos() * r, cy + angle.sin() * r);
+                if i == 0 {
+                    b.move_to(pt);
+                } else {
+                    b.line_to(pt);
+                }
+            }
+            b.close();
+        });
+        if self.filled {
+            frame.fill(&star, self.color);
+        } else {
+            frame.stroke(
+                &star,
+                Stroke::default()
+                    .with_color(self.color)
+                    .with_width(1.35)
+                    .with_line_join(LineJoin::Round)
+                    .with_line_cap(LineCap::Round),
+            );
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+fn star_icon<'a>(filled: bool, color: Color) -> Element<'a, Message> {
+    Canvas::new(StarGlyph { filled, color })
+        .width(14.0)
+        .height(14.0)
+        .into()
+}
+
+fn spotlight_row_style(
+    selected: bool,
+    alpha: f32,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let accent = crate::theme::seasonal_accent_color();
+        let bg = if selected {
+            faded(accent, 0.16 * alpha)
+        } else if hovered {
+            faded(rgba(0xffffff0f), alpha)
+        } else {
+            faded(rgb(0x1b1d20), 0.72 * alpha)
+        };
+        let border_col = if selected {
+            faded(accent, 0.55 * alpha)
+        } else if hovered {
+            faded(rgba(0xffffff26), alpha)
+        } else {
+            faded(rgba(0xffffff12), alpha)
+        };
+        button::Style {
+            background: Some(Background::Color(bg)),
+            border: Border {
+                color: border_col,
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+fn quick_action_btn<'a>(
+    id: &'static str,
+    i18n_key: &'static str,
+    selected: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
     action_button(
         i18n_key,
-        ButtonKind::Default,
+        if selected {
+            ButtonKind::Primary
+        } else {
+            ButtonKind::Default
+        },
         28.0,
         false,
         Message::PaletteQuickAction(id),
@@ -74,6 +176,8 @@ pub struct CommandPalette {
     pub results: Vec<GlobalSearchResult>,
     /// Whether a global search request is currently running.
     pub loading: bool,
+    /// Active keyboard highlight index for `↑`/`↓`/`Enter` Spotlight navigation.
+    pub selected_idx: usize,
     /// User's pinned favorite CRM entities.
     pub pins: Vec<UserPinEntry>,
     /// Up to 6 most recently selected search results (most recent first).
@@ -103,6 +207,7 @@ impl CommandPalette {
             query: String::new(),
             results: Vec::new(),
             loading: false,
+            selected_idx: 0,
             pins: Vec::new(),
             recents: Vec::new(),
             anim: modal_anim(),
@@ -140,8 +245,76 @@ impl CommandPalette {
     pub fn open_search(&mut self, now: Instant) {
         self.timeline_client_id = None;
         self.timeline_anim.go_mut(false, now);
+        self.selected_idx = 0;
         self.open = true;
         self.anim.go_mut(true, now);
+    }
+
+    /// Returns the ordered list of keyboard-selectable Spotlight actions for the current query.
+    fn selectable_messages(&self) -> Vec<Message> {
+        let mut out = Vec::new();
+        let trimmed = self.query.trim();
+        if trimmed.starts_with('>') {
+            let filter = trimmed.trim_start_matches('>').trim().to_lowercase();
+            for &(id, key, keywords) in QUICK_ACTIONS {
+                if filter.is_empty()
+                    || crate::i18n::t(key).to_lowercase().contains(&filter)
+                    || keywords.to_lowercase().contains(&filter)
+                    || id.to_lowercase().contains(&filter)
+                {
+                    out.push(Message::PaletteQuickAction(id));
+                }
+            }
+        } else if trimmed.len() < 2 {
+            for pin in self.pins.iter().take(6) {
+                out.push(Message::PinOpen(pin.clone()));
+            }
+            for rec in &self.recents {
+                out.push(Message::GlobalSearchSelect(rec.clone()));
+            }
+            if out.is_empty() {
+                for &(id, _, _) in QUICK_ACTIONS.iter().take(6) {
+                    out.push(Message::PaletteQuickAction(id));
+                }
+            }
+        } else {
+            let q_lower = trimmed.to_lowercase();
+            for &(id, _, _) in QUICK_ACTIONS
+                .iter()
+                .filter(|(_, key, kw)| {
+                    crate::i18n::t(key).to_lowercase().contains(&q_lower)
+                        || kw.contains(q_lower.as_str())
+                })
+                .take(5)
+            {
+                out.push(Message::PaletteQuickAction(id));
+            }
+            for res in &self.results {
+                out.push(Message::GlobalSearchSelect(res.clone()));
+            }
+        }
+        out
+    }
+
+    /// Moves the Spotlight keyboard highlight up or down with wrap-around.
+    pub fn step_selection(&mut self, delta: isize) {
+        let len = self.selectable_messages().len();
+        if len == 0 {
+            self.selected_idx = 0;
+            return;
+        }
+        let cur = (self.selected_idx.min(len - 1)) as isize;
+        self.selected_idx = (cur + delta).rem_euclid(len as isize) as usize;
+    }
+
+    /// Returns the `Message` for the currently highlighted Spotlight item (`Enter`).
+    pub fn activate_selected(&self) -> Option<Message> {
+        let list = self.selectable_messages();
+        if list.is_empty() {
+            return None;
+        }
+        let idx = self.selected_idx.min(list.len() - 1);
+        list.into_iter().nth(idx)
     }
 
     /// Begins closing the quick-search palette.
@@ -219,17 +392,17 @@ pub fn modal_view<'a>(
             .size(12)
             .padding(12.0)
             .on_input(Message::GlobalSearchChanged)
+            .on_submit(Message::GlobalSearchConfirm)
             .style(form_input_style(alpha))
             .into(),
         ];
 
+        let mut nav_idx = 0usize;
+        let sel_idx = p.selected_idx;
+
         if p.loading {
             items.push(
-                text("command_palette.search_crm")
-                    .font(FONT_LIGHT)
-                    .size(10.5)
-                    .color(faded(rgb(0x898d91), alpha))
-                    .into(),
+                crate::components::controls::shimmer_skeleton_rows(3, 44.0, alpha),
             );
         } else if p.query.trim().starts_with('>') {
             let filter = p.query.trim().trim_start_matches('>').trim().to_lowercase();
@@ -244,7 +417,11 @@ pub fn modal_view<'a>(
                         || keywords.to_lowercase().contains(&filter)
                         || id.to_lowercase().contains(&filter)
                 })
-                .map(|(id, key, _)| quick_action_btn(id, key, alpha))
+                .map(|(id, key, _)| {
+                    let is_sel = nav_idx == sel_idx;
+                    nav_idx += 1;
+                    quick_action_btn(id, key, is_sel, alpha)
+                })
                 .collect();
             items.push(
                 text("command_palette.quick_actions")
@@ -255,6 +432,7 @@ pub fn modal_view<'a>(
             );
             items.push(row(matched).spacing(6.0).wrap().into());
         } else if p.query.trim().len() < 2 {
+            let has_nav_rows = !p.pins.is_empty() || !p.recents.is_empty();
             items.push(
                 text("command_palette.quick_actions")
                     .font(FONT_SEMIBOLD)
@@ -265,7 +443,11 @@ pub fn modal_view<'a>(
             items.push(
                 row(QUICK_ACTIONS
                     .iter()
-                    .map(|(id, key, _)| quick_action_btn(id, key, alpha))
+                    .enumerate()
+                    .map(|(i, (id, key, _))| {
+                        let is_sel = !has_nav_rows && i < 6 && i == sel_idx;
+                        quick_action_btn(id, key, is_sel, alpha)
+                    })
                     .collect::<Vec<_>>())
                 .spacing(6.0)
                 .wrap()
@@ -280,6 +462,8 @@ pub fn modal_view<'a>(
                         .into(),
                 );
                 for pin in p.pins.iter().take(6) {
+                    let is_sel = nav_idx == sel_idx;
+                    nav_idx += 1;
                     items.push(
                         row![
                             button(
@@ -308,12 +492,11 @@ pub fn modal_view<'a>(
                             .padding(9.0)
                             .width(Length::Fill)
                             .on_press(Message::PinOpen(pin.clone()))
-                            .style(row_item_button_style(true, alpha)),
+                            .style(spotlight_row_style(is_sel, alpha)),
                             button(
-                                text("★")
-                                    .font(FONT_BOLD)
-                                    .size(13.0)
-                                    .color(faded(rgb(0xd9a857), alpha)),
+                                container(star_icon(true, faded(rgb(0xd9a857), alpha)))
+                                    .align_x(Horizontal::Center)
+                                    .align_y(Vertical::Center),
                             )
                             .padding(9.0)
                             .on_press(Message::PinToggle {
@@ -339,6 +522,8 @@ pub fn modal_view<'a>(
                         .into(),
                 );
                 for rec in &p.recents {
+                    let is_sel = nav_idx == sel_idx;
+                    nav_idx += 1;
                     items.push(
                         button(
                             row![
@@ -363,7 +548,7 @@ pub fn modal_view<'a>(
                         .padding(9.0)
                         .width(Length::Fill)
                         .on_press(Message::GlobalSearchSelect(rec.clone()))
-                        .style(row_item_button_style(true, alpha))
+                        .style(spotlight_row_style(is_sel, alpha))
                         .into(),
                     );
                 }
@@ -399,7 +584,11 @@ pub fn modal_view<'a>(
                     row(matched_actions
                         .into_iter()
                         .take(5)
-                        .map(|(id, key, _)| quick_action_btn(id, key, alpha))
+                        .map(|(id, key, _)| {
+                            let is_sel = nav_idx == sel_idx;
+                            nav_idx += 1;
+                            quick_action_btn(id, key, is_sel, alpha)
+                        })
                         .collect::<Vec<_>>())
                     .spacing(6.0)
                     .into(),
@@ -409,15 +598,19 @@ pub fn modal_view<'a>(
             if p.results.is_empty() {
                 if items.len() <= 1 {
                     items.push(
-                        text("command_palette.nothing_found")
-                            .font(FONT_LIGHT)
-                            .size(11.0)
-                            .color(faded(rgb(0x898d91), alpha))
-                            .into(),
+                        crate::components::controls::empty_state_card(
+                            crate::components::controls::EmptyStateKind::Search,
+                            "command_palette.nothing_found",
+                            None,
+                            None,
+                            alpha,
+                        ),
                     );
                 }
             } else {
             for res in &p.results {
+                let is_sel = nav_idx == sel_idx;
+                nav_idx += 1;
                 let accent = match res.category.as_str() {
                     "CLIENT" => rgb(0x8faf9a),
                     "ORDER" => rgb(0xd97757),
@@ -453,15 +646,14 @@ pub fn modal_view<'a>(
                         .padding(10.0)
                         .width(Length::Fill)
                         .on_press(Message::GlobalSearchSelect(res.clone()))
-                        .style(row_item_button_style(true, alpha)),
+                        .style(spotlight_row_style(is_sel, alpha)),
                         button(
-                            text(if pinned { "★" } else { "☆" })
-                                .font(FONT_BOLD)
-                                .size(13.0)
-                                .color(faded(
-                                    if pinned { rgb(0xd9a857) } else { rgb(0x898d91) },
-                                    alpha,
-                                )),
+                            container(star_icon(
+                                pinned,
+                                faded(if pinned { rgb(0xd9a857) } else { rgb(0x898d91) }, alpha),
+                            ))
+                            .align_x(Horizontal::Center)
+                            .align_y(Vertical::Center),
                         )
                         .padding(10.0)
                         .on_press(Message::PinToggle {

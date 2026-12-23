@@ -56,6 +56,7 @@ pub enum SchedulerStatusKind {
 
 /// Vector icon variants drawn by `SchedulerGlyph`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 enum CardIcon {
     Backup,
     Reminder,
@@ -1195,38 +1196,7 @@ pub fn view<'a>(
         column(backups_items).spacing(12.0).width(Length::Fill).into(),
     );
 
-    let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
-    if !s.status_text.is_empty() {
-        let (bg, border, status_color) = match s.status_kind {
-            SchedulerStatusKind::Success => (rgb(0x1b241f), rgb(0x466d57), rgb(0xa4c7a6)),
-            SchedulerStatusKind::Error => (rgb(0x241c1b), rgb(0x654039), rgb(0xe18b79)),
-            _ => (rgb(0x212428), rgba(0xffffff16), rgb(0xc8c4bf)),
-        };
-        scroll_items.push(
-            container(
-                row![
-                    icon_badge(CardIcon::Shield, accent, body_alpha),
-                    text(s.status_text.as_str())
-                        .font(FONT_MEDIUM)
-                        .size(11.0)
-                        .color(faded(status_color, body_alpha))
-                        .width(Length::Fill),
-                ]
-                .spacing(12.0)
-                .align_y(Vertical::Center)
-                .width(Length::Fill),
-            )
-            .padding(12.0)
-            .width(Length::Fill)
-            .style(crate::components::styles::bordered_surface_style(
-                bg, border, 12.0, body_alpha,
-            ))
-            .into(),
-        );
-    }
-
-    scroll_items.push(schedule_grid);
-    scroll_items.push(backups_mgmt_card);
+    let scroll_items: Vec<Element<'a, Message>> = vec![schedule_grid, backups_mgmt_card];
 
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(

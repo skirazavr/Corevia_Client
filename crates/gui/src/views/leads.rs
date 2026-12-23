@@ -449,18 +449,17 @@ pub fn view<'a>(
     }
 
     if filtered.is_empty() {
-        rows.push(
-            container(
-                text(if l.loading { "common.loading" } else { "leads.no_leads" })
-                    .font(FONT_LIGHT)
-                    .size(11.5)
-                    .color(faded(rgb(0x898d91), body_alpha)),
-            )
-            .padding(24.0)
-            .width(Length::Fill)
-            .style(surface_card_style(body_alpha))
-            .into(),
-        );
+        if l.loading {
+            rows.push(crate::components::controls::shimmer_skeleton_rows(4, 62.0, body_alpha));
+        } else {
+            rows.push(crate::components::controls::empty_state_card(
+                crate::components::controls::EmptyStateKind::Leads,
+                "leads.no_leads",
+                None,
+                Some(("leads.create_lead", Message::LeadOpenCreate)),
+                body_alpha,
+            ));
+        }
     } else if l.kanban_view {
         let mut columns: Vec<Element<'a, Message>> = Vec::new();
         for stage in LEAD_STAGES {

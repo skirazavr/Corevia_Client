@@ -1263,21 +1263,15 @@ pub fn view<'a>(
     let has_report = r.data.is_present();
 
     if r.loading && !has_report {
-        scroll_items.push(
-            container(
-                label("reports.loading_reports", 10.0, faded(rgb(0xa5a19d), alpha)).font(FONT_LIGHT),
-            )
-            .width(Length::Fill)
-            .height(28.0)
-            .into(),
-        );
+        scroll_items.push(crate::components::controls::shimmer_kpi_grid(kpi_cols, alpha));
+        scroll_items.push(crate::components::controls::shimmer_skeleton_rows(2, 130.0, alpha));
     } else if !has_report && !r.loading {
-        scroll_items.push(panel(
+        scroll_items.push(crate::components::controls::empty_state_card(
+            crate::components::controls::EmptyStateKind::Documents,
             "reports.no_report_for_this_year",
-            "reports.click_generate_report_to_create_one",
-            None,
+            Some("reports.click_generate_report_to_create_one"),
+            Some(("reports.generate_report", Message::ReportsGenerate)),
             body_alpha,
-            None,
         ));
     } else if has_report {
         scroll_items.push(
