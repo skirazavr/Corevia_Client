@@ -15,10 +15,12 @@ const GITHUB_LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/skirazavr/Corevia_Client/releases/latest";
 
 /// Metadata describing an available newer release of Corevia Client.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateInfo {
-    /// Release tag name returned by GitHub (for example, `"v0.2.0"`).
+    /// Release tag name returned by GitHub (for example, `"v1.1.0"`).
     pub version: String,
+    /// Release notes markdown/plain body from GitHub Releases.
+    pub notes: String,
     /// Browser URL to the release notes and downloadable assets on GitHub.
     pub html_url: String,
     /// Filename of the matched OS/architecture release package, if published.
@@ -150,29 +152,55 @@ pub fn parse_checksum_for(checksums_body: &str, filename: &str) -> Option<String
 }
 
 impl ApiClient {
-    /// Checks GitHub Releases for an update newer than `current_version` and resolves matching asset URLs.
-    pub async fn check_for_update(&self, current_version: &str) -> Option<UpdateInfo> {
+    /// Checks GitHub Releases for an update newer than `current_version` and returns
+    /// `Ok(Some(info))` if newer, `Ok(None)` if up to date, or `Err(reason)` on failure.
+    pub async fn check_for_update_result(
+        &self,
+        current_version: &str,
+    ) -> Result<Option<UpdateInfo>, String> {
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(6))
+            .timeout(Duration::from_secs(8))
             .user_agent(format!("Corevia-Client/{current_version}"))
             .build()
-            .ok()?;
+            .map_err(|e| format!("HTTP client error: {e}"))?;
 
-        let resp = client.get(GITHUB_LATEST_RELEASE_URL).send().await.ok()?;
+        let resp = client
+            .get(GITHUB_LATEST_RELEASE_URL)
+            .send()
+            .await
+            .map_err(|e| format!("GitHub unreachable: {e}"))?;
+
+        if resp.status().as_u16() == 404 {
+            return Ok(None);
+        }
         if !resp.status().is_success() {
-            return None;
+            return Err(format!("GitHub HTTP {}", resp.status().as_u16()));
         }
 
-        let json: Value = resp.json().await.ok()?;
-        let tag = json.get("tag_name").and_then(Value::as_str)?.trim();
+        let json: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Invalid GitHub response: {e}"))?;
+        let tag = json
+            .get("tag_name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "Missing tag_name in release metadata".to_string())?;
         let html_url = json
             .get("html_url")
             .and_then(Value::as_str)
             .unwrap_or("https://github.com/skirazavr/Corevia_Client/releases")
             .to_string();
+        let notes = json
+            .get("body")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
 
         if !is_newer_version(current_version, tag) {
-            return None;
+            return Ok(None);
         }
 
         let (os_tok, arch_tok) = current_platform_tokens();
@@ -200,13 +228,22 @@ impl ApiClient {
             }
         }
 
-        Some(UpdateInfo {
+        Ok(Some(UpdateInfo {
             version: tag.to_string(),
+            notes,
             html_url,
             asset_name,
             asset_url,
             checksums_url,
-        })
+        }))
+    }
+
+    /// Checks GitHub Releases for an update newer than `current_version` and resolves matching asset URLs.
+    pub async fn check_for_update(&self, current_version: &str) -> Option<UpdateInfo> {
+        self.check_for_update_result(current_version)
+            .await
+            .ok()
+            .flatten()
     }
 
     /// Downloads the release asset described by `info`, verifies its SHA-256 digest against
@@ -269,6 +306,82 @@ impl ApiClient {
             .map_err(|e| format!("Failed to save update archive: {e}"))?;
 
         Ok(target_path)
+    }
+}
+
+/// Spawns a detached platform installer helper that waits for the current process to exit,
+/// extracts the SHA-256-verified `archive_path` into the application's directory, and relaunches
+/// Corevia Client.
+pub fn launch_self_update_installer(archive_path: &std::path::Path) -> Result<(), String> {
+    let exe_path =
+        std::env::current_exe().map_err(|e| format!("Failed to locate current executable: {e}"))?;
+    let install_dir = exe_path
+        .parent()
+        .ok_or_else(|| "Failed to resolve application install directory".to_string())?;
+    let pid = std::process::id();
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let updates_dir = std::env::temp_dir().join("corevia-updates");
+        std::fs::create_dir_all(&updates_dir)
+            .map_err(|e| format!("Failed to prepare updates directory: {e}"))?;
+        let script_path = updates_dir.join("apply_update.ps1");
+        let staging_dir = updates_dir.join("staging");
+
+        let esc = |p: &std::path::Path| p.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'\r\n\
+             $pidToWait = {pid}\r\n\
+             $archive = '{archive}'\r\n\
+             $staging = '{staging}'\r\n\
+             $target = '{target}'\r\n\
+             $exe = '{exe}'\r\n\
+             for ($i = 0; $i -lt 60; $i++) {{\r\n\
+                 if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) {{ break }}\r\n\
+                 Start-Sleep -Milliseconds 250\r\n\
+             }}\r\n\
+             if (Test-Path -LiteralPath $staging) {{ Remove-Item -LiteralPath $staging -Recurse -Force }}\r\n\
+             Expand-Archive -LiteralPath $archive -DestinationPath $staging -Force\r\n\
+             $foundExe = Get-ChildItem -LiteralPath $staging -Filter 'corevia.exe' -Recurse | Select-Object -First 1\r\n\
+             $srcDir = if ($foundExe) {{ $foundExe.DirectoryName }} else {{ $staging }}\r\n\
+             Copy-Item -Path (Join-Path $srcDir '*') -Destination $target -Recurse -Force\r\n\
+             Start-Process -FilePath $exe\r\n\
+             Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue\r\n\
+             Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue\r\n\
+             Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue\r\n",
+            archive = esc(archive_path),
+            staging = esc(&staging_dir),
+            target = esc(install_dir),
+            exe = esc(&exe_path),
+        );
+
+        std::fs::write(&script_path, script)
+            .map_err(|e| format!("Failed to write updater script: {e}"))?;
+
+        std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&script_path)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed to launch updater script: {e}"))?;
+
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = (archive_path, install_dir, pid);
+        Err("Automatic in-place installation is currently supported on Windows".to_string())
     }
 }
 

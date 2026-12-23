@@ -3660,6 +3660,7 @@ fn back_to_top_overlay<'a>(
 fn page_layer<'a>(
     s: &'a Shell,
     settings: &'a crate::views::settings::Settings,
+    base_url: &'a str,
     page: Page,
     wx: f32,
     wy: f32,
@@ -3673,9 +3674,17 @@ fn page_layer<'a>(
     } else {
         match page {
             Page::Profile => profile::view(&s.profile, wx, wy, ww, ph, page_alpha, now),
-            Page::Appearance => {
-                crate::views::settings::appearance_page_view(settings, wx, wy, ww, ph, page_alpha)
-            }
+            Page::Appearance => crate::views::settings::appearance_page_view(
+                settings,
+                base_url,
+                s.session.can_manage_ai(),
+                wx,
+                wy,
+                ww,
+                ph,
+                page_alpha,
+                now,
+            ),
             Page::Users if s.session.can_administer => {
                 users::view(&s.users, wx, wy, ww, ph, page_alpha, now)
             }
@@ -3764,6 +3773,7 @@ fn page_layer<'a>(
 pub fn view<'a>(
     s: &'a Shell,
     settings: &'a crate::views::settings::Settings,
+    base_url: &'a str,
     size: Size,
     now: Instant,
     intro: f32,
@@ -3799,6 +3809,7 @@ pub fn view<'a>(
         layers.push(page_layer(
             s,
             settings,
+            base_url,
             prev,
             out_wx,
             wy,
@@ -3819,6 +3830,7 @@ pub fn view<'a>(
     layers.push(page_layer(
         s,
         settings,
+        base_url,
         s.current_page,
         in_wx,
         wy,

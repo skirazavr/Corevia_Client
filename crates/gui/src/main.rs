@@ -201,6 +201,16 @@ pub enum Message {
     NetworkConnectivityChanged(bool),
     SettingsOpenProfile,
     SettingsOpenSubview,
+    SettingsSelectTab(settings::SettingsTab),
+    SettingsSetSoundEnabled(bool),
+    SettingsTestSound,
+    SettingsOpenUpdates,
+    SettingsCloseUpdates,
+    SettingsCheckUpdates,
+    SettingsUpdatesChecked(Result<Option<corevia_api::UpdateInfo>, String>, bool),
+    SettingsInstallUpdate,
+    SettingsUpdateDownloaded(Result<std::path::PathBuf, String>),
+    SettingsOpenReleaseUrl,
     SettingsBackToAccount,
     SettingsOpenAppearance,
     SettingsBackFromAppearance,
@@ -1335,7 +1345,17 @@ impl App {
         let reveal_main = window::set_mode(main_id, window::Mode::Windowed)
             .chain(window::maximize(main_id, true));
 
-        Task::batch([reveal_main, self.check_setup_status_task()])
+        let api_upd = self.api.clone();
+        let auto_update_check = Task::perform(
+            async move {
+                api_upd
+                    .check_for_update_result(env!("CARGO_PKG_VERSION"))
+                    .await
+            },
+            |res| Message::SettingsUpdatesChecked(res, true),
+        );
+
+        Task::batch([reveal_main, self.check_setup_status_task(), auto_update_check])
     }
 
     fn load_oversight_sessions_task(&mut self) -> Task<Message> {
@@ -3246,7 +3266,184 @@ impl App {
                 }
             }
             Message::SettingsOpenSubview => {
-                self.settings.open_settings_subview(now);
+                if self.authenticated {
+                    self.settings.close_panel(now);
+                    self.settings.active_tab = settings::SettingsTab::Appearance;
+                    self.shell.navigate(Page::Appearance, now);
+                } else {
+                    self.settings.open_settings_subview(now);
+                }
+            }
+            Message::SettingsSelectTab(tab) => {
+                self.settings.active_tab = tab;
+                match tab {
+                    settings::SettingsTab::About => {
+                        if !matches!(self.settings.server_version, ServerVersionState::Loading) {
+                            self.settings.server_version = ServerVersionState::Loading;
+                            let api = self.api.clone();
+                            return Task::perform(
+                                async move { api.server_version().await.map_err(|e| e.to_string()) },
+                                Message::SettingsServerVersionLoaded,
+                            );
+                        }
+                    }
+                    settings::SettingsTab::Updates => {
+                        if matches!(
+                            self.settings.update_state,
+                            settings::UpdateState::Idle | settings::UpdateState::Failed(_)
+                        ) {
+                            return self.update(Message::SettingsCheckUpdates);
+                        }
+                    }
+                    settings::SettingsTab::Ai if self.authenticated && self.shell.session.can_manage_ai() => {
+                        self.settings.ai_loading = true;
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move { api.ai_get_settings().await.map_err(|e| e.to_string()) },
+                            Message::SettingsAiLoaded,
+                        );
+                    }
+                    settings::SettingsTab::Mail if self.authenticated && self.shell.session.can_manage_ai() => {
+                        self.settings.mail_loading = true;
+                        let api = self.api.clone();
+                        return Task::perform(
+                            async move {
+                                let settings = api
+                                    .mail_get_settings()
+                                    .await
+                                    .map_err(|e| e.to_string())?;
+                                let logs = api.mail_list_logs(20).await.unwrap_or_default();
+                                Ok((settings, logs))
+                            },
+                            Message::SettingsMailLoaded,
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            Message::SettingsSetSoundEnabled(enabled) => {
+                self.settings.sound_enabled = enabled;
+                let mut app_settings = corevia_core::settings::AppSettings::load_or_create();
+                app_settings.sound_enabled = enabled;
+                app_settings.save();
+            }
+            Message::SettingsTestSound => {
+                if self.settings.sound_enabled {
+                    crate::desktop_notify::play_notification_sound();
+                }
+            }
+            Message::SettingsOpenUpdates => {
+                if self.authenticated {
+                    self.settings.close_panel(now);
+                    self.shell.navigate(Page::Appearance, now);
+                    return self.update(Message::SettingsSelectTab(settings::SettingsTab::Updates));
+                }
+                self.settings.open_updates(now);
+                if matches!(
+                    self.settings.update_state,
+                    settings::UpdateState::Idle | settings::UpdateState::Failed(_)
+                ) {
+                    return self.update(Message::SettingsCheckUpdates);
+                }
+            }
+            Message::SettingsCloseUpdates => {
+                self.settings.close_updates(now);
+            }
+            Message::SettingsCheckUpdates => {
+                if matches!(
+                    self.settings.update_state,
+                    settings::UpdateState::Checking
+                        | settings::UpdateState::Downloading(_)
+                        | settings::UpdateState::Installing(_)
+                ) {
+                    return Task::none();
+                }
+                self.settings.update_state = settings::UpdateState::Checking;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.check_for_update_result(env!("CARGO_PKG_VERSION"))
+                            .await
+                    },
+                    |res| Message::SettingsUpdatesChecked(res, false),
+                );
+            }
+            Message::SettingsUpdatesChecked(result, silent) => match result {
+                Ok(Some(info)) => {
+                    let ver = info.version.clone();
+                    self.settings.update_state = settings::UpdateState::Available(info);
+                    if silent {
+                        let msg = i18n::tf("settings.updates_toast_available", &[&ver]);
+                        self.shell.show_notice(
+                            msg,
+                            shell::NoticeKind::Success,
+                            Some(Duration::from_secs(7)),
+                            now,
+                        );
+                    }
+                }
+                Ok(None) => {
+                    self.settings.update_state = settings::UpdateState::UpToDate;
+                }
+                Err(err) => {
+                    if !silent {
+                        self.settings.update_state = settings::UpdateState::Failed(err);
+                    }
+                }
+            },
+            Message::SettingsInstallUpdate => {
+                let info = match &self.settings.update_state {
+                    settings::UpdateState::Available(info) => info.clone(),
+                    _ => return Task::none(),
+                };
+                self.settings.update_state = settings::UpdateState::Downloading(info.clone());
+                let api = self.api.clone();
+                return Task::perform(
+                    async move { api.download_and_verify_update(&info).await },
+                    Message::SettingsUpdateDownloaded,
+                );
+            }
+            Message::SettingsUpdateDownloaded(result) => match result {
+                Ok(archive_path) => {
+                    let ver = match &self.settings.update_state {
+                        settings::UpdateState::Downloading(info) => info.version.clone(),
+                        _ => String::new(),
+                    };
+                    self.settings.update_state = settings::UpdateState::Installing(ver);
+                    match corevia_api::launch_self_update_installer(&archive_path) {
+                        Ok(()) => {
+                            corevia_core::logging::flush();
+                            std::process::exit(0);
+                        }
+                        Err(err) => {
+                            self.settings.update_state = settings::UpdateState::Failed(err);
+                        }
+                    }
+                }
+                Err(err) => {
+                    self.settings.update_state = settings::UpdateState::Failed(err);
+                }
+            },
+            Message::SettingsOpenReleaseUrl => {
+                let url = match &self.settings.update_state {
+                    settings::UpdateState::Available(info)
+                    | settings::UpdateState::Downloading(info) => info.html_url.clone(),
+                    _ => "https://github.com/skirazavr/Corevia_Client/releases".to_string(),
+                };
+                #[cfg(windows)]
+                {
+                    let _ = std::process::Command::new("cmd")
+                        .args(["/C", "start", "", &url])
+                        .spawn();
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    let _ = std::process::Command::new("open").arg(&url).spawn();
+                }
+                #[cfg(all(unix, not(target_os = "macos")))]
+                {
+                    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                }
             }
             Message::SettingsBackToAccount => {
                 self.settings.close_settings_subview(now);
@@ -11435,7 +11632,15 @@ impl App {
                 let shell_alpha = ((auth - 0.3) / 0.7).clamp(0.0, 1.0);
 
                 if shell_alpha > 0.001 {
-                    layers.push(shell::view(&self.shell, &self.settings, size, now, auth, shell_alpha));
+                    layers.push(shell::view(
+                        &self.shell,
+                        &self.settings,
+                        self.api.base_url(),
+                        size,
+                        now,
+                        auth,
+                        shell_alpha,
+                    ));
                 }
             }
 
@@ -11568,6 +11773,15 @@ impl App {
             root_layers.push(
                 responsive(move |size: Size| {
                     settings::appearance_modal_view(&self.settings, size, now)
+                })
+                .into(),
+            );
+        }
+
+        if self.settings.updates_visible(now) {
+            root_layers.push(
+                responsive(move |size: Size| {
+                    settings::updates_modal_view(&self.settings, size, now)
                 })
                 .into(),
             );

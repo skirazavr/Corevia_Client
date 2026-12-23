@@ -87,12 +87,39 @@ pub enum ServerVersionState {
     Failed(String),
 }
 
-/// State container for the Settings/Account popover, About modal, and AI setup modal.
+/// Active section tab inside the full-page Settings workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsTab {
+    Appearance,
+    Notifications,
+    Updates,
+    Ai,
+    Mail,
+    About,
+}
+
+/// Lifecycle state for the GitHub Releases auto-updater.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateState {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(corevia_api::UpdateInfo),
+    Downloading(corevia_api::UpdateInfo),
+    Installing(String),
+    Failed(String),
+}
+
+/// State container for the Settings/Account popover, About modal, Updates modal, and AI setup modal.
 pub struct Settings {
     pub panel_open: bool,
     pub in_settings_subview: bool,
     pub in_appearance_subview: bool,
+    pub active_tab: SettingsTab,
+    pub sound_enabled: bool,
     pub about_open: bool,
+    pub updates_open: bool,
+    pub update_state: UpdateState,
     pub ai_modal_open: bool,
     pub ai_loading: bool,
     pub ai_saving: bool,
@@ -138,6 +165,7 @@ pub struct Settings {
     subview_anim: Animation<bool>,
     appearance_anim: Animation<bool>,
     about_anim: Animation<bool>,
+    updates_anim: Animation<bool>,
     ai_modal_anim: Animation<bool>,
     mail_modal_anim: Animation<bool>,
 }
@@ -150,7 +178,11 @@ impl Settings {
             panel_open: false,
             in_settings_subview: false,
             in_appearance_subview: false,
+            active_tab: SettingsTab::Appearance,
+            sound_enabled: corevia_core::settings::AppSettings::load_or_create().sound_enabled,
             about_open: false,
+            updates_open: false,
+            update_state: UpdateState::Idle,
             ai_modal_open: false,
             ai_loading: false,
             ai_saving: false,
@@ -213,6 +245,9 @@ impl Settings {
                 .easing(Easing::EaseInOutCubic)
                 .duration(Duration::from_millis(280)),
             about_anim: Animation::new(false)
+                .easing(Easing::EaseOutQuart)
+                .duration(Duration::from_millis(260)),
+            updates_anim: Animation::new(false)
                 .easing(Easing::EaseOutQuart)
                 .duration(Duration::from_millis(260)),
             ai_modal_anim: Animation::new(false)
@@ -300,6 +335,26 @@ impl Settings {
             self.about_open = false;
             self.about_anim.go_mut(false, now);
         }
+    }
+
+    /// Closes the popover and opens the GitHub Releases Updates modal.
+    pub fn open_updates(&mut self, now: Instant) {
+        self.close_panel(now);
+        self.updates_open = true;
+        self.updates_anim.go_mut(true, now);
+    }
+
+    /// Closes the Updates modal if open.
+    pub fn close_updates(&mut self, now: Instant) {
+        if self.updates_open {
+            self.updates_open = false;
+            self.updates_anim.go_mut(false, now);
+        }
+    }
+
+    /// Returns `true` if the Updates modal is open or still fading out.
+    pub fn updates_visible(&self, now: Instant) -> bool {
+        self.updates_open || self.updates_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
     /// Closes the popover, resets transient AI key/status state, marks AI
@@ -449,16 +504,25 @@ impl Settings {
             || self.subview_anim.is_animating(now)
             || self.appearance_anim.is_animating(now)
             || self.about_anim.is_animating(now)
+            || self.updates_anim.is_animating(now)
             || self.ai_modal_anim.is_animating(now)
             || self.mail_modal_anim.is_animating(now)
             || matches!(self.server_version, ServerVersionState::Loading)
+            || matches!(
+                self.update_state,
+                UpdateState::Checking | UpdateState::Downloading(_) | UpdateState::Installing(_)
+            )
     }
 
-    /// Handles `Escape` by closing the topmost settings overlay (Mail modal, AI modal, About
-    /// modal, nested settings subview, or popover panel).
+    /// Handles `Escape` by closing the topmost settings overlay (Updates modal, Mail modal,
+    /// AI modal, About modal, nested settings subview, or popover panel).
     ///
     /// Returns `true` if an overlay or subview state changed.
     pub fn handle_escape(&mut self, now: Instant) -> bool {
+        if self.updates_open {
+            self.close_updates(now);
+            return true;
+        }
         if self.mail_modal_open {
             self.close_mail_modal(now);
             return true;
@@ -953,19 +1017,19 @@ fn toggle_chip_style(
     }
 }
 
-fn status_banner(
-    text_str: &str,
+fn status_banner<'a>(
+    text_str: impl Into<String>,
     ok: Option<bool>,
     padding: f32,
     alpha: f32,
-) -> Element<'_, Message> {
+) -> Element<'a, Message> {
     let (bg, border, text_color) = match ok {
         Some(true) => (rgb(0x1b241f), rgb(0x466d57), rgb(0x8faf9a)),
         Some(false) => (rgb(0x241c1b), rgb(0x654039), rgb(0xe18b79)),
         None => (rgb(0x212428), rgba(0xffffff16), rgb(0xc8c4bf)),
     };
     container(
-        text(text_str)
+        text(text_str.into())
             .font(FONT_MEDIUM)
             .size(10.5)
             .color(faded(text_color, alpha)),
@@ -1518,37 +1582,37 @@ fn idle_lock_selector_card<'a>(minutes: u32, alpha: f32) -> Element<'a, Message>
     .into()
 }
 
-/// Renders the full-page Appearance workspace view (`Page::Appearance`) inside `Shell`.
+/// Renders the unified full-page Settings workspace (`Page::Appearance`) inside `Shell`
+/// with top section tabs for Appearance, Notifications & Sound, Updates, AI Assistant,
+/// Mail & Portal, and About.
+#[allow(clippy::too_many_arguments)]
 pub fn appearance_page_view<'a>(
     s: &'a Settings,
+    base_url: &'a str,
+    can_manage_ai: bool,
     wx: f32,
     wy: f32,
     ww: f32,
     ph: f32,
     alpha: f32,
+    now: Instant,
 ) -> Element<'a, Message> {
     let page_padding = (ww * 0.035).clamp(16.0, 34.0);
     let content_w = (ww - page_padding * 2.0).max(240.0);
-    let content_h = (ph - page_padding * 2.0).max(0.0);
     let title_size = crate::theme::page_title_size(ww);
 
     let (hdr_a, hdr_y) = crate::components::animation::stagger_slot(0, alpha);
-    let (c1_a, c1_y) = crate::components::animation::stagger_slot(1, alpha);
-    let (c2_a, c2_y) = crate::components::animation::stagger_slot(2, alpha);
-    let (c3_a, c3_y) = crate::components::animation::stagger_slot(3, alpha);
-    let (c4_a, c4_y) = crate::components::animation::stagger_slot(4, alpha);
-    let (c5_a, c5_y) = crate::components::animation::stagger_slot(5, alpha);
-    let (c6_a, c6_y) = crate::components::animation::stagger_slot(6, alpha);
+    let (tabs_a, tabs_y) = crate::components::animation::stagger_slot(1, alpha);
 
     let header = crate::components::animation::stagger_slide(
         column![
             crate::theme::seasonal_gradient_text(
-                i18n::t("settings.appearance_menu"),
+                i18n::t("common.settings"),
                 FONT_BOLD,
                 title_size,
                 hdr_a,
             ),
-            text(i18n::t("settings.appearance_desc"))
+            text(i18n::t("settings.client_preferences_and_application_info"))
                 .font(FONT_LIGHT)
                 .size(11.0)
                 .color(faded(rgb(0x898d91), hdr_a)),
@@ -1559,72 +1623,199 @@ pub fn appearance_page_view<'a>(
         Length::Fill,
     );
 
-    let left_col = column![
-        crate::components::animation::stagger_slide(
-            theme_selector_card(s.theme_mode, c1_a),
-            c1_y,
-            Length::Fill,
-        ),
-        crate::components::animation::stagger_slide(
-            seasonal_selector_card(s.season_mode, c2_a),
-            c2_y,
-            Length::Fill,
-        ),
-    ]
-    .spacing(14.0)
-    .width(Length::Fill);
-
-    let right_col = column![
-        crate::components::animation::stagger_slide(
-            language_selector_card(s.language, c2_a),
-            c2_y,
-            Length::Fill,
-        ),
-        crate::components::animation::stagger_slide(
-            density_selector_card(s.compact_mode, c3_a),
-            c3_y,
-            Length::Fill,
-        ),
-        crate::components::animation::stagger_slide(
-            help_hints_selector_card(s.help_hints_enabled, c4_a),
-            c4_y,
-            Length::Fill,
-        ),
-        crate::components::animation::stagger_slide(
-            reset_page_selector_card(s.reset_page_on_switch, c5_a),
-            c5_y,
-            Length::Fill,
-        ),
-        crate::components::animation::stagger_slide(
-            idle_lock_selector_card(s.idle_lock_minutes, c6_a),
-            c6_y,
-            Length::Fill,
-        ),
-    ]
-    .spacing(14.0)
-    .width(Length::Fill);
-
-    let grid: Element<'a, Message> = if content_w >= 720.0 {
-        row![left_col, right_col]
-            .spacing(16.0)
-            .width(Length::Fill)
+    let tab_btn = |tab: SettingsTab, label_key: &'static str, badge: Option<Element<'a, Message>>| -> Element<'a, Message> {
+        let active = s.active_tab == tab;
+        let mut items: Vec<Element<'a, Message>> = vec![text(i18n::t(label_key))
+            .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+            .size(11.0)
+            .color(faded(
+                if active { rgb(0x211815) } else { rgb(0xc8c4bf) },
+                tabs_a,
+            ))
+            .into()];
+        if let Some(b) = badge {
+            items.push(b);
+        }
+        button(row(items).spacing(6.0).align_y(Vertical::Center))
+            .padding(Padding {
+                top: 7.0,
+                bottom: 7.0,
+                left: 13.0,
+                right: 13.0,
+            })
+            .on_press(Message::SettingsSelectTab(tab))
+            .style(move |_, status| {
+                let hovered =
+                    matches!(status, button::Status::Hovered | button::Status::Pressed);
+                let bg = if active {
+                    if hovered {
+                        rgb(0xe48768)
+                    } else {
+                        rgb(0xd97757)
+                    }
+                } else if hovered {
+                    rgba(0xffffff16)
+                } else {
+                    rgb(0x1f2226)
+                };
+                button::Style {
+                    background: Some(Background::Color(faded(bg, tabs_a))),
+                    border: Border {
+                        color: faded(
+                            if active {
+                                rgb(0xd97757)
+                            } else {
+                                rgba(0xffffff16)
+                            },
+                            tabs_a,
+                        ),
+                        width: 1.0,
+                        radius: 9.0.into(),
+                    },
+                    ..button::Style::default()
+                }
+            })
             .into()
-    } else {
-        column![left_col, right_col]
+    };
+
+    let update_chip = match &s.update_state {
+        UpdateState::Available(info) | UpdateState::Downloading(info) => Some(
+            container(
+                text(info.version.as_str())
+                    .font(FONT_BOLD)
+                    .size(9.0)
+                    .color(faded(
+                        if s.active_tab == SettingsTab::Updates {
+                            rgb(0xd97757)
+                        } else {
+                            rgb(0x211815)
+                        },
+                        tabs_a,
+                    )),
+            )
+            .padding([1.0, 5.0])
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(
+                    if s.active_tab == SettingsTab::Updates {
+                        rgb(0x211815)
+                    } else {
+                        rgb(0xd97757)
+                    },
+                    tabs_a,
+                ))),
+                border: Border {
+                    radius: 999.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+            .into(),
+        ),
+        _ => None,
+    };
+
+    let mut tab_items: Vec<Element<'a, Message>> = vec![
+        tab_btn(SettingsTab::Appearance, "settings.appearance_menu", None),
+        tab_btn(SettingsTab::Notifications, "settings.notifications_sound", None),
+        tab_btn(SettingsTab::Updates, "settings.updates", update_chip),
+    ];
+    if can_manage_ai {
+        tab_items.push(tab_btn(SettingsTab::Ai, "common.ai_assistant", None));
+        tab_items.push(tab_btn(SettingsTab::Mail, "mail.smtp_and_portal", None));
+    }
+    tab_items.push(tab_btn(SettingsTab::About, "settings.about", None));
+
+    let tabs_bar = crate::components::animation::stagger_slide(
+        row(tab_items)
+            .spacing(8.0)
+            .align_y(Vertical::Center)
+            .wrap(),
+        tabs_y,
+        Length::Fill,
+    );
+
+    let section_content: Element<'a, Message> = match s.active_tab {
+        SettingsTab::Appearance => {
+            let (c1_a, c1_y) = crate::components::animation::stagger_slot(2, alpha);
+            let (c2_a, c2_y) = crate::components::animation::stagger_slot(3, alpha);
+            let (c3_a, c3_y) = crate::components::animation::stagger_slot(4, alpha);
+            let (c4_a, c4_y) = crate::components::animation::stagger_slot(5, alpha);
+            let (c5_a, c5_y) = crate::components::animation::stagger_slot(6, alpha);
+            let (c6_a, c6_y) = crate::components::animation::stagger_slot(7, alpha);
+
+            let left_col = column![
+                crate::components::animation::stagger_slide(
+                    theme_selector_card(s.theme_mode, c1_a),
+                    c1_y,
+                    Length::Fill,
+                ),
+                crate::components::animation::stagger_slide(
+                    seasonal_selector_card(s.season_mode, c2_a),
+                    c2_y,
+                    Length::Fill,
+                ),
+            ]
             .spacing(14.0)
-            .width(Length::Fill)
-            .into()
+            .width(Length::Fill);
+
+            let right_col = column![
+                crate::components::animation::stagger_slide(
+                    language_selector_card(s.language, c2_a),
+                    c2_y,
+                    Length::Fill,
+                ),
+                crate::components::animation::stagger_slide(
+                    density_selector_card(s.compact_mode, c3_a),
+                    c3_y,
+                    Length::Fill,
+                ),
+                crate::components::animation::stagger_slide(
+                    help_hints_selector_card(s.help_hints_enabled, c4_a),
+                    c4_y,
+                    Length::Fill,
+                ),
+                crate::components::animation::stagger_slide(
+                    reset_page_selector_card(s.reset_page_on_switch, c5_a),
+                    c5_y,
+                    Length::Fill,
+                ),
+                crate::components::animation::stagger_slide(
+                    idle_lock_selector_card(s.idle_lock_minutes, c6_a),
+                    c6_y,
+                    Length::Fill,
+                ),
+            ]
+            .spacing(14.0)
+            .width(Length::Fill);
+
+            if content_w >= 720.0 {
+                row![left_col, right_col]
+                    .spacing(16.0)
+                    .width(Length::Fill)
+                    .into()
+            } else {
+                column![left_col, right_col]
+                    .spacing(14.0)
+                    .width(Length::Fill)
+                    .into()
+            }
+        }
+        SettingsTab::Notifications => notifications_page_body(s, alpha),
+        SettingsTab::Updates => updates_page_body(s, alpha, now),
+        SettingsTab::Ai => ai_page_body(s, alpha),
+        SettingsTab::Mail => mail_page_body(s, alpha),
+        SettingsTab::About => about_page_body(s, base_url, alpha, now),
     };
 
     let body = column![
         header,
+        tabs_bar,
         divider(rgba(0xffffff14), alpha),
-        grid,
+        section_content,
     ]
     .spacing(16.0)
     .width(Length::Fill);
 
-    let _ = content_h;
     crate::theme::at(
         wx,
         wy,
@@ -1644,6 +1835,826 @@ pub fn appearance_page_view<'a>(
             alpha,
         ),
     )
+}
+
+fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
+    let (a1, y1) = crate::components::animation::stagger_slot(2, alpha);
+    let seg = |caption: &'static str, value: bool, active: bool| -> Element<'a, Message> {
+        segmented_toggle_button(caption, active, Message::SettingsSetSoundEnabled(value), a1)
+    };
+    let segments = container(
+        row![
+            seg(i18n::t("settings.help_hints_on"), true, s.sound_enabled),
+            seg(i18n::t("settings.help_hints_off"), false, !s.sound_enabled),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+    )
+    .padding(3.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(
+        rgb(0x1a1d20),
+        rgba(0xffffff14),
+        9.0,
+        a1,
+    ));
+
+    let sound_card = container(
+        column![
+            row![
+                glyph_badge(MenuGlyphKind::Notifications, rgb(0xd97757), a1),
+                column![
+                    text(i18n::t("settings.sound_alerts"))
+                        .font(FONT_SEMIBOLD)
+                        .size(12.0)
+                        .color(faded(rgb(0xf5f2ee), a1))
+                        .width(Length::Fill),
+                    text(i18n::t("settings.sound_alerts_and_desktop_popups"))
+                        .font(FONT_LIGHT)
+                        .size(10.0)
+                        .color(faded(rgb(0x898d91), a1))
+                        .width(Length::Fill),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+                container(action_button(
+                    "settings.test_sound",
+                    ButtonKind::Default,
+                    34.0,
+                    !s.sound_enabled,
+                    Message::SettingsTestSound,
+                    a1,
+                ))
+                .width(150.0),
+            ]
+            .spacing(12.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            segments,
+        ]
+        .spacing(12.0)
+        .width(Length::Fill),
+    )
+    .padding(16.0)
+    .max_width(680.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(
+        rgb(0x212428),
+        rgba(0xffffff14),
+        12.0,
+        a1,
+    ));
+
+    crate::components::animation::stagger_slide(sound_card, y1, Length::Fill)
+}
+
+fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'a, Message> {
+    let (a1, y1) = crate::components::animation::stagger_slot(2, alpha);
+    let current_ver = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let (latest_ver, latest_color, status_ok, status_text, notes, can_install, has_url) =
+        match &s.update_state {
+            UpdateState::Idle => (
+                "—".to_string(),
+                rgb(0x898d91),
+                None,
+                i18n::t("settings.check_for_new_application_releases").to_string(),
+                None,
+                false,
+                false,
+            ),
+            UpdateState::Checking => (
+                i18n::t("common.loading").to_string(),
+                rgb(0x898d91),
+                None,
+                i18n::t("settings.updates_checking").to_string(),
+                None,
+                false,
+                false,
+            ),
+            UpdateState::UpToDate => (
+                current_ver.clone(),
+                rgb(0x8faf9a),
+                Some(true),
+                i18n::t("settings.updates_up_to_date").to_string(),
+                None,
+                false,
+                false,
+            ),
+            UpdateState::Available(info) => (
+                info.version.clone(),
+                rgb(0xd97757),
+                None,
+                i18n::tf("settings.updates_available", &[&info.version]),
+                (!info.notes.is_empty()).then_some(info.notes.as_str()),
+                info.asset_url.is_some(),
+                !info.html_url.is_empty(),
+            ),
+            UpdateState::Downloading(info) => (
+                info.version.clone(),
+                rgb(0xd97757),
+                None,
+                i18n::tf("settings.updates_downloading", &[&info.version]),
+                (!info.notes.is_empty()).then_some(info.notes.as_str()),
+                false,
+                !info.html_url.is_empty(),
+            ),
+            UpdateState::Installing(ver) => (
+                ver.clone(),
+                rgb(0x8faf9a),
+                Some(true),
+                i18n::tf("settings.updates_installing", &[ver]),
+                None,
+                false,
+                false,
+            ),
+            UpdateState::Failed(err) => (
+                i18n::t("settings.unavailable").to_string(),
+                rgb(0xe18b79),
+                Some(false),
+                err.clone(),
+                None,
+                false,
+                false,
+            ),
+        };
+
+    let busy = matches!(
+        s.update_state,
+        UpdateState::Checking | UpdateState::Downloading(_) | UpdateState::Installing(_)
+    );
+
+    let mut actions: Vec<Element<'a, Message>> = vec![
+        container(crate::components::controls::refresh_button_labeled(
+            "settings.updates_check_btn",
+            38.0,
+            busy,
+            Message::SettingsCheckUpdates,
+            a1,
+            now,
+        ))
+        .width(150.0)
+        .into(),
+    ];
+    if has_url {
+        actions.push(
+            container(action_button(
+                "settings.updates_open_github",
+                ButtonKind::Default,
+                38.0,
+                busy,
+                Message::SettingsOpenReleaseUrl,
+                a1,
+            ))
+            .width(114.0)
+            .into(),
+        );
+    }
+    if can_install {
+        actions.push(space().width(Length::Fill).into());
+        actions.push(
+            container(action_button(
+                "settings.updates_install_btn",
+                ButtonKind::Primary,
+                38.0,
+                busy,
+                Message::SettingsInstallUpdate,
+                a1,
+            ))
+            .width(146.0)
+            .into(),
+        );
+    }
+
+    let mut card_items: Vec<Element<'a, Message>> = vec![
+        info_row(
+            i18n::t("settings.updates_current_version"),
+            current_ver,
+            rgb(0xf0ece8),
+            a1,
+        ),
+        divider(rgba(0xffffff10), a1),
+        info_row(
+            i18n::t("settings.updates_latest_version"),
+            latest_ver,
+            latest_color,
+            a1,
+        ),
+        status_banner(status_text, status_ok, 12.0, a1),
+        row(actions)
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill)
+            .into(),
+    ];
+
+    if let Some(release_notes) = notes {
+        let preview: String = release_notes.chars().take(2400).collect();
+        card_items.push(
+            container(
+                column![
+                    text(i18n::t("settings.updates_release_notes"))
+                        .font(FONT_SEMIBOLD)
+                        .size(11.5)
+                        .color(faded(rgb(0xf0ece8), a1)),
+                    text(preview)
+                        .font(FONT_LIGHT)
+                        .size(10.5)
+                        .color(faded(rgb(0xc8c4bf), a1))
+                        .width(Length::Fill),
+                ]
+                .spacing(6.0)
+                .width(Length::Fill),
+            )
+            .padding(14.0)
+            .width(Length::Fill)
+            .style(bordered_surface_style(
+                rgb(0x1b1e21),
+                rgba(0xffffff12),
+                10.0,
+                a1,
+            ))
+            .into(),
+        );
+    }
+
+    let card = container(column(card_items).spacing(12.0).width(Length::Fill))
+        .padding(16.0)
+        .max_width(720.0)
+        .width(Length::Fill)
+        .style(bordered_surface_style(
+            rgb(0x212428),
+            rgba(0xffffff14),
+            12.0,
+            a1,
+        ));
+
+    crate::components::animation::stagger_slide(card, y1, Length::Fill)
+}
+
+fn about_page_body<'a>(
+    s: &'a Settings,
+    base_url: &'a str,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
+    let (a1, y1) = crate::components::animation::stagger_slot(2, alpha);
+    let (server_text, server_color) = match &s.server_version {
+        ServerVersionState::Idle | ServerVersionState::Loading => (
+            i18n::t("common.loading").to_string(),
+            rgb(0x898d91),
+        ),
+        ServerVersionState::Loaded(version) => {
+            let formatted = if version.starts_with('v') || version.starts_with('V') {
+                version.clone()
+            } else {
+                format!("v{version}")
+            };
+            (formatted, rgb(0x8faf9a))
+        }
+        ServerVersionState::Failed(_) => (
+            i18n::t("settings.unavailable").to_string(),
+            rgb(0xe18b79),
+        ),
+    };
+
+    let loading = matches!(s.server_version, ServerVersionState::Loading);
+
+    let brand_card = container(
+        row![
+            container(
+                image(title_bar::current_logo().clone())
+                    .width(44)
+                    .height(44)
+                    .content_fit(ContentFit::Contain),
+            )
+            .padding(8.0)
+            .style(bordered_surface_style(
+                rgb(0x1a1d21),
+                rgba(0xffffff14),
+                12.0,
+                a1,
+            )),
+            column![
+                row![
+                    text("Corevia")
+                        .font(FONT_BOLD)
+                        .size(18.0)
+                        .color(faded(rgb(0xf5f2ee), a1)),
+                    chip(
+                        format!("v{}", env!("CARGO_PKG_VERSION")),
+                        rgb(0xd97757),
+                        a1,
+                    ),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center),
+                text(i18n::t("settings.desktop_client_crm"))
+                    .font(FONT_LIGHT)
+                    .size(11.0)
+                    .color(faded(rgb(0x898d91), a1)),
+            ]
+            .spacing(3.0)
+            .width(Length::Fill),
+        ]
+        .spacing(14.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .padding(16.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(
+        rgb(0x212428),
+        rgba(0xffffff14),
+        12.0,
+        a1,
+    ));
+
+    let details_card = container(
+        column![
+            info_row(
+                i18n::t("settings.server_version"),
+                server_text,
+                server_color,
+                a1,
+            ),
+            divider(rgba(0xffffff10), a1),
+            info_row(
+                i18n::t("settings.server_address"),
+                base_url.to_string(),
+                rgb(0xc8c4bf),
+                a1,
+            ),
+            divider(rgba(0xffffff10), a1),
+            info_row(
+                i18n::t("settings.author"),
+                app_authors_display(),
+                rgb(0xf0ece8),
+                a1,
+            ),
+            divider(rgba(0xffffff10), a1),
+            info_row(
+                i18n::t("settings.license"),
+                app_license_display(),
+                rgb(0xc8c4bf),
+                a1,
+            ),
+            divider(rgba(0xffffff10), a1),
+            info_row(
+                i18n::t("settings.platform"),
+                platform_display(),
+                rgb(0xc8c4bf),
+                a1,
+            ),
+            divider(rgba(0xffffff10), a1),
+            row![
+                container(crate::components::controls::refresh_button_labeled(
+                    "settings.check_server",
+                    38.0,
+                    loading,
+                    Message::SettingsRefreshServerVersion,
+                    a1,
+                    now,
+                ))
+                .width(168.0),
+                container(action_button(
+                    "settings.export_diagnostics",
+                    ButtonKind::Default,
+                    38.0,
+                    false,
+                    Message::ExportDiagnostics,
+                    a1,
+                ))
+                .width(146.0),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(16.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(
+        rgb(0x212428),
+        rgba(0xffffff14),
+        12.0,
+        a1,
+    ));
+
+    let wrap = container(column![brand_card, details_card].spacing(14.0).width(Length::Fill))
+        .max_width(720.0)
+        .width(Length::Fill);
+
+    crate::components::animation::stagger_slide(wrap, y1, Length::Fill)
+}
+
+fn ai_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
+    let (a1, y1) = crate::components::animation::stagger_slot(2, alpha);
+    let badge = if s.ai_loading {
+        chip("common.loading", rgb(0xa5a19d), a1)
+    } else if s.ai_configured {
+        chip("settings.configured", rgb(0x8faf9a), a1)
+    } else {
+        chip("common.not_configured", rgb(0xe18b79), a1)
+    };
+    let key_placeholder = if !s.ai_provider.requires_api_key() {
+        "ai.optional_for_ollama"
+    } else if s.ai_has_key {
+        "settings.key_saved_leave_blank_to_keep_current"
+    } else {
+        s.ai_provider.api_key_placeholder()
+    };
+    let busy = s.ai_loading || s.ai_saving || s.ai_checking;
+
+    let provider_buttons: Vec<Element<'a, Message>> = AiProvider::ALL
+        .iter()
+        .copied()
+        .map(|prov| {
+            let active = s.ai_provider == prov;
+            let btn = button(
+                text(prov.label())
+                    .font(if active { FONT_SEMIBOLD } else { FONT })
+                    .size(10.5)
+                    .color(faded(
+                        if active { rgb(0xf5f2ee) } else { rgb(0xa5a19d) },
+                        a1,
+                    )),
+            )
+            .padding([6.0, 10.0])
+            .style(toggle_chip_style(active, a1));
+            if busy {
+                btn.into()
+            } else {
+                btn.on_press(Message::SettingsAiProviderSelected(prov)).into()
+            }
+        })
+        .collect();
+
+    let api_url_label = if s.ai_provider == AiProvider::OpenAiCompatible {
+        "settings.api_url_openai_compatible"
+    } else {
+        "settings.api_url"
+    };
+
+    let mut form_items: Vec<Element<'a, Message>> = vec![
+        row![
+            text(i18n::t("settings.ai_assistant_setup"))
+                .font(FONT_SEMIBOLD)
+                .size(13.0)
+                .color(faded(rgb(0xf5f2ee), a1))
+                .width(Length::Fill),
+            badge,
+        ]
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into(),
+        column![
+            text(i18n::t("ai.provider"))
+                .font(FONT_MEDIUM)
+                .size(11.0)
+                .color(faded(rgb(0xc8c4bf), a1)),
+            row(provider_buttons).spacing(6.0).wrap(),
+        ]
+        .spacing(6.0)
+        .width(Length::Fill)
+        .into(),
+        form_field(
+            api_url_label,
+            s.ai_provider.default_base_url(),
+            &s.ai_base_url,
+            false,
+            |v| Message::SettingsAiFieldChanged(AiSettingsField::BaseUrl, v),
+            a1,
+        ),
+        form_field(
+            "settings.api_key",
+            key_placeholder,
+            &s.ai_api_key,
+            true,
+            |v| Message::SettingsAiFieldChanged(AiSettingsField::ApiKey, v),
+            a1,
+        ),
+    ];
+
+    if s.ai_has_key && !s.ai_masked_key.is_empty() {
+        form_items.push(
+            text(format!("{}: {}", i18n::t("settings.current_key"), s.ai_masked_key))
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), a1))
+                .into(),
+        );
+    }
+
+    form_items.push(form_field(
+        "settings.model",
+        s.ai_provider.model_placeholder(),
+        &s.ai_model,
+        false,
+        |v| Message::SettingsAiFieldChanged(AiSettingsField::Model, v),
+        a1,
+    ));
+
+    if !s.ai_status_text.is_empty() {
+        form_items.push(status_banner(
+            s.ai_status_text.as_str(),
+            s.ai_status_ok,
+            12.0,
+            a1,
+        ));
+    }
+
+    form_items.push(
+        row![
+            container(action_button(
+                if s.ai_checking {
+                    "common.checking"
+                } else {
+                    "settings.test_connection"
+                },
+                ButtonKind::Default,
+                38.0,
+                busy,
+                Message::SettingsAiCheck,
+                a1,
+            ))
+            .width(164.0),
+            space().width(Length::Fill),
+            container(action_button(
+                if s.ai_saving {
+                    "common.saving"
+                } else {
+                    "common.save"
+                },
+                ButtonKind::Primary,
+                38.0,
+                busy,
+                Message::SettingsAiSave,
+                a1,
+            ))
+            .width(140.0),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into(),
+    );
+
+    let card = container(column(form_items).spacing(12.0).width(Length::Fill))
+        .padding(16.0)
+        .max_width(720.0)
+        .width(Length::Fill)
+        .style(bordered_surface_style(
+            rgb(0x212428),
+            rgba(0xffffff14),
+            12.0,
+            a1,
+        ));
+
+    crate::components::animation::stagger_slide(card, y1, Length::Fill)
+}
+
+fn mail_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
+    let (a1, y1) = crate::components::animation::stagger_slot(2, alpha);
+    let badge = if s.mail_loading {
+        chip("common.loading", rgb(0xa5a19d), a1)
+    } else if s.mail_enabled && s.mail_configured {
+        chip("settings.configured", rgb(0x8faf9a), a1)
+    } else {
+        chip("common.not_configured", rgb(0xe18b79), a1)
+    };
+    let busy = s.mail_loading || s.mail_saving || s.mail_testing;
+    let pwd_placeholder = if s.mail_has_password {
+        "mail.password_saved_placeholder"
+    } else {
+        "••••••••"
+    };
+
+    let mut form_items: Vec<Element<'a, Message>> = vec![
+        row![
+            text(i18n::t("mail.smtp_and_portal"))
+                .font(FONT_SEMIBOLD)
+                .size(13.0)
+                .color(faded(rgb(0xf5f2ee), a1))
+                .width(Length::Fill),
+            badge,
+        ]
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into(),
+        row![
+            mail_toggle_pill("mail.enabled", s.mail_enabled, busy, MailSettingsToggle::Enabled, a1),
+            mail_toggle_pill("mail.starttls", s.mail_starttls, busy, MailSettingsToggle::StartTls, a1),
+            mail_toggle_pill("mail.ssl", s.mail_ssl_enabled, busy, MailSettingsToggle::SslEnabled, a1),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill)
+        .into(),
+        row![
+            container(form_field(
+                "mail.smtp_host",
+                "smtp.example.com",
+                &s.mail_host,
+                false,
+                |v| Message::SettingsMailFieldChanged(MailSettingsField::Host, v),
+                a1,
+            ))
+            .width(Length::FillPortion(3)),
+            container(form_field(
+                "mail.smtp_port",
+                "587",
+                &s.mail_port,
+                false,
+                |v| Message::SettingsMailFieldChanged(MailSettingsField::Port, v),
+                a1,
+            ))
+            .width(Length::FillPortion(1)),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into(),
+        row![
+            container(form_field(
+                "mail.smtp_username",
+                "noreply@company.com",
+                &s.mail_username,
+                false,
+                |v| Message::SettingsMailFieldChanged(MailSettingsField::Username, v),
+                a1,
+            ))
+            .width(Length::Fill),
+            container(form_field(
+                "mail.smtp_password",
+                pwd_placeholder,
+                &s.mail_password,
+                true,
+                |v| Message::SettingsMailFieldChanged(MailSettingsField::Password, v),
+                a1,
+            ))
+            .width(Length::Fill),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into(),
+        row![
+            container(form_field(
+                "mail.from_address",
+                "noreply@company.com",
+                &s.mail_from_address,
+                false,
+                |v| Message::SettingsMailFieldChanged(MailSettingsField::FromAddress, v),
+                a1,
+            ))
+            .width(Length::Fill),
+            container(form_field(
+                "mail.from_name",
+                "Corevia CRM",
+                &s.mail_from_name,
+                false,
+                |v| Message::SettingsMailFieldChanged(MailSettingsField::FromName, v),
+                a1,
+            ))
+            .width(Length::Fill),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into(),
+        form_field(
+            "mail.public_base_url",
+            "https://crm.company.com",
+            &s.mail_public_base_url,
+            false,
+            |v| Message::SettingsMailFieldChanged(MailSettingsField::PublicBaseUrl, v),
+            a1,
+        ),
+        divider(rgba(0xffffff14), a1),
+        row![
+            container(form_field(
+                "mail.test_recipient",
+                "admin@company.com",
+                &s.mail_test_recipient,
+                false,
+                |v| Message::SettingsMailFieldChanged(MailSettingsField::TestRecipient, v),
+                a1,
+            ))
+            .width(Length::Fill),
+            container(action_button(
+                if s.mail_testing {
+                    "common.sending"
+                } else {
+                    "mail.send_test"
+                },
+                ButtonKind::Default,
+                38.0,
+                busy || s.mail_test_recipient.trim().is_empty(),
+                Message::SettingsMailSendTest,
+                a1,
+            ))
+            .padding(Padding {
+                top: 18.0,
+                ..Padding::ZERO
+            })
+            .width(150.0),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into(),
+    ];
+
+    if !s.mail_status_text.is_empty() {
+        form_items.push(status_banner(
+            s.mail_status_text.as_str(),
+            s.mail_status_ok,
+            10.0,
+            a1,
+        ));
+    }
+
+    if !s.mail_logs.is_empty() {
+        let mut log_rows: Vec<Element<'a, Message>> = vec![text(i18n::t("mail.recent_logs"))
+            .font(FONT_SEMIBOLD)
+            .size(11.0)
+            .color(faded(rgb(0xc8c4bf), a1))
+            .into()];
+        for entry in s.mail_logs.iter().take(8) {
+            let status_color = if entry.status == "SENT" {
+                rgb(0x8faf9a)
+            } else {
+                rgb(0xe18b79)
+            };
+            log_rows.push(
+                row![
+                    text(entry.status.as_str())
+                        .font(FONT_BOLD)
+                        .size(9.5)
+                        .color(faded(status_color, a1))
+                        .width(56.0),
+                    text(entry.recipient_email.as_str())
+                        .font(FONT_MEDIUM)
+                        .size(10.0)
+                        .color(faded(rgb(0xf0ece8), a1))
+                        .width(Length::FillPortion(2)),
+                    text(entry.subject.as_str())
+                        .font(FONT_LIGHT)
+                        .size(10.0)
+                        .color(faded(rgb(0xa5a19d), a1))
+                        .width(Length::FillPortion(3)),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill)
+                .into(),
+            );
+        }
+        form_items.push(
+            container(column(log_rows).spacing(6.0).width(Length::Fill))
+                .padding(12.0)
+                .width(Length::Fill)
+                .style(bordered_surface_style(
+                    rgb(0x1b1e21),
+                    rgba(0xffffff12),
+                    10.0,
+                    a1,
+                ))
+                .into(),
+        );
+    }
+
+    form_items.push(
+        row![
+            space().width(Length::Fill),
+            container(action_button(
+                if s.mail_saving {
+                    "common.saving"
+                } else {
+                    "common.save"
+                },
+                ButtonKind::Primary,
+                38.0,
+                busy,
+                Message::SettingsMailSave,
+                a1,
+            ))
+            .width(140.0),
+        ]
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into(),
+    );
+
+    let card = container(column(form_items).spacing(12.0).width(Length::Fill))
+        .padding(16.0)
+        .max_width(760.0)
+        .width(Length::Fill)
+        .style(bordered_surface_style(
+            rgb(0x212428),
+            rgba(0xffffff14),
+            12.0,
+            a1,
+        ));
+
+    crate::components::animation::stagger_slide(card, y1, Length::Fill)
 }
 
 /// Renders the spacious centered 2-column Appearance modal (used on the Login screen before auth).
@@ -1819,8 +2830,8 @@ fn settings_main_body<'a>(
         i18n::t("settings.updates"),
         i18n::t("settings.check_for_new_application_releases")
         .to_string(),
-        coming_soon,
         None,
+        Some(Message::SettingsOpenUpdates),
         alpha,
     ));
 
@@ -2311,6 +3322,240 @@ pub fn about_modal_view<'a>(
         None,
         footer,
         Message::SettingsCloseAbout,
+        Message::Noop,
+    )
+}
+
+/// Renders the GitHub Releases Updates modal with automatic version check,
+/// release notes preview, and one-click SHA-256 verified self-update installation.
+pub fn updates_modal_view<'a>(
+    s: &'a Settings,
+    size: Size,
+    now: Instant,
+) -> Element<'a, Message> {
+    let progress = s.updates_anim.interpolate(0.0, 1.0, now);
+    if progress <= 0.001 {
+        return space().into();
+    }
+
+    let current_ver = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let (latest_ver, latest_color, status_ok, status_text, notes, can_install, has_url) =
+        match &s.update_state {
+            UpdateState::Idle => (
+                "—".to_string(),
+                rgb(0x898d91),
+                None,
+                i18n::t("settings.check_for_new_application_releases").to_string(),
+                None,
+                false,
+                false,
+            ),
+            UpdateState::Checking => (
+                i18n::t("common.loading").to_string(),
+                rgb(0x898d91),
+                None,
+                i18n::t("settings.updates_checking").to_string(),
+                None,
+                false,
+                false,
+            ),
+            UpdateState::UpToDate => (
+                current_ver.clone(),
+                rgb(0x8faf9a),
+                Some(true),
+                i18n::t("settings.updates_up_to_date").to_string(),
+                None,
+                false,
+                false,
+            ),
+            UpdateState::Available(info) => (
+                info.version.clone(),
+                rgb(0xd97757),
+                None,
+                i18n::tf("settings.updates_available", &[&info.version]),
+                (!info.notes.is_empty()).then_some(info.notes.as_str()),
+                info.asset_url.is_some(),
+                !info.html_url.is_empty(),
+            ),
+            UpdateState::Downloading(info) => (
+                info.version.clone(),
+                rgb(0xd97757),
+                None,
+                i18n::tf("settings.updates_downloading", &[&info.version]),
+                (!info.notes.is_empty()).then_some(info.notes.as_str()),
+                false,
+                !info.html_url.is_empty(),
+            ),
+            UpdateState::Installing(ver) => (
+                ver.clone(),
+                rgb(0x8faf9a),
+                Some(true),
+                i18n::tf("settings.updates_installing", &[ver]),
+                None,
+                false,
+                false,
+            ),
+            UpdateState::Failed(err) => (
+                i18n::t("settings.unavailable").to_string(),
+                rgb(0xe18b79),
+                Some(false),
+                err.clone(),
+                None,
+                false,
+                false,
+            ),
+        };
+
+    let versions_card = container(
+        column![
+            info_row(
+                i18n::t("settings.updates_current_version"),
+                current_ver,
+                rgb(0xf0ece8),
+                progress,
+            ),
+            divider(rgba(0xffffff10), progress),
+            info_row(
+                i18n::t("settings.updates_latest_version"),
+                latest_ver,
+                latest_color,
+                progress,
+            ),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(14.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(
+        rgb(0x202327),
+        rgba(0xffffff14),
+        12.0,
+        progress,
+    ));
+
+    let mut body_items: Vec<Element<'a, Message>> = vec![
+        versions_card.into(),
+        status_banner(status_text, status_ok, 12.0, progress),
+    ];
+
+    if let Some(release_notes) = notes {
+        let preview: String = release_notes.chars().take(1200).collect();
+        body_items.push(
+            container(
+                column![
+                    text(i18n::t("settings.updates_release_notes"))
+                        .font(FONT_SEMIBOLD)
+                        .size(11.0)
+                        .color(faded(rgb(0xf0ece8), progress)),
+                    text(preview)
+                        .font(FONT_LIGHT)
+                        .size(10.5)
+                        .color(faded(rgb(0xc8c4bf), progress))
+                        .width(Length::Fill),
+                ]
+                .spacing(6.0)
+                .width(Length::Fill),
+            )
+            .padding(12.0)
+            .width(Length::Fill)
+            .style(bordered_surface_style(
+                rgb(0x1b1e21),
+                rgba(0xffffff12),
+                10.0,
+                progress,
+            ))
+            .into(),
+        );
+    }
+
+    let body = column(body_items)
+        .spacing(12.0)
+        .width(Length::Fill)
+        .into();
+
+    let busy = matches!(
+        s.update_state,
+        UpdateState::Checking | UpdateState::Downloading(_) | UpdateState::Installing(_)
+    );
+
+    let mut footer_items: Vec<Element<'a, Message>> = vec![
+        container(crate::components::controls::refresh_button_labeled(
+            "settings.updates_check_btn",
+            40.0,
+            busy,
+            Message::SettingsCheckUpdates,
+            progress,
+            now,
+        ))
+        .width(140.0)
+        .into(),
+    ];
+
+    if has_url {
+        footer_items.push(
+            container(action_button(
+                "settings.updates_open_github",
+                ButtonKind::Default,
+                40.0,
+                busy,
+                Message::SettingsOpenReleaseUrl,
+                progress,
+            ))
+            .width(104.0)
+            .into(),
+        );
+    }
+
+    footer_items.push(space().width(Length::Fill).into());
+
+    if can_install {
+        footer_items.push(
+            container(action_button(
+                "settings.updates_install_btn",
+                ButtonKind::Primary,
+                40.0,
+                busy,
+                Message::SettingsInstallUpdate,
+                progress,
+            ))
+            .width(134.0)
+            .into(),
+        );
+    } else {
+        footer_items.push(
+            container(action_button(
+                "common.close",
+                ButtonKind::Primary,
+                40.0,
+                false,
+                Message::SettingsCloseUpdates,
+                progress,
+            ))
+            .width(120.0)
+            .into(),
+        );
+    }
+
+    let footer = row(footer_items)
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into();
+
+    modal_dialog(
+        size,
+        540.0,
+        520.0,
+        progress,
+        1.0,
+        "settings.updates",
+        Some(i18n::t("settings.check_for_new_application_releases").to_string()),
+        None,
+        body,
+        None,
+        footer,
+        Message::SettingsCloseUpdates,
         Message::Noop,
     )
 }
