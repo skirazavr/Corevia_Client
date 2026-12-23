@@ -11518,6 +11518,15 @@ impl App {
             }
         }
 
+        if self.settings.appearance_modal_visible(now) {
+            root_layers.push(
+                responsive(move |size: Size| {
+                    settings::appearance_modal_view(&self.settings, size, now)
+                })
+                .into(),
+            );
+        }
+
         if self.settings.about_visible(now) {
             let base_url = self.api.base_url();
             root_layers.push(

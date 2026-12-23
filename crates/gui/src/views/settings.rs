@@ -267,20 +267,24 @@ impl Settings {
         }
     }
 
-    /// Slides into the Appearance subview (Theme, Language, Help Tooltips).
+    /// Closes the popover and opens the spacious centered Appearance modal.
     pub fn open_appearance_subview(&mut self, now: Instant) {
-        if !self.in_appearance_subview {
-            self.in_appearance_subview = true;
-            self.appearance_anim.go_mut(true, now);
-        }
+        self.close_panel(now);
+        self.in_appearance_subview = true;
+        self.appearance_anim.go_mut(true, now);
     }
 
-    /// Slides back from the Appearance subview to the Settings list.
+    /// Closes the Appearance modal.
     pub fn close_appearance_subview(&mut self, now: Instant) {
         if self.in_appearance_subview {
             self.in_appearance_subview = false;
             self.appearance_anim.go_mut(false, now);
         }
+    }
+
+    /// Returns `true` while the Appearance modal is open or animating out.
+    pub fn appearance_modal_visible(&self, now: Instant) -> bool {
+        self.in_appearance_subview || self.appearance_anim.interpolate(0.0, 1.0, now) > 0.005
     }
 
     /// Closes the popover and opens the About application modal.
@@ -467,7 +471,7 @@ impl Settings {
             self.close_about(now);
             return true;
         }
-        if self.panel_open && self.in_appearance_subview {
+        if self.in_appearance_subview {
             self.close_appearance_subview(now);
             return true;
         }
@@ -1514,77 +1518,89 @@ fn idle_lock_selector_card<'a>(minutes: u32, alpha: f32) -> Element<'a, Message>
     .into()
 }
 
-fn appearance_card_body(s: &Settings, alpha: f32) -> Element<'_, Message> {
-    let title_block = column![
-        text(i18n::t("settings.appearance_menu"))
-            .font(FONT_BOLD)
-            .size(14.5)
-            .color(faded(rgb(0xf5f2ee), alpha))
-            .width(Length::Fill),
-        text(i18n::t("settings.appearance_desc"))
-            .font(FONT_LIGHT)
-            .size(10.0)
-            .color(faded(rgb(0x898d91), alpha)),
+/// Renders the spacious centered 2-column Appearance modal (theme, seasonal themes,
+/// language, density, contextual hints, page-reset, and idle auto-lock).
+pub fn appearance_modal_view<'a>(
+    s: &'a Settings,
+    size: Size,
+    now: Instant,
+) -> Element<'a, Message> {
+    let progress = s.appearance_anim.interpolate(0.0, 1.0, now);
+    if progress <= 0.005 {
+        return space().into();
+    }
+
+    let left_col = column![
+        theme_selector_card(s.theme_mode, progress),
+        seasonal_selector_card(s.season_mode, progress),
     ]
-    .spacing(3.0)
+    .spacing(12.0)
     .width(Length::Fill);
 
-    let header = row![
-        back_button_with_msg(Message::SettingsBackFromAppearance, alpha),
-        title_block,
+    let right_col = column![
+        language_selector_card(s.language, progress),
+        density_selector_card(s.compact_mode, progress),
+        help_hints_selector_card(s.help_hints_enabled, progress),
+        reset_page_selector_card(s.reset_page_on_switch, progress),
+        idle_lock_selector_card(s.idle_lock_minutes, progress),
     ]
-    .spacing(10.0)
+    .spacing(12.0)
+    .width(Length::Fill);
+
+    let grid: Element<'a, Message> = if size.width >= 680.0 {
+        row![left_col, right_col]
+            .spacing(12.0)
+            .width(Length::Fill)
+            .into()
+    } else {
+        column![left_col, right_col]
+            .spacing(12.0)
+            .width(Length::Fill)
+            .into()
+    };
+
+    let body = crate::components::controls::app_scroll(grid, 4.0, 10.0, 4.0, progress);
+
+    let footer = row![
+        space().width(Length::Fill),
+        container(action_button(
+            "common.close",
+            ButtonKind::Primary,
+            38.0,
+            false,
+            Message::SettingsBackFromAppearance,
+            progress,
+        ))
+        .width(120.0),
+    ]
     .align_y(Vertical::Center)
-    .width(Length::Fill);
-
-    column![
-        header,
-        divider(rgba(0xffffff12), alpha),
-        theme_selector_card(s.theme_mode, alpha),
-        seasonal_selector_card(s.season_mode, alpha),
-        language_selector_card(s.language, alpha),
-        density_selector_card(s.compact_mode, alpha),
-        help_hints_selector_card(s.help_hints_enabled, alpha),
-        reset_page_selector_card(s.reset_page_on_switch, alpha),
-        idle_lock_selector_card(s.idle_lock_minutes, alpha),
-    ]
-    .spacing(10.0)
     .width(Length::Fill)
-    .into()
+    .into();
+
+    modal_dialog(
+        size,
+        740.0,
+        640.0,
+        progress,
+        1.0,
+        "settings.appearance_menu",
+        Some(i18n::t("settings.appearance_desc").to_string()),
+        None,
+        body,
+        None,
+        footer,
+        Message::SettingsBackFromAppearance,
+        Message::Noop,
+    )
 }
 
 fn settings_card_body(
-    s: &Settings,
+    _s: &Settings,
     show_back: bool,
     can_configure_ai: bool,
     alpha: f32,
-    now: Instant,
+    _now: Instant,
 ) -> Element<'_, Message> {
-    let app_t = s.appearance_anim.interpolate(0.0, 1.0, now);
-    if app_t >= 0.99 {
-        return appearance_card_body(s, alpha);
-    }
-    if app_t > 0.01 {
-        let main_alpha = alpha * (1.0 - app_t);
-        let app_alpha = alpha * app_t;
-        let main_layer = container(settings_main_body(show_back, can_configure_ai, main_alpha))
-            .width(Length::Fill)
-            .padding(Padding {
-                top: app_t * 6.0,
-                ..Padding::ZERO
-            });
-        let app_layer = container(appearance_card_body(s, app_alpha))
-            .width(Length::Fill)
-            .padding(Padding {
-                top: (1.0 - app_t) * 6.0,
-                ..Padding::ZERO
-            });
-        return if s.in_appearance_subview {
-            stack![main_layer, app_layer].width(Length::Fill).into()
-        } else {
-            stack![app_layer, main_layer].width(Length::Fill).into()
-        };
-    }
     settings_main_body(show_back, can_configure_ai, alpha)
 }
 
