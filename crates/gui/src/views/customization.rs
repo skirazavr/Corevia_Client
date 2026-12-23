@@ -12,12 +12,12 @@ use crate::components::animation::{
     content_anim, restart_content_anim, subtab_alpha, subtab_anim, trigger_subtab_anim,
 };
 use crate::components::controls::{
-    action_button, chip, divider, help_icon, page_scroll, paged_header_layout, ButtonKind,
+    action_button, chip, divider, help_icon, page_scroll, ButtonKind,
 };
 use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
 use crate::i18n::text;
 use crate::theme::{
-    at, faded, label, raw_rgb, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
+    at, faded, raw_rgb, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
 };
 use crate::views::shell::Page;
 use crate::Message;
@@ -278,7 +278,8 @@ impl Customization {
     }
 }
 
-/// Renders the Customization & Recycle Bin workspace page.
+/// Renders the Customization & Recycle Bin workspace page in the same full-height macOS
+/// split-sidebar layout as application Settings.
 pub fn view(
     c: &Customization,
     wx: f32,
@@ -288,38 +289,14 @@ pub fn view(
     alpha: f32,
     now: Instant,
 ) -> Element<'_, Message> {
-    let pad = (ww * 0.035).clamp(16.0, 34.0);
-    let title_size = crate::theme::page_title_size(ww);
-    let body_alpha = subtab_alpha(alpha * c.content_anim.interpolate(0.0, 1.0, now), &c.subtab_anim, now);
-
-    let header = row![
-        column![
-            container(crate::components::controls::page_title_with_help(
-                "custom.title",
-                "help.page.customization",
-                title_size,
-                alpha,
-            ))
-            .width(Length::Fill)
-            .height(38.0),
-            container(
-                label("custom.subtitle", 10.0, faded(rgb(0x898d91), alpha)).font(FONT_LIGHT)
-            )
-            .width(Length::Fill)
-            .height(22.0),
-        ]
-        .width(Length::Fill),
-        container(crate::components::controls::refresh_button(
-            36.0,
-            c.loading,
-            Message::CustomRefresh,
-            alpha,
-            now,
-        ))
-        .width(148.0),
-    ]
-    .spacing(10.0)
-    .align_y(Vertical::Center);
+    let sub_w = crate::views::settings::settings_sidebar_width(ww);
+    let split_layout = sub_w > 0.0;
+    let right_w = (ww - sub_w).max(260.0);
+    let page_padding = (right_w * 0.042).clamp(18.0, 36.0);
+    let title_size = crate::theme::page_title_size(right_w);
+    let tb = crate::components::title_bar::HEIGHT;
+    let body_alpha =
+        subtab_alpha(alpha * c.content_anim.interpolate(0.0, 1.0, now), &c.subtab_anim, now);
 
     let nav_groups: &[(&str, &[(&str, CustomizationTab)])] = &[
         (
@@ -349,6 +326,34 @@ pub fn view(
             ],
         ),
     ];
+
+    let active_tab_key = nav_groups
+        .iter()
+        .flat_map(|&(_, items)| items.iter())
+        .find(|&&(_, tab)| tab == c.tab)
+        .map(|&(k, _)| k)
+        .unwrap_or("custom.title");
+
+    let header = row![
+        container(crate::components::controls::page_title_with_help(
+            active_tab_key,
+            "help.page.customization",
+            title_size,
+            alpha,
+        ))
+        .width(Length::Fill),
+        container(crate::components::controls::refresh_button(
+            34.0,
+            c.loading,
+            Message::CustomRefresh,
+            alpha,
+            now,
+        ))
+        .width(140.0),
+    ]
+    .spacing(12.0)
+    .align_y(Vertical::Center)
+    .width(Length::Fill);
 
     let mut tab_body = column![].spacing(16.0).width(Length::Fill);
 
@@ -384,60 +389,29 @@ pub fn view(
         CustomizationTab::Deadlines => tab_body = tab_body.push(deadlines_section(c, body_alpha)),
     }
 
-    let body: Element<'_, Message> = if ww >= 960.0 {
-        let mut side_col = column![].spacing(12.0).width(Length::Fill);
-        for &(group_key, items) in nav_groups {
-            let mut g_col = column![
-                text(group_key)
-                    .size(9.5)
-                    .font(FONT_SEMIBOLD)
-                    .color(faded(rgb(0x898d91), alpha)),
-            ]
-            .spacing(4.0)
-            .width(Length::Fill);
+    let right_body = container(
+        column![header, tab_body]
+            .spacing(18.0)
+            .width(Length::Fill),
+    )
+    .max_width(960.0)
+    .width(Length::Fill);
 
-            for &(label_key, tab) in items {
-                let active = c.tab == tab;
-                let bg = if active { rgb(0x30231f) } else { rgb(0x1b1e22) };
-                let bd = if active { rgba(0xd9775766) } else { rgba(0xffffff00) };
-                let fg = if active { rgb(0xf5f2ee) } else { rgb(0xa8a39e) };
-                g_col = g_col.push(
-                    button(
-                        text(label_key)
-                            .size(11.0)
-                            .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
-                            .color(faded(fg, alpha))
-                            .width(Length::Fill),
-                    )
-                    .padding([7, 10])
-                    .width(Length::Fill)
-                    .on_press(Message::CustomSelectTab(tab))
-                    .style(move |_, status| {
-                        let hovered = matches!(status, button::Status::Hovered);
-                        let cur_bg = if active {
-                            bg
-                        } else if hovered {
-                            rgb(0x212428)
-                        } else {
-                            bg
-                        };
-                        crate::components::styles::bordered_button_style(cur_bg, bd, 8.0, alpha)
-                    }),
-                );
-            }
-            side_col = side_col.push(g_col);
-        }
+    let right_scroll = page_scroll(
+        Page::Customization,
+        container(right_body).padding(iced::Padding {
+            top: tb + 24.0,
+            bottom: page_padding + 20.0,
+            left: page_padding,
+            right: page_padding,
+        }),
+        4.0,
+        6.0,
+        12.0,
+        alpha,
+    );
 
-        let side_nav = container(side_col)
-            .padding([12, 10])
-            .width(214.0)
-            .style(surface_card_style(alpha));
-
-        row![side_nav, tab_body]
-            .spacing(16.0)
-            .width(Length::Fill)
-            .into()
-    } else {
+    if !split_layout {
         let mut pills = row![].spacing(6.0);
         for &(_, items) in nav_groups {
             for &(label_key, tab) in items {
@@ -449,24 +423,131 @@ pub fn view(
                 ));
             }
         }
-        column![pills.wrap(), tab_body]
-            .spacing(14.0)
+        let compact = column![
+            container(pills.wrap())
+                .padding(iced::Padding {
+                    top: tb + 16.0,
+                    bottom: 0.0,
+                    left: page_padding,
+                    right: page_padding,
+                })
+                .width(Length::Fill),
+            right_scroll,
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill);
+        return at(wx, wy, ww, ph, compact);
+    }
+
+    let mut side_col = column![
+        text("shell.customization")
+            .font(FONT_BOLD)
+            .size(19.0)
+            .color(faded(rgb(0xf5f2ee), alpha)),
+    ]
+    .spacing(12.0)
+    .width(Length::Fill);
+
+    for &(group_key, items) in nav_groups {
+        let mut g_col = column![
+            text(group_key)
+                .size(9.5)
+                .font(FONT_SEMIBOLD)
+                .color(faded(rgb(0x898d91), alpha)),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill);
+
+        for &(label_key, tab) in items {
+            let active = c.tab == tab;
+            g_col = g_col.push(
+                button(
+                    text(label_key)
+                        .size(11.5)
+                        .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+                        .color(faded(
+                            if active { rgb(0xf5f2ee) } else { rgb(0xc8c4bf) },
+                            alpha,
+                        ))
+                        .width(Length::Fill),
+                )
+                .padding(iced::Padding {
+                    top: 7.0,
+                    bottom: 7.0,
+                    left: 10.0,
+                    right: 10.0,
+                })
+                .width(Length::Fill)
+                .on_press(Message::CustomSelectTab(tab))
+                .style(move |_, status| {
+                    let hovered =
+                        matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    let bg = if active {
+                        Some(Background::Color(faded(rgba(0xffffff14), alpha)))
+                    } else if hovered {
+                        Some(Background::Color(faded(rgba(0xffffff0a), alpha)))
+                    } else {
+                        None
+                    };
+                    button::Style {
+                        background: bg,
+                        border: Border {
+                            color: if active {
+                                faded(rgba(0xffffff1e), alpha)
+                            } else {
+                                Color::TRANSPARENT
+                            },
+                            width: 1.0,
+                            radius: 9.0.into(),
+                        },
+                        ..button::Style::default()
+                    }
+                }),
+            );
+        }
+        side_col = side_col.push(g_col);
+    }
+
+    let sub_sidebar_panel = container(
+        iced::widget::scrollable(side_col)
             .width(Length::Fill)
-            .into()
-    };
+            .height(Length::Fill),
+    )
+    .padding(iced::Padding {
+        top: tb + 22.0,
+        bottom: 16.0,
+        left: 14.0,
+        right: 14.0,
+    })
+    .width(sub_w)
+    .height(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(
+            rgb(0x181716),
+            (if crate::theme::is_light() { 0.42 } else { 0.44 }) * alpha,
+        ))),
+        ..container::Style::default()
+    });
 
-    let scroll = page_scroll(
-        Page::Customization,
-        column![divider(rgba(0xffffff16), alpha), body]
-            .spacing(16.0)
-            .width(Length::Fill),
-        4.0,
-        11.0_f32.min(pad),
-        8.0,
-        alpha,
-    );
+    let hairline = container(iced::widget::space().width(1.0).height(Length::Fill))
+        .width(1.0)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgba(0xffffff12), alpha))),
+            ..container::Style::default()
+        });
 
-    at(wx, wy, ww, ph, paged_header_layout(header, scroll, pad, ww, ph))
+    let split = row![
+        sub_sidebar_panel,
+        hairline,
+        container(right_scroll)
+            .width(Length::Fill)
+            .height(Length::Fill),
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill);
+
+    at(wx, wy, ww, ph, split)
 }
 
 fn tab_button<'a>(

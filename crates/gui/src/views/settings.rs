@@ -3006,7 +3006,6 @@ pub fn appearance_page_view<'a>(
             }
         });
 
-    let nav_accent = crate::theme::seasonal_accent_color();
     let mut nav_rows: Vec<Element<'a, Message>> = Vec::new();
     for (tab, label_key, glyph_kind, tint) in categories {
         let label = i18n::t(label_key);
@@ -3016,25 +3015,7 @@ pub fn appearance_page_view<'a>(
         let active = s.active_tab == tab;
         let show_dot = tab == SettingsTab::Updates && has_update_badge;
 
-        let indicator: Element<'a, Message> = container(space().width(2.5).height(18.0))
-            .width(2.5)
-            .height(18.0)
-            .style(move |_| container::Style {
-                background: if active {
-                    Some(Background::Color(faded(nav_accent, alpha)))
-                } else {
-                    None
-                },
-                border: Border {
-                    radius: 999.0.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
-            .into();
-
         let mut row_items: Vec<Element<'a, Message>> = vec![
-            indicator,
             settings_nav_badge(glyph_kind, tint, alpha),
             text(label)
                 .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })

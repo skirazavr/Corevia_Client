@@ -1303,20 +1303,7 @@ fn nav_button(
     let text_color = faded(mix(idle_text, rgb(0xf2dcd3), sel), alpha);
     let idle_icon = mix(rgb(0x898d91), rgb(0xe8e4df), hov);
     let icon_color = faded(mix(idle_icon, rgb(0xd97757), sel), alpha);
-    let pill_color = faded(rgb(0xd97757), sel * alpha);
     let font_size = (height * 0.34).clamp(10.5, 11.8);
-
-    let indicator = container(space())
-        .width(2.5)
-        .height((height * 0.52 * (0.35 + 0.65 * sel)).max(4.0))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(pill_color)),
-            border: Border {
-                radius: 2.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
 
     let icon = Canvas::new(NavIconGlyph {
         page,
@@ -1376,16 +1363,10 @@ fn nav_button(
                 .into()
         };
 
-        let compact_box = container(
-            row![indicator, icon_el]
-                .spacing(0.0)
-                .align_y(Vertical::Center)
-                .width(Length::Fill)
-                .height(Length::Fill),
-        )
-        .width(Length::Fill)
-        .height(height)
-        .align_y(Vertical::Center)
+        let compact_box = container(icon_el)
+            .width(Length::Fill)
+            .height(height)
+            .align_y(Vertical::Center)
         .style(move |_| container::Style {
             background: Some(Background::Color(bg)),
             border: Border {
@@ -1460,8 +1441,7 @@ fn nav_button(
     }
 
     let mut nav_row: Vec<Element<'_, Message>> = vec![
-        indicator.into(),
-        space().width(9.5).into(),
+        space().width(10.0).into(),
         icon.into(),
         space().width(9.0).into(),
         text(page.label())
@@ -3769,7 +3749,7 @@ pub fn view<'a>(
     {
         crate::components::animation::set_page_elapsed_ms(1000.0);
         let out_alpha = alpha * (1.0 - t);
-        let (px, py, pw, p_h) = if prev == Page::Appearance {
+        let (px, py, pw, p_h) = if matches!(prev, Page::Appearance | Page::Customization) {
             (sw, 0.0, (w - sw).max(0.0), h)
         } else {
             (wx - t * 4.0, wy, ww, ph)
@@ -3794,7 +3774,7 @@ pub fn view<'a>(
         * 1000.0;
     crate::components::animation::set_page_elapsed_ms(page_elapsed_ms);
     let in_alpha = alpha * t;
-    let (px, py, pw, p_h) = if s.current_page == Page::Appearance {
+    let (px, py, pw, p_h) = if matches!(s.current_page, Page::Appearance | Page::Customization) {
         (sw, 0.0, (w - sw).max(0.0), h)
     } else {
         (wx + (1.0 - t) * 6.0, wy, ww, ph)
