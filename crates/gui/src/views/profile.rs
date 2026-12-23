@@ -1595,10 +1595,10 @@ pub fn view<'a>(
     let body_h = (content_h - 38.0 - 18.0).max(0.0);
 
     let page_content = stack![
-        at(page_padding, page_padding, content_w, 38.0, header),
+        at(page_padding, 24.0, content_w, 38.0, header),
         at(
             page_padding,
-            page_padding + 38.0 + 18.0,
+            24.0 + 38.0 + 18.0,
             content_w + scroll_extra,
             body_h,
             scroll_body,

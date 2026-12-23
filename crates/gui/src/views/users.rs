@@ -639,7 +639,7 @@ pub fn view<'a>(
 
     let body = container(column(page_rows).width(Length::Fill).height(content_h))
         .padding(Padding {
-            top: page_padding,
+            top: 24.0,
             bottom: page_padding,
             left: page_padding,
             right: (page_padding - scroll_extra).max(0.0),

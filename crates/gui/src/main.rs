@@ -11445,7 +11445,7 @@ impl App {
                         .style(move |_| container::Style {
                             background: Some(iced::Background::Color(crate::theme::faded(
                                 rgb(0x181716),
-                                shell_alpha,
+                                (if crate::theme::is_light() { 0.42 } else { 0.36 }) * shell_alpha,
                             ))),
                             ..container::Style::default()
                         });
@@ -11459,15 +11459,15 @@ impl App {
                             ))),
                             ..container::Style::default()
                         });
-                    crate::theme::at(
-                        sx,
-                        0.0,
-                        sw,
-                        title_bar::HEIGHT,
+                    let cap_glass = iced::widget::stack![
+                        crate::components::kawase_blur::frosted_panel(shell_alpha, 0.0),
                         iced::widget::row![cap_body, cap_hairline]
                             .width(Length::Fill)
                             .height(title_bar::HEIGHT),
-                    )
+                    ]
+                    .width(Length::Fill)
+                    .height(title_bar::HEIGHT);
+                    crate::theme::at(sx, 0.0, sw, title_bar::HEIGHT, cap_glass)
                 })
                 .into(),
             );

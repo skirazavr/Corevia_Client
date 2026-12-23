@@ -2844,13 +2844,16 @@ pub fn popover_overlay<'a, M: Clone + 'a>(
     on_noop: M,
     on_close: M,
 ) -> Element<'a, M> {
-    let card = mouse_area(
+    let card = mouse_area(crate::components::kawase_blur::frosted_glass(
         container(content)
             .padding(16.0)
             .width(panel_w)
             .height(Length::Shrink)
             .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0x1a1d21), 0.96 * alpha))),
+                background: Some(Background::Color(faded(
+                    rgb(0x1a1d21),
+                    (if is_light() { 0.56 } else { 0.48 }) * alpha,
+                ))),
                 border: Border {
                     color: faded(rgba(0xffffff28), alpha),
                     width: 1.0,
@@ -2863,7 +2866,9 @@ pub fn popover_overlay<'a, M: Clone + 'a>(
                 },
                 ..container::Style::default()
             }),
-    )
+        alpha,
+        14.0,
+    ))
     .on_press(on_noop);
 
     let dismiss_bg = mouse_area(

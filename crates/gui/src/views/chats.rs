@@ -1608,7 +1608,7 @@ pub fn view<'a>(
     let layout = column![
         container(header_bar)
             .padding(Padding {
-                top: 22.0,
+                top: 24.0,
                 bottom: 14.0,
                 left: page_padding,
                 right: page_padding,

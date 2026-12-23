@@ -395,7 +395,7 @@ pub fn view<'a>(
     let layout = column![
         container(column![heading, toolbar].spacing(12.0).width(Length::Fill))
             .padding(Padding {
-                top: 22.0,
+                top: 24.0,
                 bottom: 12.0,
                 left: page_padding,
                 right: page_padding,

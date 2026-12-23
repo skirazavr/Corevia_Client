@@ -399,10 +399,11 @@ pub fn rgb(hex: u32) -> Color {
         match hex {
             0xf0ece8 => return mix(base, seasonal_heading_color(), 0.78),
             0xd97757 => return seasonal_accent_color(),
-            0xe08666 | 0xe38a6d | 0xe48768 | 0xe68b6b | 0xeb9070 | 0xee9170 | 0xef9575 => {
+            0xe08666 | 0xe28364 | 0xe38a6d | 0xe48768 | 0xe68b6b | 0xeb9070 | 0xee9170
+            | 0xef9575 => {
                 return mix(seasonal_accent_color(), Color::WHITE, 0.16);
             }
-            0xb85f46 | 0xbf6346 | 0xc7694b | 0xc86443 => {
+            0xb85c3f | 0xb85f46 | 0xbf6346 | 0xc7694b | 0xc86443 => {
                 return mix(seasonal_accent_color(), Color::BLACK, 0.14);
             }
             0x49403c => {

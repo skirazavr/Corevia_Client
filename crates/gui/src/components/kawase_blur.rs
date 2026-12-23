@@ -8,10 +8,14 @@
 //!    SDF anti-aliased clipping (`frosted_panel`) for popovers, menus, and glass panels.
 
 use crate::theme::is_light;
+use iced::advanced::layout;
+use iced::advanced::renderer;
+use iced::advanced::widget::{self, Tree, Widget};
+use iced::advanced::{Clipboard, Layout, Shell};
 use iced::mouse;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::wgpu;
-use iced::{Element, Length, Rectangle};
+use iced::{Element, Event, Length, Rectangle, Size};
 
 /// WGSL Dual Kawase Blur shader (fullscreen triangle + 5-tap downsample + 8-tap upsample/SDF composite).
 const KAWASE_WGSL: &str = r#"
@@ -593,4 +597,180 @@ pub fn frosted_panel<'a, M: 'a>(strength: f32, radius: f32) -> Element<'a, M> {
     .width(Length::Fill)
     .height(Length::Fill)
     .into()
+}
+
+/// Wraps any `Element` (including `Length::Shrink` popovers) with a Dual Kawase frosted-glass
+/// backdrop matched to the child's exact measured bounds and rounded corner radius.
+pub fn frosted_glass<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    strength: f32,
+    radius: f32,
+) -> Element<'a, M> {
+    Element::new(FrostedGlass {
+        blur: frosted_panel(strength, radius),
+        content: content.into(),
+    })
+}
+
+struct FrostedGlass<'a, M> {
+    blur: Element<'a, M>,
+    content: Element<'a, M>,
+}
+
+impl<'a, M> Widget<M, iced::Theme, iced::Renderer> for FrostedGlass<'a, M> {
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.blur), Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&[&self.blur, &self.content]);
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let content_node = self.content.as_widget_mut().layout(
+            &mut tree.children[1],
+            renderer,
+            limits,
+        );
+        let size = content_node.size();
+        let blur_limits = layout::Limits::new(size, size);
+        let blur_node = self.blur.as_widget_mut().layout(
+            &mut tree.children[0],
+            renderer,
+            &blur_limits,
+        );
+        layout::Node::with_children(size, vec![blur_node, content_node])
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let mut children = layout.children();
+        if let Some(blur_layout) = children.next() {
+            self.blur.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                blur_layout,
+                cursor,
+                viewport,
+            );
+        }
+        if let Some(content_layout) = children.next() {
+            self.content.as_widget().draw(
+                &tree.children[1],
+                renderer,
+                theme,
+                style,
+                content_layout,
+                cursor,
+                viewport,
+            );
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        if let Some(content_layout) = layout.children().nth(1) {
+            self.content.as_widget_mut().update(
+                &mut tree.children[1],
+                event,
+                content_layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        layout
+            .children()
+            .nth(1)
+            .map(|content_layout| {
+                self.content.as_widget().mouse_interaction(
+                    &tree.children[1],
+                    content_layout,
+                    cursor,
+                    viewport,
+                    renderer,
+                )
+            })
+            .unwrap_or_default()
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn widget::Operation,
+    ) {
+        if let Some(content_layout) = layout.children().nth(1) {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[1],
+                content_layout,
+                renderer,
+                operation,
+            );
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: iced::Vector,
+    ) -> Option<iced::advanced::overlay::Element<'b, M, iced::Theme, iced::Renderer>> {
+        layout.children().nth(1).and_then(|content_layout| {
+            self.content.as_widget_mut().overlay(
+                &mut tree.children[1],
+                content_layout,
+                renderer,
+                viewport,
+                translation,
+            )
+        })
+    }
 }
