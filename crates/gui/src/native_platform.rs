@@ -15,8 +15,95 @@ use std::path::Path;
 #[cfg(windows)]
 pub const WINDOWS_APP_USER_MODEL_ID: &str = "dev.skirazavr.corevia";
 
+/// Registers `DisplayName = "Corevia"` for `WINDOWS_APP_USER_MODEL_ID` under `HKCU` so Windows
+/// Action Center and Toast notifications display `"Corevia"` instead of the raw AUMID string.
+#[cfg(windows)]
+fn register_windows_aumid_metadata() {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+
+    type Hkey = *mut c_void;
+    const HKEY_CURRENT_USER: Hkey = 0x8000_0001usize as Hkey;
+    const KEY_WRITE: u32 = 0x0002_0006;
+    const REG_SZ: u32 = 1;
+    const REG_DWORD: u32 = 4;
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegCreateKeyExW(
+            h_key: Hkey,
+            lp_sub_key: *const u16,
+            reserved: u32,
+            lp_class: *const u16,
+            dw_options: u32,
+            sam_desired: u32,
+            lp_security_attributes: *const c_void,
+            phk_result: *mut Hkey,
+            lpdw_disposition: *mut u32,
+        ) -> i32;
+        fn RegSetValueExW(
+            h_key: Hkey,
+            lp_value_name: *const u16,
+            reserved: u32,
+            dw_type: u32,
+            lp_data: *const u8,
+            cb_data: u32,
+        ) -> i32;
+        fn RegCloseKey(h_key: Hkey) -> i32;
+    }
+
+    let to_wide = |s: &str| -> Vec<u16> {
+        std::ffi::OsStr::new(s)
+            .encode_wide()
+            .chain(Some(0))
+            .collect()
+    };
+
+    let subkey = to_wide(&format!(
+        "Software\\Classes\\AppUserModelId\\{WINDOWS_APP_USER_MODEL_ID}"
+    ));
+    let mut hkey: Hkey = std::ptr::null_mut();
+    unsafe {
+        let status = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            std::ptr::null(),
+            0,
+            KEY_WRITE,
+            std::ptr::null(),
+            &mut hkey,
+            std::ptr::null_mut(),
+        );
+        if status == 0 && !hkey.is_null() {
+            let name_key = to_wide("DisplayName");
+            let name_val = to_wide("Corevia");
+            let _ = RegSetValueExW(
+                hkey,
+                name_key.as_ptr(),
+                0,
+                REG_SZ,
+                name_val.as_ptr().cast::<u8>(),
+                (name_val.len() * 2) as u32,
+            );
+            let show_key = to_wide("ShowInSettings");
+            let show_val: u32 = 1;
+            let _ = RegSetValueExW(
+                hkey,
+                show_key.as_ptr(),
+                0,
+                REG_DWORD,
+                (&show_val as *const u32).cast::<u8>(),
+                size_of::<u32>() as u32,
+            );
+            let _ = RegCloseKey(hkey);
+        }
+    }
+}
+
 /// Performs one-time process-level OS shell registration at startup:
-/// - Windows: sets `AppUserModelID` (`SetCurrentProcessExplicitAppUserModelID`).
+/// - Windows: registers `DisplayName = "Corevia"` for `WINDOWS_APP_USER_MODEL_ID` under `HKCU`
+///   and sets `AppUserModelID` (`SetCurrentProcessExplicitAppUserModelID`).
 /// - macOS: installs standard AppKit Edit/Window menu bar shortcuts.
 pub fn init_os_shell() {
     #[cfg(windows)]
@@ -27,6 +114,8 @@ pub fn init_os_shell() {
         unsafe extern "system" {
             fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
         }
+
+        register_windows_aumid_metadata();
 
         let wide: Vec<u16> = std::ffi::OsStr::new(WINDOWS_APP_USER_MODEL_ID)
             .encode_wide()
