@@ -753,7 +753,9 @@ pub fn view<'a>(
 
     let scroll = page_scroll(
         Page::Webhooks,
-        column(sections).spacing(14.0).width(Length::Fill),
+        column(crate::components::animation::stagger_items(sections, 2))
+            .spacing(14.0)
+            .width(Length::Fill),
         4.0,
         11.0_f32.min(pad),
         8.0,

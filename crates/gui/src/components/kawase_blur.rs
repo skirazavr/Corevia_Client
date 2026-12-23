@@ -678,15 +678,17 @@ impl<'a, M> Widget<M, iced::Theme, iced::Renderer> for FrostedGlass<'a, M> {
             );
         }
         if let Some(content_layout) = children.next() {
-            self.content.as_widget().draw(
-                &tree.children[1],
-                renderer,
-                theme,
-                style,
-                content_layout,
-                cursor,
-                viewport,
-            );
+            iced::advanced::Renderer::with_layer(renderer, *viewport, |renderer| {
+                self.content.as_widget().draw(
+                    &tree.children[1],
+                    renderer,
+                    theme,
+                    style,
+                    content_layout,
+                    cursor,
+                    viewport,
+                );
+            });
         }
     }
 

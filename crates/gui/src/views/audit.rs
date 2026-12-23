@@ -385,7 +385,9 @@ pub fn view<'a>(
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll = page_scroll(
         Page::Audit,
-        column(feed).spacing(10.0).width(Length::Fill),
+        column(crate::components::animation::stagger_items(feed, 2))
+            .spacing(10.0)
+            .width(Length::Fill),
         4.0,
         scroll_extra,
         16.0,
@@ -393,7 +395,14 @@ pub fn view<'a>(
     );
 
     let layout = column![
-        container(column![heading, toolbar].spacing(12.0).width(Length::Fill))
+        container(
+            column![
+                crate::components::animation::stagger_block(heading, 0),
+                crate::components::animation::stagger_block(toolbar, 1),
+            ]
+            .spacing(12.0)
+            .width(Length::Fill),
+        )
             .padding(Padding {
                 top: 24.0,
                 bottom: 12.0,

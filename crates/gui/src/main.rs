@@ -176,6 +176,7 @@ pub enum Message {
     WsRealtime(corevia_core::notifications::WsRealtimeEvent),
     PresenceToggle,
     SidebarToggleGroup(usize),
+    SidebarToggleCollapse,
     PresenceLoaded(Result<Vec<corevia_core::notifications::OnlineUserPresence>, String>),
     NotificationsTogglePanel,
     NotificationsClosePanel,
@@ -2804,6 +2805,9 @@ impl App {
             }
             Message::SidebarToggleGroup(idx) => {
                 self.shell.toggle_sidebar_group(idx, now);
+            }
+            Message::SidebarToggleCollapse => {
+                self.shell.toggle_sidebar_collapse(now);
             }
             Message::PresenceLoaded(result) => {
                 if let Ok(users) = result {
@@ -11434,7 +11438,7 @@ impl App {
         if auth > 0.001 && shell_alpha > 0.001 {
             root_layers.push(
                 responsive(move |size: Size| {
-                    let sw = shell::sidebar_width(size.width);
+                    let sw = self.shell.effective_sidebar_width(size.width, now);
                     if sw <= 0.0 {
                         return iced::widget::space().into();
                     }
@@ -11459,14 +11463,13 @@ impl App {
                             ))),
                             ..container::Style::default()
                         });
-                    let cap_glass = iced::widget::stack![
-                        crate::components::kawase_blur::frosted_panel(shell_alpha, 0.0),
+                    let cap_glass = crate::components::kawase_blur::frosted_glass(
                         iced::widget::row![cap_body, cap_hairline]
                             .width(Length::Fill)
                             .height(title_bar::HEIGHT),
-                    ]
-                    .width(Length::Fill)
-                    .height(title_bar::HEIGHT);
+                        shell_alpha,
+                        0.0,
+                    );
                     crate::theme::at(sx, 0.0, sw, title_bar::HEIGHT, cap_glass)
                 })
                 .into(),
@@ -11707,6 +11710,7 @@ impl App {
             container(title_bar::view(
                 self.maximized,
                 self.authenticated,
+                self.shell.sidebar_collapsed,
                 self.shell.notifications.unread_count,
                 self.shell.notifications.panel_open,
                 self.settings.panel_open,

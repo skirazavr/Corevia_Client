@@ -1924,7 +1924,9 @@ pub fn view<'a>(
     let scroll_extra = 11.0_f32.min(page_padding);
     let chat_scroll = page_scroll(
         Page::Assistant,
-        column(feed_items).spacing(12.0).width(Length::Fill),
+        column(crate::components::animation::stagger_items(feed_items, 1))
+            .spacing(12.0)
+            .width(Length::Fill),
         4.0,
         scroll_extra,
         8.0,
@@ -2179,7 +2181,7 @@ pub fn view<'a>(
     bottom_items.push(disclaimer.into());
 
     let layout = column![
-        container(header_bar)
+        container(crate::components::animation::stagger_block(header_bar, 0))
             .padding(Padding {
                 top: 24.0,
                 bottom: 14.0,

@@ -1475,7 +1475,9 @@ pub fn view<'a>(
 
         let feed = page_scroll(
             Page::Chats,
-            column(msg_items).spacing(8.0).width(Length::Fill),
+            column(crate::components::animation::stagger_items(msg_items, 2))
+                .spacing(8.0)
+                .width(Length::Fill),
             4.0,
             6.0,
             8.0,
@@ -1606,7 +1608,7 @@ pub fn view<'a>(
     };
 
     let layout = column![
-        container(header_bar)
+        container(crate::components::animation::stagger_block(header_bar, 0))
             .padding(Padding {
                 top: 24.0,
                 bottom: 14.0,
@@ -1615,7 +1617,10 @@ pub fn view<'a>(
             })
             .width(Length::Fill),
         container(
-            row![left_pane, right_pane]
+            row![
+                crate::components::animation::stagger_block(left_pane, 1),
+                crate::components::animation::stagger_block(right_pane, 2),
+            ]
                 .spacing(14.0)
                 .width(Length::Fill)
                 .height(Length::Fill),

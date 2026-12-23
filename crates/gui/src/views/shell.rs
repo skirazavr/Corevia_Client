@@ -381,8 +381,10 @@ pub struct Shell {
     pub presence_expanded: bool,
     pub sidebar_groups: [bool; 4],
     sidebar_group_anims: [Animation<bool>; 4],
+    pub sidebar_collapsed: bool,
+    sidebar_collapse_anim: Animation<bool>,
     pub enabled_features: std::collections::HashMap<String, bool>,
-    dashboard_opened_at: Instant,
+    page_opened_at: Instant,
 }
 
 impl Shell {
@@ -390,6 +392,8 @@ impl Shell {
     pub fn new() -> Self {
         let mut nav_selected = std::array::from_fn(|_| anim_hover(false, 260));
         nav_selected[Page::Dashboard.index()] = anim_hover(true, 260);
+        let sidebar_collapsed =
+            corevia_core::settings::AppSettings::load_or_create().sidebar_collapsed;
 
         Self {
             session: Session::default(),
@@ -438,8 +442,10 @@ impl Shell {
                 anim_out(true, 220),
                 anim_out(false, 220),
             ],
+            sidebar_collapsed,
+            sidebar_collapse_anim: crate::components::animation::anim_in_out(sidebar_collapsed, 280),
             enabled_features: std::collections::HashMap::new(),
-            dashboard_opened_at: Instant::now(),
+            page_opened_at: Instant::now(),
         }
     }
 
@@ -489,7 +495,7 @@ impl Shell {
         self.search_scroll_check = None;
         self.logout_busy = false;
         self.enabled_features.clear();
-        self.dashboard_opened_at = Instant::now();
+        self.page_opened_at = Instant::now();
     }
 
     /// Records the latest scroll offset for `page` and shows or hides the
@@ -684,9 +690,7 @@ impl Shell {
             now,
         );
 
-        if page == Page::Dashboard {
-            self.dashboard_opened_at = now;
-        }
+        self.page_opened_at = now;
         self.page_transition.restart(now);
     }
 
@@ -719,6 +723,30 @@ impl Shell {
             self.sidebar_groups[idx] = next;
             self.sidebar_group_anims[idx].go_mut(next, now);
         }
+    }
+
+    /// Toggles compact icon-rail sidebar mode with a smooth animated width transition.
+    pub fn toggle_sidebar_collapse(&mut self, now: Instant) {
+        self.sidebar_collapsed = !self.sidebar_collapsed;
+        self.sidebar_collapse_anim
+            .go_mut(self.sidebar_collapsed, now);
+        let mut settings = corevia_core::settings::AppSettings::load_or_create();
+        settings.sidebar_collapsed = self.sidebar_collapsed;
+        settings.save();
+    }
+
+    /// Returns the smoothly interpolated sidebar width in logical pixels (`0.0` on narrow windows).
+    pub fn effective_sidebar_width(&self, w: f32, now: Instant) -> f32 {
+        let expanded = sidebar_width(w);
+        if expanded <= 0.0 {
+            return 0.0;
+        }
+        let collapsed = 62.0_f32;
+        let t = self
+            .sidebar_collapse_anim
+            .interpolate(0.0_f32, 1.0_f32, now)
+            .clamp(0.0, 1.0);
+        expanded + (collapsed - expanded) * t
     }
 
     /// Advances shell transitions on each frame tick.
@@ -806,11 +834,10 @@ impl Shell {
     /// is currently running.
     pub fn animating(&self, now: Instant) -> bool {
         self.is_any_refreshing()
-            || (self.current_page == Page::Dashboard
-                && now.saturating_duration_since(self.dashboard_opened_at)
-                    < Duration::from_millis(980))
+            || now.saturating_duration_since(self.page_opened_at) < Duration::from_millis(980)
             || self.page_transition.is_animating_at(now)
             || self.scroll_top_anim.is_animating(now)
+            || self.sidebar_collapse_anim.is_animating(now)
             || self.sidebar_group_anims.iter().any(|a| a.is_animating(now))
             || self.scroll_glide.is_some()
             || self.bottom_glide.is_some()
@@ -1189,6 +1216,7 @@ fn nav_button(
     s: &Shell,
     page: Page,
     height: f32,
+    compact: bool,
     alpha: f32,
     now: Instant,
 ) -> Element<'_, Message> {
@@ -1196,8 +1224,8 @@ fn nav_button(
     let sel = s.nav_selected[idx].interpolate(0.0, 1.0, now);
     let hov = s.nav_hovered[idx].interpolate(0.0, 1.0, now);
 
-    let idle_bg = mix(Color::TRANSPARENT, rgb(0x232120), hov);
-    let bg = faded(mix(idle_bg, rgb(0x30231f), sel), alpha);
+    let idle_bg = mix(Color::TRANSPARENT, rgba(0xffffff16), hov);
+    let bg = faded(mix(idle_bg, faded(rgb(0x30231f), 0.72), sel), alpha);
     let idle_text = mix(rgb(0xa8a39e), rgb(0xe8e4df), hov);
     let text_color = faded(mix(idle_text, rgb(0xf2dcd3), sel), alpha);
     let idle_icon = mix(rgb(0x898d91), rgb(0xe8e4df), hov);
@@ -1221,8 +1249,87 @@ fn nav_button(
         page,
         color: icon_color,
     })
-    .width(15.0)
-    .height(15.0);
+    .width(if compact { 16.0 } else { 15.0 })
+    .height(if compact { 16.0 } else { 15.0 });
+
+    if compact {
+        let has_badge = match page {
+            Page::Chats => s.chats.total_unread() > 0,
+            Page::Tasks => !s.tasks.board.active.is_empty() || !s.tasks.board.overdue.is_empty(),
+            Page::Deals => s.orders.items.iter().any(|o| !o.closed && !o.is_cancelled()),
+            _ => false,
+        };
+        let icon_el: Element<'_, Message> = if has_badge {
+            let dot_color = if page == Page::Chats {
+                rgb(0xd97757)
+            } else {
+                rgb(0xa8a39e)
+            };
+            stack![
+                container(icon)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(Horizontal::Center)
+                    .align_y(Vertical::Center),
+                container(
+                    container(space().width(5.5).height(5.5)).style(move |_| container::Style {
+                        background: Some(Background::Color(faded(dot_color, alpha))),
+                        border: Border {
+                            radius: 999.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding(Padding {
+                    top: 5.0,
+                    right: 7.0,
+                    ..Padding::ZERO
+                })
+                .align_x(Horizontal::Right)
+                .align_y(Vertical::Top),
+            ]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        } else {
+            container(icon)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Horizontal::Center)
+                .align_y(Vertical::Center)
+                .into()
+        };
+
+        let compact_box = container(
+            row![indicator, icon_el]
+                .spacing(0.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(height)
+        .align_y(Vertical::Center)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(bg)),
+            border: Border {
+                color: Color::TRANSPARENT,
+                width: 0.0,
+                radius: 8.0.into(),
+            },
+            ..container::Style::default()
+        });
+
+        return mouse_area(compact_box)
+            .on_press(Message::Navigate(page))
+            .on_enter(Message::NavHover(page, true))
+            .on_exit(Message::NavHover(page, false))
+            .interaction(mouse::Interaction::Pointer)
+            .into();
+    }
 
     let mut nav_row: Vec<Element<'_, Message>> = vec![
         indicator.into(),
@@ -1380,6 +1487,7 @@ fn sidebar<'a>(
 ) -> Element<'a, Message> {
     let f = move |c: Color| faded(c, alpha);
     let item_h = nav_h.clamp(29.0, 33.0);
+    let compact = sw < 130.0;
 
     let garland_offset = if matches!(
         corevia_core::season::active_season(),
@@ -1391,41 +1499,31 @@ fn sidebar<'a>(
     };
     let brand_header = space().height(garland_offset);
 
-    let quick_search_btn = container(
-        button(
-            row![
-                Canvas::new(SearchLensGlyph {
-                    color: f(rgb(0x898d91)),
-                })
-                .width(13.0)
-                .height(13.0),
-                text(crate::i18n::t("shell.search_crm"))
-                    .font(FONT_LIGHT)
-                    .size(10.5)
-                    .color(f(rgb(0xa8a39e)))
-                    .width(Length::Fill),
-                text("Ctrl+K")
-                    .font(FONT_SEMIBOLD)
-                    .size(9.0)
-                    .color(f(rgb(0xd97757))),
-            ]
-                .spacing(8.0)
-                .align_y(Vertical::Center)
-                .width(Length::Fill),
-        )
-            .padding(Padding {
-                top: 7.0,
-                bottom: 7.0,
-                left: 10.0,
-                right: 10.0,
-            })
+    let quick_search_btn: Element<'a, Message> = if compact {
+        container(
+            button(
+                container(
+                    Canvas::new(SearchLensGlyph {
+                        color: f(rgb(0x898d91)),
+                    })
+                    .width(14.0)
+                    .height(14.0),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Horizontal::Center)
+                .align_y(Vertical::Center),
+            )
             .width(Length::Fill)
+            .height(32.0)
+            .padding(0)
             .on_press(Message::GlobalSearchOpen)
             .style(move |_, status| {
-                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                let hovered =
+                    matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
                     background: Some(Background::Color(f(if hovered {
-                        rgba(0xffffff12)
+                        rgba(0xffffff16)
                     } else {
                         rgba(0xffffff08)
                     }))),
@@ -1437,20 +1535,79 @@ fn sidebar<'a>(
                     ..button::Style::default()
                 }
             }),
-    )
+        )
+        .padding(Padding {
+            top: 0.0,
+            bottom: 8.0,
+            left: 8.0,
+            right: 8.0,
+        })
+        .width(Length::Fill)
+        .into()
+    } else {
+        container(
+            button(
+                row![
+                    Canvas::new(SearchLensGlyph {
+                        color: f(rgb(0x898d91)),
+                    })
+                    .width(13.0)
+                    .height(13.0),
+                    text(crate::i18n::t("shell.search_crm"))
+                        .font(FONT_LIGHT)
+                        .size(10.5)
+                        .color(f(rgb(0xa8a39e)))
+                        .width(Length::Fill),
+                    text("Ctrl+K")
+                        .font(FONT_SEMIBOLD)
+                        .size(9.0)
+                        .color(f(rgb(0xd97757))),
+                ]
+                .spacing(8.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill),
+            )
+            .padding(Padding {
+                top: 7.0,
+                bottom: 7.0,
+                left: 10.0,
+                right: 10.0,
+            })
+            .width(Length::Fill)
+            .on_press(Message::GlobalSearchOpen)
+            .style(move |_, status| {
+                let hovered =
+                    matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(Background::Color(f(if hovered {
+                        rgba(0xffffff16)
+                    } else {
+                        rgba(0xffffff08)
+                    }))),
+                    border: Border {
+                        color: f(rgba(0xffffff18)),
+                        width: 1.0,
+                        radius: 8.0.into(),
+                    },
+                    ..button::Style::default()
+                }
+            }),
+        )
         .padding(Padding {
             top: 0.0,
             bottom: 8.0,
             left: 10.0,
             right: 10.0,
         })
-        .width(Length::Fill);
+        .width(Length::Fill)
+        .into()
+    };
 
     let sep = || divider(rgba(0xffffff14), alpha);
 
     let mut nav_items: Vec<Element<'a, Message>> = Vec::new();
 
-    if !s.palette.pins.is_empty() {
+    if !compact && !s.palette.pins.is_empty() {
         nav_items.push(section_header("common.favorites", alpha));
         for pin in s.palette.pins.iter().take(5) {
             nav_items.push(
@@ -1521,6 +1678,16 @@ fn sidebar<'a>(
             );
         }
         any_group_pushed = true;
+        if compact {
+            let buttons: Vec<Element<'a, Message>> = pages
+                .iter()
+                .copied()
+                .filter(|&page| s.is_page_visible(page))
+                .map(|page| nav_button(s, page, item_h, true, alpha, now))
+                .collect();
+            nav_items.push(column(buttons).spacing(2.0).width(Length::Fill).into());
+            continue;
+        }
         let open_t = s.sidebar_group_anims[group_idx]
             .interpolate(0.0_f32, 1.0_f32, now)
             .clamp(0.0, 1.0);
@@ -1535,7 +1702,7 @@ fn sidebar<'a>(
                 .iter()
                 .copied()
                 .filter(|&page| s.is_page_visible(page))
-                .map(|page| nav_button(s, page, item_h, alpha * open_t, now))
+                .map(|page| nav_button(s, page, item_h, false, alpha * open_t, now))
                 .collect();
             let target_h = buttons.len() as f32 * item_h
                 + buttons.len().saturating_sub(1) as f32 * 2.0;
@@ -1573,17 +1740,19 @@ fn sidebar<'a>(
     } else {
         rgb(0xd9a857)
     };
-    let status_dot = container(space())
-        .width(7.0)
-        .height(7.0)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(f(dot_color))),
-            border: Border {
-                radius: 4.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
+    let make_status_dot = move || {
+        container(space())
+            .width(7.0)
+            .height(7.0)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(f(dot_color))),
+                border: Border {
+                    radius: 4.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+    };
 
     let online_label = if !s.ws_connected {
         crate::i18n::t("shell.reconnecting").to_string()
@@ -1637,7 +1806,7 @@ fn sidebar<'a>(
     }
     presence_col.push(button(
         row![
-            status_dot,
+            make_status_dot(),
             text(online_label)
                 .font(FONT_MEDIUM)
                 .size(10.0)
@@ -1694,14 +1863,40 @@ fn sidebar<'a>(
         }
     }
 
-    let presence_footer = container(column(presence_col).spacing(2.0).width(Length::Fill))
+    let presence_footer: Element<'a, Message> = if compact {
+        container(
+            button(
+                container(make_status_dot())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(Horizontal::Center)
+                    .align_y(Vertical::Center),
+            )
+            .width(Length::Fill)
+            .height(30.0)
+            .padding(0)
+            .on_press(Message::SidebarToggleCollapse)
+            .style(crate::components::styles::ghost_button_style(8.0, alpha)),
+        )
         .padding(Padding {
             top: 4.0,
             bottom: 8.0,
             left: 8.0,
             right: 8.0,
         })
-        .width(Length::Fill);
+        .width(Length::Fill)
+        .into()
+    } else {
+        container(column(presence_col).spacing(2.0).width(Length::Fill))
+            .padding(Padding {
+                top: 4.0,
+                bottom: 8.0,
+                left: 8.0,
+                right: 8.0,
+            })
+            .width(Length::Fill)
+            .into()
+    };
 
     let panel_body = container(
         column![
@@ -1755,12 +1950,7 @@ fn sidebar<'a>(
         .width(Length::Fill)
         .height(Length::Fill);
 
-    let frosted_panel = stack![
-        crate::components::kawase_blur::frosted_panel(alpha, 0.0),
-        panel,
-    ]
-    .width(Length::Fill)
-    .height(Length::Fill);
+    let frosted_panel = crate::components::kawase_blur::frosted_glass(panel, alpha, 0.0);
 
     at(sx, sy, sw, ph, frosted_panel)
 }
@@ -2256,7 +2446,7 @@ fn dashboard_layer<'a>(
     let title_size = crate::theme::page_title_size(ww);
     let loading_any = s.tasks.loading || s.orders.loading || s.payments.loading;
     let elapsed_ms = now
-        .saturating_duration_since(s.dashboard_opened_at)
+        .saturating_duration_since(s.page_opened_at)
         .as_secs_f32()
         * 1000.0;
 
@@ -3454,7 +3644,7 @@ pub fn view<'a>(
     let (w, h) = (size.width, size.height);
 
     let nav_h = (h * 0.075).clamp(34.0, 46.0);
-    let sw = sidebar_width(w);
+    let sw = s.effective_sidebar_width(w, now);
     let sidebar_hidden = sw <= 0.0;
     let pad = (w * 0.018).min(h * 0.025);
     let wx = if sidebar_hidden { pad } else { sw + pad };
@@ -3475,6 +3665,7 @@ pub fn view<'a>(
     if let Some(prev) = s.prev_page
         && raw < 1.0
     {
+        crate::components::animation::set_page_elapsed_ms(1000.0);
         let out_alpha = alpha * (1.0 - t);
         let out_wx = wx - t * 4.0;
         layers.push(page_layer(
@@ -3490,6 +3681,11 @@ pub fn view<'a>(
         ));
     }
 
+    let page_elapsed_ms = now
+        .saturating_duration_since(s.page_opened_at)
+        .as_secs_f32()
+        * 1000.0;
+    crate::components::animation::set_page_elapsed_ms(page_elapsed_ms);
     let in_alpha = alpha * t;
     let in_wx = wx + (1.0 - t) * 6.0;
     layers.push(page_layer(

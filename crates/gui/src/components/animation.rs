@@ -5,8 +5,71 @@
 //! disclosure groups, and in-page card/tab switches.
 
 use iced::animation::Easing;
-use iced::Animation;
+use iced::widget::container;
+use iced::{Animation, Element, Length, Padding};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
+
+/// Bit-packed `f32` milliseconds elapsed since the currently rendered page was opened.
+static PAGE_ELAPSED_MS: AtomicU32 = AtomicU32::new(0x447a_0000); // 1000.0f32
+
+/// Updates the active page entrance clock (in milliseconds) before rendering a page layer.
+pub fn set_page_elapsed_ms(ms: f32) {
+    PAGE_ELAPSED_MS.store(ms.max(0.0).to_bits(), Ordering::Relaxed);
+}
+
+/// Returns the elapsed milliseconds since the active page opened.
+pub fn page_elapsed_ms() -> f32 {
+    f32::from_bits(PAGE_ELAPSED_MS.load(Ordering::Relaxed))
+}
+
+/// Computes `(element_alpha, top_slide_px)` for a staggered cubic ease-out entrance
+/// at `slot` (`0` = header, `1` = toolbar/divider, `2+` = cards/rows).
+pub fn stagger_slot(slot: usize, base_alpha: f32) -> (f32, f32) {
+    let clamped_slot = slot.min(10) as f32;
+    let delay_ms = clamped_slot * 42.0;
+    let dur_ms = 260.0;
+    let t = ((page_elapsed_ms() - delay_ms) / dur_ms).clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - t).powi(3);
+    (base_alpha * eased, (1.0 - eased) * 12.0)
+}
+
+/// Wraps `el` with a smooth vertical slide-in padding driven by `slide_y`.
+pub fn stagger_slide<'a, M: 'a>(
+    el: impl Into<Element<'a, M>>,
+    slide_y: f32,
+    width: Length,
+) -> Element<'a, M> {
+    let el = el.into();
+    if slide_y <= 0.05 {
+        return el;
+    }
+    container(el)
+        .padding(Padding {
+            top: slide_y,
+            ..Padding::ZERO
+        })
+        .width(width)
+        .into()
+}
+
+/// Convenience wrapper that applies the vertical slide-in for `slot` with `Length::Fill`.
+pub fn stagger_block<'a, M: 'a>(el: impl Into<Element<'a, M>>, slot: usize) -> Element<'a, M> {
+    let (_, slide_y) = stagger_slot(slot, 1.0);
+    stagger_slide(el, slide_y, Length::Fill)
+}
+
+/// Applies sequential staggered slide-in animations to each element starting at `start_slot`.
+pub fn stagger_items<'a, M: 'a>(
+    items: Vec<Element<'a, M>>,
+    start_slot: usize,
+) -> Vec<Element<'a, M>> {
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(i, el)| stagger_block(el, start_slot + i))
+        .collect()
+}
 
 /// Evaluates a smooth cubic S-curve (`EaseInOutCubic`) with zero velocity at both ends.
 pub fn smooth_ease_in_out(t: f32) -> f32 {

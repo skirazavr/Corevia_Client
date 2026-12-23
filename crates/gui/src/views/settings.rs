@@ -1532,34 +1532,74 @@ pub fn appearance_page_view<'a>(
     let content_h = (ph - page_padding * 2.0).max(0.0);
     let title_size = crate::theme::page_title_size(ww);
 
-    let header = column![
-        crate::theme::seasonal_gradient_text(
-            i18n::t("settings.appearance_menu"),
-            FONT_BOLD,
-            title_size,
-            alpha,
-        ),
-        text(i18n::t("settings.appearance_desc"))
-            .font(FONT_LIGHT)
-            .size(11.0)
-            .color(faded(rgb(0x898d91), alpha)),
-    ]
-    .spacing(4.0)
-    .width(Length::Fill);
+    let (hdr_a, hdr_y) = crate::components::animation::stagger_slot(0, alpha);
+    let (c1_a, c1_y) = crate::components::animation::stagger_slot(1, alpha);
+    let (c2_a, c2_y) = crate::components::animation::stagger_slot(2, alpha);
+    let (c3_a, c3_y) = crate::components::animation::stagger_slot(3, alpha);
+    let (c4_a, c4_y) = crate::components::animation::stagger_slot(4, alpha);
+    let (c5_a, c5_y) = crate::components::animation::stagger_slot(5, alpha);
+    let (c6_a, c6_y) = crate::components::animation::stagger_slot(6, alpha);
+
+    let header = crate::components::animation::stagger_slide(
+        column![
+            crate::theme::seasonal_gradient_text(
+                i18n::t("settings.appearance_menu"),
+                FONT_BOLD,
+                title_size,
+                hdr_a,
+            ),
+            text(i18n::t("settings.appearance_desc"))
+                .font(FONT_LIGHT)
+                .size(11.0)
+                .color(faded(rgb(0x898d91), hdr_a)),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+        hdr_y,
+        Length::Fill,
+    );
 
     let left_col = column![
-        theme_selector_card(s.theme_mode, alpha),
-        seasonal_selector_card(s.season_mode, alpha),
+        crate::components::animation::stagger_slide(
+            theme_selector_card(s.theme_mode, c1_a),
+            c1_y,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            seasonal_selector_card(s.season_mode, c2_a),
+            c2_y,
+            Length::Fill,
+        ),
     ]
     .spacing(14.0)
     .width(Length::Fill);
 
     let right_col = column![
-        language_selector_card(s.language, alpha),
-        density_selector_card(s.compact_mode, alpha),
-        help_hints_selector_card(s.help_hints_enabled, alpha),
-        reset_page_selector_card(s.reset_page_on_switch, alpha),
-        idle_lock_selector_card(s.idle_lock_minutes, alpha),
+        crate::components::animation::stagger_slide(
+            language_selector_card(s.language, c2_a),
+            c2_y,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            density_selector_card(s.compact_mode, c3_a),
+            c3_y,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            help_hints_selector_card(s.help_hints_enabled, c4_a),
+            c4_y,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            reset_page_selector_card(s.reset_page_on_switch, c5_a),
+            c5_y,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            idle_lock_selector_card(s.idle_lock_minutes, c6_a),
+            c6_y,
+            Length::Fill,
+        ),
     ]
     .spacing(14.0)
     .width(Length::Fill);

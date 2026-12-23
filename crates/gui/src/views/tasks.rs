@@ -1347,7 +1347,9 @@ pub fn view<'a>(
     let scroll_extra = 11.0_f32.min(page_padding);
     let board_scroll = page_scroll(
         Page::Tasks,
-        column(scroll_items).spacing(14.0).width(Length::Fill),
+        column(crate::components::animation::stagger_items(scroll_items, 1))
+            .spacing(14.0)
+            .width(Length::Fill),
         4.0,
         scroll_extra,
         8.0,

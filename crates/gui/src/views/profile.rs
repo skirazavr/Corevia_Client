@@ -1583,7 +1583,13 @@ pub fn view<'a>(
 
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(Page::Profile, 
-        column![avatar_card, password_card, mfa_card, passkeys_card, sessions_card]
+        column![
+            crate::components::animation::stagger_block(avatar_card, 1),
+            crate::components::animation::stagger_block(password_card, 2),
+            crate::components::animation::stagger_block(mfa_card, 3),
+            crate::components::animation::stagger_block(passkeys_card, 4),
+            crate::components::animation::stagger_block(sessions_card, 5),
+        ]
             .spacing(20.0)
             .width(Length::Fill),
         4.0,

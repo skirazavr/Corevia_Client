@@ -77,6 +77,9 @@ pub struct AppSettings {
     /// Seasonal theme mode (`"auto"`, `"off"`, or a pinned season slug).
     #[serde(default = "default_seasonal_theme")]
     pub seasonal_theme: String,
+    /// Whether the left navigation sidebar is collapsed to compact icon-rail mode.
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
 }
 
 impl Default for AppSettings {
@@ -91,6 +94,7 @@ impl Default for AppSettings {
             idle_lock_minutes: 0,
             compact_mode: false,
             seasonal_theme: default_seasonal_theme(),
+            sidebar_collapsed: false,
         }
     }
 }

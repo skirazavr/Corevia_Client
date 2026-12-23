@@ -1160,7 +1160,7 @@ pub fn paged_header_layout<'a, M: 'a>(
     ph: f32,
 ) -> Element<'a, M> {
     column![
-        container(header)
+        container(crate::components::animation::stagger_block(header, 0))
             .padding(Padding {
                 top: 24.0,
                 bottom: 14.0,
@@ -1168,7 +1168,7 @@ pub fn paged_header_layout<'a, M: 'a>(
                 right: pad,
             })
             .width(Length::Fill),
-        container(scroll)
+        container(crate::components::animation::stagger_block(scroll, 1))
             .padding(Padding {
                 top: 0.0,
                 bottom: 16.0,

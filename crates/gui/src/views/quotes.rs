@@ -366,7 +366,9 @@ pub fn view<'a>(
 
     let scroll = page_scroll(
         Page::Quotes,
-        column(rows).spacing(10.0).width(Length::Fill),
+        column(crate::components::animation::stagger_items(rows, 2))
+            .spacing(10.0)
+            .width(Length::Fill),
         4.0,
         11.0_f32.min(pad),
         8.0,

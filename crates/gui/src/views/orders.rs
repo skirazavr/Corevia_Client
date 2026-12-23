@@ -1051,7 +1051,9 @@ fn list_view<'a>(
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(
         Page::Deals,
-        column(scroll_items).spacing(16.0).width(Length::Fill),
+        column(crate::components::animation::stagger_items(scroll_items, 1))
+            .spacing(16.0)
+            .width(Length::Fill),
         4.0,
         scroll_extra,
         8.0,
@@ -1978,7 +1980,13 @@ fn create_subview<'a>(
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(
         Page::Deals,
-        column![intake_card, parties_section, manager_card, items_card, submit_card]
+        column![
+            crate::components::animation::stagger_block(intake_card, 1),
+            crate::components::animation::stagger_block(parties_section, 2),
+            crate::components::animation::stagger_block(manager_card, 3),
+            crate::components::animation::stagger_block(items_card, 4),
+            crate::components::animation::stagger_block(submit_card, 5),
+        ]
             .spacing(14.0)
             .width(Length::Fill),
         4.0,
