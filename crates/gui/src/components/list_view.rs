@@ -7,8 +7,82 @@
 use crate::components::controls::{action_button, ButtonKind};
 use crate::theme::{faded, label, rgb, rgba, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
 use iced::alignment::{Horizontal, Vertical};
+use iced::mouse;
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
 use iced::widget::{button, column, container, row, space, text};
-use iced::{Background, Border, Color, Element, Length, Padding};
+use iced::{Background, Border, Color, Element, Length, Padding, Point, Rectangle, Renderer, Theme};
+
+struct EmptyInboxGlyph {
+    color: Color,
+}
+
+impl<M> canvas::Program<M> for EmptyInboxGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let h = bounds.height;
+        let s = (w.min(h) / 24.0).max(0.6);
+        let cx = w * 0.5;
+        let cy = h * 0.5;
+        let p = |x: f32, y: f32| Point::new(cx + (x - 12.0) * s, cy + (y - 12.0) * s);
+
+        let stroke = Stroke::default()
+            .with_color(self.color)
+            .with_width((1.65 * s).max(1.1))
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        // Open tray outline (Lucide `inbox` silhouette)
+        let tray = Path::new(|b| {
+            b.move_to(p(4.0, 13.0));
+            b.line_to(p(6.2, 6.2));
+            b.quadratic_curve_to(p(6.6, 5.0), p(8.0, 5.0));
+            b.line_to(p(16.0, 5.0));
+            b.quadratic_curve_to(p(17.4, 5.0), p(17.8, 6.2));
+            b.line_to(p(20.0, 13.0));
+            b.line_to(p(20.0, 17.5));
+            b.quadratic_curve_to(p(20.0, 19.0), p(18.5, 19.0));
+            b.line_to(p(5.5, 19.0));
+            b.quadratic_curve_to(p(4.0, 19.0), p(4.0, 17.5));
+            b.close();
+        });
+        frame.fill(&tray, Color { a: self.color.a * 0.12, ..self.color });
+        frame.stroke(&tray, stroke);
+
+        // Inner inbox notch line
+        let notch = Path::new(|b| {
+            b.move_to(p(4.2, 13.0));
+            b.line_to(p(8.5, 13.0));
+            b.line_to(p(10.0, 15.2));
+            b.line_to(p(14.0, 15.2));
+            b.line_to(p(15.5, 13.0));
+            b.line_to(p(19.8, 13.0));
+        });
+        frame.stroke(&notch, stroke);
+
+        // Delicate 4-point sparkle floating gently inside the open top
+        let star = Path::new(|b| {
+            b.move_to(p(12.0, 7.2));
+            b.quadratic_curve_to(p(12.6, 9.2), p(14.5, 9.8));
+            b.quadratic_curve_to(p(12.6, 10.4), p(12.0, 12.3));
+            b.quadratic_curve_to(p(11.4, 10.4), p(9.5, 9.8));
+            b.quadratic_curve_to(p(11.4, 9.2), p(12.0, 7.2));
+            b.close();
+        });
+        frame.fill(&star, Color { a: self.color.a * 0.85, ..self.color });
+
+        vec![frame.into_geometry()]
+    }
+}
 
 /// Renders a fixed-height inline error message line in muted crimson.
 pub fn error_line<'a, M: 'a>(message: &'a str, alpha: f32) -> Element<'a, M> {
@@ -95,23 +169,22 @@ pub fn empty_state_card<'a, M: 'a>(
 ) -> Element<'a, M> {
     let accent = rgb(0xd97757);
     let badge = container(
-        text("◇")
-            .font(FONT_LIGHT)
-            .size(19.0)
-            .color(faded(accent, alpha * 0.92))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(Horizontal::Center)
-            .align_y(Vertical::Center),
+        Canvas::new(EmptyInboxGlyph {
+            color: faded(accent, alpha * 0.94),
+        })
+        .width(24.0)
+        .height(24.0),
     )
-    .width(46.0)
-    .height(46.0)
+    .width(48.0)
+    .height(48.0)
+    .align_x(Horizontal::Center)
+    .align_y(Vertical::Center)
     .style(move |_| container::Style {
         background: Some(Background::Color(faded(rgb(0x28211f), alpha))),
         border: Border {
             color: faded(accent, alpha * 0.36),
             width: 1.0,
-            radius: 23.0.into(),
+            radius: 24.0.into(),
         },
         ..container::Style::default()
     });
@@ -164,25 +237,25 @@ pub fn empty_state_with_action<'a, M: Clone + 'a>(
     on_action: M,
     alpha: f32,
 ) -> Element<'a, M> {
+    let accent = rgb(0xd97757);
     row![
         container(
-            text("◇")
-                .font(FONT_LIGHT)
-                .size(13.0)
-                .color(faded(rgb(0xd97757), alpha * 0.85))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_x(Horizontal::Center)
-                .align_y(Vertical::Center),
+            Canvas::new(EmptyInboxGlyph {
+                color: faded(accent, alpha * 0.90),
+            })
+            .width(16.0)
+            .height(16.0),
         )
-        .width(28.0)
-        .height(28.0)
+        .width(30.0)
+        .height(30.0)
+        .align_x(Horizontal::Center)
+        .align_y(Vertical::Center)
         .style(move |_| container::Style {
             background: Some(Background::Color(faded(rgb(0x28211f), alpha))),
             border: Border {
-                color: faded(rgba(0xd9775744), alpha),
+                color: faded(accent, alpha * 0.32),
                 width: 1.0,
-                radius: 14.0.into(),
+                radius: 15.0.into(),
             },
             ..container::Style::default()
         }),
