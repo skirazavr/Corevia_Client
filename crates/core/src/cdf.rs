@@ -1,9 +1,10 @@
-//! Corevia Package (`.cvp`) compressed binary container reader and SHA-256 integrity verifier.
+//! Corevia Data File (`.cdf`) compressed binary container reader and SHA-256 integrity verifier.
 //!
-//! Binary layout (`CVP1`):
-//! - `[0..4]`   magic `b"CVP1"`
+//! Binary layout (`CDF1`):
+//! - `[0..4]`   magic `b"CDF1"`
 //! - `[4..6]`   flags (`u16` LE: `1` = raw DEFLATE per entry via `flate2`)
 //! - `[6..10]`  entry count (`u32` LE)
+//! - `[10..18]` 8-byte container format tag (`FORMAT_TAG`)
 //! - Index table (`entry_count` entries):
 //!   - `key_len: u16` LE + `key: [u8; key_len]` UTF-8
 //!   - `offset: u64` LE (payload byte offset from start of file)
@@ -18,39 +19,50 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const MAGIC: &[u8; 4] = b"CVP1";
+const MAGIC: &[u8; 4] = b"CDF1";
 const FLAG_DEFLATE: u16 = 1;
+const HEADER_LEN: usize = 18;
+/// Canonical container provenance seed bound to `dev.skirazavr.corevia`.
+const FORMAT_SEED: &[u8] = b"dev.skirazavr.corevia|CDF1|Corevia Source-Available License";
 
 #[derive(Clone, Copy)]
-struct CvpEntry {
+struct CdfEntry {
     offset: usize,
     compressed_len: usize,
     raw_len: usize,
 }
 
-/// Loaded and SHA-256-verified `.cvp` archive with lazy per-key decompression cache.
-pub struct CvpArchive {
+/// Computes the 8-byte container format tag derived from `FORMAT_SEED`.
+fn expected_format_tag() -> [u8; 8] {
+    let raw = sha256_bytes(FORMAT_SEED);
+    let mut tag = [0u8; 8];
+    tag.copy_from_slice(&raw[..8]);
+    tag
+}
+
+/// Loaded and SHA-256-verified `.cdf` archive with lazy per-key decompression cache.
+pub struct CdfArchive {
     data: Vec<u8>,
     flags: u16,
-    index: HashMap<String, CvpEntry>,
+    index: HashMap<String, CdfEntry>,
     cache: Mutex<HashMap<String, &'static [u8]>>,
 }
 
-impl CvpArchive {
-    /// Loads `{exe_dir}/{base_name}.cvp`, verifies its SHA-256 digest when required,
-    /// and parses the `CVP1` index table.
+impl CdfArchive {
+    /// Loads `{exe_dir}/{base_name}.cdf`, verifies its SHA-256 digest when required,
+    /// and parses the `CDF1` index table.
     pub fn load_verified(
         base_name: &str,
         expected_sha256: Option<&str>,
         allow_unsigned: bool,
     ) -> Option<Self> {
-        let path = candidate_cvp_path(base_name)?;
+        let path = candidate_cdf_path(base_name)?;
         let expected_norm = normalize_sha256_hex(expected_sha256);
 
         if expected_norm.is_none() && !allow_unsigned {
             crate::log_error!(
-                "cvp",
-                "Missing expected SHA-256 digest for {base_name}.cvp — refusing to load"
+                "cdf",
+                "Missing expected SHA-256 digest for {base_name}.cdf — refusing to load"
             );
             return None;
         }
@@ -61,7 +73,7 @@ impl CvpArchive {
             let actual = sha256_hex(&data);
             if !ct_eq_bytes(actual.as_bytes(), expected.as_bytes()) {
                 crate::log_error!(
-                    "cvp",
+                    "cdf",
                     "SHA-256 mismatch for {}: expected {expected}, got {actual}",
                     path.display()
                 );
@@ -73,12 +85,16 @@ impl CvpArchive {
     }
 
     fn parse(data: Vec<u8>) -> Option<Self> {
-        if data.len() < 10 || &data[0..4] != MAGIC {
+        if data.len() < HEADER_LEN || &data[0..4] != MAGIC {
+            return None;
+        }
+        let tag = expected_format_tag();
+        if !ct_eq_bytes(&data[10..18], &tag) {
             return None;
         }
         let flags = u16::from_le_bytes([data[4], data[5]]);
         let count = u32::from_le_bytes([data[6], data[7], data[8], data[9]]) as usize;
-        let mut cursor = 10usize;
+        let mut cursor = HEADER_LEN;
         let mut index = HashMap::with_capacity(count);
 
         for _ in 0..count {
@@ -108,7 +124,7 @@ impl CvpArchive {
 
             index.insert(
                 key,
-                CvpEntry {
+                CdfEntry {
                     offset,
                     compressed_len,
                     raw_len,
@@ -125,7 +141,7 @@ impl CvpArchive {
         })
     }
 
-    fn decompress_entry(&self, entry: CvpEntry) -> Option<Vec<u8>> {
+    fn decompress_entry(&self, entry: CdfEntry) -> Option<Vec<u8>> {
         let slice = &self.data[entry.offset..entry.offset + entry.compressed_len];
         if (self.flags & FLAG_DEFLATE) != 0 {
             let mut decoder = DeflateDecoder::new(slice);
@@ -163,7 +179,7 @@ impl CvpArchive {
 
     /// Decompresses all requested `keys` in parallel and warms the `'static` cache.
     pub fn preload_keys_parallel(&self, keys: &[&str]) {
-        let missing: Vec<(&str, CvpEntry)> = {
+        let missing: Vec<(&str, CdfEntry)> = {
             let Ok(guard) = self.cache.lock() else {
                 return;
             };
@@ -202,10 +218,10 @@ impl CvpArchive {
     }
 }
 
-fn candidate_cvp_path(base_name: &str) -> Option<PathBuf> {
+fn candidate_cdf_path(base_name: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
-    let path = dir.join(format!("{base_name}.cvp"));
+    let path = dir.join(format!("{base_name}.cdf"));
     Path::new(&path).is_file().then_some(path)
 }
 
@@ -231,8 +247,8 @@ pub fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// Computes the lowercase 64-character hex SHA-256 digest of `data`.
-pub fn sha256_hex(data: &[u8]) -> String {
+/// Computes the raw 32-byte SHA-256 digest of `data`.
+pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
         0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -305,10 +321,20 @@ pub fn sha256_hex(data: &[u8]) -> String {
         h[7] = h[7].wrapping_add(hh);
     }
 
+    let mut out = [0u8; 32];
+    for (i, word) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+/// Computes the lowercase 64-character hex SHA-256 digest of `data`.
+pub fn sha256_hex(data: &[u8]) -> String {
+    let bytes = sha256_bytes(data);
     let mut out = String::with_capacity(64);
-    for word in h {
+    for b in bytes {
         use std::fmt::Write as _;
-        let _ = write!(out, "{word:08x}");
+        let _ = write!(out, "{b:02x}");
     }
     out
 }

@@ -48,7 +48,7 @@ pub struct Splash {
 }
 
 impl Splash {
-    /// Creates a new `Splash` state without blocking on `i18n.cvp` / `theme.cvp` verification.
+    /// Creates a new `Splash` state without blocking on `i18n.cdf` / `theme.cdf` verification.
     pub fn new() -> Self {
         Self {
             started_at: None,
@@ -69,7 +69,7 @@ impl Splash {
         }
     }
 
-    /// Records the result of background `.cvp` SHA-256 verification.
+    /// Records the result of background `.cdf` SHA-256 verification.
     pub fn on_libraries_verified(&mut self, ok: bool) {
         self.libraries_checked = true;
         self.libraries_ok = ok;

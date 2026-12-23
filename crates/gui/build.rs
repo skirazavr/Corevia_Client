@@ -112,9 +112,9 @@ fn resolve_artifact_profile_dir(
     }
 }
 
-/// Computes a lowercase hexadecimal SHA-256 digest of `data` using pure Rust
+/// Computes raw 32-byte SHA-256 digest of `data` using pure Rust
 /// so `build.rs` needs no external crypto dependencies.
-fn sha256_hex(data: &[u8]) -> String {
+fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
         0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -187,17 +187,27 @@ fn sha256_hex(data: &[u8]) -> String {
         h[7] = h[7].wrapping_add(hh);
     }
 
-    let mut out = String::with_capacity(64);
-    for word in h {
-        use std::fmt::Write as _;
-        let _ = write!(out, "{word:08x}");
+    let mut out = [0u8; 32];
+    for (i, word) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
     }
     out
 }
 
-/// Packs `(key, raw_bytes)` entries into a compressed `CVP1` archive (`{profile_dir}/{name}.cvp`),
-/// removes any stale `{name}.dll`, computes its SHA-256 digest, and emits `cargo:rustc-env={env_var}`.
-fn write_cvp_archive(
+/// Computes a lowercase hexadecimal SHA-256 digest of `data`.
+fn sha256_hex(data: &[u8]) -> String {
+    let bytes = sha256_bytes(data);
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+/// Packs `(key, raw_bytes)` entries into a compressed `CDF1` archive (`{profile_dir}/{name}.cdf`),
+/// removes any stale `{name}.dll`/`.cvp`, computes its SHA-256 digest, and emits `cargo:rustc-env={env_var}`.
+fn write_cdf_archive(
     name: &str,
     entries: &[(&str, &[u8])],
     env_var: &str,
@@ -216,8 +226,8 @@ fn write_cvp_archive(
         panic!("Failed to create {}: {e}", profile_dir.display());
     }
 
-    // Remove legacy .dll / linker sidecar files if present
-    for suffix in ["dll", "dll.lib", "dll.exp", "pdb", "lib", "exp"] {
+    // Remove legacy .cvp / .dll / linker sidecar files if present
+    for suffix in ["cvp", "dll", "dll.lib", "dll.exp", "pdb", "lib", "exp"] {
         let _ = fs::remove_file(profile_dir.join(format!("{name}.{suffix}")));
     }
 
@@ -228,7 +238,7 @@ fn write_cvp_archive(
     };
 
     let mut compressed_entries: Vec<(&str, Vec<u8>, u32)> = Vec::with_capacity(entries.len());
-    let mut index_size = 10usize;
+    let mut index_size = 18usize;
     for &(key, raw) in entries {
         let mut encoder = DeflateEncoder::new(Vec::new(), compression);
         encoder
@@ -241,11 +251,13 @@ fn write_cvp_archive(
         compressed_entries.push((key, compressed, raw.len() as u32));
     }
 
+    let format_tag = sha256_bytes(b"dev.skirazavr.corevia|CDF1|Corevia Source-Available License");
     let total_payload: usize = compressed_entries.iter().map(|(_, c, _)| c.len()).sum();
     let mut out = Vec::with_capacity(index_size + total_payload);
-    out.extend_from_slice(b"CVP1");
+    out.extend_from_slice(b"CDF1");
     out.extend_from_slice(&1u16.to_le_bytes()); // FLAG_DEFLATE
     out.extend_from_slice(&(compressed_entries.len() as u32).to_le_bytes());
+    out.extend_from_slice(&format_tag[..8]);
 
     let mut offset = index_size as u64;
     for (key, compressed, raw_len) in &compressed_entries {
@@ -260,7 +272,7 @@ fn write_cvp_archive(
         out.extend_from_slice(&compressed);
     }
 
-    let dst_path = profile_dir.join(format!("{name}.cvp"));
+    let dst_path = profile_dir.join(format!("{name}.cdf"));
     fs::write(&dst_path, &out)
         .unwrap_or_else(|e| panic!("Failed to write {}: {e}", dst_path.display()));
 
@@ -291,7 +303,7 @@ fn serialize_rgb_table(entries: &[(u32, u32)]) -> Vec<u8> {
     buf
 }
 
-/// Cargo build-script entry point: packs external `.cvp` archives,
+/// Cargo build-script entry point: packs external `.cdf` archives,
 /// exports build metadata environment variables, and emits Windows resources/manifests.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -304,7 +316,7 @@ fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap_or_else(|_| ".".to_string()));
 
     let i18n_blob = serialize_i18n_table();
-    let i18n_sha = write_cvp_archive(
+    let i18n_sha = write_cdf_archive(
         "i18n",
         &[("i18n_table", &i18n_blob)],
         "COREVIA_I18N_SHA256",
@@ -353,7 +365,7 @@ fn main() {
         .map(|(k, v)| (*k, v.as_slice()))
         .collect();
     let asset_reruns: Vec<&str> = asset_files.iter().map(|&(_, rel)| rel).collect();
-    let assets_sha = write_cvp_archive(
+    let assets_sha = write_cdf_archive(
         "assets",
         &asset_refs,
         "COREVIA_ASSETS_SHA256",
@@ -365,7 +377,7 @@ fn main() {
 
     let dark_blob = serialize_rgb_table(theme::DARK_ENTRIES);
     let light_blob = serialize_rgb_table(theme::LIGHT_ENTRIES);
-    let theme_sha = write_cvp_archive(
+    let theme_sha = write_cdf_archive(
         "theme",
         &[("dark", &dark_blob), ("light", &light_blob)],
         "COREVIA_THEME_SHA256",

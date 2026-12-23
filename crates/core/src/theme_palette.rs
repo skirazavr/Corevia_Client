@@ -1,12 +1,12 @@
-//! Runtime loader for the external compressed theme palette (`theme.cvp`).
+//! Runtime loader for the external compressed theme palette (`theme.cdf`).
 
-use crate::cvp::{normalize_sha256_hex, CvpArchive};
+use crate::cdf::{normalize_sha256_hex, CdfArchive};
 use std::collections::HashMap;
 use std::sync::{LazyLock, OnceLock};
 
 static EXPECTED_SHA256: OnceLock<String> = OnceLock::new();
 
-/// Registers the expected SHA-256 hex digest of `theme.cvp`.
+/// Registers the expected SHA-256 hex digest of `theme.cdf`.
 pub fn set_expected_sha256(digest: Option<&str>) {
     if let Some(hex) = normalize_sha256_hex(digest) {
         let _ = EXPECTED_SHA256.set(hex);
@@ -30,7 +30,7 @@ struct ThemeTables {
 
 static EXTERNAL_THEME: LazyLock<Option<ThemeTables>> = LazyLock::new(|| {
     let allow_unsigned = cfg!(all(debug_assertions, feature = "embedded-theme"));
-    let archive = CvpArchive::load_verified(
+    let archive = CdfArchive::load_verified(
         "theme",
         EXPECTED_SHA256.get().map(String::as_str),
         allow_unsigned,
@@ -101,7 +101,7 @@ pub fn map_light_rgb(hex: u32) -> u32 {
     }
 }
 
-/// Verifies that `theme.cvp` is present and passes SHA-256 integrity verification.
+/// Verifies that `theme.cdf` is present and passes SHA-256 integrity verification.
 pub fn verify_libraries() -> bool {
     #[cfg(all(debug_assertions, feature = "embedded-theme"))]
     {

@@ -11,7 +11,7 @@
 //! Also provides atomic active-language state (`CURRENT_LANG`), settings persistence, template
 //! interpolation (`tf`), calendar labels, and East Slavic / English pluralization rules.
 
-use crate::cvp::{normalize_sha256_hex, CvpArchive};
+use crate::cdf::{normalize_sha256_hex, CdfArchive};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -103,10 +103,10 @@ pub fn save(lang: Language) {
     settings.save();
 }
 
-/// Build-time expected SHA-256 hex digest of `i18n.cvp`.
+/// Build-time expected SHA-256 hex digest of `i18n.cdf`.
 static EXPECTED_SHA256: OnceLock<String> = OnceLock::new();
 
-/// Registers the expected SHA-256 hex digest of `i18n.cvp`.
+/// Registers the expected SHA-256 hex digest of `i18n.cdf`.
 pub fn set_expected_sha256(digest: Option<&str>) {
     if let Some(hex) = normalize_sha256_hex(digest) {
         let _ = EXPECTED_SHA256.set(hex);
@@ -148,7 +148,7 @@ fn parse_i18n_table(bytes: &[u8]) -> Option<I18nMap> {
 
 static EXTERNAL_I18N: LazyLock<Option<I18nMap>> = LazyLock::new(|| {
     let allow_unsigned = cfg!(all(debug_assertions, feature = "embedded-i18n"));
-    let archive = CvpArchive::load_verified(
+    let archive = CdfArchive::load_verified(
         "i18n",
         EXPECTED_SHA256.get().map(String::as_str),
         allow_unsigned,
@@ -157,7 +157,7 @@ static EXTERNAL_I18N: LazyLock<Option<I18nMap>> = LazyLock::new(|| {
     parse_i18n_table(&table_bytes)
 });
 
-/// Verifies that runtime localization (`i18n.cvp`) is available and passes SHA-256 verification.
+/// Verifies that runtime localization (`i18n.cdf`) is available and passes SHA-256 verification.
 pub fn verify_libraries() -> bool {
     if EXTERNAL_I18N.is_some() {
         return lookup_in("common.ready", Language::En).is_some();
@@ -300,7 +300,7 @@ pub fn plural_unread(count: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cvp::{ct_eq_bytes as ct_eq, sha256_hex};
+    use crate::cdf::{ct_eq_bytes as ct_eq, sha256_hex};
 
     #[test]
     fn resolves_keys_across_all_languages() {

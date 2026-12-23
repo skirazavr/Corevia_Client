@@ -12413,7 +12413,7 @@ const SPLASH_FONT_KEYS: [&str; 10] = [
 ];
 
 /// Binary entry point: enforces single-instance lock, initializes logging and SHA-256 package
-/// digests, preloads only fonts from `assets.cvp` in parallel, and launches the Iced daemon.
+/// digests, preloads only fonts from `assets.cdf` in parallel, and launches the Iced daemon.
 fn main() -> iced::Result {
     native_platform::harden_process_security();
     if !single_instance::acquire_global() {
