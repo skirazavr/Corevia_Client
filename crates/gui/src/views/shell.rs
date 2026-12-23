@@ -1376,9 +1376,17 @@ fn sidebar<'a>(
     let f = move |c: Color| faded(c, alpha);
     let item_h = nav_h.clamp(29.0, 33.0);
 
+    let garland_offset = if matches!(
+        corevia_core::season::active_season(),
+        corevia_core::season::Season::Christmas | corevia_core::season::Season::NewYear
+    ) {
+        26.0
+    } else {
+        6.0
+    };
     let brand_header = container(brand_wordmark(20.0, alpha))
         .padding(Padding {
-            top: 6.0,
+            top: garland_offset,
             bottom: 10.0,
             left: 16.0,
             right: 14.0,
@@ -2323,10 +2331,12 @@ fn dashboard_layer<'a>(
             row![
                 column![
                     row![
-                        text("shell.dashboard")
-                            .font(FONT_BOLD)
-                            .size(title_size)
-                            .color(faded(rgb(0xf0ece8), alpha)),
+                        crate::theme::seasonal_gradient_text(
+                            crate::i18n::t("shell.dashboard"),
+                            FONT_BOLD,
+                            title_size,
+                            alpha,
+                        ),
                         crate::components::controls::help_icon("help.page.dashboard", alpha),
                     ]
                     .spacing(8.0)

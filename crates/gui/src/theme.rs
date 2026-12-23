@@ -68,6 +68,78 @@ pub fn seasonal_accent_color() -> Color {
     }
 }
 
+/// Returns the 3-stop seasonal gradient `(start, mid, end)` matching the website's heading gradients.
+pub fn seasonal_gradient_stops() -> Option<(Color, Color, Color)> {
+    use corevia_core::season::{active_season, Season};
+    let light = is_light();
+    let (a, b, c) = match active_season() {
+        Season::None => return None,
+        Season::Christmas => {
+            if light { (0x7f1d1d, 0xb91c1c, 0x166534) } else { (0xfffbeb, 0xfde68a, 0xfca5a5) }
+        }
+        Season::NewYear => {
+            if light { (0x312e81, 0xb45309, 0x4338ca) } else { (0xfef9c3, 0xfbbf24, 0xc4b5fd) }
+        }
+        Season::Winter => {
+            if light { (0x0f172a, 0x1e3a5f, 0x0369a1) } else { (0xf8fafc, 0xe0f2fe, 0xbae6fd) }
+        }
+        Season::Valentine => {
+            if light { (0x881337, 0xe11d48, 0xbe185d) } else { (0xfff1f2, 0xfda4af, 0xf472b6) }
+        }
+        Season::Spring => {
+            if light { (0x065f46, 0xdb2777, 0x047857) } else { (0xfdf2f8, 0xfbcfe8, 0x86efac) }
+        }
+        Season::Summer => {
+            if light { (0x92400e, 0xd97706, 0x0284c7) } else { (0xfefce8, 0xfde047, 0x38bdf8) }
+        }
+        Season::Autumn => {
+            if light { (0x7c2d12, 0xc2410c, 0xb45309) } else { (0xfff7ed, 0xfdba74, 0xf59e0b) }
+        }
+        Season::Halloween => {
+            if light { (0x4c1d95, 0x7c3aed, 0xea580c) } else { (0xf3e8ff, 0xc084fc, 0xfb923c) }
+        }
+    };
+    Some((raw_rgb(a), raw_rgb(b), raw_rgb(c)))
+}
+
+/// Renders a heading string with a smooth per-character 3-stop seasonal linear gradient
+/// via `iced::widget::rich_text` (matching CSS `background-clip: text` on the website).
+/// Falls back to a standard `text` widget when `Season::None` is active.
+pub fn seasonal_gradient_text<'a, M: 'a>(
+    content: impl Into<String>,
+    font: Font,
+    size: f32,
+    alpha: f32,
+) -> Element<'a, M> {
+    let s: String = content.into();
+    let Some((c0, c1, c2)) = seasonal_gradient_stops() else {
+        return text(s)
+            .font(font)
+            .size(size)
+            .color(faded(rgb(0xf0ece8), alpha))
+            .into();
+    };
+    let chars: Vec<char> = s.chars().collect();
+    let total = chars.len().saturating_sub(1).max(1) as f32;
+    let spans: Vec<iced::widget::text::Span<'a, ()>> = chars
+        .into_iter()
+        .enumerate()
+        .map(|(idx, ch)| {
+            let t = idx as f32 / total;
+            let col = if t < 0.5 {
+                mix(c0, c1, t * 2.0)
+            } else {
+                mix(c1, c2, (t - 0.5) * 2.0)
+            };
+            iced::widget::span(ch.to_string())
+                .font(font)
+                .size(size)
+                .color(faded(col, alpha))
+        })
+        .collect();
+    iced::widget::rich_text(spans).into()
+}
+
 /// Standard responsive top page title font size shared across all workspace views.
 pub fn page_title_size(ww: f32) -> f32 {
     (ww * 0.028).clamp(22.0, 27.0)

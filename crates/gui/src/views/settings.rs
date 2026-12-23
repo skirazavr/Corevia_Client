@@ -981,20 +981,22 @@ fn seasonal_chip<'a>(
     button(
         text(label_str)
             .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
-            .size(9.5)
+            .size(10.0)
             .color(faded(
-                if active { rgb(0xf5f2ee) } else { rgb(0xb4b0aa) },
+                if active { rgb(0x211815) } else { rgb(0xb8b4af) },
                 alpha,
             ))
             .align_x(Horizontal::Center)
+            .align_y(Vertical::Center)
             .width(Length::Fill),
     )
     .width(Length::Fill)
+    .height(28.0)
     .padding(Padding {
-        top: 5.5,
-        bottom: 5.5,
-        left: 5.0,
-        right: 5.0,
+        top: 0.0,
+        bottom: 0.0,
+        left: 6.0,
+        right: 6.0,
     })
     .on_press(Message::SettingsSetSeasonMode(target))
     .style(segment_button_style(active, alpha))
@@ -1016,75 +1018,46 @@ fn seasonal_selector_card<'a>(
         SeasonMode::Fixed(s) => i18n::t(s.i18n_key()).to_string(),
     };
 
-    let top_row = row![
-        seasonal_chip(i18n::t("season.auto"), SeasonMode::Auto, mode == SeasonMode::Auto, alpha),
-        seasonal_chip(i18n::t("season.off"), SeasonMode::Off, mode == SeasonMode::Off, alpha),
-    ]
-    .spacing(4.0)
-    .width(Length::Fill);
+    let mode_bar = container(
+        row![
+            seasonal_chip(i18n::t("season.auto"), SeasonMode::Auto, mode == SeasonMode::Auto, alpha),
+            seasonal_chip(i18n::t("season.off"), SeasonMode::Off, mode == SeasonMode::Off, alpha),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
+    )
+    .padding(3.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x1a1d20), rgba(0xffffff14), 9.0, alpha));
 
-    let grid_row_1 = row![
-        seasonal_chip(
-            i18n::t(Season::Christmas.i18n_key()),
-            SeasonMode::Fixed(Season::Christmas),
-            mode == SeasonMode::Fixed(Season::Christmas),
-            alpha
-        ),
-        seasonal_chip(
-            i18n::t(Season::NewYear.i18n_key()),
-            SeasonMode::Fixed(Season::NewYear),
-            mode == SeasonMode::Fixed(Season::NewYear),
-            alpha
-        ),
-        seasonal_chip(
-            i18n::t(Season::Winter.i18n_key()),
-            SeasonMode::Fixed(Season::Winter),
-            mode == SeasonMode::Fixed(Season::Winter),
-            alpha
-        ),
-        seasonal_chip(
-            i18n::t(Season::Valentine.i18n_key()),
-            SeasonMode::Fixed(Season::Valentine),
-            mode == SeasonMode::Fixed(Season::Valentine),
-            alpha
-        ),
-    ]
-    .spacing(4.0)
-    .width(Length::Fill);
+    let pair_row = |a: Season, b: Season| {
+        row![
+            seasonal_chip(
+                i18n::t(a.i18n_key()),
+                SeasonMode::Fixed(a),
+                mode == SeasonMode::Fixed(a),
+                alpha
+            ),
+            seasonal_chip(
+                i18n::t(b.i18n_key()),
+                SeasonMode::Fixed(b),
+                mode == SeasonMode::Fixed(b),
+                alpha
+            ),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill)
+    };
 
-    let grid_row_2 = row![
-        seasonal_chip(
-            i18n::t(Season::Spring.i18n_key()),
-            SeasonMode::Fixed(Season::Spring),
-            mode == SeasonMode::Fixed(Season::Spring),
-            alpha
-        ),
-        seasonal_chip(
-            i18n::t(Season::Summer.i18n_key()),
-            SeasonMode::Fixed(Season::Summer),
-            mode == SeasonMode::Fixed(Season::Summer),
-            alpha
-        ),
-        seasonal_chip(
-            i18n::t(Season::Autumn.i18n_key()),
-            SeasonMode::Fixed(Season::Autumn),
-            mode == SeasonMode::Fixed(Season::Autumn),
-            alpha
-        ),
-        seasonal_chip(
-            i18n::t(Season::Halloween.i18n_key()),
-            SeasonMode::Fixed(Season::Halloween),
-            mode == SeasonMode::Fixed(Season::Halloween),
-            alpha
-        ),
-    ]
-    .spacing(4.0)
-    .width(Length::Fill);
-
-    let segments = container(
-        column![top_row, grid_row_1, grid_row_2]
-            .spacing(4.0)
-            .width(Length::Fill),
+    let seasons_grid = container(
+        column![
+            pair_row(Season::Christmas, Season::NewYear),
+            pair_row(Season::Winter, Season::Valentine),
+            pair_row(Season::Spring, Season::Summer),
+            pair_row(Season::Autumn, Season::Halloween),
+        ]
+        .spacing(4.0)
+        .width(Length::Fill),
     )
     .padding(3.0)
     .width(Length::Fill)
@@ -1093,7 +1066,7 @@ fn seasonal_selector_card<'a>(
     container(
         column![
             row![
-                glyph_badge(MenuGlyphKind::ThemeLight, rgb(0xd97757), alpha),
+                glyph_badge(MenuGlyphKind::ThemeLight, crate::theme::seasonal_accent_color(), alpha),
                 column![
                     text(i18n::t("season.title"))
                         .font(FONT_SEMIBOLD)
@@ -1111,9 +1084,10 @@ fn seasonal_selector_card<'a>(
             ]
             .spacing(10.0)
             .align_y(Vertical::Center),
-            segments,
+            mode_bar,
+            seasons_grid,
         ]
-        .spacing(10.0)
+        .spacing(8.0)
         .width(Length::Fill),
     )
     .padding(12.0)

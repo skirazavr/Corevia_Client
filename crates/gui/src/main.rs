@@ -11410,6 +11410,21 @@ impl App {
                 .into(),
         ];
 
+        let active_season = corevia_core::season::active_season();
+        if active_season != corevia_core::season::Season::None {
+            let time_s = now.saturating_duration_since(self.started_at).as_secs_f32();
+            root_layers.push(
+                container(crate::components::season_overlay::view(active_season, time_s))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .padding(Padding {
+                        top: title_bar::HEIGHT,
+                        ..Padding::ZERO
+                    })
+                    .into(),
+            );
+        }
+
         if auth > 0.001 && shell_alpha > 0.001 {
             root_layers.push(
                 responsive(move |size: Size| {
@@ -11673,20 +11688,6 @@ impl App {
             &self.shell.session.display_name,
             &self.shell.session.username,
         );
-        let active_season = corevia_core::season::active_season();
-        if active_season != corevia_core::season::Season::None {
-            let time_s = now.saturating_duration_since(self.started_at).as_secs_f32();
-            root_layers.push(
-                container(crate::components::season_overlay::view(active_season, time_s))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .padding(Padding {
-                        top: title_bar::HEIGHT,
-                        ..Padding::ZERO
-                    })
-                    .into(),
-            );
-        }
         root_layers.push(
             container(title_bar::view(
                 self.maximized,

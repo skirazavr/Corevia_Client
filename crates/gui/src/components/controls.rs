@@ -180,15 +180,18 @@ pub fn page_title_with_help<'a, M: 'a>(
 
 /// Renders the signature two-tone `Corevia` display wordmark (`Core` in crisp ivory + `via` in terracotta).
 pub fn brand_wordmark<'a, M: 'a>(size: f32, alpha: f32) -> Element<'a, M> {
+    if corevia_core::season::active_season() != corevia_core::season::Season::None {
+        return crate::theme::seasonal_gradient_text("Corevia", FONT_DISPLAY, size, alpha);
+    }
     row![
         iced::widget::text("Core")
             .font(FONT_DISPLAY)
             .size(size)
-            .color(faded(crate::theme::seasonal_heading_color(), alpha)),
+            .color(faded(rgb(0xf5f2ee), alpha)),
         iced::widget::text("via")
             .font(FONT_DISPLAY)
             .size(size)
-            .color(faded(crate::theme::seasonal_accent_color(), alpha)),
+            .color(faded(rgb(0xd97757), alpha)),
     ]
     .spacing(0.0)
     .align_y(Vertical::Bottom)
