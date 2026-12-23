@@ -806,6 +806,20 @@ impl Shell {
         settings.save();
     }
 
+    /// Returns the live transition opacity (`0.0..=1.0`) of `page`, synchronized with
+    /// `page_layer`'s cross-fade so title-bar chrome caps animate in lockstep with the page.
+    pub fn page_alpha(&self, page: Page, now: Instant) -> f32 {
+        let raw = self.page_transition.progress(now);
+        let t = smooth_ease_in_out(raw);
+        if self.current_page == page {
+            t
+        } else if self.prev_page == Some(page) && raw < 1.0 {
+            1.0 - t
+        } else {
+            0.0
+        }
+    }
+
     /// Returns the smoothly interpolated sidebar width in logical pixels (`0.0` on narrow windows).
     pub fn effective_sidebar_width(&self, w: f32, now: Instant) -> f32 {
         let expanded = sidebar_width(w);

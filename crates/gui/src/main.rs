@@ -3344,6 +3344,7 @@ impl App {
             Message::SettingsOpenUpdates => {
                 if self.authenticated {
                     self.settings.close_panel(now);
+                    self.settings.tab_opened_at = now;
                     self.shell.navigate(Page::Appearance, now);
                     return self.update(Message::SettingsSelectTab(settings::SettingsTab::Updates));
                 }
@@ -11727,7 +11728,9 @@ impl App {
                     );
                     let main_cap = crate::theme::at(sx, 0.0, sw, title_bar::HEIGHT, cap_glass);
 
-                    if self.shell.current_page == Page::Appearance {
+                    let settings_alpha =
+                        self.shell.page_alpha(Page::Appearance, now) * shell_alpha;
+                    if settings_alpha > 0.001 {
                         let ww = (size.width - sw).max(0.0);
                         let sub_w = settings::settings_sidebar_width(ww);
                         if sub_w > 0.0 {
@@ -11738,7 +11741,7 @@ impl App {
                                     background: Some(iced::Background::Color(crate::theme::faded(
                                         rgb(0x181716),
                                         (if crate::theme::is_light() { 0.42 } else { 0.44 })
-                                            * shell_alpha,
+                                            * settings_alpha,
                                     ))),
                                     ..container::Style::default()
                                 });
@@ -11748,7 +11751,7 @@ impl App {
                                 .style(move |_| container::Style {
                                     background: Some(iced::Background::Color(crate::theme::faded(
                                         crate::theme::rgba(0xffffff12),
-                                        shell_alpha,
+                                        settings_alpha,
                                     ))),
                                     ..container::Style::default()
                                 });
