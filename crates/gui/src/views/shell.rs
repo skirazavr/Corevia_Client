@@ -2168,51 +2168,102 @@ fn dashboard_layer<'a>(
         chip("shell.employee", rgb(0x8faf9a), alpha)
     };
 
+    let online_count = s.online_users.len();
+    let online_str = online_count.to_string();
+
     let header = container(
-        row![
-            column![
-                row![
-                    text("shell.dashboard")
-                        .font(FONT_BOLD)
-                        .size(title_size)
-                        .color(faded(rgb(0xf0ece8), alpha)),
-                    crate::components::controls::help_icon("help.page.dashboard", alpha),
+        column![
+            row![
+                column![
+                    row![
+                        text("shell.dashboard")
+                            .font(FONT_BOLD)
+                            .size(title_size)
+                            .color(faded(rgb(0xf0ece8), alpha)),
+                        crate::components::controls::help_icon("help.page.dashboard", alpha),
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center),
+                    row![
+                        text(format!("{}, {}", crate::i18n::t("common.welcome"), s.session.display_name))
+                            .font(FONT_LIGHT)
+                            .size(10.5)
+                            .color(faded(rgb(0x898d91), alpha)),
+                        role_chip,
+                        chip(
+                            crate::i18n::tf("dashboard.online_team", &[&online_str]),
+                            rgb(0x8faf9a),
+                            alpha,
+                        ),
+                    ]
+                    .spacing(10.0)
+                    .align_y(Vertical::Center),
                 ]
-                .spacing(8.0)
-                .align_y(Vertical::Center),
-                row![
-                    text(format!("{}, {}", crate::i18n::t("common.welcome"), s.session.display_name))
-                        .font(FONT_LIGHT)
-                        .size(10.5)
-                        .color(faded(rgb(0x898d91), alpha)),
-                    role_chip,
-                ]
-                .spacing(10.0)
-                .align_y(Vertical::Center),
+                .spacing(5.0)
+                .width(Length::Fill),
+                container(crate::components::controls::action_button(
+                    "dashboard.ai_brief",
+                    crate::components::controls::ButtonKind::Primary,
+                    38.0,
+                    false,
+                    Message::DashboardAiBrief,
+                    alpha,
+                ))
+                .width(142.0),
+                container(crate::components::controls::refresh_button(
+                    38.0,
+                    loading_any,
+                    Message::DashboardRefresh,
+                    alpha,
+                    now,
+                ))
+                .width(148.0),
             ]
-            .spacing(5.0)
-            .width(Length::Fill),
-            container(crate::components::controls::action_button(
-                "dashboard.ai_brief",
-                crate::components::controls::ButtonKind::Primary,
-                38.0,
-                false,
-                Message::DashboardAiBrief,
-                alpha,
-            ))
-            .width(136.0),
-            container(crate::components::controls::refresh_button(
-                38.0,
-                loading_any,
-                Message::DashboardRefresh,
-                alpha,
-                now,
-            ))
-            .width(148.0),
-        ]
-            .spacing(14.0)
+            .spacing(12.0)
             .align_y(Vertical::Center)
             .width(Length::Fill),
+            row![
+                text("dashboard.quick_actions")
+                    .font(FONT_LIGHT)
+                    .size(10.0)
+                    .color(faded(rgb(0x898d91), alpha)),
+                crate::components::controls::filter_pill(
+                    "command_palette.act_new_order",
+                    false,
+                    Message::PaletteQuickAction("NEW_ORDER"),
+                    alpha,
+                ),
+                crate::components::controls::filter_pill(
+                    "command_palette.act_new_lead",
+                    false,
+                    Message::PaletteQuickAction("NEW_LEAD"),
+                    alpha,
+                ),
+                crate::components::controls::filter_pill(
+                    "command_palette.act_new_task",
+                    false,
+                    Message::PaletteQuickAction("NEW_TASK"),
+                    alpha,
+                ),
+                crate::components::controls::filter_pill(
+                    "command_palette.act_new_client",
+                    false,
+                    Message::PaletteQuickAction("NEW_CLIENT"),
+                    alpha,
+                ),
+                crate::components::controls::filter_pill(
+                    "Ctrl + K",
+                    false,
+                    Message::GlobalSearchOpen,
+                    alpha,
+                ),
+            ]
+            .spacing(8.0)
+            .align_y(Vertical::Center)
+            .wrap(),
+        ]
+        .spacing(12.0)
+        .width(Length::Fill),
     )
         .width(content_w);
 
@@ -2562,9 +2613,279 @@ fn dashboard_layer<'a>(
         alpha,
     );
 
-    let mut scroll_items: Vec<Element<'a, Message>> = vec![kpi_strip, tasks_card, deals_card];
+    let pulse_summary = format!(
+        "{}: {} ({})  ·  {}: {}  ·  {}: {}  ·  {}: {}",
+        crate::i18n::t("shell.open_deals"),
+        open_orders.len(),
+        format_price(open_orders_sum, "EUR"),
+        crate::i18n::t("common.overdue"),
+        overdue_tasks,
+        crate::i18n::t("leads.total_leads"),
+        s.leads.pipeline.total_leads,
+        crate::i18n::t("shell.due"),
+        unpaid_debtors.len(),
+    );
 
-    if s.session.can_view_finance {
+    let ai_pulse_banner: Element<'a, Message> = container(
+        row![
+            column![
+                text("dashboard.pulse_title")
+                    .font(FONT_SEMIBOLD)
+                    .size(11.5)
+                    .color(faded(rgb(0xd97757), alpha)),
+                text(pulse_summary)
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0xe8e4df), alpha)),
+            ]
+            .spacing(4.0)
+            .width(Length::Fill),
+            container(crate::components::controls::action_button(
+                "dashboard.pulse_ask_ai",
+                crate::components::controls::ButtonKind::Default,
+                34.0,
+                false,
+                Message::DashboardAiBrief,
+                alpha,
+            ))
+            .width(174.0),
+        ]
+        .spacing(12.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .padding([12, 16])
+    .width(content_w)
+    .style(crate::components::styles::bordered_surface_style(
+        rgba(0xd9775716),
+        rgba(0xd9775748),
+        12.0,
+        alpha,
+    ))
+    .into();
+
+    let two_col = content_w >= 960.0;
+    let col_gap = 14.0;
+    let half_w = if two_col {
+        ((content_w - col_gap) * 0.5).max(320.0)
+    } else {
+        content_w
+    };
+
+    // Visual Pipeline Overview card
+    let pipeline_total = s.leads.pipeline.total_leads.max(1);
+    let mut stage_bars: Vec<Element<'a, Message>> = Vec::new();
+    let stage_palette = [
+        ("NEW", rgb(0x7fa8d1)),
+        ("QUALIFIED", rgb(0xd97757)),
+        ("PROPOSAL", rgb(0xd9a857)),
+        ("NEGOTIATION", rgb(0xa395c4)),
+        ("WON", rgb(0x8faf9a)),
+    ];
+    for (st_code, color) in stage_palette {
+        let count = s
+            .leads
+            .pipeline
+            .stages
+            .iter()
+            .find(|x| x.stage == st_code)
+            .map(|x| x.count)
+            .unwrap_or(0);
+        let pct = ((count as f32 / pipeline_total as f32) * 100.0).round() as u16;
+        let fill_p = pct.clamp(3, 100);
+        let rest_p = 100u16.saturating_sub(fill_p);
+        stage_bars.push(
+            column![
+                row![
+                    text(corevia_core::growth::lead_stage_label(st_code))
+                        .font(FONT_MEDIUM)
+                        .size(10.0)
+                        .color(faded(rgb(0xd8d4cf), alpha))
+                        .width(Length::Fill),
+                    text(format!("{count} ({pct}%)"))
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(rgb(0x898d91), alpha)),
+                ]
+                .align_y(Vertical::Center),
+                container(
+                    row![
+                        container(space().width(Length::Fill).height(6.0))
+                            .width(Length::FillPortion(fill_p))
+                            .style(move |_| container::Style {
+                                background: Some(Background::Color(faded(color, alpha))),
+                                border: Border {
+                                    radius: 4.0.into(),
+                                    ..Border::default()
+                                },
+                                ..container::Style::default()
+                            }),
+                        space().width(Length::FillPortion(rest_p)),
+                    ]
+                    .width(Length::Fill)
+                    .height(6.0),
+                )
+                .width(Length::Fill)
+                .height(6.0)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(rgb(0x212428), alpha))),
+                    border: Border {
+                        radius: 4.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+            ]
+            .spacing(4.0)
+            .width(Length::Fill)
+            .into(),
+        );
+    }
+
+    let pipeline_card = brief_section_card(
+        "dashboard.pipeline_overview",
+        "dashboard.pipeline_sub",
+        (s.leads.pipeline.total_leads > 0).then_some(s.leads.pipeline.total_leads as usize),
+        "leads.title",
+        Message::Navigate(Page::Leads),
+        column![
+            row![
+                chip(
+                    format!("{}: {}", crate::i18n::t("leads.pipeline_value"), format_price(s.leads.pipeline.total_value, "EUR")),
+                    rgb(0xd97757),
+                    alpha,
+                ),
+                chip(
+                    format!("{}: {:.1}%", crate::i18n::t("leads.conversion"), s.leads.pipeline.conversion_rate),
+                    rgb(0x8faf9a),
+                    alpha,
+                ),
+            ]
+            .spacing(8.0)
+            .wrap(),
+            column(stage_bars).spacing(8.0).width(Length::Fill),
+        ]
+        .spacing(12.0)
+        .width(Length::Fill)
+        .into(),
+        half_w,
+        alpha,
+    );
+
+    // Visual Tasks & Finance Health + Live Team card
+    let total_tasks_all = (active_tasks + upcoming_tasks + overdue_tasks).max(1);
+    let act_p = ((active_tasks * 100) / total_tasks_all).max(4) as u16;
+    let up_p = ((upcoming_tasks * 100) / total_tasks_all).max(4) as u16;
+    let ov_p = ((overdue_tasks * 100) / total_tasks_all).max(if overdue_tasks > 0 { 6 } else { 1 }) as u16;
+
+    let mut team_chips: Vec<Element<'a, Message>> = Vec::new();
+    for u in s.online_users.iter().take(6) {
+        let page_lbl = if u.current_page.is_empty() {
+            String::new()
+        } else {
+            format!(" · {}", corevia_core::notifications::localize_presence_page(&u.current_page))
+        };
+        team_chips.push(chip(
+            format!("● {}{page_lbl}", u.display_name),
+            rgb(0x8faf9a),
+            alpha,
+        ));
+    }
+    if team_chips.is_empty() {
+        team_chips.push(
+            text("dashboard.no_team_online")
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha))
+                .into(),
+        );
+    }
+
+    let health_card = brief_section_card(
+        "dashboard.workload_health",
+        "dashboard.workload_sub",
+        None,
+        "shell.reports",
+        Message::Navigate(Page::Reports),
+        column![
+            container(
+                row![
+                    container(space().width(Length::Fill).height(10.0))
+                        .width(Length::FillPortion(act_p))
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(faded(rgb(0xd97757), alpha))),
+                            ..container::Style::default()
+                        }),
+                    container(space().width(Length::Fill).height(10.0))
+                        .width(Length::FillPortion(up_p))
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(faded(rgb(0x7fa8d1), alpha))),
+                            ..container::Style::default()
+                        }),
+                    container(space().width(Length::Fill).height(10.0))
+                        .width(Length::FillPortion(ov_p))
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(faded(
+                                if overdue_tasks > 0 { rgb(0xe18b79) } else { rgb(0x8faf9a) },
+                                alpha,
+                            ))),
+                            ..container::Style::default()
+                        }),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill)
+                .height(10.0),
+            )
+            .width(Length::Fill)
+            .height(10.0)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x212428), alpha))),
+                border: Border {
+                    radius: 5.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            }),
+            row![
+                chip(format!("{}: {active_tasks}", crate::i18n::t("shell.active_tasks")), rgb(0xd97757), alpha),
+                chip(format!("{}: {upcoming_tasks}", crate::i18n::t("shell.upcoming")), rgb(0x7fa8d1), alpha),
+                chip(
+                    format!("{}: {overdue_tasks}", crate::i18n::t("common.overdue")),
+                    if overdue_tasks > 0 { rgb(0xe18b79) } else { rgb(0x8faf9a) },
+                    alpha,
+                ),
+            ]
+            .spacing(6.0)
+            .wrap(),
+            divider(rgba(0xffffff14), alpha),
+            text("dashboard.team_online_title")
+                .font(FONT_SEMIBOLD)
+                .size(10.5)
+                .color(faded(rgb(0xf0ece8), alpha)),
+            row(team_chips).spacing(6.0).wrap(),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into(),
+        half_w,
+        alpha,
+    );
+
+    let analytics_row: Element<'a, Message> = if two_col {
+        row![pipeline_card, health_card]
+            .spacing(col_gap)
+            .width(content_w)
+            .into()
+    } else {
+        column![pipeline_card, health_card]
+            .spacing(col_gap)
+            .width(content_w)
+            .into()
+    };
+
+    let mut scroll_items: Vec<Element<'a, Message>> = vec![ai_pulse_banner, kpi_strip, analytics_row];
+
+    let payments_card_opt: Option<Element<'a, Message>> = if s.session.can_view_finance {
         let mut debtor_rows: Vec<Element<'a, Message>> = Vec::new();
         for d in unpaid_debtors.iter().take(4) {
             let meta = if d.due_date.is_empty() {
@@ -2614,21 +2935,48 @@ fn dashboard_layer<'a>(
             );
         }
 
-        let payments_card = brief_section_card(
+        Some(brief_section_card(
             "shell.payment_control",
             "shell.invoices_awaiting_payment",
             (!unpaid_debtors.is_empty()).then_some(unpaid_debtors.len()),
             "shell.all_payments",
             Message::Navigate(Page::Payments),
             column(debtor_rows).spacing(8.0).width(Length::Fill).into(),
-            content_w,
+            half_w,
             alpha,
+        ))
+    } else {
+        None
+    };
+
+    if two_col {
+        let mut left_col: Vec<Element<'a, Message>> = vec![
+            container(tasks_card).width(half_w).into(),
+        ];
+        if let Some(p_card) = payments_card_opt {
+            left_col.push(p_card);
+        }
+        let right_col: Vec<Element<'a, Message>> = vec![
+            container(deals_card).width(half_w).into(),
+            container(notifications_card).width(half_w).into(),
+        ];
+        scroll_items.push(
+            row![
+                column(left_col).spacing(14.0).width(half_w),
+                column(right_col).spacing(14.0).width(half_w),
+            ]
+            .spacing(col_gap)
+            .width(content_w)
+            .into(),
         );
-
-        scroll_items.push(payments_card);
+    } else {
+        scroll_items.push(tasks_card);
+        scroll_items.push(deals_card);
+        if let Some(p_card) = payments_card_opt {
+            scroll_items.push(p_card);
+        }
+        scroll_items.push(notifications_card);
     }
-
-    scroll_items.push(notifications_card);
 
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(

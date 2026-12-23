@@ -301,7 +301,7 @@ impl canvas::Program<Message> for Eye {
     }
 }
 
-/// Canvas program drawing a crisp minimalist key glyph for the Passkey sign-in button.
+/// Canvas program drawing a crisp minimalist fingerprint glyph for the Passkey sign-in button.
 struct PasskeyGlyph {
     color: Color,
 }
@@ -318,22 +318,73 @@ impl canvas::Program<Message> for PasskeyGlyph {
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let s = (bounds.width / 16.0).min(bounds.height / 16.0);
-        let ox = (bounds.width - 16.0 * s) * 0.5;
-        let oy = (bounds.height - 16.0 * s) * 0.5;
+        let s = (bounds.width / 24.0).min(bounds.height / 24.0);
+        let ox = (bounds.width - 24.0 * s) * 0.5;
+        let oy = (bounds.height - 24.0 * s) * 0.5;
         let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
         let stroke = Stroke::default()
-            .with_width((1.6 * s).max(1.1))
+            .with_width((2.0 * s).max(1.25))
             .with_color(self.color)
             .with_line_cap(LineCap::Round);
 
-        // Key ring (bow)
-        frame.stroke(&Path::circle(p(5.2, 8.0), 3.4 * s), stroke);
-        // Key shaft
-        frame.stroke(&Path::line(p(8.6, 8.0), p(14.5, 8.0)), stroke);
-        // Key teeth
-        frame.stroke(&Path::line(p(11.8, 8.0), p(11.8, 10.6)), stroke);
-        frame.stroke(&Path::line(p(14.0, 8.0), p(14.0, 11.2)), stroke);
+        // Outer top arch (Lucide fingerprint silhouette)
+        let outer = Path::new(|b| {
+            b.move_to(p(3.5, 13.5));
+            b.bezier_curve_to(p(3.5, 7.8), p(7.2, 4.0), p(12.2, 4.0));
+            b.bezier_curve_to(p(16.2, 4.0), p(19.2, 6.2), p(20.2, 9.6));
+        });
+        frame.stroke(&outer, stroke);
+
+        // Outer lower-left dot
+        frame.fill(&Path::circle(p(3.5, 16.5), (1.05 * s).max(0.8)), self.color);
+
+        // Second arch (mid-outer)
+        let mid_outer = Path::new(|b| {
+            b.move_to(p(7.2, 11.8));
+            b.bezier_curve_to(p(7.2, 15.6), p(6.9, 17.8), p(6.1, 19.6));
+        });
+        frame.stroke(&mid_outer, stroke);
+
+        let mid_top = Path::new(|b| {
+            b.move_to(p(9.6, 8.2));
+            b.bezier_curve_to(p(13.6, 6.8), p(17.2, 9.2), p(17.4, 13.6));
+            b.bezier_curve_to(p(17.5, 15.8), p(17.2, 17.4), p(16.6, 19.2));
+        });
+        frame.stroke(&mid_top, stroke);
+
+        // Rightmost outer ridge
+        let right_ridge = Path::new(|b| {
+            b.move_to(p(20.6, 13.2));
+            b.bezier_curve_to(p(20.7, 15.2), p(20.4, 16.8), p(19.8, 18.2));
+        });
+        frame.stroke(&right_ridge, stroke);
+
+        // Inner center arch + stem
+        let inner_left = Path::new(|b| {
+            b.move_to(p(12.2, 11.0));
+            b.bezier_curve_to(p(10.5, 11.2), p(10.2, 12.6), p(10.2, 14.4));
+            b.bezier_curve_to(p(10.2, 15.4), p(10.0, 16.2), p(9.7, 17.0));
+        });
+        frame.stroke(&inner_left, stroke);
+
+        let inner_right = Path::new(|b| {
+            b.move_to(p(14.0, 12.6));
+            b.bezier_curve_to(p(14.2, 15.4), p(13.9, 18.2), p(13.0, 20.4));
+        });
+        frame.stroke(&inner_right, stroke);
+
+        // Lower accent dashes
+        let bot_left = Path::new(|b| {
+            b.move_to(p(9.2, 19.4));
+            b.line_to(p(8.7, 20.6));
+        });
+        frame.stroke(&bot_left, stroke);
+
+        let bot_right = Path::new(|b| {
+            b.move_to(p(16.8, 17.8));
+            b.line_to(p(16.3, 19.8));
+        });
+        frame.stroke(&bot_right, stroke);
 
         vec![frame.into_geometry()]
     }
@@ -813,8 +864,8 @@ fn login_card<'a>(
         let key_icon = Canvas::new(PasskeyGlyph {
             color: f(rgb(0xd97757)),
         })
-        .width(16.0)
-        .height(16.0);
+        .width(18.0)
+        .height(18.0);
 
         let pk_btn = button(
             container(
