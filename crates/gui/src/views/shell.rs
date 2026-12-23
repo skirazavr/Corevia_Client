@@ -13,9 +13,8 @@
 //!   on both sidebar rendering and `Shell::navigate`.
 
 use crate::components::controls::{
-    app_scroll, brand_wordmark, chip, divider, get_page_scroll_draw_gen,
-    get_page_scroll_overflow, get_page_scroll_y, page_scroll, reset_all_page_scrolls,
-    set_page_scroll_y, unread_badge,
+    app_scroll, chip, divider, get_page_scroll_draw_gen, get_page_scroll_overflow,
+    get_page_scroll_y, page_scroll, reset_all_page_scrolls, set_page_scroll_y, unread_badge,
 };
 use crate::theme::{
     at, card_shadow, faded, is_light, mix, rgb, rgba, FONT_BOLD, FONT_ITALIC, FONT_LIGHT,
@@ -1386,18 +1385,11 @@ fn sidebar<'a>(
         corevia_core::season::active_season(),
         corevia_core::season::Season::Christmas | corevia_core::season::Season::NewYear
     ) {
-        26.0
+        24.0
     } else {
-        6.0
+        10.0
     };
-    let brand_header = container(brand_wordmark(20.0, alpha))
-        .padding(Padding {
-            top: garland_offset,
-            bottom: 10.0,
-            left: 16.0,
-            right: 14.0,
-        })
-        .width(Length::Fill);
+    let brand_header = space().height(garland_offset);
 
     let quick_search_btn = container(
         button(
@@ -3199,7 +3191,7 @@ fn dashboard_layer<'a>(
             .height(content_h),
     )
         .padding(Padding {
-            top: page_padding,
+            top: 24.0,
             left: page_padding,
             right: (page_padding - scroll_extra).max(0.0),
             bottom: page_padding,

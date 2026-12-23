@@ -47,6 +47,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "sync", "time", "net", "io-util"] }
 
+[patch.crates-io]
+iced_wgpu = { path = "patches/iced_wgpu" }
+
 [workspace.lints.rust]
 unused_imports = "warn"
 dead_code = "warn"

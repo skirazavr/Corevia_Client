@@ -12,7 +12,7 @@
 //!   and crisp vector canvas icons (search, chevron, checkmark, close).
 
 use crate::theme::{
-    card_shadow, faded, filled, is_light, label, light_blend, mix, modal_shadow, raw_rgb, rgb,
+    card_shadow, faded, is_light, label, light_blend, mix, modal_shadow, raw_rgb, rgb,
     rgba, spaced, FONT, FONT_BOLD, FONT_DISPLAY, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
 };
 use crate::views::shell::Page;
@@ -163,10 +163,7 @@ pub fn page_title_with_help<'a, M: 'a>(
 ) -> Element<'a, M> {
     container(
         row![
-            text(crate::i18n::t(title_key))
-                .font(FONT_BOLD)
-                .size(size)
-                .color(faded(rgb(0xf0ece8), alpha)),
+            crate::theme::seasonal_gradient_text(crate::i18n::t(title_key), FONT_BOLD, size, alpha),
             help_icon(help_key, alpha),
         ]
         .spacing(8.0)
@@ -1165,7 +1162,7 @@ pub fn paged_header_layout<'a, M: 'a>(
     column![
         container(header)
             .padding(Padding {
-                top: 22.0,
+                top: 24.0,
                 bottom: 14.0,
                 left: pad,
                 right: pad,
@@ -2673,7 +2670,7 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
     )
     .on_press(noop);
 
-    let scrim = mouse_area(filled(0.0, faded(rgba(0x090a0bc8), scrim_alpha), None)).on_press(on_close);
+    let scrim = mouse_area(crate::components::kawase_blur::view(scrim_alpha)).on_press(on_close);
 
     let centered = container(card)
         .width(Length::Fill)

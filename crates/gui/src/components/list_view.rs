@@ -93,24 +93,25 @@ pub fn empty_state_card<'a, M: 'a>(
     subtitle: &'a str,
     alpha: f32,
 ) -> Element<'a, M> {
+    let accent = rgb(0xd97757);
     let badge = container(
         text("◇")
             .font(FONT_LIGHT)
             .size(19.0)
-            .color(faded(rgb(0xd97757), alpha * 0.9))
+            .color(faded(accent, alpha * 0.92))
             .width(Length::Fill)
             .height(Length::Fill)
             .align_x(Horizontal::Center)
             .align_y(Vertical::Center),
     )
-    .width(44.0)
-    .height(44.0)
+    .width(46.0)
+    .height(46.0)
     .style(move |_| container::Style {
         background: Some(Background::Color(faded(rgb(0x28211f), alpha))),
         border: Border {
-            color: faded(rgba(0xd9775752), alpha),
+            color: faded(accent, alpha * 0.36),
             width: 1.0,
-            radius: 22.0.into(),
+            radius: 23.0.into(),
         },
         ..container::Style::default()
     });
@@ -122,22 +123,36 @@ pub fn empty_state_card<'a, M: 'a>(
                 .align_x(Horizontal::Center),
             text(crate::i18n::t_str(title))
                 .font(FONT_SEMIBOLD)
-                .size(14.5)
+                .size(15.0)
                 .color(faded(rgb(0xf0ece8), alpha))
                 .width(Length::Fill)
-                .align_x(Horizontal::Center),
-            text(crate::i18n::t_str(subtitle))
-                .font(FONT_LIGHT)
-                .size(11.0)
-                .color(faded(rgb(0x898d91), alpha))
-                .width(Length::Fill)
-                .align_x(Horizontal::Center),
+                .align_x(Horizontal::Center)
+                .wrapping(iced::widget::text::Wrapping::Word),
+            container(
+                text(crate::i18n::t_str(subtitle))
+                    .font(FONT_LIGHT)
+                    .size(11.5)
+                    .color(faded(rgb(0x898d91), alpha))
+                    .width(Length::Fill)
+                    .align_x(Horizontal::Center)
+                    .wrapping(iced::widget::text::Wrapping::Word),
+            )
+            .max_width(440.0)
+            .width(Length::Fill)
+            .align_x(Horizontal::Center),
         ]
         .spacing(8.0)
+        .align_x(Horizontal::Center)
         .width(Length::Fill),
     )
-    .padding(crate::theme::density(28.0, 20.0))
+    .padding(Padding {
+        top: crate::theme::density(30.0, 22.0),
+        bottom: crate::theme::density(30.0, 22.0),
+        left: 24.0,
+        right: 24.0,
+    })
     .width(Length::Fill)
+    .align_x(Horizontal::Center)
     .style(crate::components::styles::surface_card_style(alpha))
     .into()
 }

@@ -8,14 +8,13 @@
 //! - When authenticated, displays the notification bell (with unread badge) and user avatar;
 //!   when unauthenticated, displays the settings gear trigger.
 
-use crate::components::controls::person_avatar;
-use crate::theme::{is_light, raw_rgb, rgb, rgba, FONT_BOLD};
+use crate::components::controls::{brand_wordmark, person_avatar};
+use crate::theme::{is_light, rgb, rgba, FONT_BOLD};
 use crate::views::notifications::bell_icon;
 use crate::views::settings::gear_icon;
 use crate::Message;
 use corevia_core::notifications::badge_text;
-use corevia_core::season::{active_season, current_calendar_season, Season};
-use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, Path, Stroke};
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
 use iced::widget::{button, container, image, mouse_area, row, space, stack, text};
 use iced::{mouse, Point, Rectangle, Renderer, Size};
 use iced::{alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Theme};
@@ -286,181 +285,6 @@ fn bell_button<'a>(unread: usize, open: bool) -> Element<'a, Message> {
         .into()
 }
 
-/// Crisp vector icon for the 1-click Seasonal theme button in the title bar.
-struct SeasonBarGlyph {
-    season: Season,
-    color: Color,
-}
-
-impl canvas::Program<Message> for SeasonBarGlyph {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry<Renderer>> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let cx = bounds.width * 0.5;
-        let cy = bounds.height * 0.5;
-        let stroke = Stroke::default()
-            .with_color(self.color)
-            .with_width(1.35)
-            .with_line_cap(LineCap::Round);
-
-        match self.season {
-            Season::Christmas => {
-                // Pine tree silhouette
-                let tree = Path::new(|b| {
-                    b.move_to(Point::new(cx, cy - 6.0));
-                    b.line_to(Point::new(cx + 4.8, cy + 0.5));
-                    b.line_to(Point::new(cx + 2.2, cy + 0.5));
-                    b.line_to(Point::new(cx + 5.6, cy + 4.5));
-                    b.line_to(Point::new(cx - 5.6, cy + 4.5));
-                    b.line_to(Point::new(cx - 2.2, cy + 0.5));
-                    b.line_to(Point::new(cx - 4.8, cy + 0.5));
-                    b.close();
-                });
-                frame.stroke(&tree, stroke);
-                frame.stroke(
-                    &Path::line(Point::new(cx, cy + 4.5), Point::new(cx, cy + 6.4)),
-                    stroke,
-                );
-            }
-            Season::NewYear => {
-                // 4-point festive starburst
-                let star = Path::new(|b| {
-                    b.move_to(Point::new(cx, cy - 6.2));
-                    b.quadratic_curve_to(Point::new(cx + 1.5, cy - 1.5), Point::new(cx + 6.2, cy));
-                    b.quadratic_curve_to(Point::new(cx + 1.5, cy + 1.5), Point::new(cx, cy + 6.2));
-                    b.quadratic_curve_to(Point::new(cx - 1.5, cy + 1.5), Point::new(cx - 6.2, cy));
-                    b.quadratic_curve_to(Point::new(cx - 1.5, cy - 1.5), Point::new(cx, cy - 6.2));
-                    b.close();
-                });
-                frame.stroke(&star, stroke);
-            }
-            Season::Valentine => {
-                let heart = Path::new(|b| {
-                    b.move_to(Point::new(cx, cy + 5.2));
-                    b.bezier_curve_to(
-                        Point::new(cx - 6.5, cy + 0.5),
-                        Point::new(cx - 5.5, cy - 5.5),
-                        Point::new(cx, cy - 1.6),
-                    );
-                    b.bezier_curve_to(
-                        Point::new(cx + 5.5, cy - 5.5),
-                        Point::new(cx + 6.5, cy + 0.5),
-                        Point::new(cx, cy + 5.2),
-                    );
-                    b.close();
-                });
-                frame.stroke(&heart, stroke);
-            }
-            Season::Summer => {
-                frame.stroke(&Path::circle(Point::new(cx, cy), 3.0), stroke);
-                for i in 0..8 {
-                    let a = (i as f32) * (std::f32::consts::PI / 4.0);
-                    let (sa, ca) = a.sin_cos();
-                    frame.stroke(
-                        &Path::line(
-                            Point::new(cx + ca * 4.6, cy + sa * 4.6),
-                            Point::new(cx + ca * 6.4, cy + sa * 6.4),
-                        ),
-                        stroke,
-                    );
-                }
-            }
-            Season::Spring | Season::Autumn => {
-                let leaf = Path::new(|b| {
-                    b.move_to(Point::new(cx + 5.0, cy - 5.0));
-                    b.quadratic_curve_to(Point::new(cx + 5.0, cy + 4.0), Point::new(cx - 4.5, cy + 4.5));
-                    b.quadratic_curve_to(Point::new(cx - 4.5, cy - 4.5), Point::new(cx + 5.0, cy - 5.0));
-                    b.close();
-                });
-                frame.stroke(&leaf, stroke);
-                frame.stroke(
-                    &Path::line(Point::new(cx - 5.2, cy + 5.2), Point::new(cx + 1.5, cy - 1.5)),
-                    stroke,
-                );
-            }
-            Season::Halloween => {
-                // Crescent moon
-                let moon = Path::new(|b| {
-                    b.move_to(Point::new(cx + 2.0, cy - 5.5));
-                    b.bezier_curve_to(
-                        Point::new(cx - 5.0, cy - 4.5),
-                        Point::new(cx - 5.0, cy + 5.0),
-                        Point::new(cx + 3.0, cy + 5.0),
-                    );
-                    b.bezier_curve_to(
-                        Point::new(cx - 1.0, cy + 3.0),
-                        Point::new(cx - 1.0, cy - 3.0),
-                        Point::new(cx + 2.0, cy - 5.5),
-                    );
-                    b.close();
-                });
-                frame.stroke(&moon, stroke);
-            }
-            Season::Winter | Season::None => {
-                // 6-arm snowflake
-                for i in 0..3 {
-                    let a = (i as f32) * (std::f32::consts::PI / 3.0);
-                    let (sa, ca) = a.sin_cos();
-                    frame.stroke(
-                        &Path::line(
-                            Point::new(cx - ca * 5.8, cy - sa * 5.8),
-                            Point::new(cx + ca * 5.8, cy + sa * 5.8),
-                        ),
-                        stroke,
-                    );
-                }
-            }
-        }
-
-        vec![frame.into_geometry()]
-    }
-}
-
-/// Renders the smart 1-click seasonal theme toggle button in the title bar.
-fn season_button<'a>() -> Element<'a, Message> {
-    let active = active_season();
-    let enabled = active != Season::None;
-    let display_season = if enabled {
-        active
-    } else {
-        current_calendar_season()
-    };
-    let icon_color = if enabled {
-        raw_rgb(display_season.accent_hex())
-    } else {
-        rgb(0x888682)
-    };
-
-    button(
-        container(
-            Canvas::new(SeasonBarGlyph {
-                season: display_season,
-                color: icon_color,
-            })
-            .width(16.0)
-            .height(16.0),
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_x(alignment::Horizontal::Center)
-        .align_y(alignment::Vertical::Center),
-    )
-    .width(42)
-    .height(HEIGHT)
-    .padding(0)
-    .on_press(Message::SettingsToggleSeasonal)
-    .style(bar_icon_button_style(enabled))
-    .into()
-}
-
 /// Renders the settings gear trigger shown in the title bar before authentication.
 fn settings_button<'a>(open: bool) -> Element<'a, Message> {
     let icon_color = if open { rgb(0xd97757) } else { rgb(0xc8c4bf) };
@@ -527,27 +351,47 @@ pub fn view<'a>(
     avatar: Option<&'a image::Handle>,
     initials: &str,
 ) -> Element<'a, Message> {
-    let logo = container(
-        image(current_logo().clone())
-            .width(24)
-            .height(24)
-            .content_fit(ContentFit::Contain),
-    )
-    .width(48)
-    .height(HEIGHT)
-    .padding(Padding {
-        top: 4.0,
-        left: 12.0,
-        ..Padding::ZERO
-    });
+    let logo_img = image(current_logo().clone())
+        .width(22)
+        .height(22)
+        .content_fit(ContentFit::Contain);
+
+    let brand_left: Element<'a, Message> = if authenticated {
+        mouse_area(
+            container(
+                row![logo_img, brand_wordmark(14.5, 1.0)]
+                    .spacing(8.0)
+                    .align_y(alignment::Vertical::Center),
+            )
+            .height(HEIGHT)
+            .padding(Padding {
+                top: 0.0,
+                bottom: 0.0,
+                left: 12.0,
+                right: 10.0,
+            })
+            .align_y(alignment::Vertical::Center),
+        )
+        .on_press(Message::DragWindow)
+        .on_double_click(Message::ToggleMaximize)
+        .into()
+    } else {
+        container(logo_img)
+            .width(48)
+            .height(HEIGHT)
+            .padding(Padding {
+                top: 5.0,
+                left: 12.0,
+                ..Padding::ZERO
+            })
+            .into()
+    };
 
     let drag = mouse_area(container(space()).width(Length::Fill).height(HEIGHT))
         .on_press(Message::DragWindow)
         .on_double_click(Message::ToggleMaximize);
 
-    let mut items: Vec<Element<'a, Message>> = vec![logo.into(), drag.into()];
-
-    items.push(season_button());
+    let mut items: Vec<Element<'a, Message>> = vec![brand_left, drag.into()];
 
     if authenticated {
         items.push(bell_button(unread_count, notifications_open));

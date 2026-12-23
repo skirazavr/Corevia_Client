@@ -1,0 +1,501 @@
+//! Native GPU Dual Kawase Blur backdrop widget for Corevia Client modals.
+//!
+//! Powered by a 1-line `COPY_SRC` swapchain patch in `patches/iced_wgpu` and a
+//! 4-pass WGSL Dual Kawase pyramid:
+//! 1. Zero-CPU VRAM copy from the active swapchain framebuffer (`target.texture()`) to `full_src`.
+//! 2. 5-tap Kawase Downsample (`full -> half`, `half -> quarter`).
+//! 3. 8-tap Kawase Upsample (`quarter -> half`, `half -> target`) with smooth scrim compositing.
+
+use crate::theme::is_light;
+use iced::mouse;
+use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
+use iced::wgpu;
+use iced::{Element, Length, Rectangle};
+
+/// WGSL Dual Kawase Blur shader (fullscreen triangle + 5-tap downsample + 8-tap upsample/composite).
+const KAWASE_WGSL: &str = r#"
+struct Uniforms {
+    texel_size: vec2<f32>,
+    offset: f32,
+    scrim_alpha: f32,
+    scrim_rgb: vec4<f32>,
+};
+
+@group(0) @binding(0) var src_tex: texture_2d<f32>;
+@group(0) @binding(1) var src_sampler: sampler;
+@group(0) @binding(2) var<uniform> u: Uniforms;
+
+struct VsOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) idx: u32) -> VsOut {
+    var out: VsOut;
+    let x = f32((idx & 1u) << 2u) - 1.0;
+    let y = f32((idx & 2u) << 1u) - 1.0;
+    out.pos = vec4<f32>(x, y, 0.0, 1.0);
+    out.uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5);
+    return out;
+}
+
+@fragment
+fn fs_downsample(in: VsOut) -> @location(0) vec4<f32> {
+    let hp = u.texel_size * u.offset;
+    var sum = textureSample(src_tex, src_sampler, in.uv) * 4.0;
+    sum += textureSample(src_tex, src_sampler, in.uv - hp);
+    sum += textureSample(src_tex, src_sampler, in.uv + hp);
+    sum += textureSample(src_tex, src_sampler, in.uv + vec2<f32>(hp.x, -hp.y));
+    sum += textureSample(src_tex, src_sampler, in.uv - vec2<f32>(hp.x, -hp.y));
+    return sum / 8.0;
+}
+
+@fragment
+fn fs_upsample(in: VsOut) -> @location(0) vec4<f32> {
+    let hp = u.texel_size * u.offset;
+    var sum = textureSample(src_tex, src_sampler, in.uv + vec2<f32>(-hp.x * 2.0, 0.0));
+    sum += textureSample(src_tex, src_sampler, in.uv + vec2<f32>(-hp.x, hp.y)) * 2.0;
+    sum += textureSample(src_tex, src_sampler, in.uv + vec2<f32>(0.0, hp.y * 2.0));
+    sum += textureSample(src_tex, src_sampler, in.uv + vec2<f32>(hp.x, hp.y)) * 2.0;
+    sum += textureSample(src_tex, src_sampler, in.uv + vec2<f32>(hp.x * 2.0, 0.0));
+    sum += textureSample(src_tex, src_sampler, in.uv + vec2<f32>(hp.x, -hp.y)) * 2.0;
+    sum += textureSample(src_tex, src_sampler, in.uv + vec2<f32>(0.0, -hp.y * 2.0));
+    sum += textureSample(src_tex, src_sampler, in.uv + vec2<f32>(-hp.x, -hp.y)) * 2.0;
+    let blurred = sum / 12.0;
+    let rgb = mix(blurred.rgb, u.scrim_rgb.rgb, u.scrim_alpha);
+    return vec4<f32>(rgb, 1.0);
+}
+"#;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct KawaseUniforms {
+    texel_size: [f32; 2],
+    offset: f32,
+    scrim_alpha: f32,
+    scrim_rgb: [f32; 4],
+}
+
+impl KawaseUniforms {
+    fn as_bytes(&self) -> &[u8] {
+        // SAFETY: `KawaseUniforms` is `#[repr(C)]`, plain `f32` fields with no padding.
+        unsafe {
+            std::slice::from_raw_parts(
+                (self as *const Self).cast::<u8>(),
+                std::mem::size_of::<Self>(),
+            )
+        }
+    }
+}
+
+struct BlurTargets {
+    width: u32,
+    height: u32,
+    full_src: wgpu::Texture,
+    half_tex: wgpu::Texture,
+    quarter_tex: wgpu::Texture,
+    full_view: wgpu::TextureView,
+    half_view: wgpu::TextureView,
+    quarter_view: wgpu::TextureView,
+    bg_down1: wgpu::BindGroup,
+    bg_down2: wgpu::BindGroup,
+    bg_up1: wgpu::BindGroup,
+    bg_up2: wgpu::BindGroup,
+}
+
+/// Persistent GPU pipeline and ping-pong mip pyramid for Dual Kawase Blur.
+pub struct KawasePipeline {
+    format: wgpu::TextureFormat,
+    bgl: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    down_pipeline: wgpu::RenderPipeline,
+    up_pipeline: wgpu::RenderPipeline,
+    u_down1: wgpu::Buffer,
+    u_down2: wgpu::Buffer,
+    u_up1: wgpu::Buffer,
+    u_up2: wgpu::Buffer,
+    targets: Option<BlurTargets>,
+}
+
+impl KawasePipeline {
+    fn create_tex(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+        usage: wgpu::TextureUsages,
+        label: &str,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        (tex, view)
+    }
+
+    fn make_bg(
+        &self,
+        device: &wgpu::Device,
+        view: &wgpu::TextureView,
+        uniform_buf: &wgpu::Buffer,
+        label: &str,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &self.bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform_buf.as_entire_binding(),
+                },
+            ],
+        })
+    }
+
+    fn ensure_targets(&mut self, device: &wgpu::Device, width: u32, height: u32) {
+        if self
+            .targets
+            .as_ref()
+            .is_some_and(|t| t.width == width && t.height == height)
+        {
+            return;
+        }
+        let hw = (width / 2).max(1);
+        let hh = (height / 2).max(1);
+        let qw = (width / 4).max(1);
+        let qh = (height / 4).max(1);
+
+        let (full_src, full_view) = Self::create_tex(
+            device,
+            self.format,
+            width,
+            height,
+            wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            "kawase_full_src",
+        );
+        let (half_tex, half_view) = Self::create_tex(
+            device,
+            self.format,
+            hw,
+            hh,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            "kawase_half",
+        );
+        let (quarter_tex, quarter_view) = Self::create_tex(
+            device,
+            self.format,
+            qw,
+            qh,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            "kawase_quarter",
+        );
+
+        let bg_down1 = self.make_bg(device, &full_view, &self.u_down1, "kawase_bg_down1");
+        let bg_down2 = self.make_bg(device, &half_view, &self.u_down2, "kawase_bg_down2");
+        let bg_up1 = self.make_bg(device, &quarter_view, &self.u_up1, "kawase_bg_up1");
+        let bg_up2 = self.make_bg(device, &half_view, &self.u_up2, "kawase_bg_up2");
+
+        self.targets = Some(BlurTargets {
+            width,
+            height,
+            full_src,
+            half_tex,
+            quarter_tex,
+            full_view,
+            half_view,
+            quarter_view,
+            bg_down1,
+            bg_down2,
+            bg_up1,
+            bg_up2,
+        });
+    }
+}
+
+impl Pipeline for KawasePipeline {
+    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("kawase_blur_wgsl"),
+            source: wgpu::ShaderSource::Wgsl(KAWASE_WGSL.into()),
+        });
+
+        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("kawase_bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kawase_layout"),
+            bind_group_layouts: &[&bgl],
+            push_constant_ranges: &[],
+        });
+
+        let make_pipe = |entry: &str, label: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    buffers: &[],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
+
+        let down_pipeline = make_pipe("fs_downsample", "kawase_down_pipeline");
+        let up_pipeline = make_pipe("fs_upsample", "kawase_up_pipeline");
+
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("kawase_linear_sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            ..Default::default()
+        });
+
+        let make_ubuf = |label: &str| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: std::mem::size_of::<KawaseUniforms>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+
+        Self {
+            format,
+            bgl,
+            sampler,
+            down_pipeline,
+            up_pipeline,
+            u_down1: make_ubuf("kawase_u_down1"),
+            u_down2: make_ubuf("kawase_u_down2"),
+            u_up1: make_ubuf("kawase_u_up1"),
+            u_up2: make_ubuf("kawase_u_up2"),
+            targets: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct KawaseBlurPrimitive {
+    strength: f32,
+    light: bool,
+}
+
+impl Primitive for KawaseBlurPrimitive {
+    type Pipeline = KawasePipeline;
+
+    fn prepare(
+        &self,
+        pipeline: &mut Self::Pipeline,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _bounds: &Rectangle,
+        viewport: &Viewport,
+    ) {
+        let w = viewport.physical_width();
+        let h = viewport.physical_height();
+        if w < 4 || h < 4 || self.strength <= 0.002 {
+            return;
+        }
+        pipeline.ensure_targets(device, w, h);
+
+        let hw = (w / 2).max(1) as f32;
+        let hh = (h / 2).max(1) as f32;
+        let qw = (w / 4).max(1) as f32;
+        let qh = (h / 4).max(1) as f32;
+
+        let offset = 0.5 + self.strength.clamp(0.0, 1.0) * 1.9;
+        let scrim_rgb = if self.light {
+            [0.06, 0.07, 0.09, 1.0]
+        } else {
+            [0.035, 0.04, 0.045, 1.0]
+        };
+        let scrim_alpha = self.strength.clamp(0.0, 1.0) * if self.light { 0.28 } else { 0.44 };
+
+        let d1 = KawaseUniforms {
+            texel_size: [1.0 / w as f32, 1.0 / h as f32],
+            offset,
+            scrim_alpha: 0.0,
+            scrim_rgb,
+        };
+        let d2 = KawaseUniforms {
+            texel_size: [1.0 / hw, 1.0 / hh],
+            offset,
+            scrim_alpha: 0.0,
+            scrim_rgb,
+        };
+        let u1 = KawaseUniforms {
+            texel_size: [1.0 / qw, 1.0 / qh],
+            offset,
+            scrim_alpha: 0.0,
+            scrim_rgb,
+        };
+        let u2 = KawaseUniforms {
+            texel_size: [1.0 / hw, 1.0 / hh],
+            offset,
+            scrim_alpha,
+            scrim_rgb,
+        };
+
+        queue.write_buffer(&pipeline.u_down1, 0, d1.as_bytes());
+        queue.write_buffer(&pipeline.u_down2, 0, d2.as_bytes());
+        queue.write_buffer(&pipeline.u_up1, 0, u1.as_bytes());
+        queue.write_buffer(&pipeline.u_up2, 0, u2.as_bytes());
+    }
+
+    fn render(
+        &self,
+        pipeline: &Self::Pipeline,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        _clip_bounds: &Rectangle<u32>,
+    ) {
+        if self.strength <= 0.002 {
+            return;
+        }
+        let Some(t) = pipeline.targets.as_ref() else {
+            return;
+        };
+        let src_tex = target.texture();
+        if src_tex.width() != t.width || src_tex.height() != t.height {
+            return;
+        }
+
+        // 1. Copy rendered UI behind the modal into full_src (pure GPU VRAM blit)
+        encoder.copy_texture_to_texture(
+            src_tex.as_image_copy(),
+            t.full_src.as_image_copy(),
+            wgpu::Extent3d {
+                width: t.width,
+                height: t.height,
+                depth_or_array_layers: 1,
+            },
+        );
+
+        let run_pass = |encoder: &mut wgpu::CommandEncoder,
+                        dst: &wgpu::TextureView,
+                        pipe: &wgpu::RenderPipeline,
+                        bg: &wgpu::BindGroup,
+                        label: &str| {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some(label),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: dst,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(pipe);
+            pass.set_bind_group(0, bg, &[]);
+            pass.draw(0..3, 0..1);
+        };
+
+        // 2. Dual Kawase pyramid: Down(full->half) -> Down(half->quarter) -> Up(quarter->half) -> Up(half->target)
+        let _ = (&t.full_view, &t.half_tex, &t.quarter_tex);
+        run_pass(encoder, &t.half_view, &pipeline.down_pipeline, &t.bg_down1, "kawase_down1");
+        run_pass(encoder, &t.quarter_view, &pipeline.down_pipeline, &t.bg_down2, "kawase_down2");
+        run_pass(encoder, &t.half_view, &pipeline.up_pipeline, &t.bg_up1, "kawase_up1");
+        run_pass(encoder, target, &pipeline.up_pipeline, &t.bg_up2, "kawase_up2");
+    }
+}
+
+struct KawaseProgram {
+    strength: f32,
+    light: bool,
+}
+
+impl<M> shader::Program<M> for KawaseProgram {
+    type State = ();
+    type Primitive = KawaseBlurPrimitive;
+
+    fn draw(&self, _state: &Self::State, _cursor: mouse::Cursor, _bounds: Rectangle) -> Self::Primitive {
+        KawaseBlurPrimitive {
+            strength: self.strength,
+            light: self.light,
+        }
+    }
+}
+
+/// Renders a full-window GPU Dual Kawase Blur backdrop with animated blur radius and scrim tint.
+pub fn view<'a, M: 'a>(strength: f32) -> Element<'a, M> {
+    iced::widget::shader(KawaseProgram {
+        strength: strength.clamp(0.0, 1.0),
+        light: is_light(),
+    })
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}

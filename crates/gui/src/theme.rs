@@ -390,13 +390,25 @@ pub fn rgb(hex: u32) -> Color {
             0xbf6346 | 0xc7694b | 0xc86443 => {
                 return mix(seasonal_accent_color(), Color::BLACK, 0.14);
             }
-            0x30231f | 0x2b201d | 0x382824 => {
+            0x30231f | 0x2b201d | 0x382824 | 0x28211f => {
                 let surface = if is_light() {
                     raw_rgb(0xf4f2ee)
                 } else {
                     raw_rgb(0x1b1e21)
                 };
                 return mix(surface, seasonal_accent_color(), 0.18);
+            }
+            // Gently tint dark graphite and light alabaster surfaces to harmonize with the active season
+            0x141619 | 0x16181c | 0x181b1e | 0x181b20 | 0x1a1d20 | 0x1b1d20 | 0x1b1e21
+            | 0x1c1e21 | 0x1d1f23 | 0x1e2125 | 0x202327 | 0x212428 | 0x23262a | 0x26292e
+            | 0x282b30 => {
+                let tint = if let Some((left_hex, _)) = season.backdrop_tint_hexes() {
+                    raw_rgb(left_hex)
+                } else {
+                    seasonal_accent_color()
+                };
+                let strength = if is_light() { 0.045 } else { 0.07 };
+                return mix(base, tint, strength);
             }
             _ => {}
         }

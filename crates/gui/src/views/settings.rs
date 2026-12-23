@@ -1593,7 +1593,7 @@ pub fn appearance_page_view<'a>(
         crate::components::controls::page_scroll(
             crate::views::shell::Page::Appearance,
             container(body).padding(Padding {
-                top: page_padding,
+                top: 24.0,
                 bottom: page_padding + 20.0,
                 left: page_padding,
                 right: page_padding,
