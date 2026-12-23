@@ -639,16 +639,12 @@ fn lead_card<'a>(item: &'a LeadEntry, selected: bool, busy: bool, alpha: f32) ->
     }
 
     let mut actions: Vec<Element<'a, Message>> = vec![
-        container(action_button(
-            if selected { "✓" } else { "☐" },
-            if selected { ButtonKind::Primary } else { ButtonKind::Default },
-            28.0,
-            false,
+        crate::components::controls::bulk_select_checkbox(
+            (item.id as u64) ^ 0x4c45_4144_0000_0000,
+            selected,
             Message::LeadToggleSelect(item.id),
             alpha,
-        ))
-        .width(34.0)
-        .into(),
+        ),
     ];
     if let Some(next_stage) = next_lead_stage(&item.stage) {
         actions.push(

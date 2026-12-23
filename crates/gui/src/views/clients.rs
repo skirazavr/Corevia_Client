@@ -634,21 +634,19 @@ fn client_card<'a>(
         .collect::<String>()
         .to_uppercase();
 
-    let select_btn = button(
-        text(if selected { "✓" } else { "☐" })
-            .font(FONT_BOLD)
-            .size(11.0)
-            .color(faded(
-                if selected { rgb(0xd97757) } else { rgb(0x898d91) },
-                alpha,
-            )),
-    )
-    .padding([2, 6])
-    .on_press(Message::ClientToggleSelect(client.id.clone()))
-    .style(crate::components::controls::row_item_button_style(selected, alpha));
+    let id_hash = client
+        .id
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325u64, |acc, b| acc.wrapping_mul(0x100000001b3) ^ b as u64);
+    let select_btn = crate::components::controls::bulk_select_checkbox(
+        id_hash,
+        selected,
+        Message::ClientToggleSelect(client.id.clone()),
+        alpha,
+    );
 
     let mut top_row: Vec<Element<'a, Message>> = vec![
-        select_btn.into(),
+        select_btn,
         crate::components::controls::person_avatar(26.0, None, &initials, alpha),
         container(highlighted_text(
             name_display,

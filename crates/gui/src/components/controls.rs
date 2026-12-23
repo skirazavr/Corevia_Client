@@ -206,16 +206,13 @@ pub enum ButtonKind {
 }
 
 impl ButtonKind {
-    /// Returns the canonical foreground text color for this variant, or muted gray when `disabled`.
-    pub fn text_color(self, disabled: bool) -> Color {
-        if disabled {
-            rgb(0x6f7479)
-        } else {
-            match self {
-                ButtonKind::Primary => rgb(0x211815),
-                ButtonKind::Danger => rgb(0x211815),
-                ButtonKind::Default => rgb(0xd8d4cf),
-            }
+    /// Returns the canonical foreground text color for this variant, preserving
+    /// the active ink color when `disabled` (dimmed softly via alpha in `action_button`).
+    pub fn text_color(self, _disabled: bool) -> Color {
+        match self {
+            ButtonKind::Primary => rgb(0x211815),
+            ButtonKind::Danger => rgb(0x211815),
+            ButtonKind::Default => rgb(0xd8d4cf),
         }
     }
 }
@@ -231,7 +228,8 @@ pub fn action_button<'a, M: Clone + 'a>(
     alpha: f32,
 ) -> Element<'a, M> {
     let font_size = (height * 0.29).max(11.0);
-    let text_color = faded(kind.text_color(disabled), alpha);
+    let text_alpha = if disabled { alpha * 0.62 } else { alpha };
+    let text_color = faded(kind.text_color(disabled), text_alpha);
     let caption = crate::i18n::t_owned(caption.into());
 
     button(
@@ -256,7 +254,11 @@ pub fn action_button<'a, M: Clone + 'a>(
             raw_rgb(0xd45c62)
         };
         let bg = if disabled {
-            rgb(0x292b2e)
+            match kind {
+                ButtonKind::Primary => faded(rgb(0xd97757), 0.42),
+                ButtonKind::Danger => faded(rgb(0xa35b50), 0.42),
+                ButtonKind::Default => rgb(0x292b2e),
+            }
         } else {
             match (kind, status) {
                 (ButtonKind::Primary, button::Status::Pressed) => rgb(0xb85f46),
@@ -3450,6 +3452,62 @@ pub fn animated_circle_checkbox<'a>(
         .width(24.0)
         .height(24.0)
         .padding(1.0)
+        .on_press(on_press)
+        .style(|_, _| button::Style {
+            background: None,
+            border: Border::default(),
+            ..button::Style::default()
+        })
+        .into()
+}
+
+/// Renders an animated macOS circular bulk-select checkbox (`22×22 px`) with smooth
+/// `220 ms` EaseOutCubic fill and progressive checkmark draw-in (zero Unicode `☐` boxes).
+pub fn bulk_select_checkbox<'a>(
+    key_hash: u64,
+    selected: bool,
+    on_press: Message,
+    alpha: f32,
+) -> Element<'a, Message> {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+
+    static STATES: LazyLock<Mutex<HashMap<u64, (bool, Instant)>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+
+    let now = Instant::now();
+    let progress = if let Ok(mut map) = STATES.lock() {
+        let entry = map.entry(key_hash).or_insert((selected, now - Duration::from_secs(1)));
+        if entry.0 != selected {
+            entry.0 = selected;
+            entry.1 = now;
+        }
+        let raw = (now.saturating_duration_since(entry.1).as_secs_f32() / 0.22).clamp(0.0, 1.0);
+        let inv = 1.0 - raw;
+        let eased = 1.0 - inv * inv * inv;
+        if selected { eased } else { 1.0 - eased }
+    } else if selected {
+        1.0
+    } else {
+        0.0
+    };
+
+    let accent = crate::theme::seasonal_accent_color();
+    let ring = if selected { accent } else { rgb(0x898d91) };
+    let canvas_el: Element<'a, Message> = Canvas::new(CircleCheckboxCanvas {
+        progress,
+        ring_color: ring,
+        fill_color: accent,
+        alpha,
+    })
+    .width(20.0)
+    .height(20.0)
+    .into();
+
+    button(canvas_el)
+        .width(24.0)
+        .height(24.0)
+        .padding(2.0)
         .on_press(on_press)
         .style(|_, _| button::Style {
             background: None,
