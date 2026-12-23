@@ -12276,10 +12276,17 @@ const SPLASH_FONT_KEYS: [&str; 10] = [
 /// Binary entry point: enforces single-instance lock, initializes logging and SHA-256 package
 /// digests, preloads only fonts from `assets.cvp` in parallel, and launches the Iced daemon.
 fn main() -> iced::Result {
+    native_platform::harden_process_security();
     if !single_instance::acquire_global() {
         return Ok(());
     }
     logging::init(env!("CARGO_PKG_VERSION"));
+    corevia_core::log_info!(
+        "security",
+        "build={} provenance={}",
+        env!("COREVIA_BUILD_FINGERPRINT"),
+        &env!("COREVIA_PROVENANCE_SHA256")[..16]
+    );
     native_platform::init_os_shell();
     i18n::set_expected_sha256(option_env!("COREVIA_I18N_SHA256"));
     corevia_core::assets::set_expected_sha256(option_env!("COREVIA_ASSETS_SHA256"));

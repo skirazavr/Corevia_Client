@@ -15,6 +15,53 @@ use std::path::Path;
 #[cfg(windows)]
 pub const WINDOWS_APP_USER_MODEL_ID: &str = "dev.skirazavr.corevia";
 
+/// Hardens the process against Windows DLL sideloading/hijacking and checks for attached debuggers
+/// in release builds. Must be called as early as possible in `main()`.
+pub fn harden_process_security() {
+    #[cfg(windows)]
+    {
+        #[cfg(not(debug_assertions))]
+        use std::ffi::c_void;
+
+        const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetDllDirectoryW(lp_path_name: *const u16) -> i32;
+            fn SetDefaultDllDirectories(directory_flags: u32) -> i32;
+            #[cfg(not(debug_assertions))]
+            fn IsDebuggerPresent() -> i32;
+            #[cfg(not(debug_assertions))]
+            fn GetCurrentProcess() -> *mut c_void;
+            #[cfg(not(debug_assertions))]
+            fn CheckRemoteDebuggerPresent(
+                h_process: *mut c_void,
+                pb_debugger_present: *mut i32,
+            ) -> i32;
+        }
+
+        let empty_wide: [u16; 1] = [0];
+        unsafe {
+            // Remove CWD from DLL search path and restrict OS DLL loads to System32.
+            let _ = SetDllDirectoryW(empty_wide.as_ptr());
+            let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+
+            #[cfg(not(debug_assertions))]
+            {
+                let mut remote: i32 = 0;
+                let _ = CheckRemoteDebuggerPresent(GetCurrentProcess(), &mut remote);
+                if (IsDebuggerPresent() != 0 || remote != 0)
+                    && std::env::var("COREVIA_STRICT_ANTI_DEBUG")
+                        .ok()
+                        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                {
+                    std::process::exit(78);
+                }
+            }
+        }
+    }
+}
+
 /// Registers `DisplayName = "Corevia"` for `WINDOWS_APP_USER_MODEL_ID` under `HKCU` so Windows
 /// Action Center and Toast notifications display `"Corevia"` instead of the raw AUMID string.
 #[cfg(windows)]

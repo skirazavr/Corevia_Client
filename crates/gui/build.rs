@@ -205,7 +205,7 @@ fn write_cvp_archive(
     out_dir: &Path,
     target_triple: &str,
     profile: &str,
-) {
+) -> String {
     for path in rerun_paths {
         println!("cargo:rerun-if-changed={path}");
     }
@@ -266,6 +266,7 @@ fn write_cvp_archive(
 
     let digest = sha256_hex(&out);
     println!("cargo:rustc-env={env_var}={digest}");
+    digest
 }
 
 fn serialize_i18n_table() -> Vec<u8> {
@@ -303,7 +304,7 @@ fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap_or_else(|_| ".".to_string()));
 
     let i18n_blob = serialize_i18n_table();
-    write_cvp_archive(
+    let i18n_sha = write_cvp_archive(
         "i18n",
         &[("i18n_table", &i18n_blob)],
         "COREVIA_I18N_SHA256",
@@ -352,7 +353,7 @@ fn main() {
         .map(|(k, v)| (*k, v.as_slice()))
         .collect();
     let asset_reruns: Vec<&str> = asset_files.iter().map(|&(_, rel)| rel).collect();
-    write_cvp_archive(
+    let assets_sha = write_cvp_archive(
         "assets",
         &asset_refs,
         "COREVIA_ASSETS_SHA256",
@@ -364,7 +365,7 @@ fn main() {
 
     let dark_blob = serialize_rgb_table(theme::DARK_ENTRIES);
     let light_blob = serialize_rgb_table(theme::LIGHT_ENTRIES);
-    write_cvp_archive(
+    let theme_sha = write_cvp_archive(
         "theme",
         &[("dark", &dark_blob), ("light", &light_blob)],
         "COREVIA_THEME_SHA256",
@@ -373,6 +374,23 @@ fn main() {
         &target_triple,
         &profile,
     );
+
+    let git_hash = std::process::Command::new("git")
+        .args(["rev-parse", "--short=12", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_string());
+    let fingerprint = format!("corevia-client-{version}-{git_hash}");
+    let provenance_input = format!(
+        "dev.skirazavr.corevia|Corevia Source-Available License|{version}|{i18n_sha}|{assets_sha}|{theme_sha}"
+    );
+    let provenance_sha = sha256_hex(provenance_input.as_bytes());
+    println!("cargo:rustc-env=COREVIA_BUILD_FINGERPRINT={fingerprint}");
+    println!("cargo:rustc-env=COREVIA_PROVENANCE_SHA256={provenance_sha}");
 
     println!("cargo:rustc-env=COREVIA_BUILD_TARGET={target_triple}");
     println!("cargo:rustc-env=COREVIA_BUILD_OS={target_os}");
