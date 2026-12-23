@@ -42,6 +42,7 @@ pub enum ToastTone {
     Warning,
     Error,
     Info,
+    Loading,
 }
 
 impl From<NoticeKind> for ToastTone {
@@ -61,7 +62,7 @@ impl ToastTone {
             ToastTone::Success => rgb(0x8faf9a),
             ToastTone::Warning => rgb(0xd9a857),
             ToastTone::Error => rgb(0xe18b79),
-            ToastTone::Info => rgb(0xd97757),
+            ToastTone::Info | ToastTone::Loading => rgb(0xd97757),
         }
     }
 
@@ -72,6 +73,7 @@ impl ToastTone {
             ToastTone::Warning => "notifications.attention",
             ToastTone::Error => "notifications.error",
             ToastTone::Info => "notifications.notification",
+            ToastTone::Loading => "common.loading",
         }
     }
 }
@@ -90,6 +92,10 @@ pub struct ToastItem {
     pub link: String,
     /// Visual tone controlling accent color and glyph.
     pub tone: ToastTone,
+    /// Previous tone when seamlessly morphing a live activity toast in-place.
+    prev_tone: Option<ToastTone>,
+    /// Morph progress (`0.0 -> 1.0`) for in-place Dynamic Island state transitions.
+    morph_anim: Animation<f32>,
     /// Total auto-dismiss duration in milliseconds (`None` for sticky toasts).
     pub total_ms: Option<u64>,
     /// Remaining auto-dismiss duration in milliseconds.
@@ -469,6 +475,10 @@ impl Notifications {
             message: msg,
             link,
             tone,
+            prev_tone: None,
+            morph_anim: Animation::new(1.0_f32)
+                .easing(Easing::EaseOutCubic)
+                .duration(Duration::from_millis(340)),
             total_ms,
             remaining_ms: total_ms.unwrap_or(0),
             last_tick: now,
@@ -510,6 +520,121 @@ impl Notifications {
             entry.link.clone(),
             now,
         );
+    }
+
+    /// Starts or updates a persistent Dynamic Island live activity toast with a
+    /// spinning progress ring (identified by `key` for seamless in-place morphing).
+    pub fn start_live_toast(
+        &mut self,
+        key: &str,
+        title: impl Into<String>,
+        message: impl Into<String>,
+        now: Instant,
+    ) {
+        let tag = format!("live:{key}");
+        let resolved_title = title.into().trim().trim_end_matches('.').to_string();
+        let resolved_msg = message.into().trim().to_string();
+
+        if let Some(existing) = self
+            .toasts
+            .iter_mut()
+            .find(|t| t.notification_id.as_deref() == Some(tag.as_str()))
+        {
+            existing.title = if resolved_title.is_empty() {
+                ToastTone::Loading.default_title().to_string()
+            } else {
+                resolved_title
+            };
+            existing.message = resolved_msg;
+            existing.prev_tone = None;
+            existing.tone = ToastTone::Loading;
+            existing.morph_anim = Animation::new(1.0_f32)
+                .easing(Easing::EaseOutCubic)
+                .duration(Duration::from_millis(340));
+            existing.total_ms = None;
+            existing.remaining_ms = 0;
+            existing.last_tick = now;
+            if existing.closing {
+                existing.closing = false;
+                existing.anim.go_mut(true, now);
+            }
+            return;
+        }
+
+        self.push_toast(
+            Some(resolved_title),
+            resolved_msg,
+            ToastTone::Loading,
+            None,
+            Some(tag),
+            String::new(),
+            now,
+        );
+    }
+
+    /// Seamlessly morphs an active live activity toast in-place from its spinning
+    /// state to a final `tone` (e.g., `ToastTone::Success` or `ToastTone::Error`)
+    /// and starts its auto-dismiss countdown. If the live toast was already closed,
+    /// pushes a normal toast so the completion status is never lost.
+    pub fn finish_live_toast(
+        &mut self,
+        key: &str,
+        title: impl Into<String>,
+        message: impl Into<String>,
+        tone: ToastTone,
+        duration: Duration,
+        now: Instant,
+    ) {
+        let tag = format!("live:{key}");
+        let resolved_title = title.into().trim().trim_end_matches('.').to_string();
+        let resolved_msg = message.into().trim().trim_end_matches('.').to_string();
+        let total_ms = duration.as_millis() as u64;
+
+        if let Some(existing) = self
+            .toasts
+            .iter_mut()
+            .find(|t| t.notification_id.as_deref() == Some(tag.as_str()) && !t.closing)
+        {
+            existing.prev_tone = Some(existing.tone);
+            existing.tone = tone;
+            existing.morph_anim = Animation::new(0.0_f32)
+                .easing(Easing::EaseOutCubic)
+                .duration(Duration::from_millis(360));
+            existing.morph_anim.go_mut(1.0, now);
+            existing.title = if resolved_title.is_empty() {
+                tone.default_title().to_string()
+            } else {
+                resolved_title
+            };
+            existing.message = resolved_msg;
+            existing.total_ms = Some(total_ms);
+            existing.remaining_ms = total_ms;
+            existing.last_tick = now;
+            return;
+        }
+
+        self.push_toast(
+            Some(resolved_title),
+            resolved_msg,
+            tone,
+            Some(duration),
+            None,
+            String::new(),
+            now,
+        );
+    }
+
+    /// Smoothly dismisses an active live activity toast identified by `key`.
+    pub fn dismiss_live_toast(&mut self, key: &str, now: Instant) {
+        let tag = format!("live:{key}");
+        if let Some(existing) = self
+            .toasts
+            .iter_mut()
+            .find(|t| t.notification_id.as_deref() == Some(tag.as_str()) && !t.closing)
+        {
+            existing.closing = true;
+            existing.anim.go_mut(false, now);
+        }
     }
 
     /// Starts the exit animation for a single toast by `toast_id`.
@@ -602,7 +727,10 @@ impl Notifications {
             || !self.dismissing_ids.is_empty()
             || self.item_anims.values().any(|a| a.is_animating(now))
             || self.toasts.iter().any(|t| {
-                t.anim.is_animating(now) || (!t.closing && !t.hovered && t.total_ms.is_some())
+                t.anim.is_animating(now)
+                    || t.morph_anim.is_animating(now)
+                    || (!t.closing && t.tone == ToastTone::Loading)
+                    || (!t.closing && !t.hovered && t.total_ms.is_some())
             })
     }
 
@@ -691,6 +819,34 @@ impl canvas::Program<Message> for ToneGlyph {
                 });
                 frame.stroke(&clapper, stroke);
             }
+            ToastTone::Loading => {
+                let center = p(12.0, 12.0);
+                let radius = 7.2 * s;
+                frame.stroke(
+                    &Path::circle(center, radius),
+                    Stroke::default()
+                        .with_width(stroke_w)
+                        .with_color(Color {
+                            a: self.color.a * 0.24,
+                            ..self.color
+                        }),
+                );
+                let start = crate::theme::frame_time_s() * 4.6;
+                let sweep = std::f32::consts::TAU * 0.68;
+                let segs = 20;
+                let arc = Path::new(|b| {
+                    for i in 0..=segs {
+                        let a = start + sweep * (i as f32 / segs as f32);
+                        let pt = Point::new(center.x + a.cos() * radius, center.y + a.sin() * radius);
+                        if i == 0 {
+                            b.move_to(pt);
+                        } else {
+                            b.line_to(pt);
+                        }
+                    }
+                });
+                frame.stroke(&arc, stroke);
+            }
         }
 
         vec![frame.into_geometry()]
@@ -737,9 +893,12 @@ pub fn bell_icon<'a>(color: Color, size: f32) -> Element<'a, Message> {
 
 /// Renders an individual floating toast card with slide-in animation, hover pause,
 /// optional "Open" deep-link action, and countdown progress bar.
-/// Crisp vector glyph drawn inside the toast status squircle (`34×34 px`).
+/// Crisp vector glyph drawn inside the toast status circle (`34×34 px`),
+/// supporting live spinning progress rings and seamless Dynamic Island morphs.
 struct ToastStatusGlyph {
     tone: ToastTone,
+    prev_tone: Option<ToastTone>,
+    morph_t: f32,
     color: Color,
 }
 
@@ -757,44 +916,134 @@ impl canvas::Program<Message> for ToastStatusGlyph {
         let mut frame = Frame::new(renderer, bounds.size());
         let cx = bounds.width * 0.5;
         let cy = bounds.height * 0.5;
+        let center = Point::new(cx, cy);
+
+        let draw_spinner = |frame: &mut Frame, alpha_scale: f32, color: Color| {
+            if alpha_scale <= 0.001 {
+                return;
+            }
+            let r = 6.2;
+            let track_color = Color {
+                a: color.a * 0.22 * alpha_scale,
+                ..color
+            };
+            frame.stroke(
+                &Path::circle(center, r),
+                Stroke::default().with_color(track_color).with_width(2.0),
+            );
+            let start = crate::theme::frame_time_s() * 4.8;
+            let sweep = std::f32::consts::TAU * 0.68;
+            let segs = 24;
+            let arc = Path::new(|b| {
+                for i in 0..=segs {
+                    let a = start + sweep * (i as f32 / segs as f32);
+                    let pt = Point::new(cx + a.cos() * r, cy + a.sin() * r);
+                    if i == 0 {
+                        b.move_to(pt);
+                    } else {
+                        b.line_to(pt);
+                    }
+                }
+            });
+            frame.stroke(
+                &arc,
+                Stroke::default()
+                    .with_color(Color {
+                        a: color.a * alpha_scale,
+                        ..color
+                    })
+                    .with_width(2.15)
+                    .with_line_cap(LineCap::Round)
+                    .with_line_join(LineJoin::Round),
+            );
+        };
+
+        // Seamless fade-out of the previous spinner while morphing into the final glyph.
+        let is_morphing_from_loading =
+            self.prev_tone == Some(ToastTone::Loading) && self.morph_t < 0.999;
+        if is_morphing_from_loading {
+            draw_spinner(&mut frame, (1.0 - self.morph_t).clamp(0.0, 1.0), self.color);
+        }
+
+        let icon_t = if is_morphing_from_loading {
+            ((self.morph_t - 0.14) / 0.86).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let icon_color = Color {
+            a: self.color.a * icon_t,
+            ..self.color
+        };
         let stroke = Stroke::default()
-            .with_color(self.color)
+            .with_color(icon_color)
             .with_width(2.1)
             .with_line_cap(LineCap::Round)
             .with_line_join(LineJoin::Round);
 
         match self.tone {
+            ToastTone::Loading => {
+                draw_spinner(&mut frame, 1.0, self.color);
+            }
             ToastTone::Success => {
-                let p = Path::new(|b| {
-                    b.move_to(Point::new(cx - 5.2, cy + 0.3));
-                    b.line_to(Point::new(cx - 1.4, cy + 4.2));
-                    b.line_to(Point::new(cx + 5.6, cy - 3.8));
-                });
-                frame.stroke(&p, stroke);
+                if icon_t > 0.001 {
+                    let p0 = Point::new(cx - 5.2, cy + 0.3);
+                    let p1 = Point::new(cx - 1.4, cy + 4.2);
+                    let p2 = Point::new(cx + 5.6, cy - 3.8);
+                    // Progressive stroke draw so the checkmark smoothly traces in after the spinner.
+                    let leg1_len = 5.4;
+                    let leg2_len = 10.6;
+                    let total_len = leg1_len + leg2_len;
+                    let drawn = icon_t * total_len;
+                    let p = Path::new(|b| {
+                        b.move_to(p0);
+                        if drawn <= leg1_len {
+                            let u = (drawn / leg1_len).clamp(0.0, 1.0);
+                            b.line_to(Point::new(
+                                p0.x + (p1.x - p0.x) * u,
+                                p0.y + (p1.y - p0.y) * u,
+                            ));
+                        } else {
+                            b.line_to(p1);
+                            let u = ((drawn - leg1_len) / leg2_len).clamp(0.0, 1.0);
+                            b.line_to(Point::new(
+                                p1.x + (p2.x - p1.x) * u,
+                                p1.y + (p2.y - p1.y) * u,
+                            ));
+                        }
+                    });
+                    frame.stroke(&p, stroke);
+                }
             }
             ToastTone::Error => {
-                frame.stroke(
-                    &Path::line(Point::new(cx - 4.4, cy - 4.4), Point::new(cx + 4.4, cy + 4.4)),
-                    stroke,
-                );
-                frame.stroke(
-                    &Path::line(Point::new(cx + 4.4, cy - 4.4), Point::new(cx - 4.4, cy + 4.4)),
-                    stroke,
-                );
+                if icon_t > 0.001 {
+                    let r = 4.4 * (0.72 + 0.28 * icon_t);
+                    frame.stroke(
+                        &Path::line(Point::new(cx - r, cy - r), Point::new(cx + r, cy + r)),
+                        stroke,
+                    );
+                    frame.stroke(
+                        &Path::line(Point::new(cx + r, cy - r), Point::new(cx - r, cy + r)),
+                        stroke,
+                    );
+                }
             }
             ToastTone::Warning => {
-                frame.stroke(
-                    &Path::line(Point::new(cx, cy - 5.2), Point::new(cx, cy + 1.2)),
-                    stroke,
-                );
-                frame.fill(&Path::circle(Point::new(cx, cy + 4.8), 1.35), self.color);
+                if icon_t > 0.001 {
+                    frame.stroke(
+                        &Path::line(Point::new(cx, cy - 5.2), Point::new(cx, cy + 1.2)),
+                        stroke,
+                    );
+                    frame.fill(&Path::circle(Point::new(cx, cy + 4.8), 1.35), icon_color);
+                }
             }
             ToastTone::Info => {
-                frame.fill(&Path::circle(Point::new(cx, cy - 4.6), 1.35), self.color);
-                frame.stroke(
-                    &Path::line(Point::new(cx, cy - 1.0), Point::new(cx, cy + 5.2)),
-                    stroke,
-                );
+                if icon_t > 0.001 {
+                    frame.fill(&Path::circle(Point::new(cx, cy - 4.6), 1.35), icon_color);
+                    frame.stroke(
+                        &Path::line(Point::new(cx, cy - 1.0), Point::new(cx, cy + 5.2)),
+                        stroke,
+                    );
+                }
             }
         }
         vec![frame.into_geometry()]
@@ -858,12 +1107,19 @@ fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
         return space().height(0.0).into();
     }
 
-    let accent = toast.tone.accent();
+    let morph_t = toast.morph_anim.interpolate_with(|v| v, now).clamp(0.0, 1.0);
+    let accent = if let Some(prev) = toast.prev_tone {
+        crate::theme::mix(prev.accent(), toast.tone.accent(), morph_t)
+    } else {
+        toast.tone.accent()
+    };
     let tid = toast.id;
 
     let status_emblem = container(
         Canvas::new(ToastStatusGlyph {
             tone: toast.tone,
+            prev_tone: toast.prev_tone,
+            morph_t,
             color: faded(accent, progress),
         })
         .width(18.0)

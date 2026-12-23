@@ -47,19 +47,6 @@ fn series_color(color: SeriesColor) -> Color {
     }
 }
 
-/// Visual severity classification for the status banner on the Reports page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReportStatusKind {
-    /// No active status banner.
-    None,
-    /// Informational in-progress indicator.
-    Loading,
-    /// Positive completion banner.
-    Success,
-    /// Failure or error banner.
-    Error,
-}
-
 /// State container for the Annual Reports page, derived chart data, series
 /// visibility toggles, canvas caches, and regeneration confirmation modal.
 pub struct Reports {
@@ -72,8 +59,7 @@ pub struct Reports {
     pub loading: bool,
     pub generating: bool,
 
-    pub status_text: String,
-    pub status_kind: ReportStatusKind,
+    pub error_text: String,
 
     pub confirm_open: bool,
     pub confirm_message: String,
@@ -108,8 +94,7 @@ impl Reports {
             loading: false,
             generating: false,
 
-            status_text: String::new(),
-            status_kind: ReportStatusKind::None,
+            error_text: String::new(),
 
             confirm_open: false,
             confirm_message: String::new(),
@@ -152,8 +137,7 @@ impl Reports {
         let had_data = self.data.is_present();
         self.loading = false;
         self.data = data;
-        self.status_text.clear();
-        self.status_kind = ReportStatusKind::None;
+        self.error_text.clear();
         self.rebuild_derived();
         self.content_anim.go_mut(true, now);
         if !had_data {
@@ -164,21 +148,14 @@ impl Reports {
         self.chart_reveal.go_mut(true, now);
     }
 
-    /// Clears report data on fetch error, sets an error banner, and reveals the
-    /// empty/error view state.
+    /// Clears report data on fetch error, stores the error message, and reveals
+    /// the empty/error view state.
     pub fn apply_error(&mut self, message: String, now: Instant) {
         self.loading = false;
         self.data = AnnualReportData::default();
-        self.status_text = message;
-        self.status_kind = ReportStatusKind::Error;
+        self.error_text = message;
         self.rebuild_derived();
         self.content_anim.go_mut(true, now);
-    }
-
-    /// Updates the status banner message and severity kind.
-    pub fn set_status(&mut self, text: impl Into<String>, kind: ReportStatusKind) {
-        self.status_text = text.into();
-        self.status_kind = kind;
     }
 
     /// Opens the report-regeneration confirmation modal with `message`.
@@ -1471,12 +1448,8 @@ pub fn view<'a>(
         space().height(14.0).into(),
     ];
 
-    if !r.status_text.is_empty() {
-        let status_color = match r.status_kind {
-            ReportStatusKind::Success => rgb(0xa4c7a6),
-            ReportStatusKind::Error => rgb(0xe18b79),
-            _ => rgb(0xd97757),
-        };
+    if !r.error_text.is_empty() {
+        let status_color = rgb(0xe18b79);
         top_rows.push(
             container(
                 row![
@@ -1484,7 +1457,7 @@ pub fn view<'a>(
                         .width(8.0)
                         .height(8.0),
                     container(
-                        label(r.status_text.as_str(), 10.0, faded(rgb(0xe8e4df), alpha)).font(FONT)
+                        label(r.error_text.as_str(), 10.0, faded(rgb(0xe8e4df), alpha)).font(FONT)
                     )
                     .width(Length::Fill)
                     .height(Length::Fill),

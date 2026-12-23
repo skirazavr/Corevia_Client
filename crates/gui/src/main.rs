@@ -74,7 +74,7 @@ use views::login::{self, Login, LoginFailure};
 use views::orders::{OrderConfirmKind, OrderEntityPreview, OrderItemField, Orders};
 use views::payments::PaymentDateTarget;
 use views::profile::{self, ProfileButton, ProfileCardId};
-use views::reports::ReportStatusKind;
+use views::notifications::ToastTone;
 use views::scheduler::{PendingBackupRestore, SchedulerStatusKind, SchedulerTimeField};
 use views::settings::{self, ServerVersionState, Settings};
 use views::setup::{self, Setup, SetupAdminField, SetupScheduleField};
@@ -4392,9 +4392,11 @@ impl App {
                 }
                 let year = self.shell.reports.year;
                 self.shell.reports.generating = true;
-                self.shell.reports.set_status(
+                self.shell.notifications.start_live_toast(
+                    "report",
+                    i18n::t("common.reports"),
                     format!("{} {year}...", i18n::t("app.generating_report_for")),
-                    ReportStatusKind::Loading,
+                    now,
                 );
                 let api = self.api.clone();
 
@@ -4406,15 +4408,17 @@ impl App {
             Message::ReportsCancelConfirm => {
                 self.shell.reports.close_confirm(now);
                 self.shell.reports.generating = false;
-                self.shell.reports.set_status("", ReportStatusKind::None);
+                self.shell.notifications.dismiss_live_toast("report", now);
             }
             Message::ReportsConfirmRegenerate => {
                 self.shell.reports.close_confirm(now);
                 let year = self.shell.reports.year;
                 self.shell.reports.generating = true;
-                self.shell.reports.set_status(
+                self.shell.notifications.start_live_toast(
+                    "report",
+                    i18n::t("common.reports"),
                     format!("{} {year}...", i18n::t("app.regenerating_report_for")),
-                    ReportStatusKind::Loading,
+                    now,
                 );
                 let api = self.api.clone();
 
@@ -4433,18 +4437,28 @@ impl App {
                         if self.shell.reports.year == year {
                             self.shell.reports.apply_loaded(data, now);
                         }
-                        self.shell.reports.set_status(
+                        self.shell.notifications.finish_live_toast(
+                            "report",
+                            i18n::t("common.ready"),
                             format!("{} {year}", i18n::t("app.report_generated_for")),
-                            ReportStatusKind::Success,
+                            ToastTone::Success,
+                            Duration::from_secs(5),
+                            now,
                         );
                     }
                     GenerateOutcome::Exists(message) => {
+                        self.shell.notifications.dismiss_live_toast("report", now);
                         self.shell.reports.open_confirm(message, now);
                     }
                     GenerateOutcome::Failed(message) => {
-                        self.shell
-                            .reports
-                            .set_status(message, ReportStatusKind::Error);
+                        self.shell.notifications.finish_live_toast(
+                            "report",
+                            i18n::t("notifications.error"),
+                            message,
+                            ToastTone::Error,
+                            Duration::from_secs(7),
+                            now,
+                        );
                     }
                 }
             }
