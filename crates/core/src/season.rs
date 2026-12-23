@@ -66,6 +66,51 @@ impl Season {
         }
     }
 
+    /// Signature RGB accent hex for the seasonal toggle icon and highlights.
+    pub fn accent_hex(self) -> u32 {
+        match self {
+            Season::None => 0xd97757,
+            Season::Christmas => 0xfbbf24,
+            Season::NewYear => 0xfde047,
+            Season::Winter => 0x7ec8e3,
+            Season::Valentine => 0xfb7185,
+            Season::Spring => 0xf472b6,
+            Season::Summer => 0xf59e0b,
+            Season::Autumn => 0xea580c,
+            Season::Halloween => 0xa855f7,
+        }
+    }
+
+    /// Subtle frost/glow border tint hex applied to cards and panels when active.
+    pub fn rim_hex(self) -> Option<u32> {
+        match self {
+            Season::None => None,
+            Season::Christmas => Some(0xfde68a),
+            Season::NewYear => Some(0xc4b5fd),
+            Season::Winter => Some(0xbae6fd),
+            Season::Valentine => Some(0xfda4af),
+            Season::Spring => Some(0xfbcfe8),
+            Season::Summer => Some(0xfde047),
+            Season::Autumn => Some(0xfdba74),
+            Season::Halloween => Some(0xc084fc),
+        }
+    }
+
+    /// Dual ambient mist gradient colors `(top_left, top_right)` for the window backdrop.
+    pub fn backdrop_tint_hexes(self) -> Option<(u32, u32)> {
+        match self {
+            Season::None => None,
+            Season::Christmas => Some((0xdc2626, 0x16a34a)),
+            Season::NewYear => Some((0xfbbf24, 0x6366f1)),
+            Season::Winter => Some((0x38bdf8, 0x818cf8)),
+            Season::Valentine => Some((0xf43f5e, 0xec4899)),
+            Season::Spring => Some((0xf472b6, 0x34d399)),
+            Season::Summer => Some((0xf59e0b, 0x14b8a6)),
+            Season::Autumn => Some((0xd97706, 0xb91c1c)),
+            Season::Halloween => Some((0x7c3aed, 0xf97316)),
+        }
+    }
+
     /// Parses a stored season code (case-insensitive).
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {

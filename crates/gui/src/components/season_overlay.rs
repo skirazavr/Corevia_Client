@@ -70,6 +70,10 @@ impl canvas::Program<Message> for SeasonOverlayCanvas {
         let t = self.time_s;
         let light = is_light();
 
+        // 0. Subtle 1.5 px seasonal accent hairline right beneath the title bar
+        let accent_col = faded(raw_rgb(self.season.accent_hex()), if light { 0.42 } else { 0.34 });
+        frame.fill(&Path::rectangle(Point::new(0.0, 0.0), Size::new(w, 1.5)), accent_col);
+
         // 1. Festive top string-light garland for Christmas and New Year
         if matches!(self.season, Season::Christmas | Season::NewYear) {
             draw_garland(&mut frame, w, t, self.season, light);
@@ -187,18 +191,18 @@ fn draw_garland(frame: &mut Frame, w: f32, t: f32, season: Season, light: bool) 
             let x0 = i as f32 * span;
             let xm = x0 + span * 0.5;
             let x1 = x0 + span;
-            b.quadratic_curve_to(Point::new(xm, 22.0), Point::new(x1, 2.0));
+            b.quadratic_curve_to(Point::new(xm, 26.0), Point::new(x1, 2.0));
         }
     });
     let wire_col = if light {
-        faded(raw_rgb(0x334155), 0.36)
+        faded(raw_rgb(0x334155), 0.48)
     } else {
-        faded(raw_rgb(0x94a3b8), 0.34)
+        faded(raw_rgb(0x94a3b8), 0.44)
     };
     frame.stroke(
         &wire,
         Stroke::default()
-            .with_width(1.3)
+            .with_width(1.6)
             .with_color(wire_col)
             .with_line_cap(LineCap::Round),
     );
@@ -209,41 +213,53 @@ fn draw_garland(frame: &mut Frame, w: f32, t: f32, season: Season, light: bool) 
         [0xef4444, 0xfbbf24, 0x22c55e, 0xfef3c7]
     };
 
-    let spacing = 54.0_f32;
-    let count = ((w - 24.0).max(0.0) / spacing) as usize;
+    let spacing = 48.0_f32;
+    let count = ((w - 20.0).max(0.0) / spacing) as usize;
     let start_x = (w - (count.saturating_sub(1) as f32) * spacing) * 0.5;
 
     for i in 0..count {
         let bx = start_x + i as f32 * spacing;
         let local_t = (bx % span) / span;
         let inv = 1.0 - local_t;
-        let by = inv * inv * 2.0 + 2.0 * inv * local_t * 22.0 + local_t * local_t * 2.0;
+        let by = inv * inv * 2.0 + 2.0 * inv * local_t * 26.0 + local_t * local_t * 2.0;
+        let slope = (local_t - 0.5) * 0.28;
+        let (ss, cs) = slope.sin_cos();
+        let rot = |lx: f32, ly: f32| Point::new(bx + lx * cs - ly * ss, by + lx * ss + ly * cs);
         let hex = palette[i % palette.len()];
-        let twinkle = 0.58 + 0.42 * (t * (1.8 + (i % 4) as f32 * 0.35) + i as f32 * 0.7).sin();
+        let twinkle = 0.62 + 0.38 * (t * (1.8 + (i % 4) as f32 * 0.35) + i as f32 * 0.7).sin();
 
-        // Socket
+        // Angled socket following wire slope
+        let cap = Path::new(|b| {
+            b.move_to(rot(-2.4, -0.5));
+            b.line_to(rot(2.4, -0.5));
+            b.line_to(rot(2.4, 3.8));
+            b.line_to(rot(-2.4, 3.8));
+            b.close();
+        });
+        frame.fill(&cap, faded(raw_rgb(0x475569), 0.92));
+
+        // Soft 3-layer concentric glow halo (zero blur filter overhead)
+        let bulb_center = rot(0.0, 9.2);
         frame.fill(
-            &Path::rectangle(Point::new(bx - 2.0, by - 0.5), Size::new(4.0, 3.6)),
-            faded(raw_rgb(0x475569), 0.85),
-        );
-        // Soft concentric glow halo (zero blur filter overhead)
-        let bulb_center = Point::new(bx, by + 7.2);
-        frame.fill(
-            &Path::circle(bulb_center, 10.5),
-            faded(raw_rgb(hex), 0.14 * twinkle),
-        );
-        frame.fill(
-            &Path::circle(bulb_center, 6.2),
-            faded(raw_rgb(hex), 0.26 * twinkle),
-        );
-        // Bulb core
-        frame.fill(
-            &Path::circle(bulb_center, 3.6),
-            faded(raw_rgb(hex), 0.92 * twinkle),
+            &Path::circle(bulb_center, 14.0),
+            faded(raw_rgb(hex), 0.16 * twinkle),
         );
         frame.fill(
-            &Path::circle(Point::new(bx - 1.0, by + 6.0), 1.0),
-            faded(raw_rgb(0xffffff), 0.65 * twinkle),
+            &Path::circle(bulb_center, 8.5),
+            faded(raw_rgb(hex), 0.32 * twinkle),
+        );
+
+        // Angled teardrop LED bulb
+        let bulb = Path::new(|b| {
+            b.move_to(rot(0.0, 3.6));
+            b.bezier_curve_to(rot(4.8, 5.8), rot(4.5, 14.0), rot(0.0, 15.0));
+            b.bezier_curve_to(rot(-4.5, 14.0), rot(-4.8, 5.8), rot(0.0, 3.6));
+            b.close();
+        });
+        frame.fill(&bulb, faded(raw_rgb(hex), 0.96 * twinkle));
+        frame.fill(
+            &Path::circle(rot(-1.2, 7.6), 1.2),
+            faded(raw_rgb(0xffffff), 0.78 * twinkle),
         );
     }
 }

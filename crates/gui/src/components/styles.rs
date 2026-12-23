@@ -3,7 +3,8 @@
 //! Centralizes consistent borders, focus/hover color transitions, and theme-aware
 //! surface backgrounds across Corevia Client forms and lists.
 
-use crate::theme::{faded, is_light, mix, rgb, rgba};
+use crate::theme::{faded, is_light, mix, raw_rgb, rgb, rgba};
+use corevia_core::season::active_season;
 use iced::widget::{button, container, mouse_area, text_input};
 use iced::{Background, Border, Color, Element, Length};
 
@@ -50,13 +51,20 @@ pub fn glass_opacity(_light_alpha: f32, _dark_alpha: f32) -> f32 {
     1.0
 }
 
+fn seasonal_card_border(base: Color, strength: f32) -> Color {
+    match active_season().rim_hex() {
+        Some(hex) => mix(base, faded(raw_rgb(hex), base.a.max(0.24)), strength),
+        None => base,
+    }
+}
+
 /// Returns the primary outer frosted-glass card surface style (`12.0 px` radius) used for page panels.
 pub fn surface_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style {
     let glass_k = glass_opacity(0.86, 0.82);
     move |_| container::Style {
         background: Some(Background::Color(faded(rgb(0x1b1d20), glass_k * alpha))),
         border: Border {
-            color: faded(rgba(0xffffff26), alpha),
+            color: faded(seasonal_card_border(rgba(0xffffff26), 0.34), alpha),
             width: 1.0,
             radius: 12.0.into(),
         },
@@ -70,7 +78,7 @@ pub fn inset_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style
     move |_| container::Style {
         background: Some(Background::Color(faded(rgb(0x212428), glass_k * alpha))),
         border: Border {
-            color: faded(rgba(0xffffff1a), alpha),
+            color: faded(seasonal_card_border(rgba(0xffffff1a), 0.28), alpha),
             width: 1.0,
             radius: 10.0.into(),
         },
@@ -90,7 +98,7 @@ pub fn hover_surface_card<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let glass_k = glass_opacity(0.86, 0.82);
     let bg = faded(mix(rgb(0x1b1d20), rgb(0x23262a), hover_t), glass_k);
-    let border = mix(rgba(0xffffff26), rgba(0xffffff40), hover_t);
+    let border = seasonal_card_border(mix(rgba(0xffffff26), rgba(0xffffff40), hover_t), 0.34);
 
     let card = container(content)
         .width(Length::Fill)

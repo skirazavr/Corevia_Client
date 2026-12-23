@@ -4,10 +4,11 @@
 //! `LIGHT_STOPS`) using `LazyLock`, applies subtle ordered dithering to prevent 8-bit
 //! banding, and overlays a vertical linear veil blended by `crate::theme::light_blend`.
 
-use crate::theme::{light_blend, mix, raw_rgb, raw_rgba};
+use crate::theme::{faded, light_blend, mix, raw_rgb, raw_rgba};
+use corevia_core::season::active_season;
 use iced::widget::{container, image, space, stack};
 use iced::{gradient, Background, Color, ContentFit, Element, Gradient, Length, Radians};
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use std::sync::LazyLock;
 
 /// Dark theme radial gradient color stops `(offset, 0xRRGGBB)` — warm charcoal with subtle terracotta glow.
@@ -154,6 +155,39 @@ pub fn view<'a, Message: 'a>() -> Element<'a, Message> {
         );
     }
     layers.push(veil.into());
+
+    // Ambient seasonal northern-lights / mist wash across the upper window
+    if let Some((left_hex, right_hex)) = active_season().backdrop_tint_hexes() {
+        let strength = if blend > 0.5 { 0.10 } else { 0.13 };
+        let c_left = faded(raw_rgb(left_hex), strength);
+        let c_right = faded(raw_rgb(right_hex), strength * 0.85);
+        let c_clear = Color::TRANSPARENT;
+
+        let seasonal_wash_a = container(space())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Gradient(Gradient::Linear(
+                    gradient::Linear::new(Radians(FRAC_PI_4 * 3.0))
+                        .add_stop(0.0, c_left)
+                        .add_stop(0.55, c_clear),
+                ))),
+                ..container::Style::default()
+            });
+        let seasonal_wash_b = container(space())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Gradient(Gradient::Linear(
+                    gradient::Linear::new(Radians(FRAC_PI_4))
+                        .add_stop(0.0, c_right)
+                        .add_stop(0.55, c_clear),
+                ))),
+                ..container::Style::default()
+            });
+        layers.push(seasonal_wash_a.into());
+        layers.push(seasonal_wash_b.into());
+    }
 
     stack(layers).width(Length::Fill).height(Length::Fill).into()
 }

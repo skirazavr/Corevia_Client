@@ -32,6 +32,42 @@ pub const FONT_LIGHT_ITALIC: Font = Font {
     ..COREVIA_FONT
 };
 
+/// Returns the active seasonal heading color (matching the website's seasonal typography),
+/// falling back to the standard heading color (`rgb(0xf0ece8)`) when seasonal mode is `None`.
+pub fn seasonal_heading_color() -> Color {
+    use corevia_core::season::{active_season, Season};
+    let light = is_light();
+    match active_season() {
+        Season::None => rgb(0xf0ece8),
+        Season::Christmas => raw_rgb(if light { 0x991b1b } else { 0xfde68a }),
+        Season::NewYear => raw_rgb(if light { 0x312e81 } else { 0xfef08a }),
+        Season::Winter => raw_rgb(if light { 0x1e3a5f } else { 0xdbeafe }),
+        Season::Valentine => raw_rgb(if light { 0x881337 } else { 0xfecdd3 }),
+        Season::Spring => raw_rgb(if light { 0x065f46 } else { 0xfce7f3 }),
+        Season::Summer => raw_rgb(if light { 0x92400e } else { 0xfef9c3 }),
+        Season::Autumn => raw_rgb(if light { 0x7c2d12 } else { 0xffedd5 }),
+        Season::Halloween => raw_rgb(if light { 0x4c1d95 } else { 0xf3e8ff }),
+    }
+}
+
+/// Returns the active seasonal accent color for brand wordmarks and highlights,
+/// falling back to the standard terracotta accent (`rgb(0xd97757)`) when seasonal mode is `None`.
+pub fn seasonal_accent_color() -> Color {
+    use corevia_core::season::{active_season, Season};
+    let light = is_light();
+    match active_season() {
+        Season::None => rgb(0xd97757),
+        Season::Christmas => raw_rgb(if light { 0xb91c1c } else { 0xfbbf24 }),
+        Season::NewYear => raw_rgb(if light { 0x4338ca } else { 0xfbbf24 }),
+        Season::Winter => raw_rgb(if light { 0x0284c7 } else { 0x7dd3fc }),
+        Season::Valentine => raw_rgb(if light { 0xe11d48 } else { 0xfb7185 }),
+        Season::Spring => raw_rgb(if light { 0xdb2777 } else { 0xf472b6 }),
+        Season::Summer => raw_rgb(if light { 0xd97706 } else { 0xfbbf24 }),
+        Season::Autumn => raw_rgb(if light { 0xc2410c } else { 0xfb923c }),
+        Season::Halloween => raw_rgb(if light { 0x7c3aed } else { 0xc084fc }),
+    }
+}
+
 /// Standard responsive top page title font size shared across all workspace views.
 pub fn page_title_size(ww: f32) -> f32 {
     (ww * 0.028).clamp(22.0, 27.0)
@@ -264,13 +300,20 @@ fn map_light_rgb(hex: u32) -> u32 {
 pub fn rgb(hex: u32) -> Color {
     let t = light_blend();
     let dark = raw_rgb(map_dark_rgb(hex));
-    if t <= 0.001 {
+    let base = if t <= 0.001 {
         dark
     } else if t >= 0.999 {
         raw_rgb(map_light_rgb(hex))
     } else {
         mix(dark, raw_rgb(map_light_rgb(hex)), t)
+    };
+    if hex == 0xf0ece8 {
+        let season = corevia_core::season::active_season();
+        if season != corevia_core::season::Season::None {
+            return mix(base, seasonal_heading_color(), 0.78);
+        }
     }
+    base
 }
 
 /// Maps a canonical `0xRRGGBBAA` token into the dark palette while preserving its alpha byte.

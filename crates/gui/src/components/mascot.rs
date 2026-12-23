@@ -74,20 +74,6 @@ fn quad_bezier(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), t: f32) -> (f32, 
     (x, y)
 }
 
-/// Draws a four-point sparkle star centered at `(cx, cy)` with outer radius `r`.
-fn draw_four_point_star(frame: &mut Frame, cx: f32, cy: f32, r: f32, color: Color) {
-    let ir = r * 0.28;
-    let star = Path::new(|b| {
-        b.move_to(Point::new(cx, cy - r));
-        b.quadratic_curve_to(Point::new(cx + ir, cy - ir), Point::new(cx + r, cy));
-        b.quadratic_curve_to(Point::new(cx + ir, cy + ir), Point::new(cx, cy + r));
-        b.quadratic_curve_to(Point::new(cx - ir, cy + ir), Point::new(cx - r, cy));
-        b.quadratic_curve_to(Point::new(cx - ir, cy - ir), Point::new(cx, cy - r));
-        b.close();
-    });
-    frame.fill(&star, color);
-}
-
 /// Draws a tiny cute heart centered at `(cx, cy)` with scale `r`.
 fn draw_mini_heart(frame: &mut Frame, cx: f32, cy: f32, r: f32, color: Color) {
     let heart = Path::new(|b| {
@@ -105,36 +91,6 @@ fn draw_mini_heart(frame: &mut Frame, cx: f32, cy: f32, r: f32, color: Color) {
         b.close();
     });
     frame.fill(&heart, color);
-}
-
-/// Draws a tilted elliptical orbital accent ring centered at `(cx, cy)`.
-fn draw_orbit_ring(
-    frame: &mut Frame,
-    cx: f32,
-    cy: f32,
-    rx: f32,
-    ry: f32,
-    angle: f32,
-    stroke: Stroke,
-) {
-    let (sa, ca) = angle.sin_cos();
-    let ring = Path::new(|b| {
-        const STEPS: usize = 48;
-        for i in 0..=STEPS {
-            let th = (i as f32 / STEPS as f32) * 2.0 * PI;
-            let lx = rx * th.cos();
-            let ly = ry * th.sin();
-            let px = cx + lx * ca - ly * sa;
-            let py = cy + lx * sa + ly * ca;
-            if i == 0 {
-                b.move_to(Point::new(px, py));
-            } else {
-                b.line_to(Point::new(px, py));
-            }
-        }
-        b.close();
-    });
-    frame.stroke(&ring, stroke);
 }
 
 /// Draws a smooth, band-free Gaussian-like radial glow using 22 ultra-soft translucent layers.
@@ -529,117 +485,6 @@ impl canvas::Program<Message> for FoxMascot {
                 raw_rgb(hex),
                 aurora_gain * weight,
             );
-        }
-
-        // Subtle tilted cosmic orbital rings gently breathing behind the fox
-        let ring_alpha = if light { 0.16 } else { 0.22 } * a;
-        draw_orbit_ring(
-            &mut frame,
-            ox + 160.0 * s,
-            oy + 152.0 * s,
-            (118.0 + (t * 0.9).sin() * 3.0) * s,
-            (46.0 + (t * 0.9).cos() * 2.0) * s,
-            -0.38 + (t * 0.22).sin() * 0.08,
-            Stroke::default()
-                .with_width((1.3 * s).max(0.8))
-                .with_color(faded(raw_rgb(0x38bdf8), ring_alpha)),
-        );
-        draw_orbit_ring(
-            &mut frame,
-            ox + 160.0 * s,
-            oy + 150.0 * s,
-            (114.0 + (t * 0.8 + 1.5).cos() * 3.0) * s,
-            (44.0 + (t * 0.8).sin() * 2.0) * s,
-            0.44 + (t * 0.20).cos() * 0.08,
-            Stroke::default()
-                .with_width((1.2 * s).max(0.8))
-                .with_color(faded(raw_rgb(0xf472b6), ring_alpha)),
-        );
-
-        // Orbiting glowing energy dots riding the rings
-        let dot_a1 = t * 0.75;
-        let dot_a2 = -t * 0.62 + 2.2;
-        let (s1, c1) = (-0.38_f32).sin_cos();
-        let lx1 = 118.0 * dot_a1.cos();
-        let ly1 = 46.0 * dot_a1.sin();
-        let dx1 = 160.0 + lx1 * c1 - ly1 * s1;
-        let dy1 = 152.0 + lx1 * s1 + ly1 * c1;
-        frame.fill(
-            &Path::circle(p(dx1, dy1), 3.0 * s),
-            faded(raw_rgb(0x67e8f9), a * 0.75),
-        );
-        let (s2, c2) = 0.44_f32.sin_cos();
-        let lx2 = 114.0 * dot_a2.cos();
-        let ly2 = 44.0 * dot_a2.sin();
-        let dx2 = 160.0 + lx2 * c2 - ly2 * s2;
-        let dy2 = 150.0 + lx2 * s2 + ly2 * c2;
-        frame.fill(
-            &Path::circle(p(dx2, dy2), 2.8 * s),
-            faded(raw_rgb(0xf9a8d4), a * 0.75),
-        );
-
-        // Floating colorful translucent bokeh bubbles
-        let bubbles: [(f32, f32, f32, f32, u32); 6] = [
-            (54.0, 146.0, 7.5, 0.0, 0x38bdf8),
-            (268.0, 126.0, 6.5, 1.3, 0xa78bfa),
-            (68.0, 218.0, 6.0, 2.4, 0x34d399),
-            (256.0, 224.0, 7.0, 3.6, 0xfb7185),
-            (116.0, 42.0, 5.2, 4.7, 0xfbbf24),
-            (218.0, 44.0, 4.8, 5.5, 0x22d3ee),
-        ];
-        for (bx, by_base, br, phase, hex) in bubbles {
-            let fy = by_base + (t * 1.15 + phase).sin() * 6.5;
-            let fx = bx + (t * 0.85 + phase).cos() * 4.0;
-            let pulse = 0.5 + 0.5 * (t * 1.6 + phase).sin();
-            frame.fill(
-                &Path::circle(p(fx, fy), br * s),
-                faded(raw_rgb(hex), a * (0.14 + pulse * 0.14)),
-            );
-            frame.stroke(
-                &Path::circle(p(fx, fy), br * s),
-                Stroke::default()
-                    .with_width((1.0 * s).max(0.7))
-                    .with_color(faded(raw_rgb(hex), a * (0.28 + pulse * 0.22))),
-            );
-        }
-
-        // Colorful twinkling 4-point sparkles
-        let sparkles: [(f32, f32, f32, f32, u32); 5] = [
-            (62.0, 74.0, 5.2, 0.0, 0x67e8f9),
-            (258.0, 68.0, 4.8, 1.4, 0xf472b6),
-            (264.0, 194.0, 4.4, 2.7, 0xfbbf24),
-            (50.0, 186.0, 4.2, 3.9, 0x6ee7b7),
-            (160.0, 28.0, 4.0, 5.1, 0xc4b5fd),
-        ];
-        for (sx, sy, sr, phase, hex) in sparkles {
-            let pulse = (t * 2.4 + phase).sin() * 0.5 + 0.5;
-            draw_four_point_star(
-                &mut frame,
-                ox + sx * s,
-                oy + (sy + (t * 1.5 + phase).sin() * 3.5) * s,
-                (sr + pulse * 2.2 + pet_happy * 1.6) * s,
-                faded(raw_rgb(hex), a * (0.45 + pulse * 0.50)),
-            );
-        }
-
-        // Tiny animated `+` cross-stars around the scene
-        let pluses: [(f32, f32, f32, u32); 3] = [
-            (84.0, 52.0, 0.6, 0xfde047),
-            (238.0, 102.0, 2.1, 0x34d399),
-            (80.0, 244.0, 3.8, 0xf472b6),
-        ];
-        for (px, py, phase, hex) in pluses {
-            let pulse = (t * 2.1 + phase).sin() * 0.5 + 0.5;
-            let len = (3.2 + pulse * 1.6) * s;
-            let col = faded(raw_rgb(hex), a * (0.35 + pulse * 0.45));
-            let st = Stroke::default()
-                .with_width((1.4 * s).max(0.9))
-                .with_color(col)
-                .with_line_cap(LineCap::Round);
-            let cy = oy + (py + (t * 1.3 + phase).cos() * 3.0) * s;
-            let cx = ox + px * s;
-            frame.stroke(&Path::line(Point::new(cx - len, cy), Point::new(cx + len, cy)), st);
-            frame.stroke(&Path::line(Point::new(cx, cy - len), Point::new(cx, cy + len)), st);
         }
 
         // Cute floating mini-hearts when hovering / petting the fox OR during Valentine season

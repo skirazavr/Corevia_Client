@@ -184,11 +184,11 @@ pub fn brand_wordmark<'a, M: 'a>(size: f32, alpha: f32) -> Element<'a, M> {
         iced::widget::text("Core")
             .font(FONT_DISPLAY)
             .size(size)
-            .color(faded(rgb(0xf5f2ee), alpha)),
+            .color(faded(crate::theme::seasonal_heading_color(), alpha)),
         iced::widget::text("via")
             .font(FONT_DISPLAY)
             .size(size)
-            .color(faded(rgb(0xd97757), alpha)),
+            .color(faded(crate::theme::seasonal_accent_color(), alpha)),
     ]
     .spacing(0.0)
     .align_y(Vertical::Bottom)

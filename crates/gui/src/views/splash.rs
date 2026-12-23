@@ -469,8 +469,16 @@ pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
     .height(1.0)
     .clip(true);
 
+    let mut splash_layers: Vec<Element<'a, Message>> = vec![bg_layer, glyph_warmup.into()];
+    let season = corevia_core::season::active_season();
+    if season != corevia_core::season::Season::None {
+        splash_layers.push(crate::components::season_overlay::view(season, elapsed_s));
+    }
+    splash_layers.push(layout.into());
+    splash_layers.push(outer_frame.into());
+
     mouse_area(
-        stack![bg_layer, glyph_warmup, layout, outer_frame]
+        stack(splash_layers)
             .width(Length::Fill)
             .height(Length::Fill),
     )

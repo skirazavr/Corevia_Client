@@ -9,7 +9,7 @@
 //!   when unauthenticated, displays the settings gear trigger.
 
 use crate::components::controls::person_avatar;
-use crate::theme::{is_light, rgb, rgba, FONT_BOLD};
+use crate::theme::{is_light, raw_rgb, rgb, rgba, FONT_BOLD};
 use crate::views::notifications::bell_icon;
 use crate::views::settings::gear_icon;
 use crate::Message;
@@ -433,7 +433,11 @@ fn season_button<'a>() -> Element<'a, Message> {
     } else {
         current_calendar_season()
     };
-    let icon_color = if enabled { rgb(0xd97757) } else { rgb(0x888682) };
+    let icon_color = if enabled {
+        raw_rgb(display_season.accent_hex())
+    } else {
+        rgb(0x888682)
+    };
 
     button(
         container(
