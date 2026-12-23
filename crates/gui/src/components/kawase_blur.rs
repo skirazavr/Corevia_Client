@@ -568,6 +568,7 @@ pub fn view<'a, M: 'a>(strength: f32) -> Element<'a, M> {
 }
 
 /// Renders a rounded-rectangle SDF Dual Kawase frosted-glass blur panel for popovers and menus.
+#[allow(dead_code)]
 pub fn frosted_panel<'a, M: 'a>(strength: f32, radius: f32) -> Element<'a, M> {
     iced::widget::shader(KawaseProgram {
         strength: strength.clamp(0.0, 1.0),
