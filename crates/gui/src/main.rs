@@ -3419,6 +3419,7 @@ impl App {
                     return Task::none();
                 }
                 self.settings.update_state = settings::UpdateState::Checking;
+                self.settings.update_state_since = now;
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -3434,6 +3435,7 @@ impl App {
                     let info = *info;
                     let ver = info.version.clone();
                     self.settings.update_state = settings::UpdateState::Available(info);
+                    self.settings.update_state_since = now;
                     if silent {
                         let msg = i18n::tf("settings.updates_toast_available", &[&ver]);
                         self.shell.show_notice(
@@ -3446,10 +3448,12 @@ impl App {
                 }
                 Ok(None) => {
                     self.settings.update_state = settings::UpdateState::UpToDate;
+                    self.settings.update_state_since = now;
                 }
                 Err(err) => {
                     if !silent {
                         self.settings.update_state = settings::UpdateState::Failed(err);
+                        self.settings.update_state_since = now;
                     }
                 }
             },

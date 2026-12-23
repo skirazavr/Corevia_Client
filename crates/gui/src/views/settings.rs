@@ -122,6 +122,7 @@ pub struct Settings {
     pub about_open: bool,
     pub updates_open: bool,
     pub update_state: UpdateState,
+    pub update_state_since: Instant,
     pub ai_modal_open: bool,
     pub ai_loading: bool,
     pub ai_saving: bool,
@@ -187,6 +188,7 @@ impl Settings {
             about_open: false,
             updates_open: false,
             update_state: UpdateState::Idle,
+            update_state_since: Instant::now(),
             ai_modal_open: false,
             ai_loading: false,
             ai_saving: false,
@@ -512,6 +514,7 @@ impl Settings {
             || self.ai_modal_anim.is_animating(now)
             || self.mail_modal_anim.is_animating(now)
             || now.saturating_duration_since(self.tab_opened_at) < Duration::from_millis(620)
+            || now.saturating_duration_since(self.update_state_since) < Duration::from_millis(900)
             || matches!(self.server_version, ServerVersionState::Loading)
             || matches!(
                 self.update_state,
@@ -2399,21 +2402,6 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
     let (c3_a, c3_y) = crate::components::animation::stagger_slot(3, alpha);
 
     let accent = crate::theme::seasonal_accent_color();
-    let light_now = is_light();
-    let theme_subtitle = match s.theme_mode {
-        ThemeMode::Dark => i18n::t("settings.dark").to_string(),
-        ThemeMode::Light => i18n::t("settings.light").to_string(),
-        ThemeMode::System => format!(
-            "{} {} ({})",
-            i18n::t("settings.system"),
-            os_label(),
-            if light_now {
-                i18n::t("common.light")
-            } else {
-                i18n::t("common.dark")
-            }
-        ),
-    };
 
     // Card 1: Visual Theme Preview Thumbnails (Dark / Light / Auto)
     let theme_thumb = |mode: ThemeMode, label_key: &'static str| -> Element<'a, Message> {
@@ -2467,19 +2455,11 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
 
     let theme_card = container(
         column![
-            row![
-                text(i18n::t("settings.appearance"))
-                    .font(FONT_SEMIBOLD)
-                    .size(13.0)
-                    .color(faded(rgb(0xf5f2ee), c1_a))
-                    .width(Length::Fill),
-                text(theme_subtitle)
-                    .font(FONT_LIGHT)
-                    .size(10.5)
-                    .color(faded(rgb(0x898d91), c1_a)),
-            ]
-            .align_y(Vertical::Center)
-            .width(Length::Fill),
+            text(i18n::t("settings.appearance"))
+                .font(FONT_SEMIBOLD)
+                .size(13.0)
+                .color(faded(rgb(0xf5f2ee), c1_a))
+                .width(Length::Fill),
             row![
                 theme_thumb(ThemeMode::Dark, "settings.dark"),
                 theme_thumb(ThemeMode::Light, "settings.light"),
@@ -3207,157 +3187,574 @@ fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Messa
     crate::components::animation::stagger_slide(sound_card, y1, Length::Fill)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UpdateVisualMode {
+    Idle,
+    Busy,
+    UpToDate,
+    Failed,
+}
+
+/// Animated iOS / macOS Software Update hero emblem (`84×84`):
+/// - `Busy`: smooth rotating orbital ring around the emblem
+/// - `UpToDate`: progressive emerald checkmark draw-in + soft breathing halo
+/// - `Failed`: crimson alert circle with exclamation mark
+struct UpdateHeroEmblemCanvas {
+    mode: UpdateVisualMode,
+    progress: f32,
+    accent: Color,
+    alpha: f32,
+}
+
+impl canvas::Program<Message> for UpdateHeroEmblemCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let cx = bounds.width * 0.5;
+        let cy = bounds.height * 0.5;
+        let center = Point::new(cx, cy);
+        let ring_r = (bounds.width.min(bounds.height) * 0.5 - 10.0).max(24.0);
+
+        let col = match self.mode {
+            UpdateVisualMode::UpToDate => rgb(0x8faf9a),
+            UpdateVisualMode::Failed => rgb(0xe18b79),
+            UpdateVisualMode::Busy | UpdateVisualMode::Idle => self.accent,
+        };
+
+        // Soft 10-layer quadratic glow
+        let max_glow = (bounds.width.min(bounds.height) * 0.5 - 1.0).max(ring_r);
+        let glow_k = if self.mode == UpdateVisualMode::UpToDate {
+            0.095 * self.progress
+        } else {
+            0.08
+        };
+        for i in (1..=10).rev() {
+            let f = i as f32 / 10.0;
+            let r = ring_r * 0.55 + (max_glow - ring_r * 0.55) * f;
+            let falloff = (1.0 - f) * (1.0 - f);
+            frame.fill(
+                &Path::circle(center, r),
+                Color {
+                    a: glow_k * falloff * self.alpha,
+                    ..col
+                },
+            );
+        }
+
+        // Inner circular plate
+        frame.fill(
+            &Path::circle(center, ring_r),
+            Color {
+                a: 0.14 * self.alpha,
+                ..col
+            },
+        );
+
+        let track_col = Color {
+            a: 0.24 * self.alpha,
+            ..col
+        };
+        frame.stroke(
+            &Path::circle(center, ring_r),
+            Stroke::default().with_color(track_col).with_width(2.0),
+        );
+
+        let stroke = Stroke::default()
+            .with_color(faded(col, self.alpha))
+            .with_width(2.6)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        match self.mode {
+            UpdateVisualMode::Busy => {
+                let start = crate::theme::frame_time_s() * 4.4;
+                let sweep = std::f32::consts::TAU * 0.70;
+                let segs = 32;
+                let arc = Path::new(|b| {
+                    for i in 0..=segs {
+                        let a = start + sweep * (i as f32 / segs as f32);
+                        let pt = Point::new(cx + a.cos() * ring_r, cy + a.sin() * ring_r);
+                        if i == 0 {
+                            b.move_to(pt);
+                        } else {
+                            b.line_to(pt);
+                        }
+                    }
+                });
+                frame.stroke(&arc, stroke);
+                let pulse = 0.65 + 0.35 * (crate::theme::frame_time_s() * 3.0).sin().abs();
+                frame.fill(
+                    &Path::circle(center, 4.5 * pulse),
+                    Color {
+                        a: 0.85 * self.alpha,
+                        ..col
+                    },
+                );
+            }
+            UpdateVisualMode::UpToDate => {
+                let ring_t = (self.progress / 0.55).clamp(0.0, 1.0);
+                if ring_t > 0.01 {
+                    let start = -std::f32::consts::FRAC_PI_2;
+                    let sweep = std::f32::consts::TAU * ring_t;
+                    let segs = ((ring_t * 48.0).ceil() as usize).max(8);
+                    let arc = Path::new(|b| {
+                        for i in 0..=segs {
+                            let a = start + sweep * (i as f32 / segs as f32);
+                            let pt = Point::new(cx + a.cos() * ring_r, cy + a.sin() * ring_r);
+                            if i == 0 {
+                                b.move_to(pt);
+                            } else {
+                                b.line_to(pt);
+                            }
+                        }
+                    });
+                    frame.stroke(&arc, stroke);
+                }
+                let chk_t = ((self.progress - 0.30) / 0.70).clamp(0.0, 1.0);
+                if chk_t > 0.01 {
+                    let p0 = Point::new(cx - 10.5, cy + 0.5);
+                    let p1 = Point::new(cx - 2.8, cy + 8.2);
+                    let p2 = Point::new(cx + 11.2, cy - 7.6);
+                    let leg1 = 10.9;
+                    let leg2 = 21.1;
+                    let drawn = chk_t * (leg1 + leg2);
+                    let p = Path::new(|b| {
+                        b.move_to(p0);
+                        if drawn <= leg1 {
+                            let u = (drawn / leg1).clamp(0.0, 1.0);
+                            b.line_to(Point::new(
+                                p0.x + (p1.x - p0.x) * u,
+                                p0.y + (p1.y - p0.y) * u,
+                            ));
+                        } else {
+                            b.line_to(p1);
+                            let u = ((drawn - leg1) / leg2).clamp(0.0, 1.0);
+                            b.line_to(Point::new(
+                                p1.x + (p2.x - p1.x) * u,
+                                p1.y + (p2.y - p1.y) * u,
+                            ));
+                        }
+                    });
+                    frame.stroke(&p, stroke);
+                }
+            }
+            UpdateVisualMode::Failed => {
+                frame.stroke(&Path::circle(center, ring_r), stroke);
+                frame.stroke(
+                    &Path::line(Point::new(cx, cy - 9.0), Point::new(cx, cy + 2.5)),
+                    stroke,
+                );
+                frame.fill(
+                    &Path::circle(Point::new(cx, cy + 8.2), 2.0),
+                    faded(col, self.alpha),
+                );
+            }
+            UpdateVisualMode::Idle => {
+                let start = -std::f32::consts::FRAC_PI_4;
+                let sweep = std::f32::consts::TAU * 0.78;
+                let segs = 28;
+                let r = 10.5;
+                let arc = Path::new(|b| {
+                    for i in 0..=segs {
+                        let a = start + sweep * (i as f32 / segs as f32);
+                        let pt = Point::new(cx + a.cos() * r, cy + a.sin() * r);
+                        if i == 0 {
+                            b.move_to(pt);
+                        } else {
+                            b.line_to(pt);
+                        }
+                    }
+                });
+                frame.stroke(&arc, stroke);
+            }
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Parses Markdown release notes into structured iOS / Android Software Update changelog blocks.
+fn render_ios_changelog<'a>(notes: &str, accent: Color, alpha: f32) -> Element<'a, Message> {
+    let mut blocks: Vec<Element<'a, Message>> = Vec::new();
+    for raw_line in notes.lines().take(90) {
+        let line = raw_line.trim();
+        if line.is_empty() || line == "---" || line == "***" {
+            continue;
+        }
+        if let Some(heading) = line
+            .strip_prefix("### ")
+            .or_else(|| line.strip_prefix("## "))
+            .or_else(|| line.strip_prefix("# "))
+        {
+            let clean = heading.replace("**", "").trim().to_string();
+            if !clean.is_empty() {
+                if !blocks.is_empty() {
+                    blocks.push(space().height(6.0).into());
+                }
+                blocks.push(
+                    text(clean)
+                        .font(FONT_SEMIBOLD)
+                        .size(12.0)
+                        .color(faded(accent, alpha))
+                        .into(),
+                );
+            }
+            continue;
+        }
+        if let Some(bullet) = line
+            .strip_prefix("- ")
+            .or_else(|| line.strip_prefix("* "))
+            .or_else(|| line.strip_prefix("• "))
+        {
+            let clean = bullet
+                .replace("**", "")
+                .replace('`', "")
+                .trim()
+                .to_string();
+            if !clean.is_empty() {
+                blocks.push(
+                    row![
+                        container(space().width(5.5).height(5.5))
+                            .width(5.5)
+                            .height(5.5)
+                            .style(move |_| container::Style {
+                                background: Some(Background::Color(faded(accent, 0.85 * alpha))),
+                                border: Border {
+                                    radius: 999.0.into(),
+                                    ..Border::default()
+                                },
+                                ..container::Style::default()
+                            }),
+                        text(clean)
+                            .font(FONT)
+                            .size(11.0)
+                            .color(faded(rgb(0xe8e4df), alpha))
+                            .width(Length::Fill),
+                    ]
+                    .spacing(10.0)
+                    .align_y(Vertical::Center)
+                    .width(Length::Fill)
+                    .into(),
+                );
+            }
+            continue;
+        }
+        let clean = line.replace("**", "").replace('`', "");
+        blocks.push(
+            text(clean)
+                .font(FONT_LIGHT)
+                .size(10.8)
+                .color(faded(rgb(0xc8c4bf), alpha))
+                .width(Length::Fill)
+                .into(),
+        );
+    }
+
+    column(blocks).spacing(7.0).width(Length::Fill).into()
+}
+
 #[inline(never)]
 fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'a, Message> {
     let (a1, y1) = crate::components::animation::stagger_slot(1, alpha);
     let (a2, y2) = crate::components::animation::stagger_slot(2, alpha);
     let current_ver = format!("v{}", env!("CARGO_PKG_VERSION"));
-    let (latest_ver, latest_color, status_ok, status_text, notes, can_install, has_url) =
-        match &s.update_state {
-            UpdateState::Idle => (
-                "—".to_string(),
-                rgb(0x898d91),
-                None,
-                i18n::t("settings.check_for_new_application_releases").to_string(),
-                None,
-                false,
-                false,
-            ),
-            UpdateState::Checking => (
-                i18n::t("common.loading").to_string(),
-                rgb(0x898d91),
-                None,
-                i18n::t("settings.updates_checking").to_string(),
-                None,
-                false,
-                false,
-            ),
-            UpdateState::UpToDate => (
-                current_ver.clone(),
-                rgb(0x8faf9a),
-                Some(true),
-                i18n::t("settings.updates_up_to_date").to_string(),
-                None,
-                false,
-                false,
-            ),
-            UpdateState::Available(info) => (
-                info.version.clone(),
-                rgb(0xd97757),
-                None,
-                i18n::tf("settings.updates_available", &[&info.version]),
-                (!info.notes.is_empty()).then_some(info.notes.as_str()),
-                info.asset_url.is_some(),
-                !info.html_url.is_empty(),
-            ),
-            UpdateState::Downloading(info) => (
-                info.version.clone(),
-                rgb(0xd97757),
-                None,
-                i18n::tf("settings.updates_downloading", &[&info.version]),
-                (!info.notes.is_empty()).then_some(info.notes.as_str()),
-                false,
-                !info.html_url.is_empty(),
-            ),
-            UpdateState::Installing(ver) => (
-                ver.clone(),
-                rgb(0x8faf9a),
-                Some(true),
-                i18n::tf("settings.updates_installing", &[ver]),
-                None,
-                false,
-                false,
-            ),
-            UpdateState::Failed(err) => (
-                i18n::t("settings.unavailable").to_string(),
-                rgb(0xe18b79),
-                Some(false),
-                err.clone(),
-                None,
-                false,
-                false,
-            ),
-        };
+    let accent = crate::theme::seasonal_accent_color();
+
+    let state_elapsed = now
+        .saturating_duration_since(s.update_state_since)
+        .as_secs_f32();
+    let emblem_t = {
+        let raw = (state_elapsed / 0.56).clamp(0.0, 1.0);
+        let inv = 1.0 - raw;
+        1.0 - inv * inv * inv
+    };
+    let caption_t = {
+        let raw = ((state_elapsed - 0.14) / 0.42).clamp(0.0, 1.0);
+        let inv = 1.0 - raw;
+        1.0 - inv * inv * inv
+    };
 
     let busy = matches!(
         s.update_state,
         UpdateState::Checking | UpdateState::Downloading(_) | UpdateState::Installing(_)
     );
 
-    let badge_tint = match status_ok {
-        Some(true) => Color::from_rgb8(0x46, 0xa8, 0x8e),
-        Some(false) => Color::from_rgb8(0xd9, 0x62, 0x57),
-        None => Color::from_rgb8(0xd9, 0x77, 0x57),
-    };
+    if let UpdateState::Available(info) | UpdateState::Downloading(info) = &s.update_state {
+        let can_install =
+            matches!(s.update_state, UpdateState::Available(_)) && info.asset_url.is_some();
+        let is_downloading = matches!(s.update_state, UpdateState::Downloading(_));
+        let ver = info.version.clone();
+        let has_url = !info.html_url.is_empty();
+        let notes = (!info.notes.trim().is_empty()).then_some(info.notes.as_str());
 
-    let hero_action: Element<'a, Message> = if can_install {
-        container(action_button(
-            "settings.updates_install_btn",
-            ButtonKind::Primary,
-            36.0,
-            busy,
-            Message::SettingsInstallUpdate,
-            a1,
-        ))
-        .width(152.0)
-        .into()
-    } else {
-        container(crate::components::controls::refresh_button_labeled(
-            "settings.updates_check_btn",
-            36.0,
-            busy,
-            Message::SettingsCheckUpdates,
-            a1,
-            now,
-        ))
-        .width(158.0)
-        .into()
-    };
+        let primary_btn: Element<'a, Message> = if can_install {
+            container(action_button(
+                "settings.updates_install_btn",
+                ButtonKind::Primary,
+                38.0,
+                false,
+                Message::SettingsInstallUpdate,
+                a1,
+            ))
+            .width(184.0)
+            .into()
+        } else if is_downloading {
+            container(action_button(
+                "common.loading",
+                ButtonKind::Primary,
+                38.0,
+                true,
+                Message::Noop,
+                a1,
+            ))
+            .width(184.0)
+            .into()
+        } else if has_url {
+            container(action_button(
+                "settings.updates_open_github",
+                ButtonKind::Primary,
+                38.0,
+                false,
+                Message::SettingsOpenReleaseUrl,
+                a1,
+            ))
+            .width(164.0)
+            .into()
+        } else {
+            space().width(0.0).into()
+        };
 
-    let hero_card = container(
-        row![
-            container(
-                Canvas::new(MenuGlyph {
-                    kind: MenuGlyphKind::Update,
-                    color: faded(Color::from_rgb8(0xfc, 0xfb, 0xf9), a1),
-                })
-                .width(20.0)
-                .height(20.0),
-            )
-            .width(42.0)
-            .height(42.0)
-            .align_x(Horizontal::Center)
-            .align_y(Vertical::Center)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(badge_tint, a1 * 0.90))),
-                border: Border {
-                    color: faded(Color::from_rgba8(0xff, 0xff, 0xff, 0.18), a1),
-                    width: 1.0,
-                    radius: 12.0.into(),
-                },
-                ..container::Style::default()
-            }),
-            column![
-                row![
-                    text(i18n::t("settings.updates"))
-                        .font(FONT_SEMIBOLD)
-                        .size(13.5)
+        let mut header_actions: Vec<Element<'a, Message>> = vec![primary_btn];
+        if has_url && (can_install || is_downloading) {
+            header_actions.push(
+                container(action_button(
+                    "settings.updates_open_github",
+                    ButtonKind::Default,
+                    38.0,
+                    is_downloading,
+                    Message::SettingsOpenReleaseUrl,
+                    a1,
+                ))
+                .width(112.0)
+                .into(),
+            );
+        }
+
+        let update_hero = container(
+            row![
+                iced::widget::image(crate::components::title_bar::current_logo().clone())
+                    .width(54)
+                    .height(54)
+                    .content_fit(iced::ContentFit::Contain)
+                    .opacity(a1),
+                column![
+                    text(format!("Corevia {ver}"))
+                        .font(FONT_BOLD)
+                        .size(17.5)
                         .color(faded(rgb(0xf5f2ee), a1)),
-                    chip(current_ver.clone(), rgb(0xd97757), a1),
-                ]
-                .spacing(8.0)
-                .align_y(Vertical::Center),
-                text(status_text)
+                    text(if is_downloading {
+                        i18n::tf("settings.updates_downloading", &[&ver])
+                    } else {
+                        i18n::tf("settings.updates_available", &[&ver])
+                    })
                     .font(FONT_LIGHT)
                     .size(11.0)
-                    .color(faded(rgb(0xa5a19d), a1)),
+                    .color(faded(accent, a1)),
+                ]
+                .spacing(3.0)
+                .width(Length::Fill),
+                row(header_actions).spacing(8.0).align_y(Vertical::Center),
             ]
-            .spacing(3.0)
+            .spacing(14.0)
+            .align_y(Vertical::Center)
             .width(Length::Fill),
-            hero_action,
+        )
+        .padding(20.0)
+        .width(Length::Fill)
+        .style(bordered_surface_style(
+            rgb(0x212428),
+            faded(accent, 0.36),
+            12.0,
+            a1,
+        ));
+
+        let mut items: Vec<Element<'a, Message>> = vec![
+            crate::components::animation::stagger_slide(update_hero, y1, Length::Fill),
+        ];
+
+        if let Some(release_notes) = notes {
+            let changelog_card = container(
+                column![
+                    row![
+                        text(i18n::t("settings.updates_release_notes"))
+                            .font(FONT_SEMIBOLD)
+                            .size(13.0)
+                            .color(faded(rgb(0xf5f2ee), a2)),
+                        space().width(Length::Fill),
+                        text(format!("{current_ver}  →  {ver}"))
+                            .font(FONT_MEDIUM)
+                            .size(10.0)
+                            .color(faded(rgb(0x898d91), a2)),
+                    ]
+                    .align_y(Vertical::Center)
+                    .width(Length::Fill),
+                    divider(rgba(0xffffff12), a2),
+                    render_ios_changelog(release_notes, accent, a2),
+                ]
+                .spacing(12.0)
+                .width(Length::Fill),
+            )
+            .padding(20.0)
+            .width(Length::Fill)
+            .style(bordered_surface_style(
+                rgb(0x212428),
+                rgba(0xffffff14),
+                12.0,
+                a2,
+            ));
+            items.push(crate::components::animation::stagger_slide(
+                changelog_card,
+                y2,
+                Length::Fill,
+            ));
+        }
+
+        return column(items).spacing(14.0).width(Length::Fill).into();
+    }
+
+    let (visual_mode, headline, sub_caption, sub_color) = match &s.update_state {
+        UpdateState::Checking => (
+            UpdateVisualMode::Busy,
+            i18n::t("settings.updates_checking").to_string(),
+            format!("Corevia {current_ver}"),
+            rgb(0xa5a19d),
+        ),
+        UpdateState::Installing(ver) => (
+            UpdateVisualMode::Busy,
+            i18n::tf("settings.updates_installing", &[ver]),
+            format!("Corevia {ver}"),
+            rgb(0x8faf9a),
+        ),
+        UpdateState::UpToDate => (
+            UpdateVisualMode::UpToDate,
+            format!("Corevia {current_ver}"),
+            i18n::t("settings.updates_up_to_date").to_string(),
+            rgb(0x8faf9a),
+        ),
+        UpdateState::Failed(err) => (
+            UpdateVisualMode::Failed,
+            i18n::t("settings.unavailable").to_string(),
+            err.clone(),
+            rgb(0xe18b79),
+        ),
+        _ => (
+            UpdateVisualMode::Idle,
+            format!("Corevia {current_ver}"),
+            i18n::t("settings.check_for_new_application_releases").to_string(),
+            rgb(0x898d91),
+        ),
+    };
+
+    let emblem = Canvas::new(UpdateHeroEmblemCanvas {
+        mode: visual_mode,
+        progress: emblem_t,
+        accent,
+        alpha: a1,
+    })
+    .width(84.0)
+    .height(84.0);
+
+    let caption_slide = (1.0 - caption_t) * 10.0;
+    let caption_alpha = a1 * caption_t;
+
+    let status_hero = container(
+        column![
+            emblem,
+            space().height(8.0),
+            text(headline)
+                .font(FONT_BOLD)
+                .size(16.0)
+                .color(faded(rgb(0xf5f2ee), a1)),
+            container(
+                text(sub_caption)
+                    .font(if visual_mode == UpdateVisualMode::UpToDate {
+                        FONT_MEDIUM
+                    } else {
+                        FONT_LIGHT
+                    })
+                    .size(11.5)
+                    .color(faded(sub_color, caption_alpha)),
+            )
+            .padding(Padding {
+                top: caption_slide,
+                bottom: 0.0,
+                left: 0.0,
+                right: 0.0,
+            }),
+            space().height(12.0),
+            container(crate::components::controls::refresh_button_labeled(
+                "settings.updates_check_btn",
+                36.0,
+                busy,
+                Message::SettingsCheckUpdates,
+                a1,
+                now,
+            ))
+            .width(176.0),
         ]
-        .spacing(14.0)
-        .align_y(Vertical::Center)
+        .spacing(4.0)
+        .align_x(Horizontal::Center)
+        .width(Length::Fill),
+    )
+    .padding(Padding {
+        top: 32.0,
+        bottom: 30.0,
+        left: 24.0,
+        right: 24.0,
+    })
+    .width(Length::Fill)
+    .align_x(Horizontal::Center)
+    .style(bordered_surface_style(
+        rgb(0x212428),
+        rgba(0xffffff14),
+        12.0,
+        a1,
+    ));
+
+    let details_card = container(
+        column![
+            info_row(
+                i18n::t("settings.updates_current_version"),
+                current_ver,
+                rgb(0xf0ece8),
+                a2,
+            ),
+            divider(rgba(0xffffff10), a2),
+            info_row(
+                i18n::t("settings.updates_latest_version"),
+                match &s.update_state {
+                    UpdateState::UpToDate => format!("v{}", env!("CARGO_PKG_VERSION")),
+                    UpdateState::Checking => i18n::t("common.loading").to_string(),
+                    UpdateState::Failed(_) => i18n::t("settings.unavailable").to_string(),
+                    _ => "—".to_string(),
+                },
+                match &s.update_state {
+                    UpdateState::UpToDate => rgb(0x8faf9a),
+                    UpdateState::Failed(_) => rgb(0xe18b79),
+                    _ => rgb(0x898d91),
+                },
+                a2,
+            ),
+        ]
+        .spacing(12.0)
         .width(Length::Fill),
     )
     .padding(18.0)
@@ -3365,114 +3762,15 @@ fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'
     .style(bordered_surface_style(
         rgb(0x212428),
         rgba(0xffffff14),
-        10.0,
-        a1,
+        12.0,
+        a2,
     ));
 
-    let mut details_rows: Vec<Element<'a, Message>> = vec![
-        info_row(
-            i18n::t("settings.updates_current_version"),
-            current_ver,
-            rgb(0xf0ece8),
-            a2,
-        ),
-        divider(rgba(0xffffff10), a2),
-        info_row(
-            i18n::t("settings.updates_latest_version"),
-            latest_ver,
-            latest_color,
-            a2,
-        ),
-    ];
-
-    if has_url || can_install {
-        let mut extra_btns: Vec<Element<'a, Message>> = Vec::new();
-        if can_install {
-            extra_btns.push(
-                container(crate::components::controls::refresh_button_labeled(
-                    "settings.updates_check_btn",
-                    34.0,
-                    busy,
-                    Message::SettingsCheckUpdates,
-                    a2,
-                    now,
-                ))
-                .width(150.0)
-                .into(),
-            );
-        }
-        if has_url {
-            extra_btns.push(
-                container(action_button(
-                    "settings.updates_open_github",
-                    ButtonKind::Default,
-                    34.0,
-                    busy,
-                    Message::SettingsOpenReleaseUrl,
-                    a2,
-                ))
-                .width(126.0)
-                .into(),
-            );
-        }
-        details_rows.push(divider(rgba(0xffffff10), a2));
-        details_rows.push(
-            row![
-                space().width(Length::Fill),
-                row(extra_btns).spacing(8.0).align_y(Vertical::Center),
-            ]
-            .align_y(Vertical::Center)
-            .width(Length::Fill)
-            .into(),
-        );
-    }
-
-    if let Some(release_notes) = notes {
-        let preview: String = release_notes.chars().take(2400).collect();
-        details_rows.push(divider(rgba(0xffffff10), a2));
-        details_rows.push(
-            container(
-                column![
-                    text(i18n::t("settings.updates_release_notes"))
-                        .font(FONT_SEMIBOLD)
-                        .size(11.5)
-                        .color(faded(rgb(0xf0ece8), a2)),
-                    text(preview)
-                        .font(FONT_LIGHT)
-                        .size(10.5)
-                        .color(faded(rgb(0xc8c4bf), a2))
-                        .width(Length::Fill),
-                ]
-                .spacing(6.0)
-                .width(Length::Fill),
-            )
-            .padding(14.0)
-            .width(Length::Fill)
-            .style(bordered_surface_style(
-                rgb(0x1b1e21),
-                rgba(0xffffff12),
-                10.0,
-                a2,
-            ))
-            .into(),
-        );
-    }
-
-    let details_card = container(column(details_rows).spacing(12.0).width(Length::Fill))
-        .padding(18.0)
-        .width(Length::Fill)
-        .style(bordered_surface_style(
-            rgb(0x212428),
-            rgba(0xffffff14),
-            14.0,
-            a2,
-        ));
-
     column![
-        crate::components::animation::stagger_slide(hero_card, y1, Length::Fill),
+        crate::components::animation::stagger_slide(status_hero, y1, Length::Fill),
         crate::components::animation::stagger_slide(details_card, y2, Length::Fill),
     ]
-    .spacing(16.0)
+    .spacing(14.0)
     .width(Length::Fill)
     .into()
 }
