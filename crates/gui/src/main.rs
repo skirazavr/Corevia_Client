@@ -3271,6 +3271,7 @@ impl App {
                 if self.authenticated {
                     self.settings.close_panel(now);
                     self.settings.active_tab = settings::SettingsTab::Appearance;
+                    self.settings.tab_opened_at = now;
                     self.shell.navigate(Page::Appearance, now);
                 } else {
                     self.settings.open_settings_subview(now);
@@ -3280,7 +3281,10 @@ impl App {
                 self.settings.search_query = query;
             }
             Message::SettingsSelectTab(tab) => {
-                self.settings.active_tab = tab;
+                if self.settings.active_tab != tab {
+                    self.settings.active_tab = tab;
+                    self.settings.tab_opened_at = now;
+                }
                 match tab {
                     settings::SettingsTab::About => {
                         if !matches!(self.settings.server_version, ServerVersionState::Loading) {
@@ -3458,6 +3462,8 @@ impl App {
             Message::SettingsOpenAppearance => {
                 if self.authenticated {
                     self.settings.close_panel(now);
+                    self.settings.active_tab = settings::SettingsTab::Appearance;
+                    self.settings.tab_opened_at = now;
                     self.shell.navigate(Page::Appearance, now);
                 } else {
                     self.settings.open_appearance_subview(now);
@@ -11730,12 +11736,9 @@ impl App {
                                 .height(title_bar::HEIGHT)
                                 .style(move |_| container::Style {
                                     background: Some(iced::Background::Color(crate::theme::faded(
-                                        if crate::theme::is_light() {
-                                            crate::theme::rgba(0xffffff14)
-                                        } else {
-                                            crate::theme::rgba(0xffffff05)
-                                        },
-                                        shell_alpha,
+                                        rgb(0x181716),
+                                        (if crate::theme::is_light() { 0.42 } else { 0.44 })
+                                            * shell_alpha,
                                     ))),
                                     ..container::Style::default()
                                 });
@@ -11749,19 +11752,14 @@ impl App {
                                     ))),
                                     ..container::Style::default()
                                 });
-                            let sub_cap_glass = crate::components::kawase_blur::frosted_glass(
-                                iced::widget::row![sub_cap_body, sub_cap_hairline]
-                                    .width(Length::Fill)
-                                    .height(title_bar::HEIGHT),
-                                shell_alpha,
-                                0.0,
-                            );
                             let sub_cap = crate::theme::at(
                                 sx + sw,
                                 0.0,
                                 sub_w + 1.0,
                                 title_bar::HEIGHT,
-                                sub_cap_glass,
+                                iced::widget::row![sub_cap_body, sub_cap_hairline]
+                                    .width(Length::Fill)
+                                    .height(title_bar::HEIGHT),
                             );
                             return stack![main_cap, sub_cap].into();
                         }

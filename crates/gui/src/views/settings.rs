@@ -116,6 +116,7 @@ pub struct Settings {
     pub in_settings_subview: bool,
     pub in_appearance_subview: bool,
     pub active_tab: SettingsTab,
+    pub tab_opened_at: Instant,
     pub search_query: String,
     pub sound_enabled: bool,
     pub about_open: bool,
@@ -180,6 +181,7 @@ impl Settings {
             in_settings_subview: false,
             in_appearance_subview: false,
             active_tab: SettingsTab::Appearance,
+            tab_opened_at: Instant::now(),
             search_query: String::new(),
             sound_enabled: corevia_core::settings::AppSettings::load_or_create().sound_enabled,
             about_open: false,
@@ -509,6 +511,7 @@ impl Settings {
             || self.updates_anim.is_animating(now)
             || self.ai_modal_anim.is_animating(now)
             || self.mail_modal_anim.is_animating(now)
+            || now.saturating_duration_since(self.tab_opened_at) < Duration::from_millis(620)
             || matches!(self.server_version, ServerVersionState::Loading)
             || matches!(
                 self.update_state,
@@ -2352,10 +2355,14 @@ fn season_card_handle(season: corevia_core::season::Season) -> Option<&'static i
     fn load(key: &str) -> Option<image::Handle> {
         let bytes = corevia_core::assets::get(key);
         if bytes.is_empty() {
-            None
-        } else {
-            Some(image::Handle::from_bytes(bytes))
+            return None;
         }
+        if let Ok(img) = ::image::load_from_memory(bytes) {
+            let rgba = img.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            return Some(image::Handle::from_rgba(w, h, rgba.into_raw()));
+        }
+        Some(image::Handle::from_bytes(bytes))
     }
 
     static CHRISTMAS: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_christmas_png"));
@@ -2886,9 +2893,15 @@ pub fn appearance_page_view<'a>(
         .map(|(_, key, _, _)| *key)
         .unwrap_or("settings.appearance_menu");
 
+    let tab_elapsed_ms = now
+        .saturating_duration_since(s.tab_opened_at)
+        .as_secs_f32()
+        * 1000.0;
+    crate::components::animation::set_page_elapsed_ms(tab_elapsed_ms);
+
     let (hdr_a, hdr_y) = crate::components::animation::stagger_slot(0, alpha);
     let breadcrumb = format!(
-        "{} / {}",
+        "{}/{}",
         i18n::t("common.settings"),
         i18n::t(active_label_key)
     );
@@ -3117,7 +3130,7 @@ pub fn appearance_page_view<'a>(
         );
     }
 
-    let sub_sidebar_inner = container(
+    let sub_sidebar_panel = container(
         column![
             text(i18n::t("common.settings"))
                 .font(FONT_BOLD)
@@ -3141,18 +3154,11 @@ pub fn appearance_page_view<'a>(
     .height(Length::Fill)
     .style(move |_| container::Style {
         background: Some(Background::Color(faded(
-            if is_light() {
-                rgba(0xffffff14)
-            } else {
-                rgba(0xffffff05)
-            },
-            alpha,
+            rgb(0x181716),
+            (if is_light() { 0.42 } else { 0.44 }) * alpha,
         ))),
         ..container::Style::default()
     });
-
-    let sub_sidebar_frosted =
-        crate::components::kawase_blur::frosted_glass(sub_sidebar_inner, alpha, 0.0);
 
     let hairline = container(space().width(1.0).height(Length::Fill))
         .width(1.0)
@@ -3163,9 +3169,7 @@ pub fn appearance_page_view<'a>(
         });
 
     let split = row![
-        container(sub_sidebar_frosted)
-            .width(sub_w)
-            .height(Length::Fill),
+        sub_sidebar_panel,
         hairline,
         container(right_scroll)
             .width(Length::Fill)
