@@ -41,6 +41,11 @@ fn default_reset_page_on_switch() -> bool {
     true
 }
 
+/// Returns the default seasonal theme preference (`"auto"`).
+fn default_seasonal_theme() -> String {
+    "auto".to_string()
+}
+
 /// User preferences persisted to `settings.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,6 +74,9 @@ pub struct AppSettings {
     /// Whether tables and list cards use compact vertical density (`false` = comfortable).
     #[serde(default)]
     pub compact_mode: bool,
+    /// Seasonal theme mode (`"auto"`, `"off"`, or a pinned season slug).
+    #[serde(default = "default_seasonal_theme")]
+    pub seasonal_theme: String,
 }
 
 impl Default for AppSettings {
@@ -82,6 +90,7 @@ impl Default for AppSettings {
             reset_page_on_switch: default_reset_page_on_switch(),
             idle_lock_minutes: 0,
             compact_mode: false,
+            seasonal_theme: default_seasonal_theme(),
         }
     }
 }

@@ -68,6 +68,8 @@ pub mod reports;
 pub mod scheduler;
 /// Global cross-entity search query and result models.
 pub mod search;
+/// Calendar-aware seasonal themes and runtime seasonal state.
+pub mod season;
 /// Runtime loader for the external theme palette (`theme.dll` / `.so` / `.dylib`).
 pub mod theme_palette;
 /// Active session management, security posture, and password validation helpers.

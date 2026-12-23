@@ -132,6 +132,7 @@ pub struct Settings {
     pub reset_page_on_switch: bool,
     pub idle_lock_minutes: u32,
     pub compact_mode: bool,
+    pub season_mode: corevia_core::season::SeasonMode,
     pub server_version: ServerVersionState,
     panel_anim: Animation<bool>,
     subview_anim: Animation<bool>,
@@ -194,6 +195,12 @@ impl Settings {
                 let c = corevia_core::settings::AppSettings::load_or_create().compact_mode;
                 crate::theme::set_compact(c);
                 c
+            },
+            season_mode: {
+                let raw = corevia_core::settings::AppSettings::load_or_create().seasonal_theme;
+                let mode = corevia_core::season::SeasonMode::parse(&raw);
+                corevia_core::season::set_active_season(mode.resolve());
+                mode
             },
             server_version: ServerVersionState::Idle,
             panel_anim: Animation::new(false)
@@ -965,6 +972,156 @@ fn status_banner(
     .into()
 }
 
+fn seasonal_chip<'a>(
+    label_str: &'a str,
+    target: corevia_core::season::SeasonMode,
+    active: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    button(
+        text(label_str)
+            .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+            .size(9.5)
+            .color(faded(
+                if active { rgb(0xf5f2ee) } else { rgb(0xb4b0aa) },
+                alpha,
+            ))
+            .align_x(Horizontal::Center)
+            .width(Length::Fill),
+    )
+    .width(Length::Fill)
+    .padding(Padding {
+        top: 5.5,
+        bottom: 5.5,
+        left: 5.0,
+        right: 5.0,
+    })
+    .on_press(Message::SettingsSetSeasonMode(target))
+    .style(segment_button_style(active, alpha))
+    .into()
+}
+
+fn seasonal_selector_card<'a>(
+    mode: corevia_core::season::SeasonMode,
+    alpha: f32,
+) -> Element<'a, Message> {
+    use corevia_core::season::{current_calendar_season, Season, SeasonMode};
+    let subtitle = match mode {
+        SeasonMode::Auto => format!(
+            "{} ({})",
+            i18n::t("season.auto"),
+            i18n::t(current_calendar_season().i18n_key())
+        ),
+        SeasonMode::Off => i18n::t("season.off").to_string(),
+        SeasonMode::Fixed(s) => i18n::t(s.i18n_key()).to_string(),
+    };
+
+    let top_row = row![
+        seasonal_chip(i18n::t("season.auto"), SeasonMode::Auto, mode == SeasonMode::Auto, alpha),
+        seasonal_chip(i18n::t("season.off"), SeasonMode::Off, mode == SeasonMode::Off, alpha),
+    ]
+    .spacing(4.0)
+    .width(Length::Fill);
+
+    let grid_row_1 = row![
+        seasonal_chip(
+            i18n::t(Season::Christmas.i18n_key()),
+            SeasonMode::Fixed(Season::Christmas),
+            mode == SeasonMode::Fixed(Season::Christmas),
+            alpha
+        ),
+        seasonal_chip(
+            i18n::t(Season::NewYear.i18n_key()),
+            SeasonMode::Fixed(Season::NewYear),
+            mode == SeasonMode::Fixed(Season::NewYear),
+            alpha
+        ),
+        seasonal_chip(
+            i18n::t(Season::Winter.i18n_key()),
+            SeasonMode::Fixed(Season::Winter),
+            mode == SeasonMode::Fixed(Season::Winter),
+            alpha
+        ),
+        seasonal_chip(
+            i18n::t(Season::Valentine.i18n_key()),
+            SeasonMode::Fixed(Season::Valentine),
+            mode == SeasonMode::Fixed(Season::Valentine),
+            alpha
+        ),
+    ]
+    .spacing(4.0)
+    .width(Length::Fill);
+
+    let grid_row_2 = row![
+        seasonal_chip(
+            i18n::t(Season::Spring.i18n_key()),
+            SeasonMode::Fixed(Season::Spring),
+            mode == SeasonMode::Fixed(Season::Spring),
+            alpha
+        ),
+        seasonal_chip(
+            i18n::t(Season::Summer.i18n_key()),
+            SeasonMode::Fixed(Season::Summer),
+            mode == SeasonMode::Fixed(Season::Summer),
+            alpha
+        ),
+        seasonal_chip(
+            i18n::t(Season::Autumn.i18n_key()),
+            SeasonMode::Fixed(Season::Autumn),
+            mode == SeasonMode::Fixed(Season::Autumn),
+            alpha
+        ),
+        seasonal_chip(
+            i18n::t(Season::Halloween.i18n_key()),
+            SeasonMode::Fixed(Season::Halloween),
+            mode == SeasonMode::Fixed(Season::Halloween),
+            alpha
+        ),
+    ]
+    .spacing(4.0)
+    .width(Length::Fill);
+
+    let segments = container(
+        column![top_row, grid_row_1, grid_row_2]
+            .spacing(4.0)
+            .width(Length::Fill),
+    )
+    .padding(3.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x1a1d20), rgba(0xffffff14), 9.0, alpha));
+
+    container(
+        column![
+            row![
+                glyph_badge(MenuGlyphKind::ThemeLight, rgb(0xd97757), alpha),
+                column![
+                    text(i18n::t("season.title"))
+                        .font(FONT_SEMIBOLD)
+                        .size(11.5)
+                        .color(faded(rgb(0xf5f2ee), alpha))
+                        .width(Length::Fill),
+                    text(subtitle)
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(rgb(0x898d91), alpha))
+                        .width(Length::Fill),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center),
+            segments,
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(12.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(rgb(0x212428), rgba(0xffffff16), 12.0, alpha))
+    .into()
+}
+
 fn theme_selector_card<'a>(mode: ThemeMode, alpha: f32) -> Element<'a, Message> {
     let light_now = is_light();
     let subtitle = match mode {
@@ -1410,6 +1567,7 @@ fn appearance_card_body(s: &Settings, alpha: f32) -> Element<'_, Message> {
         header,
         divider(rgba(0xffffff12), alpha),
         theme_selector_card(s.theme_mode, alpha),
+        seasonal_selector_card(s.season_mode, alpha),
         language_selector_card(s.language, alpha),
         density_selector_card(s.compact_mode, alpha),
         help_hints_selector_card(s.help_hints_enabled, alpha),

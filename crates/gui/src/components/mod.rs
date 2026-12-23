@@ -23,6 +23,8 @@ pub mod list_view;
 pub mod markdown;
 /// Animated Corevia fox mascot canvas (`FoxMascot`) and splash-screen wrapper.
 pub mod mascot;
+/// Non-blocking GPU-accelerated seasonal ambient particles and festive garland overlay.
+pub mod season_overlay;
 /// Reusable Iced container, text-input, and dropdown style closures.
 pub mod styles;
 /// Custom frameless window title bar with app branding, notification/settings triggers, and OS controls.

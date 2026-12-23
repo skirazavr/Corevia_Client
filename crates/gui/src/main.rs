@@ -187,6 +187,8 @@ pub enum Message {
     SettingsSetResetPageOnSwitch(bool),
     SettingsSetIdleLock(u32),
     SettingsSetCompactMode(bool),
+    SettingsSetSeasonMode(corevia_core::season::SeasonMode),
+    SettingsToggleSeasonal,
     IdleLockTick,
     ScreenLockBiometric,
     ScreenLockBiometricResult(corevia_core::biometrics::BiometricResult),
@@ -1067,6 +1069,7 @@ struct App {
     focus_login_pending: bool,
     ai_stream_handle: Option<iced::task::Handle>,
     now: Instant,
+    started_at: Instant,
     shell: Shell,
     shortcuts_open: bool,
     screen_locked: bool,
@@ -1228,6 +1231,7 @@ impl App {
             focus_login_pending: false,
             ai_stream_handle: None,
             now: Instant::now(),
+            started_at: Instant::now(),
             shell: Shell::new(),
             shortcuts_open: false,
             screen_locked: false,
@@ -3060,6 +3064,25 @@ impl App {
                 theme::set_compact(compact);
                 let mut stored = corevia_core::settings::AppSettings::load_or_create();
                 stored.compact_mode = compact;
+                stored.save();
+            }
+            Message::SettingsSetSeasonMode(mode) => {
+                self.settings.season_mode = mode;
+                corevia_core::season::set_active_season(mode.resolve());
+                let mut stored = corevia_core::settings::AppSettings::load_or_create();
+                stored.seasonal_theme = mode.as_str().to_string();
+                stored.save();
+            }
+            Message::SettingsToggleSeasonal => {
+                let next = if corevia_core::season::active_season() == corevia_core::season::Season::None {
+                    corevia_core::season::SeasonMode::Auto
+                } else {
+                    corevia_core::season::SeasonMode::Off
+                };
+                self.settings.season_mode = next;
+                corevia_core::season::set_active_season(next.resolve());
+                let mut stored = corevia_core::settings::AppSettings::load_or_create();
+                stored.seasonal_theme = next.as_str().to_string();
                 stored.save();
             }
             Message::IdleLockTick => {
@@ -11387,6 +11410,21 @@ impl App {
                 .into(),
         ];
 
+        let active_season = corevia_core::season::active_season();
+        if active_season != corevia_core::season::Season::None {
+            let time_s = now.saturating_duration_since(self.started_at).as_secs_f32();
+            root_layers.push(
+                container(crate::components::season_overlay::view(active_season, time_s))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .padding(Padding {
+                        top: title_bar::HEIGHT,
+                        ..Padding::ZERO
+                    })
+                    .into(),
+            );
+        }
+
         if auth > 0.001 && shell_alpha > 0.001 {
             root_layers.push(
                 responsive(move |size: Size| {
@@ -11716,10 +11754,14 @@ impl App {
         let waiting_main = self.main_window.is_some() && !self.main_revealed;
         let login_mascot_live =
             !self.authenticated && self.main_revealed && self.main_focused && !self.setup.active(now);
+        let seasonal_live = self.main_revealed
+            && self.main_focused
+            && corevia_core::season::active_season() != corevia_core::season::Season::None;
 
         if splash_active
             || waiting_main
             || login_mascot_live
+            || seasonal_live
             || self.login.animating(now)
             || self.setup.animating(now)
             || self.settings.animating(now)

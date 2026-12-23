@@ -7,9 +7,10 @@
 
 use crate::theme::{faded, is_light, raw_rgb, raw_rgba};
 use crate::Message;
+use corevia_core::season::{active_season, Season};
 use iced::mouse;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
-use iced::{Color, Element, Point, Rectangle, Renderer, Theme};
+use iced::{Color, Element, Point, Rectangle, Renderer, Size, Theme};
 use std::f32::consts::PI;
 
 /// Expressive state of the `FoxMascot` illustration derived from login input and error state.
@@ -376,6 +377,7 @@ impl canvas::Program<Message> for FoxMascot {
         let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
 
         let light = is_light();
+        let season = active_season();
         let t = self.time_s;
         let pet_happy = state.pet_happy;
         let gaze_x = state.gaze_x;
@@ -436,9 +438,14 @@ impl canvas::Program<Message> for FoxMascot {
         let outline_col = faded(raw_rgb(0x281c18), a);
         let ink = faded(raw_rgb(0x211714), a);
         let white = faded(Color::WHITE, a);
+        let extra_blush = match season {
+            Season::Valentine => 0.28,
+            Season::Christmas | Season::Winter => 0.14,
+            _ => 0.0,
+        };
         let blush_col = faded(
             raw_rgb(0xf29f91),
-            a * (0.30 + 0.55 * self.shy + 0.42 * pet_happy).clamp(0.0, 0.92),
+            a * (0.30 + 0.55 * self.shy + 0.42 * pet_happy + extra_blush).clamp(0.0, 0.92),
         );
 
         let stroke_main = Stroke::default()
@@ -459,56 +466,57 @@ impl canvas::Program<Message> for FoxMascot {
             stroke_thin,
         };
 
-        // 0. Smooth, zero-banding 7-color RGB Aurora Nebula (strictly bounded inside 380x340)
+        // 0. Smooth, zero-banding 7-color seasonal Aurora Nebula (strictly bounded inside 380x340)
         let aurora_gain = if light { 0.18 } else { 0.28 } * (1.0 + pet_happy * 0.25) * a;
+        let palette = seasonal_aurora_hexes(season);
         let glows: [(f32, f32, f32, u32, f32); 7] = [
             (
                 114.0 + (t * 0.52).sin() * 14.0,
                 104.0 + (t * 0.41).cos() * 12.0,
                 96.0,
-                0x8b5cf6, // Electric Violet
+                palette[0],
                 1.00,
             ),
             (
                 160.0 + (t * 0.45 + 0.8).cos() * 14.0,
                 84.0 + (t * 0.56 + 0.4).sin() * 10.0,
                 92.0,
-                0x3b82f6, // Royal Blue
+                palette[1],
                 0.92,
             ),
             (
                 208.0 + (t * 0.48 + 1.5).cos() * 14.0,
                 116.0 + (t * 0.61 + 0.7).sin() * 12.0,
                 94.0,
-                0x06b6d4, // Luminous Cyan
+                palette[2],
                 0.96,
             ),
             (
                 114.0 + (t * 0.58 + 3.2).cos() * 14.0,
                 186.0 + (t * 0.49 + 2.1).sin() * 12.0,
                 92.0,
-                0x10b981, // Neon Emerald
+                palette[3],
                 0.90,
             ),
             (
                 204.0 + (t * 0.51 + 2.5).sin() * 14.0,
                 190.0 + (t * 0.44 + 1.8).cos() * 12.0,
                 92.0,
-                0xec4899, // Hot Magenta
+                palette[4],
                 0.96,
             ),
             (
                 162.0 + (t * 0.39 + 4.0).sin() * 12.0,
                 202.0 + (t * 0.47 + 1.2).cos() * 10.0,
                 88.0,
-                0xf59e0b, // Warm Gold
+                palette[5],
                 0.88,
             ),
             (
                 160.0 + (t * 0.34).cos() * 10.0,
                 148.0 + (t * 0.42).sin() * 10.0,
                 86.0,
-                0xfb7185, // Coral Rose Core
+                palette[6],
                 0.78,
             ),
         ];
@@ -634,8 +642,9 @@ impl canvas::Program<Message> for FoxMascot {
             frame.stroke(&Path::line(Point::new(cx, cy - len), Point::new(cx, cy + len)), st);
         }
 
-        // Cute floating mini-hearts when hovering / petting the fox (smoothly faded)
-        if pet_happy > 0.04 {
+        // Cute floating mini-hearts when hovering / petting the fox OR during Valentine season
+        let heart_strength = pet_happy.max(if season == Season::Valentine { 0.65 } else { 0.0 });
+        if heart_strength > 0.04 {
             let h1 = (t * 1.4) % 1.0;
             let h2 = (t * 1.4 + 0.5) % 1.0;
             draw_mini_heart(
@@ -643,14 +652,14 @@ impl canvas::Program<Message> for FoxMascot {
                 ox + (94.0 - h1 * 10.0) * s,
                 oy + (104.0 - h1 * 42.0) * s,
                 (5.2 * (1.0 - h1 * 0.25)) * s,
-                faded(raw_rgb(0xfb7185), a * pet_happy * (1.0 - h1) * 0.9),
+                faded(raw_rgb(0xfb7185), a * heart_strength * (1.0 - h1) * 0.9),
             );
             draw_mini_heart(
                 &mut frame,
                 ox + (228.0 + h2 * 10.0) * s,
                 oy + (98.0 - h2 * 42.0) * s,
                 (4.8 * (1.0 - h2 * 0.25)) * s,
-                faded(raw_rgb(0xf472b6), a * pet_happy * (1.0 - h2) * 0.9),
+                faded(raw_rgb(0xf472b6), a * heart_strength * (1.0 - h2) * 0.9),
             );
         }
 
@@ -1102,6 +1111,21 @@ impl canvas::Program<Message> for FoxMascot {
             );
         }
 
+        // 7.5 Seasonal Outfits & Accessories (drawn before raised password-covering paws)
+        draw_seasonal_outfit(
+            &mut frame,
+            &p,
+            season,
+            s,
+            t,
+            a,
+            by,
+            hx,
+            hy,
+            stroke_main,
+            stroke_thin,
+        );
+
         // 8. Continuously Morphed Arms in front of head once swinging over the cheek (`progress >= 0.25`)
         if self.left_closed >= 0.25 {
             draw_morphed_arm(
@@ -1132,4 +1156,417 @@ impl canvas::Program<Message> for FoxMascot {
 
         vec![frame.into_geometry()]
     }
+}
+
+fn seasonal_aurora_hexes(season: Season) -> [u32; 7] {
+    match season {
+        Season::None => [0x8b5cf6, 0x3b82f6, 0x06b6d4, 0x10b981, 0xec4899, 0xf59e0b, 0xfb7185],
+        Season::Christmas => [0xef4444, 0x16a34a, 0xfbbf24, 0x38bdf8, 0xdc2626, 0xf59e0b, 0xfef3c7],
+        Season::NewYear => [0xfbbf24, 0x6366f1, 0x38bdf8, 0xa855f7, 0xf472b6, 0xfde047, 0xe0f2fe],
+        Season::Winter => [0x38bdf8, 0x60a5fa, 0x67e8f9, 0x2dd4bf, 0xa78bfa, 0x93c5fd, 0xe0f2fe],
+        Season::Valentine => [0xfb7185, 0xf43f5e, 0xf472b6, 0xfda4af, 0xe879f9, 0xfbbf24, 0xffd1dc],
+        Season::Spring => [0xf9a8d4, 0x34d399, 0xf472b6, 0x6ee7b7, 0xfbcfe8, 0xfde68a, 0x86efac],
+        Season::Summer => [0xf59e0b, 0x38bdf8, 0xfbbf24, 0x14b8a6, 0xfb923c, 0xfde047, 0x22d3ee],
+        Season::Autumn => [0xd97706, 0xea580c, 0xf59e0b, 0xb91c1c, 0xfb923c, 0xfbbf24, 0xc2410c],
+        Season::Halloween => [0x7c3aed, 0xf97316, 0xa855f7, 0x6d28d9, 0xea580c, 0xc084fc, 0xfb923c],
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_seasonal_outfit(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    season: Season,
+    s: f32,
+    t: f32,
+    a: f32,
+    by: f32,
+    hx: f32,
+    hy: f32,
+    stroke_main: Stroke<'_>,
+    stroke_thin: Stroke<'_>,
+) {
+    match season {
+        Season::None => {}
+        Season::Christmas => {
+            draw_scarf(frame, p, s, t, a, by, 0xd64c55, 0xc9424b, 0xf8f0e6, stroke_main, stroke_thin);
+            draw_santa_hat(frame, p, s, t, a, hx, hy, stroke_main, stroke_thin);
+        }
+        Season::Winter => {
+            draw_scarf(frame, p, s, t, a, by, 0x2e7d9b, 0x246680, 0xe0f2fe, stroke_main, stroke_thin);
+            draw_knit_beanie(frame, p, s, a, hx, hy, stroke_main, stroke_thin);
+        }
+        Season::Autumn => {
+            draw_scarf(frame, p, s, t, a, by, 0xd97706, 0xb45309, 0xfef3c7, stroke_main, stroke_thin);
+        }
+        Season::Valentine => {
+            draw_bow_tie(frame, p, s, a, by, stroke_main);
+        }
+        Season::Spring => {
+            draw_sakura_blossom(frame, p, s, t, a, hx, hy, stroke_thin);
+        }
+        Season::Summer => {
+            draw_sunglasses(frame, p, s, a, hx, hy, stroke_main);
+        }
+        Season::Halloween => {
+            draw_witch_hat(frame, p, s, a, hx, hy, stroke_main);
+        }
+        Season::NewYear => {
+            draw_party_hat(frame, p, s, t, a, hx, hy, stroke_main);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_scarf(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    s: f32,
+    t: f32,
+    a: f32,
+    by: f32,
+    main_hex: u32,
+    tail_hex: u32,
+    stripe_hex: u32,
+    stroke_main: Stroke<'_>,
+    stroke_thin: Stroke<'_>,
+) {
+    let flutter = (t * 2.4).sin() * 2.2;
+    let tail = Path::new(|b| {
+        b.move_to(p(165.0, 179.0 + by));
+        b.quadratic_curve_to(p(176.0 + flutter * 0.4, 194.0 + by), p(180.0 + flutter, 214.0 + by));
+        b.line_to(p(164.0 + flutter * 0.8, 217.0 + by));
+        b.quadratic_curve_to(p(160.0 + flutter * 0.3, 198.0 + by), p(154.0, 181.0 + by));
+        b.close();
+    });
+    frame.fill(&tail, faded(raw_rgb(tail_hex), a));
+    frame.stroke(&tail, stroke_main);
+
+    let stripe_stroke = Stroke::default()
+        .with_width((2.4 * s).max(1.3))
+        .with_color(faded(raw_rgb(stripe_hex), a))
+        .with_line_cap(LineCap::Round);
+    frame.stroke(
+        &Path::line(
+            p(162.0 + flutter * 0.65, 205.0 + by),
+            p(178.0 + flutter * 0.85, 203.0 + by),
+        ),
+        stripe_stroke,
+    );
+    for f_off in [0.0_f32, 5.2, 10.4] {
+        frame.stroke(
+            &Path::line(
+                p(166.0 + f_off + flutter * 0.85, 216.0 + by),
+                p(166.5 + f_off + flutter * 1.15, 222.0 + by),
+            ),
+            stroke_thin,
+        );
+    }
+
+    let band = Path::new(|b| {
+        b.move_to(p(127.0, 172.0 + by));
+        b.quadratic_curve_to(p(160.0, 184.0 + by), p(193.0, 172.0 + by));
+        b.bezier_curve_to(p(197.0, 179.0 + by), p(194.0, 186.0 + by), p(187.0, 189.0 + by));
+        b.quadratic_curve_to(p(160.0, 199.0 + by), p(133.0, 189.0 + by));
+        b.bezier_curve_to(p(126.0, 186.0 + by), p(123.0, 179.0 + by), p(127.0, 172.0 + by));
+        b.close();
+    });
+    frame.fill(&band, faded(raw_rgb(main_hex), a));
+    for sx in [140.0_f32, 156.0, 172.0] {
+        frame.stroke(
+            &Path::line(p(sx - 2.0, 178.0 + by), p(sx + 3.0, 191.0 + by)),
+            stripe_stroke,
+        );
+    }
+    frame.stroke(&band, stroke_main);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_santa_hat(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    s: f32,
+    t: f32,
+    a: f32,
+    hx: f32,
+    hy: f32,
+    stroke_main: Stroke<'_>,
+    stroke_thin: Stroke<'_>,
+) {
+    let pom_sway = (t * 2.6).sin() * 2.4;
+    let crown = Path::new(|b| {
+        b.move_to(p(133.0 + hx, 78.0 + hy));
+        b.bezier_curve_to(
+            p(138.0 + hx, 46.0 + hy),
+            p(168.0 + hx, 34.0 + hy),
+            p(196.0 + hx + pom_sway * 0.5, 47.0 + hy),
+        );
+        b.bezier_curve_to(
+            p(208.0 + hx + pom_sway * 0.8, 53.0 + hy),
+            p(210.0 + hx + pom_sway, 62.0 + hy),
+            p(202.0 + hx + pom_sway * 0.7, 66.0 + hy),
+        );
+        b.bezier_curve_to(
+            p(194.0 + hx, 62.0 + hy),
+            p(188.0 + hx, 67.0 + hy),
+            p(186.0 + hx, 78.0 + hy),
+        );
+        b.close();
+    });
+    frame.fill(&crown, faded(raw_rgb(0xd64c55), a));
+    frame.stroke(&crown, stroke_main);
+
+    let rib = Path::new(|b| {
+        b.move_to(p(148.0 + hx, 71.0 + hy));
+        b.quadratic_curve_to(p(158.0 + hx, 52.0 + hy), p(176.0 + hx, 50.0 + hy));
+    });
+    frame.stroke(
+        &rib,
+        Stroke::default()
+            .with_width(stroke_thin.width)
+            .with_color(faded(raw_rgb(0xffe4e4), a * 0.45))
+            .with_line_cap(LineCap::Round),
+    );
+
+    let cuff = Path::new(|b| {
+        b.move_to(p(129.0 + hx, 78.0 + hy));
+        b.quadratic_curve_to(p(160.0 + hx, 69.0 + hy), p(190.0 + hx, 78.0 + hy));
+        b.bezier_curve_to(p(194.0 + hx, 84.0 + hy), p(190.0 + hx, 90.0 + hy), p(184.0 + hx, 89.0 + hy));
+        b.quadratic_curve_to(p(160.0 + hx, 82.0 + hy), p(135.0 + hx, 89.0 + hy));
+        b.bezier_curve_to(p(128.0 + hx, 90.0 + hy), p(125.0 + hx, 84.0 + hy), p(129.0 + hx, 78.0 + hy));
+        b.close();
+    });
+    frame.fill(&cuff, faded(raw_rgb(0xf8f0e6), a));
+    frame.stroke(&cuff, stroke_main);
+
+    let pom = Path::circle(p(206.0 + hx + pom_sway, 66.0 + hy), 8.2 * s);
+    frame.fill(&pom, faded(raw_rgb(0xf8f0e6), a));
+    frame.stroke(&pom, stroke_main);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_knit_beanie(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    s: f32,
+    a: f32,
+    hx: f32,
+    hy: f32,
+    stroke_main: Stroke<'_>,
+    stroke_thin: Stroke<'_>,
+) {
+    let dome = Path::new(|b| {
+        b.move_to(p(132.0 + hx, 79.0 + hy));
+        b.bezier_curve_to(p(136.0 + hx, 45.0 + hy), p(184.0 + hx, 45.0 + hy), p(188.0 + hx, 79.0 + hy));
+        b.close();
+    });
+    frame.fill(&dome, faded(raw_rgb(0x3b82b6), a));
+    frame.stroke(&dome, stroke_main);
+
+    let rib_stroke = Stroke::default()
+        .with_width(stroke_thin.width)
+        .with_color(faded(raw_rgb(0xe0f2fe), a * 0.35))
+        .with_line_cap(LineCap::Round);
+    for rx in [148.0_f32, 160.0, 172.0] {
+        let rib = Path::new(|b| {
+            b.move_to(p(rx + hx, 75.0 + hy));
+            b.quadratic_curve_to(
+                p(160.0 + (rx - 160.0) * 0.55 + hx, 58.0 + hy),
+                p(160.0 + hx, 50.0 + hy),
+            );
+        });
+        frame.stroke(&rib, rib_stroke);
+    }
+
+    let cuff = Path::new(|b| {
+        b.move_to(p(129.0 + hx, 77.0 + hy));
+        b.quadratic_curve_to(p(160.0 + hx, 69.0 + hy), p(191.0 + hx, 77.0 + hy));
+        b.quadratic_curve_to(p(193.0 + hx, 86.0 + hy), p(186.0 + hx, 87.0 + hy));
+        b.quadratic_curve_to(p(160.0 + hx, 81.0 + hy), p(134.0 + hx, 87.0 + hy));
+        b.quadratic_curve_to(p(127.0 + hx, 86.0 + hy), p(129.0 + hx, 77.0 + hy));
+        b.close();
+    });
+    frame.fill(&cuff, faded(raw_rgb(0xe0f2fe), a));
+    frame.stroke(&cuff, stroke_main);
+
+    let pom = Path::circle(p(160.0 + hx, 47.0 + hy), 7.5 * s);
+    frame.fill(&pom, faded(raw_rgb(0xe0f2fe), a));
+    frame.stroke(&pom, stroke_main);
+}
+
+fn draw_bow_tie(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    s: f32,
+    a: f32,
+    by: f32,
+    stroke_main: Stroke<'_>,
+) {
+    let cy = 183.0 + by;
+    let left_wing = Path::new(|b| {
+        b.move_to(p(158.0, cy));
+        b.bezier_curve_to(p(143.0, cy - 10.0), p(138.0, cy + 10.0), p(158.0, cy + 2.0));
+        b.close();
+    });
+    let right_wing = Path::new(|b| {
+        b.move_to(p(162.0, cy));
+        b.bezier_curve_to(p(177.0, cy - 10.0), p(182.0, cy + 10.0), p(162.0, cy + 2.0));
+        b.close();
+    });
+    frame.fill(&left_wing, faded(raw_rgb(0xe11d48), a));
+    frame.fill(&right_wing, faded(raw_rgb(0xe11d48), a));
+    frame.stroke(&left_wing, stroke_main);
+    frame.stroke(&right_wing, stroke_main);
+
+    let knot = Path::circle(p(160.0, cy + 1.0), 4.6 * s);
+    frame.fill(&knot, faded(raw_rgb(0xfb7185), a));
+    frame.stroke(&knot, stroke_main);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_sakura_blossom(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    s: f32,
+    t: f32,
+    a: f32,
+    hx: f32,
+    hy: f32,
+    stroke_thin: Stroke<'_>,
+) {
+    let center = p(127.0 + hx, 82.0 + hy);
+    let rot_off = (t * 1.6).sin() * 0.08;
+    for i in 0..5 {
+        let ang = rot_off + (i as f32) * (2.0 * PI / 5.0);
+        let px = center.x + ang.sin() * 7.8 * s;
+        let py = center.y - ang.cos() * 7.8 * s;
+        let petal = Path::circle(Point::new(px, py), 5.6 * s);
+        frame.fill(&petal, faded(raw_rgb(0xfbcfe8), a));
+        frame.stroke(&petal, stroke_thin);
+    }
+    let core = Path::circle(center, 4.2 * s);
+    frame.fill(&core, faded(raw_rgb(0xfde047), a));
+    frame.stroke(&core, stroke_thin);
+}
+
+fn draw_sunglasses(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    s: f32,
+    a: f32,
+    hx: f32,
+    hy: f32,
+    stroke_main: Stroke<'_>,
+) {
+    let y = 128.0 + hy;
+    let bridge = Path::new(|b| {
+        b.move_to(p(149.0 + hx, y - 3.0));
+        b.quadratic_curve_to(p(160.0 + hx, y - 7.0), p(171.0 + hx, y - 3.0));
+    });
+    frame.stroke(&bridge, stroke_main);
+
+    for cx in [134.0 + hx, 186.0 + hx] {
+        let lens = Path::new(|b| {
+            b.move_to(p(cx - 16.0, y - 11.0));
+            b.line_to(p(cx + 16.0, y - 11.0));
+            b.bezier_curve_to(p(cx + 18.0, y + 8.0), p(cx + 10.0, y + 12.0), p(cx, y + 12.0));
+            b.bezier_curve_to(p(cx - 10.0, y + 12.0), p(cx - 18.0, y + 8.0), p(cx - 16.0, y - 11.0));
+            b.close();
+        });
+        frame.fill(&lens, faded(raw_rgb(0x121822), a * 0.90));
+        frame.stroke(&lens, stroke_main);
+
+        let glint = Path::new(|b| {
+            b.move_to(p(cx - 9.0, y - 8.0));
+            b.line_to(p(cx - 2.0, y - 8.0));
+            b.line_to(p(cx - 10.0, y + 5.0));
+            b.line_to(p(cx - 14.0, y + 5.0));
+            b.close();
+        });
+        frame.fill(&glint, faded(Color::WHITE, a * 0.28));
+    }
+    let _ = s;
+}
+
+fn draw_witch_hat(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    s: f32,
+    a: f32,
+    hx: f32,
+    hy: f32,
+    stroke_main: Stroke<'_>,
+) {
+    let brim = Path::new(|b| {
+        b.move_to(p(120.0 + hx, 81.0 + hy));
+        b.bezier_curve_to(p(120.0 + hx, 70.0 + hy), p(200.0 + hx, 70.0 + hy), p(200.0 + hx, 81.0 + hy));
+        b.bezier_curve_to(p(200.0 + hx, 92.0 + hy), p(120.0 + hx, 92.0 + hy), p(120.0 + hx, 81.0 + hy));
+        b.close();
+    });
+    frame.fill(&brim, faded(raw_rgb(0x3b1d5e), a));
+    frame.stroke(&brim, stroke_main);
+
+    let cone = Path::new(|b| {
+        b.move_to(p(136.0 + hx, 79.0 + hy));
+        b.quadratic_curve_to(p(148.0 + hx, 42.0 + hy), p(176.0 + hx, 29.0 + hy));
+        b.quadratic_curve_to(p(174.0 + hx, 52.0 + hy), p(184.0 + hx, 79.0 + hy));
+        b.close();
+    });
+    frame.fill(&cone, faded(raw_rgb(0x4c1d95), a));
+    frame.stroke(&cone, stroke_main);
+
+    let band = Path::new(|b| {
+        b.move_to(p(138.0 + hx, 72.0 + hy));
+        b.quadratic_curve_to(p(160.0 + hx, 68.0 + hy), p(182.0 + hx, 72.0 + hy));
+        b.line_to(p(184.0 + hx, 79.0 + hy));
+        b.quadratic_curve_to(p(160.0 + hx, 75.0 + hy), p(136.0 + hx, 79.0 + hy));
+        b.close();
+    });
+    frame.fill(&band, faded(raw_rgb(0xf97316), a));
+    frame.stroke(&band, stroke_main);
+
+    let buckle = Path::rectangle(p(155.0 + hx, 69.5 + hy), Size::new(10.0 * s, 7.5 * s));
+    frame.stroke(
+        &buckle,
+        Stroke::default()
+            .with_width((2.0 * s).max(1.1))
+            .with_color(faded(raw_rgb(0xfbbf24), a)),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_party_hat(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    s: f32,
+    t: f32,
+    a: f32,
+    hx: f32,
+    hy: f32,
+    stroke_main: Stroke<'_>,
+) {
+    let cone = Path::new(|b| {
+        b.move_to(p(136.0 + hx, 80.0 + hy));
+        b.line_to(p(162.0 + hx, 32.0 + hy));
+        b.line_to(p(186.0 + hx, 80.0 + hy));
+        b.quadratic_curve_to(p(161.0 + hx, 73.0 + hy), p(136.0 + hx, 80.0 + hy));
+        b.close();
+    });
+    frame.fill(&cone, faded(raw_rgb(0x312e81), a));
+    frame.stroke(&cone, stroke_main);
+
+    for (dx, dy, hex) in [
+        (154.0_f32, 66.0_f32, 0xfbbf24_u32),
+        (168.0, 63.0, 0x38bdf8),
+        (160.0, 50.0, 0xf472b6),
+        (148.0, 72.0, 0xfde047),
+        (174.0, 72.0, 0xfbbf24),
+    ] {
+        frame.fill(&Path::circle(p(dx + hx, dy + hy), 2.6 * s), faded(raw_rgb(hex), a));
+    }
+
+    let pulse = 1.0 + (t * 4.0).sin() * 0.12;
+    let pom = Path::circle(p(162.0 + hx, 30.0 + hy), 6.2 * pulse * s);
+    frame.fill(&pom, faded(raw_rgb(0xfbbf24), a));
+    frame.stroke(&pom, stroke_main);
 }
