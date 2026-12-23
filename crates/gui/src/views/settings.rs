@@ -2473,12 +2473,7 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
     )
     .padding(18.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(
-        rgb(0x212428),
-        rgba(0xffffff14),
-        10.0,
-        c1_a,
-    ));
+    .style(crate::components::styles::surface_card_style(c1_a));
 
     // Card 2: Seasonal Theme 4x2 Visual Swatches
     let season_subtitle = match s.season_mode {
@@ -2654,12 +2649,7 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
     )
     .padding(18.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(
-        rgb(0x212428),
-        rgba(0xffffff14),
-        10.0,
-        c2_a,
-    ));
+    .style(crate::components::styles::surface_card_style(c2_a));
 
     // Card 3: Additional Options (grouped hairline rows with right-aligned switches & pills)
     let lang_tray = compact_segment_tray(
@@ -2789,12 +2779,7 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
     )
     .padding(18.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(
-        rgb(0x212428),
-        rgba(0xffffff14),
-        10.0,
-        c3_a,
-    ));
+    .style(crate::components::styles::surface_card_style(c3_a));
 
     column![
         crate::components::animation::stagger_slide(theme_card, c1_y, Length::Fill),
@@ -3183,12 +3168,7 @@ fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Messa
     )
     .padding(18.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(
-        rgb(0x212428),
-        rgba(0xffffff14),
-        10.0,
-        a1,
-    ));
+    .style(crate::components::styles::surface_card_style(a1));
 
     crate::components::animation::stagger_slide(sound_card, y1, Length::Fill)
 }
@@ -3586,9 +3566,9 @@ fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'
         .padding(20.0)
         .width(Length::Fill)
         .style(bordered_surface_style(
-            rgb(0x212428),
+            faded(rgb(0x1f2226), 0.86),
             faded(accent, 0.36),
-            12.0,
+            10.0,
             a1,
         ));
 
@@ -3620,12 +3600,7 @@ fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'
             )
             .padding(20.0)
             .width(Length::Fill)
-            .style(bordered_surface_style(
-                rgb(0x212428),
-                rgba(0xffffff14),
-                12.0,
-                a2,
-            ));
+            .style(crate::components::styles::surface_card_style(a2));
             items.push(crate::components::animation::stagger_slide(
                 changelog_card,
                 y2,
@@ -3728,12 +3703,7 @@ fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'
     })
     .width(Length::Fill)
     .align_x(Horizontal::Center)
-    .style(bordered_surface_style(
-        rgb(0x212428),
-        rgba(0xffffff14),
-        12.0,
-        a1,
-    ));
+    .style(crate::components::styles::surface_card_style(a1));
 
     let details_card = container(
         column![
@@ -3765,12 +3735,7 @@ fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'
     )
     .padding(18.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(
-        rgb(0x212428),
-        rgba(0xffffff14),
-        12.0,
-        a2,
-    ));
+    .style(crate::components::styles::surface_card_style(a2));
 
     column![
         crate::components::animation::stagger_slide(status_hero, y1, Length::Fill),
@@ -3876,12 +3841,7 @@ fn about_page_body<'a>(
     )
     .padding(18.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(
-        rgb(0x212428),
-        rgba(0xffffff14),
-        10.0,
-        a1,
-    ));
+    .style(crate::components::styles::surface_card_style(a1));
 
     let details_card = container(
         column![
@@ -3925,12 +3885,7 @@ fn about_page_body<'a>(
     )
     .padding(18.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(
-        rgb(0x212428),
-        rgba(0xffffff14),
-        10.0,
-        a2,
-    ));
+    .style(crate::components::styles::surface_card_style(a2));
 
     column![
         crate::components::animation::stagger_slide(brand_card, y1, Length::Fill),
@@ -4042,12 +3997,7 @@ fn ai_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     )
     .padding(18.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(
-        rgb(0x212428),
-        rgba(0xffffff14),
-        10.0,
-        a1,
-    ));
+    .style(crate::components::styles::surface_card_style(a1));
 
     let api_url_label = if s.ai_provider == AiProvider::OpenAiCompatible {
         "settings.api_url_openai_compatible"
@@ -4142,12 +4092,7 @@ fn ai_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     let connection_card = container(column(form_items).spacing(12.0).width(Length::Fill))
         .padding(18.0)
         .width(Length::Fill)
-        .style(bordered_surface_style(
-            rgb(0x212428),
-            rgba(0xffffff14),
-            14.0,
-            a2,
-        ));
+        .style(crate::components::styles::surface_card_style(a2));
 
     column![
         crate::components::animation::stagger_slide(provider_card, y1, Length::Fill),
@@ -4229,12 +4174,7 @@ fn mail_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     )
     .padding(18.0)
     .width(Length::Fill)
-    .style(bordered_surface_style(
-        rgb(0x212428),
-        rgba(0xffffff14),
-        10.0,
-        a1,
-    ));
+    .style(crate::components::styles::surface_card_style(a1));
 
     // Card 2: SMTP Server & Sender fields
     let mut smtp_items: Vec<Element<'a, Message>> = vec![
@@ -4352,12 +4292,7 @@ fn mail_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     let smtp_card = container(column(smtp_items).spacing(12.0).width(Length::Fill))
         .padding(18.0)
         .width(Length::Fill)
-        .style(bordered_surface_style(
-            rgb(0x212428),
-            rgba(0xffffff14),
-            14.0,
-            a2,
-        ));
+        .style(crate::components::styles::surface_card_style(a2));
 
     // Card 3: Test Email & Recent Logs
     let mut test_items: Vec<Element<'a, Message>> = vec![
@@ -4449,12 +4384,7 @@ fn mail_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     let test_card = container(column(test_items).spacing(12.0).width(Length::Fill))
         .padding(18.0)
         .width(Length::Fill)
-        .style(bordered_surface_style(
-            rgb(0x212428),
-            rgba(0xffffff14),
-            14.0,
-            a3,
-        ));
+        .style(crate::components::styles::surface_card_style(a3));
 
     column![
         crate::components::animation::stagger_slide(toggles_card, y1, Length::Fill),
