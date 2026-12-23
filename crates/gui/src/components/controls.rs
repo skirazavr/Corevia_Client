@@ -2652,23 +2652,25 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
     modal_rows.push(divider(rgba(0xffffff18), card_alpha));
     modal_rows.push(container(footer).width(Length::Fill).height(44.0).into());
 
-    let card = mouse_area(
-        container(column(modal_rows).spacing(12.0).width(Length::Fill))
-            .width(panel_w)
-            .height(Length::Shrink)
-            .padding(24.0)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0x1a1d21), card_alpha))),
-                border: Border {
-                    color: faded(rgba(0xffffff26), card_alpha),
-                    width: 1.0,
-                    radius: 14.0.into(),
-                },
-                shadow: modal_shadow(card_alpha),
-                ..container::Style::default()
-            }),
-    )
-    .on_press(noop);
+    let card = iced::widget::opaque(
+        mouse_area(
+            container(column(modal_rows).spacing(12.0).width(Length::Fill))
+                .width(panel_w)
+                .height(Length::Shrink)
+                .padding(24.0)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(rgb(0x1a1d21), card_alpha))),
+                    border: Border {
+                        color: faded(rgba(0xffffff26), card_alpha),
+                        width: 1.0,
+                        radius: 14.0.into(),
+                    },
+                    shadow: modal_shadow(card_alpha),
+                    ..container::Style::default()
+                }),
+        )
+        .on_press(noop),
+    );
 
     let scrim = mouse_area(crate::components::kawase_blur::view(scrim_alpha)).on_press(on_close);
 
@@ -2684,10 +2686,11 @@ pub fn modal_dialog<'a, M: Clone + 'a>(
         .align_x(Horizontal::Center)
         .align_y(Vertical::Center);
 
-    stack![scrim, centered]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    iced::widget::opaque(
+        stack![scrim, centered]
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
 }
 
 /// Builds a compact confirmation dialog (Cancel + Confirm) on top of `modal_dialog`,
@@ -2844,32 +2847,34 @@ pub fn popover_overlay<'a, M: Clone + 'a>(
     on_noop: M,
     on_close: M,
 ) -> Element<'a, M> {
-    let card = mouse_area(crate::components::kawase_blur::frosted_glass(
-        container(content)
-            .padding(16.0)
-            .width(panel_w)
-            .height(Length::Shrink)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(
-                    rgb(0x1a1d21),
-                    (if is_light() { 0.56 } else { 0.48 }) * alpha,
-                ))),
-                border: Border {
-                    color: faded(rgba(0xffffff28), alpha),
-                    width: 1.0,
-                    radius: 14.0.into(),
-                },
-                shadow: Shadow {
-                    color: faded(rgba(0x000000b8), alpha),
-                    offset: Vector::new(0.0, 14.0 * progress),
-                    blur_radius: 34.0 * progress,
-                },
-                ..container::Style::default()
-            }),
-        alpha,
-        14.0,
-    ))
-    .on_press(on_noop);
+    let card = iced::widget::opaque(
+        mouse_area(crate::components::kawase_blur::frosted_glass(
+            container(content)
+                .padding(16.0)
+                .width(panel_w)
+                .height(Length::Shrink)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(
+                        rgb(0x1a1d21),
+                        (if is_light() { 0.56 } else { 0.48 }) * alpha,
+                    ))),
+                    border: Border {
+                        color: faded(rgba(0xffffff28), alpha),
+                        width: 1.0,
+                        radius: 14.0.into(),
+                    },
+                    shadow: Shadow {
+                        color: faded(rgba(0x000000b8), alpha),
+                        offset: Vector::new(0.0, 14.0 * progress),
+                        blur_radius: 34.0 * progress,
+                    },
+                    ..container::Style::default()
+                }),
+            alpha,
+            14.0,
+        ))
+        .on_press(on_noop),
+    );
 
     let dismiss_bg = mouse_area(
         container(space())
@@ -2878,17 +2883,18 @@ pub fn popover_overlay<'a, M: Clone + 'a>(
     )
     .on_press(on_close);
 
-    stack![
-        dismiss_bg,
-        pin(container(card).width(panel_w).height(Length::Shrink))
-            .x(panel_x)
-            .y(panel_y - (1.0 - progress) * 8.0)
-            .width(Length::Fill)
-            .height(Length::Fill),
-    ]
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into()
+    iced::widget::opaque(
+        stack![
+            dismiss_bg,
+            pin(container(card).width(panel_w).height(Length::Shrink))
+                .x(panel_x)
+                .y(panel_y - (1.0 - progress) * 8.0)
+                .width(Length::Fill)
+                .height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill),
+    )
 }
 
 /// Shared entity attachments card (upload, download, delete) used by Client and Order detail modals.
