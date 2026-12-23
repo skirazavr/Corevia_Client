@@ -6,7 +6,6 @@
 //! whenever `top_k <= 0.01 && bottom_k <= 0.01`.
 
 use crate::components::controls::{get_page_scroll_overflow, get_page_scroll_y};
-use crate::theme::{light_blend, mix, raw_rgb, rgb};
 use iced::mouse;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::wgpu;
@@ -17,7 +16,6 @@ struct Uniforms {
     rect: vec4<f32>,       // (x, y, w, h) in physical pixels
     params: vec4<f32>,     // (top_k, bottom_k, top_h_px, bot_h_px)
     tex_scale: vec4<f32>,  // (1/tex_w, 1/tex_h, scale_factor, 0.0)
-    mist_rgb: vec4<f32>,   // (r, g, b, mist_strength)
 };
 
 @group(0) @binding(0) var src_tex: texture_2d<f32>;
@@ -65,41 +63,34 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         discard;
     }
 
-    let p = k * k;
-    let radius = p * 9.0 * max(u.tex_scale.z, 1.0);
+    // Smooth cubic ramp so blur grows naturally toward the viewport edge
+    let p = k * k * (3.0 - 2.0 * k);
+    let radius = p * 7.5 * max(u.tex_scale.z, 1.0);
     let inv_tex = u.tex_scale.xy;
 
-    // Clamp UV strictly inside the scroll viewport so colors never bleed from title bar or sidebar
-    let uv_min = vec2<f32>(rx0 + 1.0, ry0 + 1.0) * inv_tex;
-    let uv_max = vec2<f32>(rx1 - 1.0, ry1 - 1.0) * inv_tex;
+    // Clamp UV strictly inside the scroll viewport so colors never bleed from header or sidebar
+    let uv_min = vec2<f32>(rx0 + 0.5, ry0 + 0.5) * inv_tex;
+    let uv_max = vec2<f32>(rx1 - 0.5, ry1 - 0.5) * inv_tex;
     let base_uv = clamp(in.uv, uv_min, uv_max);
 
-    // 13-tap 2-ring Gaussian progressive blur
-    var sum = textureSampleLevel(src_tex, src_sampler, base_uv, 0.0).rgb * 0.16;
+    // 20-tap Golden-Angle Vogel Disk Gaussian blur (zero concentric ring ghosting,
+    // zero flat color overlay so the live aurora stays 100% seamless with no box edges)
+    var sum = textureSampleLevel(src_tex, src_sampler, base_uv, 0.0).rgb;
+    var w_sum = 1.0;
 
-    // Inner ring (6 taps at 0.45 * radius)
-    let r1 = radius * 0.45;
-    let w1 = 0.08;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>( r1,  0.0) * inv_tex, uv_min, uv_max), 0.0).rgb * w1;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>(-r1,  0.0) * inv_tex, uv_min, uv_max), 0.0).rgb * w1;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>( r1 * 0.5,  r1 * 0.866) * inv_tex, uv_min, uv_max), 0.0).rgb * w1;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>(-r1 * 0.5,  r1 * 0.866) * inv_tex, uv_min, uv_max), 0.0).rgb * w1;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>( r1 * 0.5, -r1 * 0.866) * inv_tex, uv_min, uv_max), 0.0).rgb * w1;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>(-r1 * 0.5, -r1 * 0.866) * inv_tex, uv_min, uv_max), 0.0).rgb * w1;
+    let golden_angle = 2.39996323;
+    for (var i = 0; i < 20; i = i + 1) {
+        let fi = f32(i) + 0.5;
+        let r_norm = sqrt(fi / 20.0);
+        let theta = fi * golden_angle;
+        let offset = vec2<f32>(cos(theta), sin(theta)) * (r_norm * radius) * inv_tex;
+        let w = exp(-r_norm * r_norm * 2.2);
+        sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + offset, uv_min, uv_max), 0.0).rgb * w;
+        w_sum += w;
+    }
 
-    // Outer ring (6 taps at 1.0 * radius, rotated 30 deg)
-    let r2 = radius;
-    let w2 = 0.06;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>( 0.0,  r2) * inv_tex, uv_min, uv_max), 0.0).rgb * w2;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>( 0.0, -r2) * inv_tex, uv_min, uv_max), 0.0).rgb * w2;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>( r2 * 0.866,  r2 * 0.5) * inv_tex, uv_min, uv_max), 0.0).rgb * w2;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>(-r2 * 0.866,  r2 * 0.5) * inv_tex, uv_min, uv_max), 0.0).rgb * w2;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>( r2 * 0.866, -r2 * 0.5) * inv_tex, uv_min, uv_max), 0.0).rgb * w2;
-    sum += textureSampleLevel(src_tex, src_sampler, clamp(base_uv + vec2<f32>(-r2 * 0.866, -r2 * 0.5) * inv_tex, uv_min, uv_max), 0.0).rgb * w2;
-
-    let mist = p * u.mist_rgb.a;
-    let final_rgb = mix(sum, u.mist_rgb.rgb, mist);
-    let edge_a = clamp(k * 1.35, 0.0, 1.0);
+    let final_rgb = sum / w_sum;
+    let edge_a = smoothstep(0.0, 0.28, k);
     return vec4<f32>(final_rgb, edge_a);
 }
 "#;
@@ -110,7 +101,6 @@ struct ScrollBlurUniforms {
     rect: [f32; 4],
     params: [f32; 4],
     tex_scale: [f32; 4],
-    mist_rgb: [f32; 4],
 }
 
 impl ScrollBlurUniforms {
@@ -296,21 +286,14 @@ impl Pipeline for ScrollBlurPipeline {
 pub struct ScrollBlurPrimitive {
     pub top_k: f32,
     pub bottom_k: f32,
-    pub mist_rgb: [f32; 4],
 }
 
 impl ScrollBlurPrimitive {
-    /// Constructs a progressive blur primitive tinted to match the active Dark/Light & seasonal theme.
+    /// Constructs a progressive blur primitive for the scroll viewport edges.
     pub fn new(top_k: f32, bottom_k: f32) -> Self {
-        let blend = light_blend();
-        let dark_mist = rgb(0x161416);
-        let light_mist = raw_rgb(0xf4f1ee);
-        let mist = mix(dark_mist, light_mist, blend);
-        let mist_strength = 0.44 - 0.08 * blend;
         Self {
             top_k: top_k.clamp(0.0, 1.0),
             bottom_k: bottom_k.clamp(0.0, 1.0),
-            mist_rgb: [mist.r, mist.g, mist.b, mist_strength],
         }
     }
 }
@@ -336,9 +319,8 @@ impl Primitive for ScrollBlurPrimitive {
         let s = viewport.scale_factor();
         let u = ScrollBlurUniforms {
             rect: [bounds.x * s, bounds.y * s, bounds.width * s, bounds.height * s],
-            params: [self.top_k, self.bottom_k, 38.0 * s, 44.0 * s],
+            params: [self.top_k, self.bottom_k, 28.0 * s, 32.0 * s],
             tex_scale: [1.0 / pw as f32, 1.0 / ph as f32, s, 0.0],
-            mist_rgb: self.mist_rgb,
         };
         queue.write_buffer(&pipeline.uniform_buf, 0, u.as_bytes());
     }
