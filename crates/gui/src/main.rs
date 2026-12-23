@@ -202,6 +202,7 @@ pub enum Message {
     SettingsOpenProfile,
     SettingsOpenSubview,
     SettingsSelectTab(settings::SettingsTab),
+    SettingsSearchChanged(String),
     SettingsSetSoundEnabled(bool),
     SettingsTestSound,
     SettingsOpenUpdates,
@@ -3274,6 +3275,9 @@ impl App {
                 } else {
                     self.settings.open_settings_subview(now);
                 }
+            }
+            Message::SettingsSearchChanged(query) => {
+                self.settings.search_query = query;
             }
             Message::SettingsSelectTab(tab) => {
                 self.settings.active_tab = tab;

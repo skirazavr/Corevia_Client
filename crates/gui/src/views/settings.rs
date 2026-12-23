@@ -34,7 +34,7 @@ use iced::animation::Easing;
 use iced::mouse;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
 use crate::i18n::text;
-use iced::widget::{button, column, container, image, row, space, stack};
+use iced::widget::{button, column, container, image, row, space, stack, text_input};
 use iced::{
     Animation, Background, Border, Color, ContentFit, Element, Length, Padding, Point, Rectangle,
     Renderer, Size, Theme,
@@ -116,6 +116,7 @@ pub struct Settings {
     pub in_settings_subview: bool,
     pub in_appearance_subview: bool,
     pub active_tab: SettingsTab,
+    pub search_query: String,
     pub sound_enabled: bool,
     pub about_open: bool,
     pub updates_open: bool,
@@ -179,6 +180,7 @@ impl Settings {
             in_settings_subview: false,
             in_appearance_subview: false,
             active_tab: SettingsTab::Appearance,
+            search_query: String::new(),
             sound_enabled: corevia_core::settings::AppSettings::load_or_create().sound_enabled,
             about_open: false,
             updates_open: false,
@@ -1582,9 +1584,1067 @@ fn idle_lock_selector_card<'a>(minutes: u32, alpha: f32) -> Element<'a, Message>
     .into()
 }
 
+/// Draws a miniature window preview thumbnail for Dark, Light, or Auto (split) theme mode.
+struct ThemePreviewCanvas {
+    mode: ThemeMode,
+    selected: bool,
+    accent: Color,
+    alpha: f32,
+}
+
+impl canvas::Program<Message> for ThemePreviewCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let h = bounds.height;
+        let r = 9.0_f32;
+
+        let draw_mini_ui = |frame: &mut Frame, dark: bool, clip_right_half: bool| {
+            let bg = if dark {
+                Color::from_rgb8(0x18, 0x1a, 0x1f)
+            } else {
+                Color::from_rgb8(0xf2, 0xf4, 0xf3)
+            };
+            let sidebar = if dark {
+                Color::from_rgb8(0x21, 0x24, 0x2a)
+            } else {
+                Color::from_rgb8(0xe5, 0xe9, 0xe7)
+            };
+            let card = if dark {
+                Color::from_rgb8(0x2a, 0x2e, 0x36)
+            } else {
+                Color::from_rgb8(0xff, 0xff, 0xff)
+            };
+            let line = if dark {
+                Color::from_rgba8(0xff, 0xff, 0xff, 0.14)
+            } else {
+                Color::from_rgba8(0x1b, 0x24, 0x21, 0.14)
+            };
+
+            if clip_right_half {
+                // Diagonal split: bottom-right triangle for Light half in Auto mode
+                let split = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.62, 0.0));
+                    b.line_to(Point::new(w, 0.0));
+                    b.line_to(Point::new(w, h));
+                    b.line_to(Point::new(w * 0.36, h));
+                    b.close();
+                });
+                frame.fill(&split, faded(bg, self.alpha));
+
+                // Mini light card accents on the right side
+                let c1 = Path::rounded_rectangle(
+                    Point::new(w * 0.56, h * 0.28),
+                    Size::new(w * 0.36, h * 0.24),
+                    4.0.into(),
+                );
+                frame.fill(&c1, faded(card, self.alpha));
+                let c2 = Path::rounded_rectangle(
+                    Point::new(w * 0.48, h * 0.58),
+                    Size::new(w * 0.44, h * 0.26),
+                    4.0.into(),
+                );
+                frame.fill(&c2, faded(card, self.alpha));
+                return;
+            }
+
+            let outer = Path::rounded_rectangle(Point::ORIGIN, Size::new(w, h), r.into());
+            frame.fill(&outer, faded(bg, self.alpha));
+
+            // Mini left sidebar
+            let sb_w = (w * 0.26).max(24.0);
+            let sb = Path::rounded_rectangle(
+                Point::new(5.0, 18.0),
+                Size::new(sb_w, (h - 24.0).max(8.0)),
+                4.0.into(),
+            );
+            frame.fill(&sb, faded(sidebar, self.alpha));
+
+            // Tiny sidebar nav lines
+            for i in 0..3 {
+                let ly = 25.0 + (i as f32) * 11.0;
+                if ly + 4.0 < h - 8.0 {
+                    let bar = Path::rounded_rectangle(
+                        Point::new(9.0, ly),
+                        Size::new((sb_w - 10.0).max(8.0), 4.0),
+                        2.0.into(),
+                    );
+                    let col = if i == 0 {
+                        faded(self.accent, self.alpha * 0.85)
+                    } else {
+                        faded(line, self.alpha)
+                    };
+                    frame.fill(&bar, col);
+                }
+            }
+
+            // Mini top window dots
+            let dot_colors = [
+                Color::from_rgb8(0xe0, 0x6c, 0x65),
+                Color::from_rgb8(0xe5, 0xb5, 0x67),
+                Color::from_rgb8(0x6e, 0xb8, 0x7c),
+            ];
+            for (idx, dc) in dot_colors.iter().enumerate() {
+                frame.fill(
+                    &Path::circle(Point::new(11.0 + (idx as f32) * 8.0, 9.5), 2.3),
+                    faded(*dc, self.alpha * 0.9),
+                );
+            }
+
+            // Mini workspace cards
+            let cx = sb_w + 11.0;
+            let cw = (w - cx - 8.0).max(16.0);
+            let top_card = Path::rounded_rectangle(
+                Point::new(cx, 18.0),
+                Size::new(cw, (h * 0.30).max(14.0)),
+                4.5.into(),
+            );
+            frame.fill(&top_card, faded(card, self.alpha));
+
+            let bot_y = 18.0 + (h * 0.30).max(14.0) + 6.0;
+            let bot_h = (h - bot_y - 7.0).max(12.0);
+            let bot_card = Path::rounded_rectangle(
+                Point::new(cx, bot_y),
+                Size::new(cw, bot_h),
+                4.5.into(),
+            );
+            frame.fill(&bot_card, faded(card, self.alpha));
+
+            // Subtle placeholder lines inside cards
+            let l1 = Path::rounded_rectangle(
+                Point::new(cx + 6.0, 24.0),
+                Size::new(cw * 0.52, 4.0),
+                2.0.into(),
+            );
+            frame.fill(&l1, faded(line, self.alpha));
+            let l2 = Path::rounded_rectangle(
+                Point::new(cx + 6.0, bot_y + 6.0),
+                Size::new(cw * 0.68, 4.0),
+                2.0.into(),
+            );
+            frame.fill(&l2, faded(line, self.alpha));
+        };
+
+        match self.mode {
+            ThemeMode::Dark => draw_mini_ui(&mut frame, true, false),
+            ThemeMode::Light => draw_mini_ui(&mut frame, false, false),
+            ThemeMode::System => {
+                draw_mini_ui(&mut frame, true, false);
+                draw_mini_ui(&mut frame, false, true);
+            }
+        }
+
+        // Crisp border & selected checkmark badge
+        let border_path = Path::rounded_rectangle(
+            Point::new(1.0, 1.0),
+            Size::new((w - 2.0).max(2.0), (h - 2.0).max(2.0)),
+            r.into(),
+        );
+        let border_color = if self.selected {
+            faded(self.accent, self.alpha)
+        } else {
+            faded(rgba(0xffffff22), self.alpha)
+        };
+        frame.stroke(
+            &border_path,
+            Stroke::default()
+                .with_width(if self.selected { 2.0 } else { 1.0 })
+                .with_color(border_color),
+        );
+
+        if self.selected {
+            let cx = w - 13.0;
+            let cy = 13.0;
+            frame.fill(&Path::circle(Point::new(cx, cy), 7.5), faded(self.accent, self.alpha));
+            let check = Path::new(|b| {
+                b.move_to(Point::new(cx - 3.2, cy + 0.2));
+                b.line_to(Point::new(cx - 0.8, cy + 2.6));
+                b.line_to(Point::new(cx + 3.4, cy - 2.4));
+            });
+            frame.stroke(
+                &check,
+                Stroke::default()
+                    .with_width(1.7)
+                    .with_color(faded(Color::from_rgb8(0x1d, 0x16, 0x14), self.alpha))
+                    .with_line_cap(LineCap::Round)
+                    .with_line_join(LineJoin::Round),
+            );
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Draws a visual seasonal theme card with a horizontal gradient and subtle vector motif.
+struct SeasonSwatchCanvas {
+    season: corevia_core::season::Season,
+    selected: bool,
+    accent: Color,
+    alpha: f32,
+}
+
+impl canvas::Program<Message> for SeasonSwatchCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        use corevia_core::season::Season;
+
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let h = bounds.height;
+        let r = 10.0_f32;
+
+        let (c_left, c_right, motif_col) = match self.season {
+            Season::Christmas => (
+                Color::from_rgb8(0x1f, 0x45, 0x33),
+                Color::from_rgb8(0x6b, 0x22, 0x26),
+                Color::from_rgba8(0xf4, 0xc9, 0x6b, 0.55),
+            ),
+            Season::NewYear => (
+                Color::from_rgb8(0x2b, 0x26, 0x3b),
+                Color::from_rgb8(0x69, 0x4e, 0x22),
+                Color::from_rgba8(0xff, 0xe0, 0x8a, 0.65),
+            ),
+            Season::Winter => (
+                Color::from_rgb8(0x1d, 0x39, 0x52),
+                Color::from_rgb8(0x46, 0x76, 0x99),
+                Color::from_rgba8(0xe0, 0xf2, 0xff, 0.55),
+            ),
+            Season::Valentine => (
+                Color::from_rgb8(0x5c, 0x22, 0x3a),
+                Color::from_rgb8(0x9e, 0x42, 0x64),
+                Color::from_rgba8(0xff, 0xb8, 0xd0, 0.55),
+            ),
+            Season::Spring => (
+                Color::from_rgb8(0x28, 0x4a, 0x3c),
+                Color::from_rgb8(0x8c, 0x4f, 0x66),
+                Color::from_rgba8(0xff, 0xd2, 0xe0, 0.55),
+            ),
+            Season::Summer => (
+                Color::from_rgb8(0x6e, 0x49, 0x1c),
+                Color::from_rgb8(0xa8, 0x6c, 0x24),
+                Color::from_rgba8(0xff, 0xe3, 0x8a, 0.60),
+            ),
+            Season::Autumn => (
+                Color::from_rgb8(0x52, 0x2b, 0x1c),
+                Color::from_rgb8(0x8f, 0x4a, 0x24),
+                Color::from_rgba8(0xf4, 0xb2, 0x66, 0.55),
+            ),
+            Season::Halloween => (
+                Color::from_rgb8(0x2b, 0x1c, 0x40),
+                Color::from_rgb8(0x87, 0x42, 0x19),
+                Color::from_rgba8(0xff, 0xa8, 0x4c, 0.60),
+            ),
+            Season::None => (
+                Color::from_rgb8(0x24, 0x28, 0x2e),
+                Color::from_rgb8(0x32, 0x37, 0x40),
+                Color::from_rgba8(0xd9, 0x77, 0x57, 0.55),
+            ),
+        };
+
+        let bg_grad = canvas::gradient::Linear::new(Point::new(0.0, 0.0), Point::new(w, h))
+            .add_stop(0.0, faded(c_left, self.alpha))
+            .add_stop(1.0, faded(c_right, self.alpha));
+        let card = Path::rounded_rectangle(Point::ORIGIN, Size::new(w, h), r.into());
+        frame.fill(&card, bg_grad);
+
+        // Decorative vector motif on the right side
+        let mx = w - 22.0;
+        let my = h * 0.5;
+        let stroke = Stroke::default()
+            .with_width(1.6)
+            .with_color(faded(motif_col, self.alpha))
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        match self.season {
+            Season::Christmas => {
+                let tree = Path::new(|b| {
+                    b.move_to(Point::new(mx, my - 11.0));
+                    b.line_to(Point::new(mx + 9.0, my + 7.0));
+                    b.line_to(Point::new(mx - 9.0, my + 7.0));
+                    b.close();
+                });
+                frame.stroke(&tree, stroke);
+                frame.fill(
+                    &Path::circle(Point::new(mx, my - 12.0), 2.2),
+                    faded(motif_col, self.alpha),
+                );
+            }
+            Season::NewYear => {
+                let star = Path::new(|b| {
+                    b.move_to(Point::new(mx, my - 10.0));
+                    b.bezier_curve_to(
+                        Point::new(mx + 1.5, my - 2.0),
+                        Point::new(mx + 2.0, my - 1.5),
+                        Point::new(mx + 10.0, my),
+                    );
+                    b.bezier_curve_to(
+                        Point::new(mx + 2.0, my + 1.5),
+                        Point::new(mx + 1.5, my + 2.0),
+                        Point::new(mx, my + 10.0),
+                    );
+                    b.bezier_curve_to(
+                        Point::new(mx - 1.5, my + 2.0),
+                        Point::new(mx - 2.0, my + 1.5),
+                        Point::new(mx - 10.0, my),
+                    );
+                    b.bezier_curve_to(
+                        Point::new(mx - 2.0, my - 1.5),
+                        Point::new(mx - 1.5, my - 2.0),
+                        Point::new(mx, my - 10.0),
+                    );
+                    b.close();
+                });
+                frame.fill(&star, faded(motif_col, self.alpha));
+            }
+            Season::Winter => {
+                for i in 0..3 {
+                    let a = (i as f32) * (PI / 3.0);
+                    let (sa, ca) = a.sin_cos();
+                    frame.stroke(
+                        &Path::line(
+                            Point::new(mx - ca * 10.0, my - sa * 10.0),
+                            Point::new(mx + ca * 10.0, my + sa * 10.0),
+                        ),
+                        stroke,
+                    );
+                }
+                frame.fill(&Path::circle(Point::new(mx, my), 2.5), faded(motif_col, self.alpha));
+            }
+            Season::Valentine => {
+                let heart = Path::new(|b| {
+                    b.move_to(Point::new(mx, my + 8.0));
+                    b.bezier_curve_to(
+                        Point::new(mx - 11.0, my + 1.0),
+                        Point::new(mx - 10.0, my - 9.0),
+                        Point::new(mx, my - 3.0),
+                    );
+                    b.bezier_curve_to(
+                        Point::new(mx + 10.0, my - 9.0),
+                        Point::new(mx + 11.0, my + 1.0),
+                        Point::new(mx, my + 8.0),
+                    );
+                    b.close();
+                });
+                frame.fill(&heart, faded(motif_col, self.alpha));
+            }
+            Season::Spring => {
+                for i in 0..5 {
+                    let a = (i as f32) * (2.0 * PI / 5.0);
+                    let (sa, ca) = a.sin_cos();
+                    frame.fill(
+                        &Path::circle(Point::new(mx + ca * 5.5, my + sa * 5.5), 3.4),
+                        faded(motif_col, self.alpha),
+                    );
+                }
+                frame.fill(
+                    &Path::circle(Point::new(mx, my), 2.4),
+                    faded(Color::from_rgba8(0xff, 0xf2, 0xb0, 0.8), self.alpha),
+                );
+            }
+            Season::Summer => {
+                frame.fill(&Path::circle(Point::new(mx, my), 5.2), faded(motif_col, self.alpha));
+                for i in 0..8 {
+                    let a = (i as f32) * (PI / 4.0);
+                    let (sa, ca) = a.sin_cos();
+                    frame.stroke(
+                        &Path::line(
+                            Point::new(mx + ca * 7.5, my + sa * 7.5),
+                            Point::new(mx + ca * 10.5, my + sa * 10.5),
+                        ),
+                        stroke,
+                    );
+                }
+            }
+            Season::Autumn => {
+                let leaf = Path::new(|b| {
+                    b.move_to(Point::new(mx, my - 9.0));
+                    b.bezier_curve_to(
+                        Point::new(mx + 9.0, my - 4.0),
+                        Point::new(mx + 8.0, my + 5.0),
+                        Point::new(mx, my + 8.0),
+                    );
+                    b.bezier_curve_to(
+                        Point::new(mx - 8.0, my + 5.0),
+                        Point::new(mx - 9.0, my - 4.0),
+                        Point::new(mx, my - 9.0),
+                    );
+                    b.close();
+                });
+                frame.fill(&leaf, faded(motif_col, self.alpha));
+                frame.stroke(
+                    &Path::line(Point::new(mx, my - 5.0), Point::new(mx, my + 10.0)),
+                    stroke,
+                );
+            }
+            Season::Halloween => {
+                frame.fill(
+                    &Path::circle(Point::new(mx - 3.5, my + 1.0), 5.5),
+                    faded(motif_col, self.alpha),
+                );
+                frame.fill(
+                    &Path::circle(Point::new(mx + 3.5, my + 1.0), 5.5),
+                    faded(motif_col, self.alpha),
+                );
+                frame.stroke(
+                    &Path::line(Point::new(mx, my - 4.5), Point::new(mx + 1.5, my - 9.0)),
+                    stroke,
+                );
+            }
+            Season::None => {}
+        }
+
+        // Subtle left legibility wash so white text always reads cleanly
+        let wash = canvas::gradient::Linear::new(Point::new(0.0, 0.0), Point::new(w * 0.72, 0.0))
+            .add_stop(0.0, faded(Color::from_rgba8(0x0c, 0x0d, 0x10, 0.36), self.alpha))
+            .add_stop(1.0, Color::TRANSPARENT);
+        frame.fill(&card, wash);
+
+        // Border highlight
+        let border_rect = Path::rounded_rectangle(
+            Point::new(1.0, 1.0),
+            Size::new((w - 2.0).max(2.0), (h - 2.0).max(2.0)),
+            r.into(),
+        );
+        frame.stroke(
+            &border_rect,
+            Stroke::default()
+                .with_width(if self.selected { 2.0 } else { 1.0 })
+                .with_color(if self.selected {
+                    faded(self.accent, self.alpha)
+                } else {
+                    faded(Color::from_rgba8(0xff, 0xff, 0xff, 0.16), self.alpha)
+                }),
+        );
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Renders a sleek macOS/iOS-style pill toggle switch (`42x22 px`).
+fn pill_toggle_switch<'a>(enabled: bool, on_press: Message, alpha: f32) -> Element<'a, Message> {
+    let track_bg = if enabled {
+        rgb(0xd97757)
+    } else {
+        rgba(0xffffff22)
+    };
+    let thumb = container(space().width(16.0).height(16.0))
+        .width(16.0)
+        .height(16.0)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(
+                Color::from_rgb8(0xf8, 0xf7, 0xf5),
+                alpha,
+            ))),
+            border: Border {
+                radius: 999.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
+
+    let inner = if enabled {
+        row![space().width(Length::Fill), thumb]
+            .align_y(Vertical::Center)
+            .width(Length::Fill)
+            .height(Length::Fill)
+    } else {
+        row![thumb, space().width(Length::Fill)]
+            .align_y(Vertical::Center)
+            .width(Length::Fill)
+            .height(Length::Fill)
+    };
+
+    button(inner)
+        .width(42.0)
+        .height(22.0)
+        .padding(3.0)
+        .on_press(on_press)
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            let bg = if enabled {
+                if hovered {
+                    rgb(0xe48768)
+                } else {
+                    track_bg
+                }
+            } else if hovered {
+                rgba(0xffffff30)
+            } else {
+                track_bg
+            };
+            button::Style {
+                background: Some(Background::Color(faded(bg, alpha))),
+                border: Border {
+                    color: faded(
+                        if enabled {
+                            rgba(0xffffff22)
+                        } else {
+                            rgba(0xffffff18)
+                        },
+                        alpha,
+                    ),
+                    width: 1.0,
+                    radius: 999.0.into(),
+                },
+                ..button::Style::default()
+            }
+        })
+        .into()
+}
+
+/// Renders a compact right-aligned segmented pill button (used in macOS-style Settings rows).
+fn compact_segment_btn<'a>(
+    caption: &'a str,
+    active: bool,
+    on_press: Message,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let txt_col = if active { rgb(0x211815) } else { rgb(0xc8c4bf) };
+    button(
+        text(caption)
+            .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+            .size(10.5)
+            .color(faded(txt_col, alpha)),
+    )
+    .padding(Padding {
+        top: 5.0,
+        bottom: 5.0,
+        left: 11.0,
+        right: 11.0,
+    })
+    .on_press(on_press)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = if active {
+            if hovered {
+                rgb(0xe48768)
+            } else {
+                rgb(0xd97757)
+            }
+        } else if hovered {
+            rgba(0xffffff16)
+        } else {
+            Color::TRANSPARENT
+        };
+        button::Style {
+            background: Some(Background::Color(faded(bg, alpha))),
+            border: Border {
+                radius: 7.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+/// Wraps compact segment buttons in a subtle recessed pill tray.
+fn compact_segment_tray<'a>(
+    items: Vec<Element<'a, Message>>,
+    alpha: f32,
+) -> Element<'a, Message> {
+    container(row(items).spacing(2.0).align_y(Vertical::Center))
+        .padding(3.0)
+        .style(bordered_surface_style(
+            rgb(0x1a1d20),
+            rgba(0xffffff14),
+            9.0,
+            alpha,
+        ))
+        .into()
+}
+
+/// Renders a 26x26 rounded tinted icon badge for the frosted Settings sidebar.
+fn settings_nav_badge<'a>(kind: MenuGlyphKind, tint: Color, alpha: f32) -> Element<'a, Message> {
+    let icon: Element<'a, Message> = Canvas::new(MenuGlyph {
+        kind,
+        color: faded(Color::from_rgb8(0xf8, 0xf7, 0xf5), alpha),
+    })
+    .width(14.0)
+    .height(14.0)
+    .into();
+
+    container(icon)
+        .width(26.0)
+        .height(26.0)
+        .align_x(Horizontal::Center)
+        .align_y(Vertical::Center)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(tint, alpha * 0.88))),
+            border: Border {
+                color: faded(Color::from_rgba8(0xff, 0xff, 0xff, 0.16), alpha),
+                width: 1.0,
+                radius: 7.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// Renders a single Settings list row with title/subtitle on the left and a compact control on the right.
+fn settings_option_row<'a>(
+    title: &'a str,
+    subtitle: Option<&'a str>,
+    control: Element<'a, Message>,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let left: Element<'a, Message> = if let Some(sub) = subtitle {
+        column![
+            text(title)
+                .font(FONT_MEDIUM)
+                .size(12.0)
+                .color(faded(rgb(0xf5f2ee), alpha)),
+            text(sub)
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha)),
+        ]
+        .spacing(2.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        text(title)
+            .font(FONT_MEDIUM)
+            .size(12.0)
+            .color(faded(rgb(0xf5f2ee), alpha))
+            .width(Length::Fill)
+            .into()
+    };
+
+    row![left, control]
+        .spacing(16.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill)
+        .into()
+}
+
+/// Renders the Appearance tab content in Variant 2 macOS Sequoia style:
+/// visual theme preview thumbnails, 4x2 seasonal gradient cards, and grouped options list.
+#[inline(never)]
+fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Element<'a, Message> {
+    use corevia_core::season::{current_calendar_season, Season, SeasonMode};
+
+    let (c1_a, c1_y) = crate::components::animation::stagger_slot(1, alpha);
+    let (c2_a, c2_y) = crate::components::animation::stagger_slot(2, alpha);
+    let (c3_a, c3_y) = crate::components::animation::stagger_slot(3, alpha);
+
+    let accent = crate::theme::seasonal_accent_color();
+    let light_now = is_light();
+    let theme_subtitle = match s.theme_mode {
+        ThemeMode::Dark => i18n::t("settings.dark").to_string(),
+        ThemeMode::Light => i18n::t("settings.light").to_string(),
+        ThemeMode::System => format!(
+            "{} {} ({})",
+            i18n::t("settings.system"),
+            os_label(),
+            if light_now {
+                i18n::t("common.light")
+            } else {
+                i18n::t("common.dark")
+            }
+        ),
+    };
+
+    // Card 1: Visual Theme Preview Thumbnails (Dark / Light / Auto)
+    let theme_thumb = |mode: ThemeMode, label_key: &'static str| -> Element<'a, Message> {
+        let selected = s.theme_mode == mode;
+        let preview: Element<'a, Message> = Canvas::new(ThemePreviewCanvas {
+            mode,
+            selected,
+            accent,
+            alpha: c1_a,
+        })
+        .width(Length::Fill)
+        .height(82.0)
+        .into();
+
+        button(
+            column![
+                preview,
+                text(i18n::t(label_key))
+                    .font(if selected { FONT_SEMIBOLD } else { FONT_MEDIUM })
+                    .size(11.0)
+                    .color(faded(
+                        if selected { rgb(0xf5f2ee) } else { rgb(0x9a9c9e) },
+                        c1_a,
+                    ))
+                    .width(Length::Fill)
+                    .align_x(Horizontal::Center),
+            ]
+            .spacing(7.0)
+            .width(Length::Fill),
+        )
+        .padding(4.0)
+        .width(Length::Fill)
+        .on_press(Message::SettingsSetTheme(mode))
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(Background::Color(if hovered {
+                    faded(rgba(0xffffff08), c1_a)
+                } else {
+                    Color::TRANSPARENT
+                })),
+                border: Border {
+                    radius: 11.0.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            }
+        })
+        .into()
+    };
+
+    let theme_card = container(
+        column![
+            row![
+                text(i18n::t("settings.appearance"))
+                    .font(FONT_SEMIBOLD)
+                    .size(13.0)
+                    .color(faded(rgb(0xf5f2ee), c1_a))
+                    .width(Length::Fill),
+                text(theme_subtitle)
+                    .font(FONT_LIGHT)
+                    .size(10.5)
+                    .color(faded(rgb(0x898d91), c1_a)),
+            ]
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            row![
+                theme_thumb(ThemeMode::Dark, "settings.dark"),
+                theme_thumb(ThemeMode::Light, "settings.light"),
+                theme_thumb(ThemeMode::System, "settings.auto"),
+            ]
+            .spacing(12.0)
+            .width(Length::Fill),
+        ]
+        .spacing(12.0)
+        .width(Length::Fill),
+    )
+    .padding(18.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(
+        rgb(0x212428),
+        rgba(0xffffff14),
+        14.0,
+        c1_a,
+    ));
+
+    // Card 2: Seasonal Theme 4x2 Visual Swatches
+    let season_subtitle = match s.season_mode {
+        SeasonMode::Auto => format!(
+            "{} ({})",
+            i18n::t("season.auto"),
+            i18n::t(current_calendar_season().i18n_key())
+        ),
+        SeasonMode::Off => i18n::t("season.off").to_string(),
+        SeasonMode::Fixed(season) => i18n::t(season.i18n_key()).to_string(),
+    };
+
+    let season_mode_tray = compact_segment_tray(
+        vec![
+            compact_segment_btn(
+                i18n::t("season.auto"),
+                s.season_mode == SeasonMode::Auto,
+                Message::SettingsSetSeasonMode(SeasonMode::Auto),
+                c2_a,
+            ),
+            compact_segment_btn(
+                i18n::t("season.off"),
+                s.season_mode == SeasonMode::Off,
+                Message::SettingsSetSeasonMode(SeasonMode::Off),
+                c2_a,
+            ),
+        ],
+        c2_a,
+    );
+
+    let season_tile = |season: Season| -> Element<'a, Message> {
+        let selected = s.season_mode == SeasonMode::Fixed(season)
+            || (s.season_mode == SeasonMode::Auto && current_calendar_season() == season);
+        let swatch_bg: Element<'a, Message> = Canvas::new(SeasonSwatchCanvas {
+            season,
+            selected,
+            accent,
+            alpha: c2_a,
+        })
+        .width(Length::Fill)
+        .height(50.0)
+        .into();
+
+        let label_layer = container(
+            text(i18n::t(season.i18n_key()))
+                .font(if selected { FONT_SEMIBOLD } else { FONT_MEDIUM })
+                .size(11.0)
+                .color(faded(Color::from_rgb8(0xf8, 0xf6, 0xf2), c2_a)),
+        )
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: 12.0,
+            right: 34.0,
+        })
+        .width(Length::Fill)
+        .height(50.0)
+        .align_y(Vertical::Center);
+
+        button(stack![swatch_bg, label_layer])
+            .padding(0.0)
+            .width(Length::Fill)
+            .on_press(Message::SettingsSetSeasonMode(SeasonMode::Fixed(season)))
+            .style(move |_, _| button::Style {
+                background: None,
+                border: Border {
+                    radius: 10.0.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            })
+            .into()
+    };
+
+    let seasons_grid: Element<'a, Message> = if content_w >= 580.0 {
+        column![
+            row![
+                season_tile(Season::Christmas),
+                season_tile(Season::NewYear),
+                season_tile(Season::Winter),
+                season_tile(Season::Valentine),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill),
+            row![
+                season_tile(Season::Spring),
+                season_tile(Season::Summer),
+                season_tile(Season::Autumn),
+                season_tile(Season::Halloween),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        column![
+            row![season_tile(Season::Christmas), season_tile(Season::NewYear)]
+                .spacing(8.0)
+                .width(Length::Fill),
+            row![season_tile(Season::Winter), season_tile(Season::Valentine)]
+                .spacing(8.0)
+                .width(Length::Fill),
+            row![season_tile(Season::Spring), season_tile(Season::Summer)]
+                .spacing(8.0)
+                .width(Length::Fill),
+            row![season_tile(Season::Autumn), season_tile(Season::Halloween)]
+                .spacing(8.0)
+                .width(Length::Fill),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill)
+        .into()
+    };
+
+    let season_card = container(
+        column![
+            row![
+                column![
+                    text(i18n::t("season.title"))
+                        .font(FONT_SEMIBOLD)
+                        .size(13.0)
+                        .color(faded(rgb(0xf5f2ee), c2_a)),
+                    text(season_subtitle)
+                        .font(FONT_LIGHT)
+                        .size(10.0)
+                        .color(faded(rgb(0x898d91), c2_a)),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+                season_mode_tray,
+            ]
+            .spacing(12.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+            seasons_grid,
+        ]
+        .spacing(14.0)
+        .width(Length::Fill),
+    )
+    .padding(18.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(
+        rgb(0x212428),
+        rgba(0xffffff14),
+        14.0,
+        c2_a,
+    ));
+
+    // Card 3: Additional Options (grouped hairline rows with right-aligned switches & pills)
+    let lang_tray = compact_segment_tray(
+        vec![
+            compact_segment_btn(
+                Language::Ru.native_name(),
+                s.language == Language::Ru,
+                Message::SettingsSetLanguage(Language::Ru),
+                c3_a,
+            ),
+            compact_segment_btn(
+                Language::Be.native_name(),
+                s.language == Language::Be,
+                Message::SettingsSetLanguage(Language::Be),
+                c3_a,
+            ),
+            compact_segment_btn(
+                "English",
+                s.language == Language::En,
+                Message::SettingsSetLanguage(Language::En),
+                c3_a,
+            ),
+        ],
+        c3_a,
+    );
+
+    let density_tray = compact_segment_tray(
+        vec![
+            compact_segment_btn(
+                i18n::t("settings.density_comfortable"),
+                !s.compact_mode,
+                Message::SettingsSetCompactMode(false),
+                c3_a,
+            ),
+            compact_segment_btn(
+                i18n::t("settings.density_compact"),
+                s.compact_mode,
+                Message::SettingsSetCompactMode(true),
+                c3_a,
+            ),
+        ],
+        c3_a,
+    );
+
+    let idle_tray = compact_segment_tray(
+        vec![
+            compact_segment_btn(
+                i18n::t("settings.idle_lock_off"),
+                s.idle_lock_minutes == 0,
+                Message::SettingsSetIdleLock(0),
+                c3_a,
+            ),
+            compact_segment_btn(
+                i18n::t("settings.idle_lock_5m"),
+                s.idle_lock_minutes == 5,
+                Message::SettingsSetIdleLock(5),
+                c3_a,
+            ),
+            compact_segment_btn(
+                i18n::t("settings.idle_lock_15m"),
+                s.idle_lock_minutes == 15,
+                Message::SettingsSetIdleLock(15),
+                c3_a,
+            ),
+            compact_segment_btn(
+                i18n::t("settings.idle_lock_30m"),
+                s.idle_lock_minutes == 30,
+                Message::SettingsSetIdleLock(30),
+                c3_a,
+            ),
+        ],
+        c3_a,
+    );
+
+    let options_card = container(
+        column![
+            text(i18n::t("settings.additional_options"))
+                .font(FONT_SEMIBOLD)
+                .size(13.0)
+                .color(faded(rgb(0xf5f2ee), c3_a)),
+            divider(rgba(0xffffff10), c3_a),
+            settings_option_row(
+                i18n::t("settings.interface_language"),
+                None,
+                lang_tray,
+                c3_a,
+            ),
+            divider(rgba(0xffffff10), c3_a),
+            settings_option_row(
+                i18n::t("settings.density"),
+                Some(i18n::t("settings.density_desc")),
+                density_tray,
+                c3_a,
+            ),
+            divider(rgba(0xffffff10), c3_a),
+            settings_option_row(
+                i18n::t("settings.help_hints"),
+                None,
+                pill_toggle_switch(
+                    s.help_hints_enabled,
+                    Message::SettingsSetHelpHints(!s.help_hints_enabled),
+                    c3_a,
+                ),
+                c3_a,
+            ),
+            divider(rgba(0xffffff10), c3_a),
+            settings_option_row(
+                i18n::t("settings.reset_page_on_switch"),
+                Some(i18n::t("settings.reset_page_on_switch_desc")),
+                pill_toggle_switch(
+                    s.reset_page_on_switch,
+                    Message::SettingsSetResetPageOnSwitch(!s.reset_page_on_switch),
+                    c3_a,
+                ),
+                c3_a,
+            ),
+            divider(rgba(0xffffff10), c3_a),
+            settings_option_row(
+                i18n::t("settings.idle_lock"),
+                None,
+                idle_tray,
+                c3_a,
+            ),
+        ]
+        .spacing(12.0)
+        .width(Length::Fill),
+    )
+    .padding(18.0)
+    .width(Length::Fill)
+    .style(bordered_surface_style(
+        rgb(0x212428),
+        rgba(0xffffff14),
+        14.0,
+        c3_a,
+    ));
+
+    column![
+        crate::components::animation::stagger_slide(theme_card, c1_y, Length::Fill),
+        crate::components::animation::stagger_slide(season_card, c2_y, Length::Fill),
+        crate::components::animation::stagger_slide(options_card, c3_y, Length::Fill),
+    ]
+    .spacing(16.0)
+    .width(Length::Fill)
+    .into()
+}
+
 /// Renders the unified full-page Settings workspace (`Page::Appearance`) inside `Shell`
-/// with top section tabs for Appearance, Notifications & Sound, Updates, AI Assistant,
-/// Mail & Portal, and About.
+/// in macOS Sequoia frosted-glass split layout: vertical category list immediately to the
+/// right of the main navbar + scrollable section content pane on the right.
 #[allow(clippy::too_many_arguments)]
 pub fn appearance_page_view<'a>(
     s: &'a Settings,
@@ -1597,25 +2657,88 @@ pub fn appearance_page_view<'a>(
     alpha: f32,
     now: Instant,
 ) -> Element<'a, Message> {
-    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
-    let content_w = (ww - page_padding * 2.0).max(240.0);
-    let title_size = crate::theme::page_title_size(ww);
+    let split_layout = ww >= 720.0;
+    let sub_w = if split_layout {
+        (ww * 0.24).clamp(210.0, 252.0)
+    } else {
+        0.0
+    };
+    let right_w = (ww - sub_w).max(260.0);
+    let page_padding = (right_w * 0.042).clamp(18.0, 36.0);
+    let content_w = (right_w - page_padding * 2.0).clamp(240.0, 840.0);
+    let title_size = crate::theme::page_title_size(right_w);
+
+    let has_update_badge = matches!(
+        s.update_state,
+        UpdateState::Available(_) | UpdateState::Downloading(_)
+    );
+
+    let mut categories: Vec<(SettingsTab, &'static str, MenuGlyphKind, Color)> = vec![
+        (
+            SettingsTab::Appearance,
+            "settings.appearance_menu",
+            MenuGlyphKind::ThemeLight,
+            Color::from_rgb8(0xd9, 0x77, 0x57),
+        ),
+        (
+            SettingsTab::Notifications,
+            "settings.notifications_sound",
+            MenuGlyphKind::Notifications,
+            Color::from_rgb8(0x88, 0x74, 0xd9),
+        ),
+        (
+            SettingsTab::Updates,
+            "settings.updates",
+            MenuGlyphKind::Update,
+            Color::from_rgb8(0x46, 0xa8, 0x8e),
+        ),
+    ];
+    if can_manage_ai {
+        categories.push((
+            SettingsTab::Ai,
+            "common.ai_assistant",
+            MenuGlyphKind::Ai,
+            Color::from_rgb8(0xd9, 0xa2, 0x46),
+        ));
+        categories.push((
+            SettingsTab::Mail,
+            "mail.smtp_and_portal",
+            MenuGlyphKind::Mail,
+            Color::from_rgb8(0x5b, 0x94, 0xd9),
+        ));
+    }
+    categories.push((
+        SettingsTab::About,
+        "settings.about",
+        MenuGlyphKind::About,
+        Color::from_rgb8(0x7d, 0x88, 0x96),
+    ));
+
+    let query = s.search_query.trim().to_lowercase();
+    let active_label_key = categories
+        .iter()
+        .find(|(tab, _, _, _)| *tab == s.active_tab)
+        .map(|(_, key, _, _)| *key)
+        .unwrap_or("settings.appearance_menu");
 
     let (hdr_a, hdr_y) = crate::components::animation::stagger_slot(0, alpha);
-    let (tabs_a, tabs_y) = crate::components::animation::stagger_slot(1, alpha);
-
+    let breadcrumb = format!(
+        "{}  /  {}",
+        i18n::t("common.settings"),
+        i18n::t(active_label_key)
+    );
     let header = crate::components::animation::stagger_slide(
         column![
+            text(breadcrumb)
+                .font(FONT_LIGHT)
+                .size(11.0)
+                .color(faded(rgb(0x898d91), hdr_a)),
             crate::theme::seasonal_gradient_text(
-                i18n::t("common.settings"),
+                i18n::t(active_label_key),
                 FONT_BOLD,
                 title_size,
                 hdr_a,
             ),
-            text(i18n::t("settings.client_preferences_and_application_info"))
-                .font(FONT_LIGHT)
-                .size(11.0)
-                .color(faded(rgb(0x898d91), hdr_a)),
         ]
         .spacing(4.0)
         .width(Length::Fill),
@@ -1623,183 +2746,8 @@ pub fn appearance_page_view<'a>(
         Length::Fill,
     );
 
-    let tab_btn = |tab: SettingsTab, label_key: &'static str, badge: Option<Element<'a, Message>>| -> Element<'a, Message> {
-        let active = s.active_tab == tab;
-        let mut items: Vec<Element<'a, Message>> = vec![text(i18n::t(label_key))
-            .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
-            .size(11.0)
-            .color(faded(
-                if active { rgb(0x211815) } else { rgb(0xc8c4bf) },
-                tabs_a,
-            ))
-            .into()];
-        if let Some(b) = badge {
-            items.push(b);
-        }
-        button(row(items).spacing(6.0).align_y(Vertical::Center))
-            .padding(Padding {
-                top: 7.0,
-                bottom: 7.0,
-                left: 13.0,
-                right: 13.0,
-            })
-            .on_press(Message::SettingsSelectTab(tab))
-            .style(move |_, status| {
-                let hovered =
-                    matches!(status, button::Status::Hovered | button::Status::Pressed);
-                let bg = if active {
-                    if hovered {
-                        rgb(0xe48768)
-                    } else {
-                        rgb(0xd97757)
-                    }
-                } else if hovered {
-                    rgba(0xffffff16)
-                } else {
-                    rgb(0x1f2226)
-                };
-                button::Style {
-                    background: Some(Background::Color(faded(bg, tabs_a))),
-                    border: Border {
-                        color: faded(
-                            if active {
-                                rgb(0xd97757)
-                            } else {
-                                rgba(0xffffff16)
-                            },
-                            tabs_a,
-                        ),
-                        width: 1.0,
-                        radius: 9.0.into(),
-                    },
-                    ..button::Style::default()
-                }
-            })
-            .into()
-    };
-
-    let update_chip = match &s.update_state {
-        UpdateState::Available(info) | UpdateState::Downloading(info) => Some(
-            container(
-                text(info.version.as_str())
-                    .font(FONT_BOLD)
-                    .size(9.0)
-                    .color(faded(
-                        if s.active_tab == SettingsTab::Updates {
-                            rgb(0xd97757)
-                        } else {
-                            rgb(0x211815)
-                        },
-                        tabs_a,
-                    )),
-            )
-            .padding([1.0, 5.0])
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(
-                    if s.active_tab == SettingsTab::Updates {
-                        rgb(0x211815)
-                    } else {
-                        rgb(0xd97757)
-                    },
-                    tabs_a,
-                ))),
-                border: Border {
-                    radius: 999.0.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
-            .into(),
-        ),
-        _ => None,
-    };
-
-    let mut tab_items: Vec<Element<'a, Message>> = vec![
-        tab_btn(SettingsTab::Appearance, "settings.appearance_menu", None),
-        tab_btn(SettingsTab::Notifications, "settings.notifications_sound", None),
-        tab_btn(SettingsTab::Updates, "settings.updates", update_chip),
-    ];
-    if can_manage_ai {
-        tab_items.push(tab_btn(SettingsTab::Ai, "common.ai_assistant", None));
-        tab_items.push(tab_btn(SettingsTab::Mail, "mail.smtp_and_portal", None));
-    }
-    tab_items.push(tab_btn(SettingsTab::About, "settings.about", None));
-
-    let tabs_bar = crate::components::animation::stagger_slide(
-        row(tab_items)
-            .spacing(8.0)
-            .align_y(Vertical::Center)
-            .wrap(),
-        tabs_y,
-        Length::Fill,
-    );
-
     let section_content: Element<'a, Message> = match s.active_tab {
-        SettingsTab::Appearance => {
-            let (c1_a, c1_y) = crate::components::animation::stagger_slot(2, alpha);
-            let (c2_a, c2_y) = crate::components::animation::stagger_slot(3, alpha);
-            let (c3_a, c3_y) = crate::components::animation::stagger_slot(4, alpha);
-            let (c4_a, c4_y) = crate::components::animation::stagger_slot(5, alpha);
-            let (c5_a, c5_y) = crate::components::animation::stagger_slot(6, alpha);
-            let (c6_a, c6_y) = crate::components::animation::stagger_slot(7, alpha);
-
-            let left_col = column![
-                crate::components::animation::stagger_slide(
-                    theme_selector_card(s.theme_mode, c1_a),
-                    c1_y,
-                    Length::Fill,
-                ),
-                crate::components::animation::stagger_slide(
-                    seasonal_selector_card(s.season_mode, c2_a),
-                    c2_y,
-                    Length::Fill,
-                ),
-            ]
-            .spacing(14.0)
-            .width(Length::Fill);
-
-            let right_col = column![
-                crate::components::animation::stagger_slide(
-                    language_selector_card(s.language, c2_a),
-                    c2_y,
-                    Length::Fill,
-                ),
-                crate::components::animation::stagger_slide(
-                    density_selector_card(s.compact_mode, c3_a),
-                    c3_y,
-                    Length::Fill,
-                ),
-                crate::components::animation::stagger_slide(
-                    help_hints_selector_card(s.help_hints_enabled, c4_a),
-                    c4_y,
-                    Length::Fill,
-                ),
-                crate::components::animation::stagger_slide(
-                    reset_page_selector_card(s.reset_page_on_switch, c5_a),
-                    c5_y,
-                    Length::Fill,
-                ),
-                crate::components::animation::stagger_slide(
-                    idle_lock_selector_card(s.idle_lock_minutes, c6_a),
-                    c6_y,
-                    Length::Fill,
-                ),
-            ]
-            .spacing(14.0)
-            .width(Length::Fill);
-
-            if content_w >= 720.0 {
-                row![left_col, right_col]
-                    .spacing(16.0)
-                    .width(Length::Fill)
-                    .into()
-            } else {
-                column![left_col, right_col]
-                    .spacing(14.0)
-                    .width(Length::Fill)
-                    .into()
-            }
-        }
+        SettingsTab::Appearance => appearance_tab_body(s, content_w, alpha),
         SettingsTab::Notifications => notifications_page_body(s, alpha),
         SettingsTab::Updates => updates_page_body(s, alpha, now),
         SettingsTab::Ai => ai_page_body(s, alpha),
@@ -1807,77 +2755,263 @@ pub fn appearance_page_view<'a>(
         SettingsTab::About => about_page_body(s, base_url, alpha, now),
     };
 
-    let body = column![
-        header,
-        tabs_bar,
-        divider(rgba(0xffffff14), alpha),
-        section_content,
-    ]
-    .spacing(16.0)
+    let right_body = container(
+        column![header, section_content]
+            .spacing(18.0)
+            .width(Length::Fill),
+    )
+    .max_width(840.0)
     .width(Length::Fill);
 
-    crate::theme::at(
-        wx,
-        wy,
-        ww,
-        ph,
-        crate::components::controls::page_scroll(
-            crate::views::shell::Page::Appearance,
-            container(body).padding(Padding {
-                top: 24.0,
-                bottom: page_padding + 20.0,
-                left: page_padding,
-                right: page_padding,
-            }),
-            4.0,
-            6.0,
-            12.0,
-            alpha,
-        ),
+    let right_scroll = crate::components::controls::page_scroll(
+        crate::views::shell::Page::Appearance,
+        container(right_body).padding(Padding {
+            top: 24.0,
+            bottom: page_padding + 20.0,
+            left: page_padding,
+            right: page_padding,
+        }),
+        4.0,
+        6.0,
+        12.0,
+        alpha,
+    );
+
+    if !split_layout {
+        let mut mobile_tabs: Vec<Element<'a, Message>> = Vec::with_capacity(categories.len());
+        for (tab, label_key, _, _) in &categories {
+            let active = s.active_tab == *tab;
+            mobile_tabs.push(compact_segment_btn(
+                i18n::t(label_key),
+                active,
+                Message::SettingsSelectTab(*tab),
+                alpha,
+            ));
+        }
+        let compact_body = column![
+            container(row(mobile_tabs).spacing(4.0).wrap())
+                .padding(Padding {
+                    top: 16.0,
+                    bottom: 0.0,
+                    left: page_padding,
+                    right: page_padding,
+                })
+                .width(Length::Fill),
+            right_scroll,
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill);
+        return crate::theme::at(wx, wy, ww, ph, compact_body);
+    }
+
+    // Build vertical frosted Settings navigation sidebar (right next to main navbar)
+    let search_box = text_input(i18n::t("settings.search_placeholder"), &s.search_query)
+        .on_input(Message::SettingsSearchChanged)
+        .font(FONT)
+        .size(11.5)
+        .padding(Padding {
+            top: 7.0,
+            bottom: 7.0,
+            left: 11.0,
+            right: 11.0,
+        })
+        .width(Length::Fill)
+        .style(move |_, status| {
+            let focused = matches!(status, text_input::Status::Focused { .. });
+            text_input::Style {
+                background: Background::Color(faded(rgb(0x1a1d20), alpha * 0.85)),
+                border: Border {
+                    color: faded(
+                        if focused {
+                            rgba(0xd97757aa)
+                        } else {
+                            rgba(0xffffff16)
+                        },
+                        alpha,
+                    ),
+                    width: 1.0,
+                    radius: 9.0.into(),
+                },
+                icon: faded(rgb(0x898d91), alpha),
+                placeholder: faded(rgb(0x74787d), alpha),
+                value: faded(rgb(0xf5f2ee), alpha),
+                selection: faded(rgba(0xd9775755), alpha),
+            }
+        });
+
+    let mut nav_rows: Vec<Element<'a, Message>> = Vec::new();
+    for (tab, label_key, glyph_kind, tint) in categories {
+        let label = i18n::t(label_key);
+        if !query.is_empty() && !label.to_lowercase().contains(&query) {
+            continue;
+        }
+        let active = s.active_tab == tab;
+        let show_dot = tab == SettingsTab::Updates && has_update_badge;
+
+        let mut row_items: Vec<Element<'a, Message>> = vec![
+            settings_nav_badge(glyph_kind, tint, alpha),
+            text(label)
+                .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
+                .size(11.5)
+                .color(faded(
+                    if active { rgb(0xf5f2ee) } else { rgb(0xc8c4bf) },
+                    alpha,
+                ))
+                .width(Length::Fill)
+                .into(),
+        ];
+        if show_dot {
+            row_items.push(
+                container(space().width(7.0).height(7.0))
+                    .width(7.0)
+                    .height(7.0)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(faded(
+                            Color::from_rgb8(0x52, 0xc4, 0x8a),
+                            alpha,
+                        ))),
+                        border: Border {
+                            radius: 999.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    })
+                    .into(),
+            );
+        }
+
+        let nav_btn = button(
+            row(row_items)
+                .spacing(10.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill),
+        )
+        .padding(Padding {
+            top: 7.0,
+            bottom: 7.0,
+            left: 8.0,
+            right: 10.0,
+        })
+        .width(Length::Fill)
+        .on_press(Message::SettingsSelectTab(tab))
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            let bg = if active {
+                Some(Background::Color(faded(rgba(0xffffff16), alpha)))
+            } else if hovered {
+                Some(Background::Color(faded(rgba(0xffffff0c), alpha)))
+            } else {
+                None
+            };
+            button::Style {
+                background: bg,
+                border: Border {
+                    color: if active {
+                        faded(rgba(0xffffff1e), alpha)
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                    width: 1.0,
+                    radius: 10.0.into(),
+                },
+                ..button::Style::default()
+            }
+        });
+        nav_rows.push(nav_btn.into());
+    }
+
+    if nav_rows.is_empty() {
+        nav_rows.push(
+            container(
+                text(i18n::t("settings.no_matching_sections"))
+                    .font(FONT_LIGHT)
+                    .size(11.0)
+                    .color(faded(rgb(0x898d91), alpha)),
+            )
+            .padding([10.0, 6.0])
+            .into(),
+        );
+    }
+
+    let sub_sidebar_inner = container(
+        column![
+            text(i18n::t("common.settings"))
+                .font(FONT_BOLD)
+                .size(19.0)
+                .color(faded(rgb(0xf5f2ee), alpha)),
+            search_box,
+            column(nav_rows).spacing(4.0).width(Length::Fill),
+            space().height(Length::Fill),
+        ]
+        .spacing(14.0)
+        .width(Length::Fill)
+        .height(Length::Fill),
     )
+    .padding(Padding {
+        top: 24.0,
+        bottom: 18.0,
+        left: 14.0,
+        right: 14.0,
+    })
+    .width(sub_w)
+    .height(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(
+            if is_light() {
+                rgba(0xffffff14)
+            } else {
+                rgba(0xffffff05)
+            },
+            alpha,
+        ))),
+        ..container::Style::default()
+    });
+
+    let sub_sidebar_frosted =
+        crate::components::kawase_blur::frosted_glass(sub_sidebar_inner, alpha, 0.0);
+
+    let hairline = container(space().width(1.0).height(Length::Fill))
+        .width(1.0)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgba(0xffffff12), alpha))),
+            ..container::Style::default()
+        });
+
+    let split = row![
+        container(sub_sidebar_frosted)
+            .width(sub_w)
+            .height(Length::Fill),
+        hairline,
+        container(right_scroll)
+            .width(Length::Fill)
+            .height(Length::Fill),
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill);
+
+    crate::theme::at(wx, wy, ww, ph, split)
 }
 
 #[inline(never)]
 fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
-    let (a1, y1) = crate::components::animation::stagger_slot(2, alpha);
-    let seg = |caption: &'static str, value: bool, active: bool| -> Element<'a, Message> {
-        segmented_toggle_button(caption, active, Message::SettingsSetSoundEnabled(value), a1)
-    };
-    let segments = container(
-        row![
-            seg(i18n::t("settings.help_hints_on"), true, s.sound_enabled),
-            seg(i18n::t("settings.help_hints_off"), false, !s.sound_enabled),
-        ]
-        .spacing(4.0)
-        .width(Length::Fill),
-    )
-    .padding(3.0)
-    .width(Length::Fill)
-    .style(bordered_surface_style(
-        rgb(0x1a1d20),
-        rgba(0xffffff14),
-        9.0,
-        a1,
-    ));
+    let (a1, y1) = crate::components::animation::stagger_slot(1, alpha);
 
     let sound_card = container(
         column![
+            settings_option_row(
+                i18n::t("settings.sound_alerts"),
+                Some(i18n::t("settings.sound_alerts_and_desktop_popups")),
+                pill_toggle_switch(
+                    s.sound_enabled,
+                    Message::SettingsSetSoundEnabled(!s.sound_enabled),
+                    a1,
+                ),
+                a1,
+            ),
+            divider(rgba(0xffffff10), a1),
             row![
-                glyph_badge(MenuGlyphKind::Notifications, rgb(0xd97757), a1),
-                column![
-                    text(i18n::t("settings.sound_alerts"))
-                        .font(FONT_SEMIBOLD)
-                        .size(12.0)
-                        .color(faded(rgb(0xf5f2ee), a1))
-                        .width(Length::Fill),
-                    text(i18n::t("settings.sound_alerts_and_desktop_popups"))
-                        .font(FONT_LIGHT)
-                        .size(10.0)
-                        .color(faded(rgb(0x898d91), a1))
-                        .width(Length::Fill),
-                ]
-                .spacing(2.0)
-                .width(Length::Fill),
+                space().width(Length::Fill),
                 container(action_button(
                     "settings.test_sound",
                     ButtonKind::Default,
@@ -1886,23 +3020,20 @@ fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Messa
                     Message::SettingsTestSound,
                     a1,
                 ))
-                .width(150.0),
+                .width(156.0),
             ]
-            .spacing(12.0)
             .align_y(Vertical::Center)
             .width(Length::Fill),
-            segments,
         ]
         .spacing(12.0)
         .width(Length::Fill),
     )
-    .padding(16.0)
-    .max_width(680.0)
+    .padding(18.0)
     .width(Length::Fill)
     .style(bordered_surface_style(
         rgb(0x212428),
         rgba(0xffffff14),
-        12.0,
+        14.0,
         a1,
     ));
 
