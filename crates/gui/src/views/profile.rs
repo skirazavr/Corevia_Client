@@ -1418,37 +1418,19 @@ pub fn view<'a>(
         .width(Length::Fill)
         .style(crate::components::styles::surface_card_style(alpha));
 
-    // Passkeys & Hardware Security Keys (FIDO2 / Windows Hello) card
+    // Passkeys & Hardware Security Keys card
     let mut pk_items: Vec<Element<'_, Message>> = vec![
-        row![
-            column![
-                text("profile.passkeys_title")
-                    .font(FONT_BOLD)
-                    .size(13.5)
-                    .color(faded(rgb(0xf5f2ee), alpha)),
-                text("profile.passkeys_desc")
-                    .font(FONT_LIGHT)
-                    .size(10.5)
-                    .color(faded(rgb(0x898d91), alpha)),
-            ]
-            .spacing(3.0)
-            .width(Length::Fill),
-            chip(
-                if p.webauthn_available {
-                    "Windows Hello · FIDO2"
-                } else {
-                    "profile.mfa_disabled"
-                },
-                if p.webauthn_available {
-                    rgb(0x8faf9a)
-                } else {
-                    rgb(0x898d91)
-                },
-                alpha,
-            ),
+        column![
+            text("profile.passkeys_title")
+                .font(FONT_BOLD)
+                .size(13.5)
+                .color(faded(rgb(0xf5f2ee), alpha)),
+            text("profile.passkeys_desc")
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(faded(rgb(0x898d91), alpha)),
         ]
-        .spacing(12.0)
-        .align_y(Vertical::Center)
+        .spacing(3.0)
         .width(Length::Fill)
         .into(),
     ];

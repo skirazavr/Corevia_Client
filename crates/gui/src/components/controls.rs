@@ -2965,7 +2965,7 @@ pub fn entity_attachments_section(
     let mut rows = column![
         row![
             row![
-                text("clients.attachments_title")
+                crate::i18n::text("clients.attachments_title")
                     .size(11.5)
                     .font(FONT_SEMIBOLD)
                     .color(faded(rgb(0xf0ece8), alpha)),
@@ -2992,7 +2992,7 @@ pub fn entity_attachments_section(
 
     if attachments.is_empty() {
         rows = rows.push(
-            text("clients.attachments_empty")
+            crate::i18n::text("clients.attachments_empty")
                 .size(10.0)
                 .font(FONT_LIGHT)
                 .color(faded(rgb(0x898d91), alpha)),

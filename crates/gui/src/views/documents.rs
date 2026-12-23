@@ -388,11 +388,13 @@ fn document_card<'a>(
         .and_then(|s| s.parse::<i64>().ok())
         .unwrap_or(0);
 
+    let btn_font = (btn_height * 0.30).max(10.5);
+
     let verify_btn = {
         let caption = crate::i18n::t_owned("documents.verify_link".to_string());
         let accent = rgb(0x7fa8d1);
         iced::widget::button(
-            label(caption, (btn_height * 0.31).max(11.0), faded(accent, alpha))
+            label(caption, btn_font, faded(accent, alpha))
                 .font(crate::theme::FONT_SEMIBOLD)
                 .align_x(iced::alignment::Horizontal::Center),
         )
@@ -424,7 +426,7 @@ fn document_card<'a>(
                 border: iced::Border {
                     color: faded(accent, if hovered { 0.72 * alpha } else { 0.45 * alpha }),
                     width: 1.0,
-                    radius: 9.0.into(),
+                    radius: 10.0.into(),
                 },
                 ..iced::widget::button::Style::default()
             }
@@ -434,19 +436,18 @@ fn document_card<'a>(
     let revoke_btn = {
         let caption = crate::i18n::t_owned("documents.verify_revoke".to_string());
         let danger = rgb(0xe18b79);
-        let h = if compact { btn_height } else { 28.0 };
         iced::widget::button(
-            label(caption, if compact { 11.0 } else { 10.0 }, faded(danger, alpha))
+            label(caption, btn_font, faded(danger, alpha))
                 .font(crate::theme::FONT_SEMIBOLD)
                 .align_x(iced::alignment::Horizontal::Center),
         )
         .width(Length::Fill)
-        .height(h)
+        .height(btn_height)
         .padding(Padding {
             top: 0.0,
             bottom: 0.0,
-            left: 8.0,
-            right: 8.0,
+            left: 10.0,
+            right: 10.0,
         })
         .on_press(Message::DocumentVerifyRevoke {
             doc_type: doc.doc_type.clone(),
@@ -464,9 +465,9 @@ fn document_card<'a>(
                 ))),
                 text_color: faded(danger, alpha),
                 border: iced::Border {
-                    color: faded(danger, if hovered { 0.65 * alpha } else { 0.32 * alpha }),
+                    color: faded(danger, if hovered { 0.65 * alpha } else { 0.35 * alpha }),
                     width: 1.0,
-                    radius: 8.0.into(),
+                    radius: 10.0.into(),
                 },
                 ..iced::widget::button::Style::default()
             }

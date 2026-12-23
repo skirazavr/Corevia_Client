@@ -1532,7 +1532,10 @@ fn notification_row<'a>(
     let eff_alpha = alpha * reveal;
     let fresh = if dismissing { 0.0 } else { 1.0 - reveal };
     let tone = category_tone(&item.kind);
-    let accent = tone.accent();
+    let accent = match tone {
+        ToastTone::Error | ToastTone::Warning => tone.accent(),
+        _ => crate::theme::seasonal_accent_color(),
+    };
     let unread = !item.read;
     let id_open = item.id.clone();
     let id_dismiss = item.id.clone();
@@ -1609,9 +1612,31 @@ fn notification_row<'a>(
         );
     }
 
+    let badge_el = container(
+        Canvas::new(ToneGlyph {
+            tone,
+            color: faded(accent, eff_alpha),
+        })
+        .width(16.0)
+        .height(16.0),
+    )
+    .width(30.0)
+    .height(30.0)
+    .align_x(Horizontal::Center)
+    .align_y(Vertical::Center)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(accent, 0.16 * eff_alpha))),
+        border: Border {
+            color: faded(accent, 0.42 * eff_alpha),
+            width: 1.0,
+            radius: 15.0.into(),
+        },
+        ..container::Style::default()
+    });
+
     let mut content_btn = button(
         row![
-            tone_badge(tone, eff_alpha),
+            badge_el,
             column![
                 row(head_parts)
                     .spacing(6.0)
@@ -1651,13 +1676,17 @@ fn notification_row<'a>(
         });
     }
 
-    let base_bg = if unread { rgb(0x232224) } else { rgb(0x1f2226) };
+    let base_bg = if unread {
+        crate::theme::mix(rgb(0x1f2226), accent, 0.08)
+    } else {
+        rgb(0x1f2226)
+    };
     let border_col = if unread {
-        faded(accent, (0.30 + 0.45 * fresh).min(1.0) * eff_alpha)
+        faded(accent, (0.36 + 0.40 * fresh).min(1.0) * eff_alpha)
     } else if fresh > 0.001 {
         faded(accent, 0.45 * fresh * eff_alpha)
     } else {
-        faded(rgba(0xffffff12), eff_alpha)
+        faded(crate::theme::mix(rgba(0xffffff16), accent, 0.22), eff_alpha)
     };
 
     container(
