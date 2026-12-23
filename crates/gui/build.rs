@@ -313,7 +313,7 @@ fn main() {
         &profile,
     );
 
-    let asset_files: [(&str, &str); 14] = [
+    let asset_files: [(&str, &str); 22] = [
         ("icon_dark_png", "assets/icons/app_dark.png"),
         ("icon_light_png", "assets/icons/app_light.png"),
         ("notification_mp3", "assets/sounds/notification.mp3"),
@@ -328,6 +328,14 @@ fn main() {
         ("font_semibold_italic_ttf", "assets/fonts/Merriweather-SemiBoldItalic.ttf"),
         ("font_bold_ttf", "assets/fonts/Merriweather-Bold.ttf"),
         ("font_bold_italic_ttf", "assets/fonts/Merriweather-BoldItalic.ttf"),
+        ("season_christmas_png", "assets/seasons/christmas.png"),
+        ("season_new_year_png", "assets/seasons/new_year.png"),
+        ("season_winter_png", "assets/seasons/winter.png"),
+        ("season_valentine_png", "assets/seasons/valentine.png"),
+        ("season_spring_png", "assets/seasons/spring.png"),
+        ("season_summer_png", "assets/seasons/summer.png"),
+        ("season_autumn_png", "assets/seasons/autumn.png"),
+        ("season_halloween_png", "assets/seasons/halloween.png"),
     ];
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     let loaded_assets: Vec<(&str, Vec<u8>)> = asset_files

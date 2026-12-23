@@ -1631,29 +1631,60 @@ impl canvas::Program<Message> for ThemePreviewCanvas {
             };
 
             if clip_right_half {
-                // Diagonal split: bottom-right triangle for Light half in Auto mode
+                // Diagonal split inset inside the rounded card border with matching rounded right corners
+                let inset = 1.0_f32;
+                let rw = w - inset;
+                let rh = h - inset;
+                let cr = (r - inset).max(2.0);
+                let k = cr * 0.552_284_8;
                 let split = Path::new(|b| {
-                    b.move_to(Point::new(w * 0.62, 0.0));
-                    b.line_to(Point::new(w, 0.0));
-                    b.line_to(Point::new(w, h));
-                    b.line_to(Point::new(w * 0.36, h));
+                    b.move_to(Point::new(w * 0.60, inset));
+                    b.line_to(Point::new(rw - cr, inset));
+                    b.bezier_curve_to(
+                        Point::new(rw - cr + k, inset),
+                        Point::new(rw, inset + cr - k),
+                        Point::new(rw, inset + cr),
+                    );
+                    b.line_to(Point::new(rw, rh - cr));
+                    b.bezier_curve_to(
+                        Point::new(rw, rh - cr + k),
+                        Point::new(rw - cr + k, rh),
+                        Point::new(rw - cr, rh),
+                    );
+                    b.line_to(Point::new(w * 0.36, rh));
                     b.close();
                 });
                 frame.fill(&split, faded(bg, self.alpha));
 
-                // Mini light card accents on the right side
+                // Mini light cards aligned cleanly with the dark half's cards
+                let top_h = (h * 0.30).max(14.0);
+                let bot_y = 18.0 + top_h + 6.0;
+                let bot_h = (h - bot_y - 7.0).max(12.0);
                 let c1 = Path::rounded_rectangle(
-                    Point::new(w * 0.56, h * 0.28),
-                    Size::new(w * 0.36, h * 0.24),
-                    4.0.into(),
+                    Point::new(w * 0.56, 18.0),
+                    Size::new((w * 0.44 - 8.0).max(12.0), top_h),
+                    4.5.into(),
                 );
                 frame.fill(&c1, faded(card, self.alpha));
+                let l1 = Path::rounded_rectangle(
+                    Point::new(w * 0.56 + 6.0, 24.0),
+                    Size::new((w * 0.24).max(10.0), 4.0),
+                    2.0.into(),
+                );
+                frame.fill(&l1, faded(line, self.alpha));
+
                 let c2 = Path::rounded_rectangle(
-                    Point::new(w * 0.48, h * 0.58),
-                    Size::new(w * 0.44, h * 0.26),
-                    4.0.into(),
+                    Point::new(w * 0.48, bot_y),
+                    Size::new((w * 0.52 - 8.0).max(12.0), bot_h),
+                    4.5.into(),
                 );
                 frame.fill(&c2, faded(card, self.alpha));
+                let l2 = Path::rounded_rectangle(
+                    Point::new(w * 0.48 + 6.0, bot_y + 6.0),
+                    Size::new((w * 0.30).max(12.0), 4.0),
+                    2.0.into(),
+                );
+                frame.fill(&l2, faded(line, self.alpha));
                 return;
             }
 
@@ -2236,6 +2267,42 @@ fn settings_option_row<'a>(
         .into()
 }
 
+/// Lazily loads and caches illustrated PNG handles for the 8 seasonal theme cards.
+fn season_card_handle(season: corevia_core::season::Season) -> Option<&'static image::Handle> {
+    use corevia_core::season::Season;
+    use std::sync::LazyLock;
+
+    fn load(key: &str) -> Option<image::Handle> {
+        let bytes = corevia_core::assets::get(key);
+        if bytes.is_empty() {
+            None
+        } else {
+            Some(image::Handle::from_bytes(bytes))
+        }
+    }
+
+    static CHRISTMAS: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_christmas_png"));
+    static NEW_YEAR: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_new_year_png"));
+    static WINTER: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_winter_png"));
+    static VALENTINE: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_valentine_png"));
+    static SPRING: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_spring_png"));
+    static SUMMER: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_summer_png"));
+    static AUTUMN: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_autumn_png"));
+    static HALLOWEEN: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_halloween_png"));
+
+    match season {
+        Season::Christmas => CHRISTMAS.as_ref(),
+        Season::NewYear => NEW_YEAR.as_ref(),
+        Season::Winter => WINTER.as_ref(),
+        Season::Valentine => VALENTINE.as_ref(),
+        Season::Spring => SPRING.as_ref(),
+        Season::Summer => SUMMER.as_ref(),
+        Season::Autumn => AUTUMN.as_ref(),
+        Season::Halloween => HALLOWEEN.as_ref(),
+        Season::None => None,
+    }
+}
+
 /// Renders the Appearance tab content in Variant 2 macOS Sequoia style:
 /// visual theme preview thumbnails, 4x2 seasonal gradient cards, and grouped options list.
 #[inline(never)]
@@ -2380,43 +2447,66 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
     let season_tile = |season: Season| -> Element<'a, Message> {
         let selected = s.season_mode == SeasonMode::Fixed(season)
             || (s.season_mode == SeasonMode::Auto && current_calendar_season() == season);
-        let swatch_bg: Element<'a, Message> = Canvas::new(SeasonSwatchCanvas {
-            season,
-            selected,
-            accent,
-            alpha: c2_a,
-        })
-        .width(Length::Fill)
-        .height(50.0)
-        .into();
+        let swatch_bg: Element<'a, Message> = match season_card_handle(season) {
+            Some(handle) => image(handle.clone())
+                .width(Length::Fill)
+                .height(54.0)
+                .content_fit(ContentFit::Fill)
+                .opacity(c2_a)
+                .into(),
+            None => Canvas::new(SeasonSwatchCanvas {
+                season,
+                selected,
+                accent,
+                alpha: c2_a,
+            })
+            .width(Length::Fill)
+            .height(54.0)
+            .into(),
+        };
 
         let label_layer = container(
             text(i18n::t(season.i18n_key()))
-                .font(if selected { FONT_SEMIBOLD } else { FONT_MEDIUM })
-                .size(11.0)
-                .color(faded(Color::from_rgb8(0xf8, 0xf6, 0xf2), c2_a)),
+                .font(if selected { FONT_BOLD } else { FONT_SEMIBOLD })
+                .size(11.5)
+                .color(faded(Color::from_rgb8(0xfc, 0xfa, 0xf7), c2_a)),
         )
         .padding(Padding {
             top: 0.0,
             bottom: 0.0,
-            left: 12.0,
-            right: 34.0,
+            left: 13.0,
+            right: 42.0,
         })
         .width(Length::Fill)
-        .height(50.0)
+        .height(54.0)
         .align_y(Vertical::Center);
 
         button(stack![swatch_bg, label_layer])
             .padding(0.0)
             .width(Length::Fill)
             .on_press(Message::SettingsSetSeasonMode(SeasonMode::Fixed(season)))
-            .style(move |_, _| button::Style {
-                background: None,
-                border: Border {
-                    radius: 10.0.into(),
-                    ..Border::default()
-                },
-                ..button::Style::default()
+            .style(move |_, status| {
+                let hovered =
+                    matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: if hovered && !selected {
+                        Some(Background::Color(faded(rgba(0xffffff12), c2_a)))
+                    } else {
+                        None
+                    },
+                    border: Border {
+                        color: if selected {
+                            faded(accent, c2_a)
+                        } else if hovered {
+                            faded(Color::from_rgba8(0xff, 0xff, 0xff, 0.34), c2_a)
+                        } else {
+                            faded(Color::from_rgba8(0xff, 0xff, 0xff, 0.16), c2_a)
+                        },
+                        width: if selected { 2.0 } else { 1.0 },
+                        radius: 10.0.into(),
+                    },
+                    ..button::Style::default()
+                }
             })
             .into()
     };

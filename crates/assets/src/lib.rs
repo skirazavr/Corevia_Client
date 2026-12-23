@@ -18,6 +18,14 @@ const FONT_SEMIBOLD_TTF: &[u8] = include_bytes!("../../gui/assets/fonts/Merriwea
 const FONT_SEMIBOLD_ITALIC_TTF: &[u8] = include_bytes!("../../gui/assets/fonts/Merriweather-SemiBoldItalic.ttf");
 const FONT_BOLD_TTF: &[u8] = include_bytes!("../../gui/assets/fonts/Merriweather-Bold.ttf");
 const FONT_BOLD_ITALIC_TTF: &[u8] = include_bytes!("../../gui/assets/fonts/Merriweather-BoldItalic.ttf");
+const SEASON_CHRISTMAS_PNG: &[u8] = include_bytes!("../../gui/assets/seasons/christmas.png");
+const SEASON_NEW_YEAR_PNG: &[u8] = include_bytes!("../../gui/assets/seasons/new_year.png");
+const SEASON_WINTER_PNG: &[u8] = include_bytes!("../../gui/assets/seasons/winter.png");
+const SEASON_VALENTINE_PNG: &[u8] = include_bytes!("../../gui/assets/seasons/valentine.png");
+const SEASON_SPRING_PNG: &[u8] = include_bytes!("../../gui/assets/seasons/spring.png");
+const SEASON_SUMMER_PNG: &[u8] = include_bytes!("../../gui/assets/seasons/summer.png");
+const SEASON_AUTUMN_PNG: &[u8] = include_bytes!("../../gui/assets/seasons/autumn.png");
+const SEASON_HALLOWEEN_PNG: &[u8] = include_bytes!("../../gui/assets/seasons/halloween.png");
 
 /// Looks up a static binary asset by its canonical key.
 pub fn lookup(key: &str) -> Option<&'static [u8]> {
@@ -36,6 +44,14 @@ pub fn lookup(key: &str) -> Option<&'static [u8]> {
         "font_semibold_italic_ttf" => Some(FONT_SEMIBOLD_ITALIC_TTF),
         "font_bold_ttf" => Some(FONT_BOLD_TTF),
         "font_bold_italic_ttf" => Some(FONT_BOLD_ITALIC_TTF),
+        "season_christmas_png" => Some(SEASON_CHRISTMAS_PNG),
+        "season_new_year_png" => Some(SEASON_NEW_YEAR_PNG),
+        "season_winter_png" => Some(SEASON_WINTER_PNG),
+        "season_valentine_png" => Some(SEASON_VALENTINE_PNG),
+        "season_spring_png" => Some(SEASON_SPRING_PNG),
+        "season_summer_png" => Some(SEASON_SUMMER_PNG),
+        "season_autumn_png" => Some(SEASON_AUTUMN_PNG),
+        "season_halloween_png" => Some(SEASON_HALLOWEEN_PNG),
         _ => None,
     }
 }
