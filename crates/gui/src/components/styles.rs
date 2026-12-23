@@ -86,6 +86,19 @@ pub fn inset_card_style(alpha: f32) -> impl Fn(&iced::Theme) -> container::Style
     }
 }
 
+/// Overlays the GPU cursor-spotlight sheen and click-origin ripple onto any rounded `10.0 px` card.
+pub fn with_spotlight<'a, M: 'a>(
+    card: impl Into<Element<'a, M>>,
+    alpha: f32,
+) -> Element<'a, M> {
+    stack![
+        card.into(),
+        crate::components::spotlight::border_glow(10.0, alpha),
+    ]
+    .width(Length::Fill)
+    .into()
+}
+
 /// Wraps `content` in a native macOS `10.0 px` card whose background stays steady on hover
 /// while its border sharpens cleanly with `hover_t` (zero background shift or vertical jump).
 pub fn hover_surface_card<'a, M: Clone + 'a>(

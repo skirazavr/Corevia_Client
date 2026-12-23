@@ -2782,9 +2782,21 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
     .style(crate::components::styles::surface_card_style(c3_a));
 
     column![
-        crate::components::animation::stagger_slide(theme_card, c1_y, Length::Fill),
-        crate::components::animation::stagger_slide(season_card, c2_y, Length::Fill),
-        crate::components::animation::stagger_slide(options_card, c3_y, Length::Fill),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(theme_card, c1_a),
+            c1_y,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(season_card, c2_a),
+            c2_y,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(options_card, c3_a),
+            c3_y,
+            Length::Fill,
+        ),
     ]
     .spacing(16.0)
     .width(Length::Fill)
@@ -3170,7 +3182,11 @@ fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Messa
     .width(Length::Fill)
     .style(crate::components::styles::surface_card_style(a1));
 
-    crate::components::animation::stagger_slide(sound_card, y1, Length::Fill)
+    crate::components::animation::stagger_slide(
+        crate::components::styles::with_spotlight(sound_card, a1),
+        y1,
+        Length::Fill,
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3573,7 +3589,11 @@ fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'
         ));
 
         let mut items: Vec<Element<'a, Message>> = vec![
-            crate::components::animation::stagger_slide(update_hero, y1, Length::Fill),
+            crate::components::animation::stagger_slide(
+                crate::components::styles::with_spotlight(update_hero, a1),
+                y1,
+                Length::Fill,
+            ),
         ];
 
         if let Some(release_notes) = notes {
@@ -3602,7 +3622,7 @@ fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'
             .width(Length::Fill)
             .style(crate::components::styles::surface_card_style(a2));
             items.push(crate::components::animation::stagger_slide(
-                changelog_card,
+                crate::components::styles::with_spotlight(changelog_card, a2),
                 y2,
                 Length::Fill,
             ));
@@ -3738,8 +3758,16 @@ fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'
     .style(crate::components::styles::surface_card_style(a2));
 
     column![
-        crate::components::animation::stagger_slide(status_hero, y1, Length::Fill),
-        crate::components::animation::stagger_slide(details_card, y2, Length::Fill),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(status_hero, a1),
+            y1,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(details_card, a2),
+            y2,
+            Length::Fill,
+        ),
     ]
     .spacing(14.0)
     .width(Length::Fill)
@@ -3888,8 +3916,16 @@ fn about_page_body<'a>(
     .style(crate::components::styles::surface_card_style(a2));
 
     column![
-        crate::components::animation::stagger_slide(brand_card, y1, Length::Fill),
-        crate::components::animation::stagger_slide(details_card, y2, Length::Fill),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(brand_card, a1),
+            y1,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(details_card, a2),
+            y2,
+            Length::Fill,
+        ),
     ]
     .spacing(16.0)
     .width(Length::Fill)
@@ -4095,8 +4131,16 @@ fn ai_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
         .style(crate::components::styles::surface_card_style(a2));
 
     column![
-        crate::components::animation::stagger_slide(provider_card, y1, Length::Fill),
-        crate::components::animation::stagger_slide(connection_card, y2, Length::Fill),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(provider_card, a1),
+            y1,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(connection_card, a2),
+            y2,
+            Length::Fill,
+        ),
     ]
     .spacing(16.0)
     .width(Length::Fill)
@@ -4387,9 +4431,21 @@ fn mail_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
         .style(crate::components::styles::surface_card_style(a3));
 
     column![
-        crate::components::animation::stagger_slide(toggles_card, y1, Length::Fill),
-        crate::components::animation::stagger_slide(smtp_card, y2, Length::Fill),
-        crate::components::animation::stagger_slide(test_card, y3, Length::Fill),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(toggles_card, a1),
+            y1,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(smtp_card, a2),
+            y2,
+            Length::Fill,
+        ),
+        crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(test_card, a3),
+            y3,
+            Length::Fill,
+        ),
     ]
     .spacing(16.0)
     .width(Length::Fill)

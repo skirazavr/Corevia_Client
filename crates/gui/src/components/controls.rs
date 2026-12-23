@@ -764,15 +764,21 @@ pub fn panel_card_surface<'a, M: 'a>(
 ) -> Element<'a, M> {
     let (idle_b, hover_b) = accent_border.unwrap_or((rgba(0xffffff20), rgba(0xffffff38)));
     let wrapped = container(content).padding(padding).width(Length::Fill);
-    hover_surface(
+    let surface = hover_surface(
         wrapped,
         rgb(0x1b1d20),
         rgb(0x23262a),
         idle_b,
         hover_b,
-        12.0,
+        10.0,
         alpha,
-    )
+    );
+    iced::widget::stack![
+        surface,
+        crate::components::spotlight::border_glow(10.0, alpha),
+    ]
+    .width(Length::Fill)
+    .into()
 }
 
 /// Lock-free per-page vertical scroll offset cache (bit-packed `f32` per `Page::index()`).

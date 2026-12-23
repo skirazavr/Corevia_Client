@@ -270,10 +270,22 @@ fn panel<'a>(
         items.push(body);
     }
 
-    let mut box_el = container(column(items).spacing(10.0).width(Length::Fill))
-        .padding(18.0)
-        .width(Length::Fill)
-        .style(crate::components::styles::surface_card_style(alpha));
+    let mut box_el = container(
+        stack![
+            container(column(items).spacing(10.0).width(Length::Fill))
+                .padding(18.0)
+                .width(Length::Fill)
+                .height(if fixed_height.is_some() {
+                    Length::Fill
+                } else {
+                    Length::Shrink
+                })
+                .style(crate::components::styles::surface_card_style(alpha)),
+            crate::components::spotlight::border_glow(10.0, alpha),
+        ]
+        .width(Length::Fill),
+    )
+    .width(Length::Fill);
 
     if let Some(h) = fixed_height {
         box_el = box_el.height(h);
