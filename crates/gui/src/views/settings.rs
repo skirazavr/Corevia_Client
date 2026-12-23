@@ -2888,7 +2888,7 @@ pub fn appearance_page_view<'a>(
 
     let (hdr_a, hdr_y) = crate::components::animation::stagger_slot(0, alpha);
     let breadcrumb = format!(
-        "{}  /  {}",
+        "{} / {}",
         i18n::t("common.settings"),
         i18n::t(active_label_key)
     );
@@ -3119,43 +3119,21 @@ pub fn appearance_page_view<'a>(
 
     let sub_sidebar_inner = container(
         column![
-            column![
-                text(i18n::t("common.settings"))
-                    .font(FONT_BOLD)
-                    .size(19.0)
-                    .color(faded(rgb(0xf5f2ee), alpha)),
-                text(i18n::t("settings.client_preferences_and_application_info"))
-                    .font(FONT_LIGHT)
-                    .size(9.5)
-                    .color(faded(rgb(0x898d91), alpha)),
-            ]
-            .spacing(2.0)
-            .width(Length::Fill),
+            text(i18n::t("common.settings"))
+                .font(FONT_BOLD)
+                .size(19.0)
+                .color(faded(rgb(0xf5f2ee), alpha)),
             search_box,
             column(nav_rows).spacing(4.0).width(Length::Fill),
             space().height(Length::Fill),
-            divider(rgba(0xffffff10), alpha),
-            row![
-                text(format!("Corevia {}", app_version_display()))
-                    .font(FONT_LIGHT)
-                    .size(10.0)
-                    .color(faded(rgb(0x74787d), alpha))
-                    .width(Length::Fill),
-                text(os_label())
-                    .font(FONT_LIGHT)
-                    .size(10.0)
-                    .color(faded(rgb(0x74787d), alpha)),
-            ]
-            .align_y(Vertical::Center)
-            .width(Length::Fill),
         ]
         .spacing(12.0)
         .width(Length::Fill)
         .height(Length::Fill),
     )
     .padding(Padding {
-        top: 20.0,
-        bottom: 14.0,
+        top: 22.0,
+        bottom: 16.0,
         left: 14.0,
         right: 14.0,
     })

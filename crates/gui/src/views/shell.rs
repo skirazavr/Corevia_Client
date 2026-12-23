@@ -3805,16 +3805,20 @@ pub fn view<'a>(
     {
         crate::components::animation::set_page_elapsed_ms(1000.0);
         let out_alpha = alpha * (1.0 - t);
-        let out_wx = wx - t * 4.0;
+        let (px, py, pw, p_h) = if prev == Page::Appearance {
+            (sw, 0.0, (w - sw).max(0.0), h)
+        } else {
+            (wx - t * 4.0, wy, ww, ph)
+        };
         layers.push(page_layer(
             s,
             settings,
             base_url,
             prev,
-            out_wx,
-            wy,
-            ww,
-            ph,
+            px,
+            py,
+            pw,
+            p_h,
             out_alpha,
             now,
         ));
@@ -3826,16 +3830,20 @@ pub fn view<'a>(
         * 1000.0;
     crate::components::animation::set_page_elapsed_ms(page_elapsed_ms);
     let in_alpha = alpha * t;
-    let in_wx = wx + (1.0 - t) * 6.0;
+    let (px, py, pw, p_h) = if s.current_page == Page::Appearance {
+        (sw, 0.0, (w - sw).max(0.0), h)
+    } else {
+        (wx + (1.0 - t) * 6.0, wy, ww, ph)
+    };
     layers.push(page_layer(
         s,
         settings,
         base_url,
         s.current_page,
-        in_wx,
-        wy,
-        ww,
-        ph,
+        px,
+        py,
+        pw,
+        p_h,
         in_alpha,
         now,
     ));
