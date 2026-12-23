@@ -1518,8 +1518,95 @@ fn idle_lock_selector_card<'a>(minutes: u32, alpha: f32) -> Element<'a, Message>
     .into()
 }
 
-/// Renders the spacious centered 2-column Appearance modal (theme, seasonal themes,
-/// language, density, contextual hints, page-reset, and idle auto-lock).
+/// Renders the full-page Appearance workspace view (`Page::Appearance`) inside `Shell`.
+pub fn appearance_page_view<'a>(
+    s: &'a Settings,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+) -> Element<'a, Message> {
+    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
+    let content_w = (ww - page_padding * 2.0).max(240.0);
+    let content_h = (ph - page_padding * 2.0).max(0.0);
+    let title_size = crate::theme::page_title_size(ww);
+
+    let header = column![
+        crate::theme::seasonal_gradient_text(
+            i18n::t("settings.appearance_menu"),
+            FONT_BOLD,
+            title_size,
+            alpha,
+        ),
+        text(i18n::t("settings.appearance_desc"))
+            .font(FONT_LIGHT)
+            .size(11.0)
+            .color(faded(rgb(0x898d91), alpha)),
+    ]
+    .spacing(4.0)
+    .width(Length::Fill);
+
+    let left_col = column![
+        theme_selector_card(s.theme_mode, alpha),
+        seasonal_selector_card(s.season_mode, alpha),
+    ]
+    .spacing(14.0)
+    .width(Length::Fill);
+
+    let right_col = column![
+        language_selector_card(s.language, alpha),
+        density_selector_card(s.compact_mode, alpha),
+        help_hints_selector_card(s.help_hints_enabled, alpha),
+        reset_page_selector_card(s.reset_page_on_switch, alpha),
+        idle_lock_selector_card(s.idle_lock_minutes, alpha),
+    ]
+    .spacing(14.0)
+    .width(Length::Fill);
+
+    let grid: Element<'a, Message> = if content_w >= 720.0 {
+        row![left_col, right_col]
+            .spacing(16.0)
+            .width(Length::Fill)
+            .into()
+    } else {
+        column![left_col, right_col]
+            .spacing(14.0)
+            .width(Length::Fill)
+            .into()
+    };
+
+    let body = column![
+        header,
+        divider(rgba(0xffffff14), alpha),
+        grid,
+    ]
+    .spacing(16.0)
+    .width(Length::Fill);
+
+    let _ = content_h;
+    crate::theme::at(
+        wx,
+        wy,
+        ww,
+        ph,
+        crate::components::controls::page_scroll(
+            crate::views::shell::Page::Appearance,
+            container(body).padding(Padding {
+                top: page_padding,
+                bottom: page_padding + 20.0,
+                left: page_padding,
+                right: page_padding,
+            }),
+            4.0,
+            6.0,
+            12.0,
+            alpha,
+        ),
+    )
+}
+
+/// Renders the spacious centered 2-column Appearance modal (used on the Login screen before auth).
 pub fn appearance_modal_view<'a>(
     s: &'a Settings,
     size: Size,

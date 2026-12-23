@@ -3211,7 +3211,12 @@ impl App {
                 self.settings.close_settings_subview(now);
             }
             Message::SettingsOpenAppearance => {
-                self.settings.open_appearance_subview(now);
+                if self.authenticated {
+                    self.settings.close_panel(now);
+                    self.shell.navigate(Page::Appearance, now);
+                } else {
+                    self.settings.open_appearance_subview(now);
+                }
             }
             Message::SettingsBackFromAppearance => {
                 self.settings.close_appearance_subview(now);
@@ -11388,7 +11393,7 @@ impl App {
                 let shell_alpha = ((auth - 0.3) / 0.7).clamp(0.0, 1.0);
 
                 if shell_alpha > 0.001 {
-                    layers.push(shell::view(&self.shell, size, now, auth, shell_alpha));
+                    layers.push(shell::view(&self.shell, &self.settings, size, now, auth, shell_alpha));
                 }
             }
 

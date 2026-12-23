@@ -50,21 +50,21 @@ pub fn seasonal_heading_color() -> Color {
     }
 }
 
-/// Returns the active seasonal accent color for brand wordmarks and highlights,
+/// Returns the active seasonal accent color for buttons, active tabs, badges, and highlights,
 /// falling back to the standard terracotta accent (`rgb(0xd97757)`) when seasonal mode is `None`.
 pub fn seasonal_accent_color() -> Color {
     use corevia_core::season::{active_season, Season};
     let light = is_light();
     match active_season() {
-        Season::None => rgb(0xd97757),
-        Season::Christmas => raw_rgb(if light { 0xb91c1c } else { 0xfbbf24 }),
-        Season::NewYear => raw_rgb(if light { 0x4338ca } else { 0xfbbf24 }),
-        Season::Winter => raw_rgb(if light { 0x0284c7 } else { 0x7dd3fc }),
-        Season::Valentine => raw_rgb(if light { 0xe11d48 } else { 0xfb7185 }),
-        Season::Spring => raw_rgb(if light { 0xdb2777 } else { 0xf472b6 }),
-        Season::Summer => raw_rgb(if light { 0xd97706 } else { 0xfbbf24 }),
-        Season::Autumn => raw_rgb(if light { 0xc2410c } else { 0xfb923c }),
-        Season::Halloween => raw_rgb(if light { 0x7c3aed } else { 0xc084fc }),
+        Season::None => raw_rgb(if light { 0xc86443 } else { 0xd97757 }),
+        Season::Christmas => raw_rgb(if light { 0xb91c1c } else { 0xe65c5c }),
+        Season::NewYear => raw_rgb(if light { 0x4338ca } else { 0xf0b93b }),
+        Season::Winter => raw_rgb(if light { 0x0284c7 } else { 0x5bb8e8 }),
+        Season::Valentine => raw_rgb(if light { 0xdb2777 } else { 0xf46b89 }),
+        Season::Spring => raw_rgb(if light { 0x059669 } else { 0xe879a9 }),
+        Season::Summer => raw_rgb(if light { 0xd97706 } else { 0xf2ad36 }),
+        Season::Autumn => raw_rgb(if light { 0xc2410c } else { 0xe07b39 }),
+        Season::Halloween => raw_rgb(if light { 0x7c3aed } else { 0xb374f7 }),
     }
 }
 
@@ -379,10 +379,26 @@ pub fn rgb(hex: u32) -> Color {
     } else {
         mix(dark, raw_rgb(map_light_rgb(hex)), t)
     };
-    if hex == 0xf0ece8 {
-        let season = corevia_core::season::active_season();
-        if season != corevia_core::season::Season::None {
-            return mix(base, seasonal_heading_color(), 0.78);
+    let season = corevia_core::season::active_season();
+    if season != corevia_core::season::Season::None {
+        match hex {
+            0xf0ece8 => return mix(base, seasonal_heading_color(), 0.78),
+            0xd97757 => return seasonal_accent_color(),
+            0xe08666 | 0xe38a6d | 0xe68b6b => {
+                return mix(seasonal_accent_color(), Color::WHITE, 0.14);
+            }
+            0xbf6346 | 0xc7694b | 0xc86443 => {
+                return mix(seasonal_accent_color(), Color::BLACK, 0.14);
+            }
+            0x30231f | 0x2b201d | 0x382824 => {
+                let surface = if is_light() {
+                    raw_rgb(0xf4f2ee)
+                } else {
+                    raw_rgb(0x1b1e21)
+                };
+                return mix(surface, seasonal_accent_color(), 0.18);
+            }
+            _ => {}
         }
     }
     base

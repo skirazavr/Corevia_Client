@@ -58,7 +58,7 @@ use iced::{
 use std::time::{Duration, Instant};
 
 /// Total number of `Page` variants tracked in fixed-size scroll and animation arrays.
-const PAGE_COUNT: usize = 19;
+const PAGE_COUNT: usize = 20;
 
 /// Top-level application route inside the authenticated `Shell`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -101,6 +101,8 @@ pub enum Page {
     Customization,
     /// Current user profile, avatar, password, and active sessions.
     Profile,
+    /// Full-page workspace Appearance & Seasonal Themes settings.
+    Appearance,
 }
 
 impl Page {
@@ -177,6 +179,7 @@ impl Page {
             Page::Quotes => 16,
             Page::Webhooks => 17,
             Page::Customization => 18,
+            Page::Appearance => 19,
         }
     }
 
@@ -202,6 +205,7 @@ impl Page {
             Page::Webhooks => "webhooks",
             Page::Customization => "customization",
             Page::Profile => "dashboard",
+            Page::Appearance => "appearance",
         }
     }
 
@@ -227,6 +231,7 @@ impl Page {
             Page::Webhooks => crate::i18n::t("shell.webhooks"),
             Page::Customization => crate::i18n::t("shell.customization"),
             Page::Profile => crate::i18n::t("common.profile"),
+            Page::Appearance => crate::i18n::t("settings.appearance_menu"),
         }
     }
 
@@ -252,6 +257,7 @@ impl Page {
             Page::Webhooks => "scroll-webhooks",
             Page::Customization => "scroll-customization",
             Page::Profile => "scroll-profile",
+            Page::Appearance => "scroll-appearance",
         }
     }
 
@@ -1064,7 +1070,7 @@ impl canvas::Program<Message> for NavIconGlyph {
                     s,
                 );
             }
-            Page::Customization => {
+            Page::Customization | Page::Appearance => {
                 frame.stroke(
                     &Path::line(Point::new(w * 0.16, h * 0.32), Point::new(w * 0.84, h * 0.32)),
                     s,
@@ -3331,8 +3337,9 @@ fn back_to_top_overlay<'a>(
 /// Dispatches rendering of `page` at the given viewport geometry and transition
 /// opacity, falling back to `dashboard_layer` when a restricted page is hidden.
 #[allow(clippy::too_many_arguments)]
-fn page_layer(
-    s: &Shell,
+fn page_layer<'a>(
+    s: &'a Shell,
+    settings: &'a crate::views::settings::Settings,
     page: Page,
     wx: f32,
     wy: f32,
@@ -3340,12 +3347,15 @@ fn page_layer(
     ph: f32,
     page_alpha: f32,
     now: Instant,
-) -> Element<'_, Message> {
+) -> Element<'a, Message> {
     if page.shows_home() {
         dashboard_layer(s, wx, wy, ww, ph, page_alpha, now)
     } else {
         match page {
             Page::Profile => profile::view(&s.profile, wx, wy, ww, ph, page_alpha, now),
+            Page::Appearance => {
+                crate::views::settings::appearance_page_view(settings, wx, wy, ww, ph, page_alpha)
+            }
             Page::Users if s.session.can_administer => {
                 users::view(&s.users, wx, wy, ww, ph, page_alpha, now)
             }
@@ -3433,6 +3443,7 @@ fn page_layer(
 /// outgoing/incoming cross-fading page layers, and optional back-to-top pill).
 pub fn view<'a>(
     s: &'a Shell,
+    settings: &'a crate::views::settings::Settings,
     size: Size,
     now: Instant,
     intro: f32,
@@ -3466,6 +3477,7 @@ pub fn view<'a>(
         let out_wx = wx - t * 4.0;
         layers.push(page_layer(
             s,
+            settings,
             prev,
             out_wx,
             wy,
@@ -3480,6 +3492,7 @@ pub fn view<'a>(
     let in_wx = wx + (1.0 - t) * 6.0;
     layers.push(page_layer(
         s,
+        settings,
         s.current_page,
         in_wx,
         wy,

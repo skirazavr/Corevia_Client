@@ -467,6 +467,7 @@ pub fn parse_notification_sync(value: &Value) -> NotificationSyncEvent {
 pub fn localize_presence_page(page: &str) -> &'static str {
     match page {
         "dashboard" => crate::i18n::t("notifications.dashboard"),
+        "appearance" => crate::i18n::t("settings.appearance_menu"),
         "orders" => crate::i18n::t("common.deals"),
         "payments" => crate::i18n::t("common.payments"),
         "clients" => crate::i18n::t("common.clients"),

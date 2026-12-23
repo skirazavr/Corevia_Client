@@ -783,10 +783,10 @@ pub fn panel_card_surface<'a, M: 'a>(
 
 /// Lock-free per-page vertical scroll offset cache (bit-packed `f32` per `Page::index()`).
 ///
-/// Array length (`19`) must match `PAGE_COUNT` in `crate::views::shell`.
-static PAGE_SCROLL_Y: [AtomicU32; 19] = [const { AtomicU32::new(0) }; 19];
-static PAGE_SCROLL_OVERFLOW: [AtomicU32; 19] = [const { AtomicU32::new(0) }; 19];
-static PAGE_SCROLL_DRAW_GEN: [AtomicU32; 19] = [const { AtomicU32::new(0) }; 19];
+/// Array length (`20`) must match `PAGE_COUNT` in `crate::views::shell`.
+static PAGE_SCROLL_Y: [AtomicU32; 20] = [const { AtomicU32::new(0) }; 20];
+static PAGE_SCROLL_OVERFLOW: [AtomicU32; 20] = [const { AtomicU32::new(0) }; 20];
+static PAGE_SCROLL_DRAW_GEN: [AtomicU32; 20] = [const { AtomicU32::new(0) }; 20];
 
 /// Records the current vertical scroll offset `y` (clamped `>= 0.0`) for `page_idx`.
 pub fn set_page_scroll_y(page_idx: usize, y: f32) {
