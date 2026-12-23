@@ -806,20 +806,6 @@ impl Shell {
         settings.save();
     }
 
-    /// Returns the live transition opacity (`0.0..=1.0`) of `page`, synchronized with
-    /// `page_layer`'s cross-fade so title-bar chrome caps animate in lockstep with the page.
-    pub fn page_alpha(&self, page: Page, now: Instant) -> f32 {
-        let raw = self.page_transition.progress(now);
-        let t = smooth_ease_in_out(raw);
-        if self.current_page == page {
-            t
-        } else if self.prev_page == Some(page) && raw < 1.0 {
-            1.0 - t
-        } else {
-            0.0
-        }
-    }
-
     /// Returns the smoothly interpolated sidebar width in logical pixels (`0.0` on narrow windows).
     pub fn effective_sidebar_width(&self, w: f32, now: Instant) -> f32 {
         let expanded = sidebar_width(w);
@@ -2066,6 +2052,10 @@ fn sidebar<'a>(
             .width(Length::Fill)
             .height(Length::Fill),
     )
+        .padding(Padding {
+            top: crate::components::title_bar::HEIGHT,
+            ..Padding::ZERO
+        })
         .width(Length::Fill)
         .height(Length::Fill)
         .style(move |_| container::Style {
@@ -3794,14 +3784,16 @@ pub fn view<'a>(
     alpha: f32,
 ) -> Element<'a, Message> {
     let (w, h) = (size.width, size.height);
+    let tb = crate::components::title_bar::HEIGHT;
+    let body_h = (h - tb).max(0.0);
 
-    let nav_h = (h * 0.075).clamp(34.0, 46.0);
+    let nav_h = (body_h * 0.075).clamp(34.0, 46.0);
     let sw = s.effective_sidebar_width(w, now);
     let sidebar_hidden = sw <= 0.0;
-    let pad = (w * 0.018).min(h * 0.025);
+    let pad = (w * 0.018).min(body_h * 0.025);
     let wx = if sidebar_hidden { pad } else { sw + pad };
     let ww = (w - wx - pad).max(0.0);
-    let ph = (h - pad * 2.0).max(0.0);
+    let ph = (body_h - pad * 2.0).max(0.0);
 
     let mut layers: Vec<Element<'a, Message>> = Vec::new();
 
@@ -3812,7 +3804,7 @@ pub fn view<'a>(
 
     let raw = s.page_transition.progress(now);
     let t = smooth_ease_in_out(raw);
-    let wy = pad + (1.0 - intro) * 14.0;
+    let wy = tb + pad + (1.0 - intro) * 14.0;
 
     if let Some(prev) = s.prev_page
         && raw < 1.0

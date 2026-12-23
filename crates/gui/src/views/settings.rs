@@ -2928,10 +2928,11 @@ pub fn appearance_page_view<'a>(
     .max_width(840.0)
     .width(Length::Fill);
 
+    let tb = title_bar::HEIGHT;
     let right_scroll = crate::components::controls::page_scroll(
         crate::views::shell::Page::Appearance,
         container(right_body).padding(Padding {
-            top: 24.0,
+            top: tb + 24.0,
             bottom: page_padding + 20.0,
             left: page_padding,
             right: page_padding,
@@ -2956,7 +2957,7 @@ pub fn appearance_page_view<'a>(
         let compact_body = column![
             container(row(mobile_tabs).spacing(4.0).wrap())
                 .padding(Padding {
-                    top: 16.0,
+                    top: tb + 16.0,
                     bottom: 0.0,
                     left: page_padding,
                     right: page_padding,
@@ -3132,7 +3133,7 @@ pub fn appearance_page_view<'a>(
         .height(Length::Fill),
     )
     .padding(Padding {
-        top: 22.0,
+        top: tb + 22.0,
         bottom: 16.0,
         left: 14.0,
         right: 14.0,

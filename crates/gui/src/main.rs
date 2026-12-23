@@ -11632,13 +11632,22 @@ impl App {
                 let login_alpha = (1.0 - auth * 1.8).clamp(0.0, 1.0);
 
                 if login_alpha > 0.001 {
-                    layers.push(login::view(
-                        &self.login,
-                        size,
-                        now,
-                        -auth * 40.0,
-                        login_alpha,
-                    ));
+                    layers.push(
+                        container(login::view(
+                            &self.login,
+                            Size::new(size.width, (size.height - title_bar::HEIGHT).max(0.0)),
+                            now,
+                            -auth * 40.0,
+                            login_alpha,
+                        ))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .padding(Padding {
+                            top: title_bar::HEIGHT,
+                            ..Padding::ZERO
+                        })
+                        .into(),
+                    );
                 }
             }
 
@@ -11666,14 +11675,7 @@ impl App {
 
         let mut root_layers: Vec<Element<'_, Message>> = vec![
             backdrop::view(),
-            container(content)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .padding(Padding {
-                    top: title_bar::HEIGHT,
-                    ..Padding::ZERO
-                })
-                .into(),
+            content,
         ];
 
         let active_season = corevia_core::season::active_season();
@@ -11688,89 +11690,6 @@ impl App {
                         ..Padding::ZERO
                     })
                     .into(),
-            );
-        }
-
-        if auth > 0.001 && shell_alpha > 0.001 {
-            root_layers.push(
-                responsive(move |size: Size| {
-                    let sw = self.shell.effective_sidebar_width(size.width, now);
-                    if sw <= 0.0 {
-                        return iced::widget::space().into();
-                    }
-                    let sx = -(1.0 - auth) * 40.0;
-                    let cap_body = container(iced::widget::space())
-                        .width(Length::Fill)
-                        .height(title_bar::HEIGHT)
-                        .style(move |_| container::Style {
-                            background: Some(iced::Background::Color(crate::theme::faded(
-                                rgb(0x181716),
-                                (if crate::theme::is_light() { 0.42 } else { 0.36 }) * shell_alpha,
-                            ))),
-                            ..container::Style::default()
-                        });
-                    let cap_hairline = container(iced::widget::space())
-                        .width(1.0)
-                        .height(title_bar::HEIGHT)
-                        .style(move |_| container::Style {
-                            background: Some(iced::Background::Color(crate::theme::faded(
-                                crate::theme::rgba(0xffffff14),
-                                shell_alpha,
-                            ))),
-                            ..container::Style::default()
-                        });
-                    let cap_glass = crate::components::kawase_blur::frosted_glass(
-                        iced::widget::row![cap_body, cap_hairline]
-                            .width(Length::Fill)
-                            .height(title_bar::HEIGHT),
-                        shell_alpha,
-                        0.0,
-                    );
-                    let main_cap = crate::theme::at(sx, 0.0, sw, title_bar::HEIGHT, cap_glass);
-
-                    let settings_alpha =
-                        self.shell.page_alpha(Page::Appearance, now) * shell_alpha;
-                    if settings_alpha > 0.001 {
-                        let ww = (size.width - sw).max(0.0);
-                        let sub_w = settings::settings_sidebar_width(ww);
-                        if sub_w > 0.0 {
-                            let sub_cap_body = container(iced::widget::space())
-                                .width(Length::Fill)
-                                .height(title_bar::HEIGHT)
-                                .style(move |_| container::Style {
-                                    background: Some(iced::Background::Color(crate::theme::faded(
-                                        rgb(0x181716),
-                                        (if crate::theme::is_light() { 0.42 } else { 0.44 })
-                                            * settings_alpha,
-                                    ))),
-                                    ..container::Style::default()
-                                });
-                            let sub_cap_hairline = container(iced::widget::space())
-                                .width(1.0)
-                                .height(title_bar::HEIGHT)
-                                .style(move |_| container::Style {
-                                    background: Some(iced::Background::Color(crate::theme::faded(
-                                        crate::theme::rgba(0xffffff12),
-                                        settings_alpha,
-                                    ))),
-                                    ..container::Style::default()
-                                });
-                            let sub_cap = crate::theme::at(
-                                sx + sw,
-                                0.0,
-                                sub_w + 1.0,
-                                title_bar::HEIGHT,
-                                iced::widget::row![sub_cap_body, sub_cap_hairline]
-                                    .width(Length::Fill)
-                                    .height(title_bar::HEIGHT),
-                            );
-                            return stack![main_cap, sub_cap].into();
-                        }
-                    }
-
-                    main_cap
-                })
-                .into(),
             );
         }
 
