@@ -10,9 +10,14 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// GitHub REST API endpoint returning metadata for the latest published client release.
-const GITHUB_LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/skirazavr/Corevia_Client/releases/latest";
+/// Public GitHub web URL that redirects (`302`) to `/releases/tag/<tag>` without API rate limits.
+const GITHUB_LATEST_RELEASE_WEB_URL: &str =
+    "https://github.com/skirazavr/Corevia_Client/releases/latest";
+/// Base GitHub URL for release pages, expanded assets HTML, and direct asset downloads.
+const GITHUB_REPO_WEB_BASE: &str = "https://github.com/skirazavr/Corevia_Client";
+/// GitHub REST API base URL for fetching rich release metadata by tag when available.
+const GITHUB_RELEASE_BY_TAG_API_BASE: &str =
+    "https://api.github.com/repos/skirazavr/Corevia_Client/releases/tags";
 
 /// Metadata describing an available newer release of Corevia Client.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,86 +156,196 @@ pub fn parse_checksum_for(checksums_body: &str, filename: &str) -> Option<String
     None
 }
 
+/// Extracts a release tag from a GitHub `/releases/latest` `Location` header.
+fn extract_tag_from_redirect_location(location: &str) -> Option<String> {
+    let trimmed = location.trim().split('?').next()?.trim_end_matches('/');
+    let (_, tag) = trimmed.rsplit_once("/releases/tag/")?;
+    let tag = tag.trim();
+    if tag.is_empty() {
+        None
+    } else {
+        Some(tag.to_string())
+    }
+}
+
+/// Extracts matching platform archive and `SHA256SUMS.txt` download URLs from GitHub's
+/// rate-limit-free `/releases/expanded_assets/<tag>` HTML fragment.
+fn extract_assets_from_expanded_html(
+    html: &str,
+    os_tok: &str,
+    arch_tok: &str,
+) -> (Option<String>, Option<String>, Option<String>) {
+    let mut asset_name = None;
+    let mut asset_url = None;
+    let mut checksums_url = None;
+
+    let needle = "href=\"";
+    let mut rest = html;
+    while let Some(idx) = rest.find(needle) {
+        rest = &rest[idx + needle.len()..];
+        let Some(end) = rest.find('"') else {
+            break;
+        };
+        let href = &rest[..end];
+        rest = &rest[end + 1..];
+
+        if !href.contains("/releases/download/") {
+            continue;
+        }
+        let Some(name) = href.rsplit('/').next().filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let full_url = if href.starts_with("http://") || href.starts_with("https://") {
+            href.to_string()
+        } else {
+            format!("https://github.com{href}")
+        };
+
+        if name.eq_ignore_ascii_case("SHA256SUMS.txt") {
+            checksums_url = Some(full_url);
+        } else {
+            let lower = name.to_ascii_lowercase();
+            if lower.contains(os_tok) && lower.contains(arch_tok) && asset_url.is_none() {
+                asset_name = Some(name.to_string());
+                asset_url = Some(full_url);
+            }
+        }
+    }
+
+    (asset_name, asset_url, checksums_url)
+}
+
 impl ApiClient {
-    /// Checks GitHub Releases for an update newer than `current_version` and returns
-    /// `Ok(Some(info))` if newer, `Ok(None)` if up to date, or `Err(reason)` on failure.
+    /// Checks GitHub Releases for a version newer than `current_version` without hitting
+    /// the 60 req/hr unauthenticated `api.github.com` rate limit.
+    ///
+    /// Resolves the latest release tag via the `github.com/.../releases/latest` `302`
+    /// redirect first. Only when a strictly newer tag exists does it fetch release notes
+    /// and asset links (falling back to GitHub's rate-limit-free `expanded_assets` HTML
+    /// if the REST API is rate-limited).
     pub async fn check_for_update_result(
         &self,
         current_version: &str,
     ) -> Result<Option<UpdateInfo>, String> {
+        let no_redirect_client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(8))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(format!("Corevia-Client/{current_version}"))
+            .build()
+            .map_err(|e| format!("HTTP client error: {e}"))?;
+
+        let head_resp = no_redirect_client
+            .get(GITHUB_LATEST_RELEASE_WEB_URL)
+            .send()
+            .await
+            .map_err(|e| format!("GitHub unreachable: {e}"))?;
+
+        let status = head_resp.status().as_u16();
+        if status == 404 {
+            return Ok(None);
+        }
+
+        let tag = if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            let location = head_resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default();
+            match extract_tag_from_redirect_location(location) {
+                Some(t) => t,
+                // GitHub redirects `/releases/latest` -> `/releases` when no releases exist yet.
+                None => return Ok(None),
+            }
+        } else if status == 200 {
+            // No published releases yet (rendered `/releases` listing directly).
+            return Ok(None);
+        } else {
+            return Err(format!("GitHub HTTP {status}"));
+        };
+
+        if !is_newer_version(current_version, &tag) {
+            return Ok(None);
+        }
+
+        let html_url = format!("{GITHUB_REPO_WEB_BASE}/releases/tag/{tag}");
+        let (os_tok, arch_tok) = current_platform_tokens();
+
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(8))
             .user_agent(format!("Corevia-Client/{current_version}"))
             .build()
             .map_err(|e| format!("HTTP client error: {e}"))?;
 
-        let resp = client
-            .get(GITHUB_LATEST_RELEASE_URL)
+        // Best-effort REST API metadata fetch (release notes + asset URLs).
+        let api_url = format!("{GITHUB_RELEASE_BY_TAG_API_BASE}/{tag}");
+        if let Ok(resp) = client
+            .get(&api_url)
+            .header("Accept", "application/vnd.github+json")
             .send()
             .await
-            .map_err(|e| format!("GitHub unreachable: {e}"))?;
+            && resp.status().is_success()
+            && let Ok(json) = resp.json::<Value>().await
+        {
+            let resolved_html = json
+                .get("html_url")
+                .and_then(Value::as_str)
+                .unwrap_or(&html_url)
+                .to_string();
+            let notes = json
+                .get("body")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
 
-        if resp.status().as_u16() == 404 {
-            return Ok(None);
-        }
-        if !resp.status().is_success() {
-            return Err(format!("GitHub HTTP {}", resp.status().as_u16()));
-        }
-
-        let json: Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("Invalid GitHub response: {e}"))?;
-        let tag = json
-            .get("tag_name")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| "Missing tag_name in release metadata".to_string())?;
-        let html_url = json
-            .get("html_url")
-            .and_then(Value::as_str)
-            .unwrap_or("https://github.com/skirazavr/Corevia_Client/releases")
-            .to_string();
-        let notes = json
-            .get("body")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
-
-        if !is_newer_version(current_version, tag) {
-            return Ok(None);
-        }
-
-        let (os_tok, arch_tok) = current_platform_tokens();
-        let mut asset_name = None;
-        let mut asset_url = None;
-        let mut checksums_url = None;
-
-        if let Some(assets) = json.get("assets").and_then(Value::as_array) {
-            for asset in assets {
-                let Some(name) = asset.get("name").and_then(Value::as_str) else {
-                    continue;
-                };
-                let Some(dl) = asset.get("browser_download_url").and_then(Value::as_str) else {
-                    continue;
-                };
-                if name.eq_ignore_ascii_case("SHA256SUMS.txt") {
-                    checksums_url = Some(dl.to_string());
-                } else {
-                    let lower = name.to_ascii_lowercase();
-                    if lower.contains(os_tok) && lower.contains(arch_tok) && asset_url.is_none() {
-                        asset_name = Some(name.to_string());
-                        asset_url = Some(dl.to_string());
+            let mut asset_name = None;
+            let mut asset_url = None;
+            let mut checksums_url = None;
+            if let Some(assets) = json.get("assets").and_then(Value::as_array) {
+                for asset in assets {
+                    let Some(name) = asset.get("name").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let Some(dl) = asset.get("browser_download_url").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if name.eq_ignore_ascii_case("SHA256SUMS.txt") {
+                        checksums_url = Some(dl.to_string());
+                    } else {
+                        let lower = name.to_ascii_lowercase();
+                        if lower.contains(os_tok) && lower.contains(arch_tok) && asset_url.is_none()
+                        {
+                            asset_name = Some(name.to_string());
+                            asset_url = Some(dl.to_string());
+                        }
                     }
                 }
             }
+
+            return Ok(Some(UpdateInfo {
+                version: tag,
+                notes,
+                html_url: resolved_html,
+                asset_name,
+                asset_url,
+                checksums_url,
+            }));
         }
 
+        // Fallback when `api.github.com` is rate-limited (403): parse `expanded_assets` HTML
+        // directly from `github.com` so updates still download & verify with zero API limits.
+        let expanded_url = format!("{GITHUB_REPO_WEB_BASE}/releases/expanded_assets/{tag}");
+        let (asset_name, asset_url, checksums_url) = match client.get(&expanded_url).send().await {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(html) => extract_assets_from_expanded_html(&html, os_tok, arch_tok),
+                Err(_) => (None, None, None),
+            },
+            _ => (None, None, None),
+        };
+
         Ok(Some(UpdateInfo {
-            version: tag.to_string(),
-            notes,
+            version: tag,
+            notes: String::new(),
             html_url,
             asset_name,
             asset_url,
@@ -407,6 +522,38 @@ mod tests {
         assert_eq!(
             parse_checksum_for(&sums, "corevia-windows-x64.zip").as_deref(),
             Some(digest.as_str())
+        );
+    }
+
+    #[test]
+    fn parses_redirect_tag_and_expanded_assets_html() {
+        assert_eq!(
+            extract_tag_from_redirect_location(
+                "https://github.com/skirazavr/Corevia_Client/releases/tag/v1.2.0"
+            )
+            .as_deref(),
+            Some("v1.2.0")
+        );
+        assert_eq!(
+            extract_tag_from_redirect_location(
+                "https://github.com/skirazavr/Corevia_Client/releases"
+            ),
+            None
+        );
+
+        let html = r#"
+            <a href="/skirazavr/Corevia_Client/releases/download/v1.2.0/corevia-windows-x64.zip">zip</a>
+            <a href="/skirazavr/Corevia_Client/releases/download/v1.2.0/SHA256SUMS.txt">sums</a>
+        "#;
+        let (name, url, sums) = extract_assets_from_expanded_html(html, "windows", "x64");
+        assert_eq!(name.as_deref(), Some("corevia-windows-x64.zip"));
+        assert_eq!(
+            url.as_deref(),
+            Some("https://github.com/skirazavr/Corevia_Client/releases/download/v1.2.0/corevia-windows-x64.zip")
+        );
+        assert_eq!(
+            sums.as_deref(),
+            Some("https://github.com/skirazavr/Corevia_Client/releases/download/v1.2.0/SHA256SUMS.txt")
         );
     }
 }
