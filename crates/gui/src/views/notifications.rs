@@ -823,28 +823,28 @@ impl canvas::Program<Message> for ToastActionGlyph {
         let cy = bounds.height * 0.5;
         let stroke = Stroke::default()
             .with_color(self.color)
-            .with_width(1.65)
+            .with_width(1.5)
             .with_line_cap(LineCap::Round)
             .with_line_join(LineJoin::Round);
 
         if self.is_arrow {
             frame.stroke(
-                &Path::line(Point::new(cx - 4.2, cy), Point::new(cx + 3.8, cy)),
+                &Path::line(Point::new(cx - 4.0, cy), Point::new(cx + 3.6, cy)),
                 stroke,
             );
             let head = Path::new(|b| {
-                b.move_to(Point::new(cx + 0.6, cy - 3.4));
-                b.line_to(Point::new(cx + 4.0, cy));
-                b.line_to(Point::new(cx + 0.6, cy + 3.4));
+                b.move_to(Point::new(cx + 0.6, cy - 3.2));
+                b.line_to(Point::new(cx + 3.8, cy));
+                b.line_to(Point::new(cx + 0.6, cy + 3.2));
             });
             frame.stroke(&head, stroke);
         } else {
             frame.stroke(
-                &Path::line(Point::new(cx - 3.8, cy - 3.8), Point::new(cx + 3.8, cy + 3.8)),
+                &Path::line(Point::new(cx - 3.6, cy - 3.6), Point::new(cx + 3.6, cy + 3.6)),
                 stroke,
             );
             frame.stroke(
-                &Path::line(Point::new(cx + 3.8, cy - 3.8), Point::new(cx - 3.8, cy + 3.8)),
+                &Path::line(Point::new(cx + 3.6, cy - 3.6), Point::new(cx - 3.6, cy + 3.6)),
                 stroke,
             );
         }
@@ -866,19 +866,19 @@ fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
             tone: toast.tone,
             color: faded(accent, progress),
         })
-        .width(20.0)
-        .height(20.0),
+        .width(18.0)
+        .height(18.0),
     )
-    .width(36.0)
-    .height(36.0)
+    .width(34.0)
+    .height(34.0)
     .align_x(Horizontal::Center)
     .align_y(Vertical::Center)
     .style(move |_| container::Style {
-        background: Some(Background::Color(faded(accent, 0.18 * progress))),
+        background: Some(Background::Color(faded(accent, 0.16 * progress))),
         border: Border {
-            color: faded(accent, 0.48 * progress),
-            width: 1.2,
-            radius: 11.0.into(),
+            color: faded(accent, 0.36 * progress),
+            width: 1.0,
+            radius: 999.0.into(),
         },
         ..container::Style::default()
     });
@@ -887,42 +887,32 @@ fn toast_card<'a>(toast: &'a ToastItem, now: Instant) -> Element<'a, Message> {
         container(
             Canvas::new(ToastActionGlyph {
                 is_arrow: false,
-                color: faded(rgb(0xe8e4df), progress),
+                color: faded(rgb(0xd4cfc9), progress),
             })
-            .width(14.0)
-            .height(14.0),
+            .width(13.0)
+            .height(13.0),
         )
         .width(Length::Fill)
         .height(Length::Fill)
         .align_x(Horizontal::Center)
         .align_y(Vertical::Center),
     )
-    .width(28.0)
-    .height(28.0)
+    .width(26.0)
+    .height(26.0)
     .padding(0.0)
     .on_press(Message::NotificationToastDismiss(tid))
     .style(move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
-            background: Some(Background::Color(faded(
-                if hovered {
-                    rgba(0xffffff26)
-                } else {
-                    rgba(0xffffff12)
-                },
-                progress,
-            ))),
+            background: Some(Background::Color(if hovered {
+                faded(rgba(0xffffff1a), progress)
+            } else {
+                Color::TRANSPARENT
+            })),
             border: Border {
-                color: faded(
-                    if hovered {
-                        rgba(0xffffff44)
-                    } else {
-                        rgba(0xffffff22)
-                    },
-                    progress,
-                ),
-                width: 1.0,
-                radius: 9.0.into(),
+                color: Color::TRANSPARENT,
+                width: 0.0,
+                radius: 999.0.into(),
             },
             ..button::Style::default()
         }
@@ -1061,11 +1051,20 @@ pub fn toasts_view<'a>(n: &'a Notifications, size: Size, now: Instant) -> Elemen
         .map(|toast| toast_card(toast, now))
         .collect();
 
+    let top_gap = if matches!(
+        corevia_core::season::active_season(),
+        corevia_core::season::Season::Christmas | corevia_core::season::Season::NewYear
+    ) {
+        28.0
+    } else {
+        12.0
+    };
+
     container(container(column(cards).spacing(8.0).width(toast_w)).width(toast_w))
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(Padding {
-            top: title_bar::HEIGHT + 12.0,
+            top: title_bar::HEIGHT + top_gap,
             bottom: 20.0,
             left: 16.0,
             right: 16.0,
