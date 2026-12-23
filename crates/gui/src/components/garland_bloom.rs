@@ -15,6 +15,7 @@ const GARLAND_WGSL: &str = r#"
 struct Uniforms {
     origin_size: vec4<f32>, // (origin_x, origin_y, width, height) in physical pixels
     params: vec4<f32>,      // (time_s, scale, is_newyear, is_light)
+    extra: vec4<f32>,       // (opacity, 0, 0, 0)
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -116,10 +117,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         }
     }
 
-    if (accum_a <= 0.004) {
+    let out_a = clamp(accum_a * u.extra.x, 0.0, 1.0);
+    if (out_a <= 0.004) {
         discard;
     }
-    return vec4<f32>(min(accum_rgb, vec3<f32>(1.0)), clamp(accum_a, 0.0, 1.0));
+    return vec4<f32>(min(accum_rgb, vec3<f32>(1.0)), out_a);
 }
 "#;
 
@@ -128,6 +130,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 struct GarlandUniforms {
     origin_size: [f32; 4],
     params: [f32; 4],
+    extra: [f32; 4],
 }
 
 impl GarlandUniforms {
@@ -231,6 +234,7 @@ struct GarlandPrimitive {
     time_s: f32,
     is_newyear: bool,
     light: bool,
+    opacity: f32,
 }
 
 impl Primitive for GarlandPrimitive {
@@ -258,6 +262,7 @@ impl Primitive for GarlandPrimitive {
                 if self.is_newyear { 1.0 } else { 0.0 },
                 if self.light { 1.0 } else { 0.0 },
             ],
+            extra: [self.opacity.clamp(0.0, 1.0), 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&pipeline.uniform_buf, 0, u.as_bytes());
     }
@@ -274,6 +279,7 @@ struct GarlandProgram {
     time_s: f32,
     is_newyear: bool,
     light: bool,
+    opacity: f32,
 }
 
 impl<M> shader::Program<M> for GarlandProgram {
@@ -290,16 +296,18 @@ impl<M> shader::Program<M> for GarlandProgram {
             time_s: self.time_s,
             is_newyear: self.is_newyear,
             light: self.light,
+            opacity: self.opacity,
         }
     }
 }
 
 /// Renders the `44 px` top festive string-light garland strip with GPU inverse-square HDR bloom.
-pub fn view<'a, M: 'a>(season: Season, time_s: f32) -> Element<'a, M> {
+pub fn view<'a, M: 'a>(season: Season, time_s: f32, opacity: f32) -> Element<'a, M> {
     iced::widget::shader(GarlandProgram {
         time_s,
         is_newyear: season == Season::NewYear,
         light: is_light(),
+        opacity: opacity.clamp(0.0, 1.0),
     })
     .width(Length::Fill)
     .height(44.0)

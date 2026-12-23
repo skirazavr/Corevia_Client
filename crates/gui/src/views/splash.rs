@@ -472,7 +472,7 @@ pub fn view<'a>(splash: &Splash, now: Instant) -> Element<'a, Message> {
     let mut splash_layers: Vec<Element<'a, Message>> = vec![bg_layer, glyph_warmup.into()];
     let season = corevia_core::season::active_season();
     if season != corevia_core::season::Season::None {
-        splash_layers.push(crate::components::season_overlay::view(season, elapsed_s));
+        splash_layers.push(crate::components::season_overlay::view(season, elapsed_s, 1.0));
     }
     splash_layers.push(layout.into());
     splash_layers.push(outer_frame.into());

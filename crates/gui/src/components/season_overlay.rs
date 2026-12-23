@@ -22,20 +22,30 @@ use std::f32::consts::PI;
 struct SeasonOverlayCanvas {
     season: Season,
     time_s: f32,
+    opacity: f32,
 }
 
-/// Renders the non-blocking seasonal overlay (ambient particles + GPU WGSL bloom garland).
-pub fn view(season: Season, time_s: f32) -> Element<'static, Message> {
-    let particles: Element<'static, Message> = Canvas::new(SeasonOverlayCanvas { season, time_s })
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into();
+/// Renders the non-blocking seasonal overlay (ambient particles + GPU WGSL bloom garland)
+/// scaled by `opacity` (`0.0..=1.0`) for smooth seasonal transitions.
+pub fn view(season: Season, time_s: f32, opacity: f32) -> Element<'static, Message> {
+    let opacity = opacity.clamp(0.0, 1.0);
+    let particles: Element<'static, Message> = Canvas::new(SeasonOverlayCanvas {
+        season,
+        time_s,
+        opacity,
+    })
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into();
 
     if matches!(season, Season::Christmas | Season::NewYear) {
-        stack![particles, crate::components::garland_bloom::view(season, time_s)]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+        stack![
+            particles,
+            crate::components::garland_bloom::view(season, time_s, opacity)
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
     } else {
         particles
     }
@@ -110,7 +120,7 @@ impl canvas::Program<Message> for SeasonOverlayCanvas {
             } else {
                 (base_y + t * speed).rem_euclid(h + 24.0) - 12.0
             };
-            let alpha = (0.20 + depth * 0.32) * if light { 0.85 } else { 1.0 };
+            let alpha = (0.20 + depth * 0.32) * (if light { 0.85 } else { 1.0 }) * self.opacity;
 
             match self.season {
                 Season::Winter | Season::Christmas => {

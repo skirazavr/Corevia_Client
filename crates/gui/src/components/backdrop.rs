@@ -4,8 +4,8 @@
 //! with smooth Dark/Light cross-fading, organic drifting seasonal northern-lights lobes,
 //! and 4×4 Bayer ordered dithering to eliminate 8-bit gradient banding.
 
-use crate::theme::{frame_time_s, light_blend, raw_rgb, seasonal_accent_color};
-use corevia_core::season::active_season;
+use crate::theme::{frame_time_s, light_blend, raw_rgb, season_transition, seasonal_accent_color};
+use corevia_core::season::Season;
 use iced::mouse;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::wgpu;
@@ -266,16 +266,34 @@ impl<M> shader::Program<M> for BackdropProgram {
         _cursor: mouse::Cursor,
         _bounds: Rectangle,
     ) -> Self::Primitive {
-        let season = active_season();
+        let (prev, curr, blend) = season_transition();
         let accent = seasonal_accent_color();
-        let (c_left, c_right, season_strength) =
-            if let Some((lh, rh)) = season.backdrop_tint_hexes() {
+        let params_for = |s: Season| -> ([f32; 4], [f32; 4], f32) {
+            if let Some((lh, rh)) = s.backdrop_tint_hexes() {
                 let l = raw_rgb(lh);
                 let r = raw_rgb(rh);
                 ([l.r, l.g, l.b, 1.0], [r.r, r.g, r.b, 1.0], 1.0)
             } else {
                 ([accent.r, accent.g, accent.b, 1.0], [0.22, 0.34, 0.48, 1.0], 0.35)
-            };
+            }
+        };
+        let lerp4 = |a: [f32; 4], b: [f32; 4], t: f32| -> [f32; 4] {
+            [
+                a[0] + (b[0] - a[0]) * t,
+                a[1] + (b[1] - a[1]) * t,
+                a[2] + (b[2] - a[2]) * t,
+                a[3] + (b[3] - a[3]) * t,
+            ]
+        };
+        let (c_left, c_right, season_strength) = if blend >= 0.999 || prev == curr {
+            params_for(curr)
+        } else if blend <= 0.001 {
+            params_for(prev)
+        } else {
+            let (l0, r0, s0) = params_for(prev);
+            let (l1, r1, s1) = params_for(curr);
+            (lerp4(l0, l1, blend), lerp4(r0, r1, blend), s0 + (s1 - s0) * blend)
+        };
         BackdropPrimitive {
             time_s: frame_time_s(),
             light_blend: light_blend(),

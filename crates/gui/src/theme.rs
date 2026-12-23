@@ -13,7 +13,7 @@ use iced::widget::text::IntoFragment;
 use iced::widget::{container, pin, space, text, Text};
 use iced::{Background, Border, Color, Element, Font, Length, Shadow, Vector};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 const COREVIA_FONT: Font = Font::with_name("Merriweather");
@@ -32,13 +32,56 @@ pub const FONT_LIGHT_ITALIC: Font = Font {
     ..COREVIA_FONT
 };
 
-/// Returns the active seasonal heading color (matching the website's seasonal typography),
-/// falling back to the standard heading color (`rgb(0xf0ece8)`) when seasonal mode is `None`.
-pub fn seasonal_heading_color() -> Color {
-    use corevia_core::season::{active_season, Season};
-    let light = is_light();
-    match active_season() {
-        Season::None => rgb(0xf0ece8),
+static SEASON_PREV_U8: AtomicU8 = AtomicU8::new(0);
+static SEASON_CURR_U8: AtomicU8 = AtomicU8::new(0);
+static SEASON_BLEND_BITS: AtomicU32 = AtomicU32::new(0x3f80_0000); // 1.0f32
+
+fn season_from_u8(v: u8) -> corevia_core::season::Season {
+    use corevia_core::season::Season;
+    match v {
+        1 => Season::Christmas,
+        2 => Season::NewYear,
+        3 => Season::Winter,
+        4 => Season::Valentine,
+        5 => Season::Spring,
+        6 => Season::Summer,
+        7 => Season::Autumn,
+        8 => Season::Halloween,
+        _ => Season::None,
+    }
+}
+
+/// Updates the smooth cross-fade state between `prev` and `curr` seasonal themes (`blend` in `0.0..=1.0`).
+pub fn set_season_transition(
+    prev: corevia_core::season::Season,
+    curr: corevia_core::season::Season,
+    blend: f32,
+) {
+    SEASON_PREV_U8.store(prev as u8, Ordering::Relaxed);
+    SEASON_CURR_U8.store(curr as u8, Ordering::Relaxed);
+    SEASON_BLEND_BITS.store(blend.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+}
+
+/// Returns `(prev_season, curr_season, blend)` for smooth seasonal transitions.
+pub fn season_transition() -> (
+    corevia_core::season::Season,
+    corevia_core::season::Season,
+    f32,
+) {
+    let curr = corevia_core::season::active_season();
+    let stored_curr = season_from_u8(SEASON_CURR_U8.load(Ordering::Relaxed));
+    if stored_curr != curr {
+        return (curr, curr, 1.0);
+    }
+    let prev = season_from_u8(SEASON_PREV_U8.load(Ordering::Relaxed));
+    let blend = f32::from_bits(SEASON_BLEND_BITS.load(Ordering::Relaxed)).clamp(0.0, 1.0);
+    (prev, curr, blend)
+}
+
+fn seasonal_heading_for(season: corevia_core::season::Season, light: bool) -> Color {
+    use corevia_core::season::Season;
+    match season {
+        Season::None => raw_rgb(if light { map_light_rgb(0xf0ece8) } else { map_dark_rgb(0xf0ece8) }),
         Season::Christmas => raw_rgb(if light { 0x991b1b } else { 0xfde68a }),
         Season::NewYear => raw_rgb(if light { 0x312e81 } else { 0xfef08a }),
         Season::Winter => raw_rgb(if light { 0x1e3a5f } else { 0xdbeafe }),
@@ -50,12 +93,9 @@ pub fn seasonal_heading_color() -> Color {
     }
 }
 
-/// Returns the active seasonal accent color for buttons, active tabs, badges, and highlights,
-/// falling back to the standard terracotta accent (`rgb(0xd97757)`) when seasonal mode is `None`.
-pub fn seasonal_accent_color() -> Color {
-    use corevia_core::season::{active_season, Season};
-    let light = is_light();
-    match active_season() {
+fn seasonal_accent_for(season: corevia_core::season::Season, light: bool) -> Color {
+    use corevia_core::season::Season;
+    match season {
         Season::None => raw_rgb(if light { 0xc86443 } else { 0xd97757 }),
         Season::Christmas => raw_rgb(if light { 0xb91c1c } else { 0xe65c5c }),
         Season::NewYear => raw_rgb(if light { 0x4338ca } else { 0xf0b93b }),
@@ -65,6 +105,24 @@ pub fn seasonal_accent_color() -> Color {
         Season::Summer => raw_rgb(if light { 0xd97706 } else { 0xf2ad36 }),
         Season::Autumn => raw_rgb(if light { 0xc2410c } else { 0xe07b39 }),
         Season::Halloween => raw_rgb(if light { 0x7c3aed } else { 0xb374f7 }),
+    }
+}
+
+/// Returns the active seasonal accent color for buttons, active tabs, badges, and highlights,
+/// smoothly interpolated during seasonal theme transitions.
+pub fn seasonal_accent_color() -> Color {
+    let light = is_light();
+    let (prev, curr, blend) = season_transition();
+    if blend >= 0.999 || prev == curr {
+        seasonal_accent_for(curr, light)
+    } else if blend <= 0.001 {
+        seasonal_accent_for(prev, light)
+    } else {
+        mix(
+            seasonal_accent_for(prev, light),
+            seasonal_accent_for(curr, light),
+            blend,
+        )
     }
 }
 
@@ -131,12 +189,16 @@ pub fn is_ripple_active() -> bool {
     age < 1.0
 }
 
-/// Returns the 3-stop seasonal gradient hexes `(start, mid, end)` matching the website's heading gradients.
-pub fn seasonal_gradient_hexes() -> Option<(u32, u32, u32)> {
-    use corevia_core::season::{active_season, Season};
-    let light = is_light();
-    let stops = match active_season() {
-        Season::None => return None,
+fn seasonal_gradient_stops_for(
+    season: corevia_core::season::Season,
+    light: bool,
+) -> (u32, u32, u32) {
+    use corevia_core::season::Season;
+    match season {
+        Season::None => {
+            let h = if light { map_light_rgb(0xf0ece8) } else { map_dark_rgb(0xf0ece8) };
+            (h, h, h)
+        }
         Season::Christmas => {
             if light { (0x7f1d1d, 0xb91c1c, 0x166534) } else { (0xfffbeb, 0xfde68a, 0xfca5a5) }
         }
@@ -161,8 +223,39 @@ pub fn seasonal_gradient_hexes() -> Option<(u32, u32, u32)> {
         Season::Halloween => {
             if light { (0x4c1d95, 0x7c3aed, 0xea580c) } else { (0xf3e8ff, 0xc084fc, 0xfb923c) }
         }
+    }
+}
+
+fn mix_hex(a: u32, b: u32, t: f32) -> u32 {
+    let t = t.clamp(0.0, 1.0);
+    let lerp = |ca: u32, cb: u32| -> u32 {
+        (ca as f32 + (cb as f32 - ca as f32) * t).round().clamp(0.0, 255.0) as u32
     };
-    Some(stops)
+    let r = lerp((a >> 16) & 0xff, (b >> 16) & 0xff);
+    let g = lerp((a >> 8) & 0xff, (b >> 8) & 0xff);
+    let bl = lerp(a & 0xff, b & 0xff);
+    (r << 16) | (g << 8) | bl
+}
+
+/// Returns the 3-stop seasonal gradient hexes `(start, mid, end)` matching the website's heading gradients,
+/// smoothly interpolated during seasonal theme transitions.
+pub fn seasonal_gradient_hexes() -> Option<(u32, u32, u32)> {
+    use corevia_core::season::Season;
+    let light = is_light();
+    let (prev, curr, blend) = season_transition();
+    if curr == Season::None && (blend >= 0.999 || prev == Season::None) {
+        return None;
+    }
+    if blend >= 0.999 || prev == curr {
+        return Some(seasonal_gradient_stops_for(curr, light));
+    }
+    let (a0, b0, c0) = seasonal_gradient_stops_for(prev, light);
+    let (a1, b1, c1) = seasonal_gradient_stops_for(curr, light);
+    Some((
+        mix_hex(a0, a1, blend),
+        mix_hex(b0, b1, blend),
+        mix_hex(c0, c1, blend),
+    ))
 }
 
 /// Renders a heading string with a true per-pixel 120° diagonal 3-stop WGSL gradient
@@ -429,35 +522,35 @@ pub fn rgb(hex: u32) -> Color {
     } else {
         mix(dark, raw_rgb(map_light_rgb(hex)), t)
     };
-    let season = corevia_core::season::active_season();
-    if season != corevia_core::season::Season::None {
+    fn apply_rgb_for_season(
+        season: corevia_core::season::Season,
+        hex: u32,
+        base: Color,
+        light: bool,
+    ) -> Color {
+        if season == corevia_core::season::Season::None {
+            return base;
+        }
+        let accent = seasonal_accent_for(season, light);
         match hex {
-            0xf0ece8 => return mix(base, seasonal_heading_color(), 0.78),
-            0xd97757 => return seasonal_accent_color(),
+            0xf0ece8 => mix(base, seasonal_heading_for(season, light), 0.78),
+            0xd97757 => accent,
             0xe08666 | 0xe28364 | 0xe38a6d | 0xe48768 | 0xe68b6b | 0xeb9070 | 0xee9170
-            | 0xef9575 => {
-                return mix(seasonal_accent_color(), Color::WHITE, 0.16);
-            }
+            | 0xef9575 => mix(accent, Color::WHITE, 0.16),
             0xb85c3f | 0xb85f46 | 0xbf6346 | 0xc7694b | 0xc86443 => {
-                return mix(seasonal_accent_color(), Color::BLACK, 0.14);
+                mix(accent, Color::BLACK, 0.14)
             }
-            0x49403c => {
-                return mix(base, seasonal_accent_color(), 0.16);
-            }
-            0x6b5d56 => {
-                return mix(base, seasonal_accent_color(), 0.42);
-            }
+            0x49403c => mix(base, accent, 0.16),
+            0x6b5d56 => mix(base, accent, 0.42),
             0x30231f | 0x2b201d | 0x382824 | 0x28211f => {
-                let surface = if is_light() {
+                let surface = if light {
                     raw_rgb(0xf4f2ee)
                 } else {
                     raw_rgb(0x1b1e21)
                 };
-                return mix(surface, seasonal_accent_color(), 0.18);
+                mix(surface, accent, 0.18)
             }
             _ => {
-                // Automatically harmonize ALL neutral dark graphite/charcoal surfaces, hovers,
-                // inputs, dropdown items, and disabled fills with the active seasonal theme.
                 let r = ((hex >> 16) & 0xff) as i32;
                 let g = ((hex >> 8) & 0xff) as i32;
                 let b = (hex & 0xff) as i32;
@@ -467,21 +560,36 @@ pub fn rgb(hex: u32) -> Color {
                     let tint = if let Some((left_hex, _)) = season.backdrop_tint_hexes() {
                         raw_rgb(left_hex)
                     } else {
-                        seasonal_accent_color()
+                        accent
                     };
                     let strength = if max_c >= 0x28 {
-                        if is_light() { 0.08 } else { 0.16 }
-                    } else if is_light() {
+                        if light { 0.08 } else { 0.16 }
+                    } else if light {
                         0.045
                     } else {
                         0.075
                     };
-                    return mix(base, tint, strength);
+                    mix(base, tint, strength)
+                } else {
+                    base
                 }
             }
         }
     }
-    base
+
+    let light = is_light();
+    let (prev, curr, s_blend) = season_transition();
+    if s_blend >= 0.999 || prev == curr {
+        apply_rgb_for_season(curr, hex, base, light)
+    } else if s_blend <= 0.001 {
+        apply_rgb_for_season(prev, hex, base, light)
+    } else {
+        mix(
+            apply_rgb_for_season(prev, hex, base, light),
+            apply_rgb_for_season(curr, hex, base, light),
+            s_blend,
+        )
+    }
 }
 
 /// Maps a canonical `0xRRGGBBAA` token into the dark palette while preserving its alpha byte.
@@ -542,25 +650,46 @@ pub fn rgba(hex: u32) -> Color {
     } else {
         mix(dark, light_rgba(hex), t)
     };
-    let season = corevia_core::season::active_season();
-    if season != corevia_core::season::Season::None {
+    fn apply_rgba_for_season(
+        season: corevia_core::season::Season,
+        hex: u32,
+        base: Color,
+        light: bool,
+    ) -> Color {
+        if season == corevia_core::season::Season::None {
+            return base;
+        }
+        let accent = seasonal_accent_for(season, light);
         let rgb_part = (hex >> 8) & 0x00ff_ffff;
         let alpha = (hex & 0xff) as f32 / 255.0;
         match rgb_part {
-            0xd97757 => return faded(seasonal_accent_color(), alpha),
+            0xd97757 => faded(accent, alpha),
             0xe08666 | 0xe38a6d | 0xe48768 | 0xe68b6b => {
-                return faded(mix(seasonal_accent_color(), Color::WHITE, 0.16), alpha);
+                faded(mix(accent, Color::WHITE, 0.16), alpha)
             }
             0xb85f46 | 0xbf6346 | 0xc7694b | 0xc86443 => {
-                return faded(mix(seasonal_accent_color(), Color::BLACK, 0.14), alpha);
+                faded(mix(accent, Color::BLACK, 0.14), alpha)
             }
             0xffffff if (0x0c..=0x26).contains(&(hex & 0xff)) => {
-                return mix(base, faded(seasonal_accent_color(), base.a), 0.24);
+                mix(base, faded(accent, base.a), 0.24)
             }
-            _ => {}
+            _ => base,
         }
     }
-    base
+
+    let light = is_light();
+    let (prev, curr, s_blend) = season_transition();
+    if s_blend >= 0.999 || prev == curr {
+        apply_rgba_for_season(curr, hex, base, light)
+    } else if s_blend <= 0.001 {
+        apply_rgba_for_season(prev, hex, base, light)
+    } else {
+        mix(
+            apply_rgba_for_season(prev, hex, base, light),
+            apply_rgba_for_season(curr, hex, base, light),
+            s_blend,
+        )
+    }
 }
 
 /// Multiplies `color.a` by `k` (clamped to `0.0..=1.0`) for animated opacity fade-ins/outs.

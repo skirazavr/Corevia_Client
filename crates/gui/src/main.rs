@@ -1080,6 +1080,8 @@ struct App {
     ws_page_tx: std::sync::Arc<std::sync::Mutex<Option<corevia_api::RealtimePageSender>>>,
     auth_progress: Animation<bool>,
     theme_anim: Animation<bool>,
+    season_prev: corevia_core::season::Season,
+    season_anim: Animation<bool>,
     focus_login_pending: bool,
     ai_stream_handle: Option<iced::task::Handle>,
     now: Instant,
@@ -1243,6 +1245,10 @@ impl App {
             theme_anim: Animation::new(theme::is_light())
                 .easing(Easing::EaseInOutCubic)
                 .duration(Duration::from_millis(280)),
+            season_prev: corevia_core::season::active_season(),
+            season_anim: Animation::new(true)
+                .easing(Easing::EaseInOutCubic)
+                .duration(Duration::from_millis(420)),
             focus_login_pending: false,
             ai_stream_handle: None,
             now: Instant::now(),
@@ -2263,6 +2269,11 @@ impl App {
             }
             Message::Tick(_) => {
                 theme::set_blend(self.theme_anim.interpolate(0.0, 1.0, now));
+                theme::set_season_transition(
+                    self.season_prev,
+                    corevia_core::season::active_season(),
+                    self.season_anim.interpolate(0.0, 1.0, now),
+                );
                 self.shell.tick(now);
                 self.shell.notifications.tick(now);
                 self.splash.tick(now);
@@ -3131,7 +3142,17 @@ impl App {
             }
             Message::SettingsSetSeasonMode(mode) => {
                 self.settings.season_mode = mode;
-                corevia_core::season::set_active_season(mode.resolve());
+                let prev = corevia_core::season::active_season();
+                let next = mode.resolve();
+                if next != prev {
+                    self.season_prev = prev;
+                    corevia_core::season::set_active_season(next);
+                    self.season_anim = Animation::new(false)
+                        .easing(Easing::EaseInOutCubic)
+                        .duration(Duration::from_millis(420));
+                    self.season_anim.go_mut(true, now);
+                    theme::set_season_transition(prev, next, 0.0);
+                }
                 let mut stored = corevia_core::settings::AppSettings::load_or_create();
                 stored.seasonal_theme = mode.as_str().to_string();
                 stored.save();
@@ -3142,11 +3163,7 @@ impl App {
                 } else {
                     corevia_core::season::SeasonMode::Off
                 };
-                self.settings.season_mode = next;
-                corevia_core::season::set_active_season(next.resolve());
-                let mut stored = corevia_core::settings::AppSettings::load_or_create();
-                stored.seasonal_theme = next.as_str().to_string();
-                stored.save();
+                return self.update(Message::SettingsSetSeasonMode(next));
             }
             Message::IdleLockTick => {
                 let mins = self.settings.idle_lock_minutes;
@@ -11619,6 +11636,9 @@ impl App {
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let now = self.now;
         theme::set_blend(self.theme_anim.interpolate(0.0, 1.0, now));
+        let active_season_now = corevia_core::season::active_season();
+        let season_blend = self.season_anim.interpolate(0.0, 1.0, now);
+        theme::set_season_transition(self.season_prev, active_season_now, season_blend);
         theme::set_frame_time_s(now.saturating_duration_since(self.started_at).as_secs_f32());
 
         if self.splash_window == Some(id) {
@@ -11680,18 +11700,40 @@ impl App {
             content,
         ];
 
-        let active_season = corevia_core::season::active_season();
-        if active_season != corevia_core::season::Season::None {
-            let time_s = now.saturating_duration_since(self.started_at).as_secs_f32();
+        let time_s = now.saturating_duration_since(self.started_at).as_secs_f32();
+        if self.season_prev != active_season_now
+            && self.season_prev != corevia_core::season::Season::None
+            && season_blend < 0.995
+        {
             root_layers.push(
-                container(crate::components::season_overlay::view(active_season, time_s))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .padding(Padding {
-                        top: title_bar::HEIGHT,
-                        ..Padding::ZERO
-                    })
-                    .into(),
+                container(crate::components::season_overlay::view(
+                    self.season_prev,
+                    time_s,
+                    1.0 - season_blend,
+                ))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding(Padding {
+                    top: title_bar::HEIGHT,
+                    ..Padding::ZERO
+                })
+                .into(),
+            );
+        }
+        if active_season_now != corevia_core::season::Season::None && season_blend > 0.005 {
+            root_layers.push(
+                container(crate::components::season_overlay::view(
+                    active_season_now,
+                    time_s,
+                    season_blend,
+                ))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding(Padding {
+                    top: title_bar::HEIGHT,
+                    ..Padding::ZERO
+                })
+                .into(),
             );
         }
 
@@ -12026,6 +12068,7 @@ impl App {
                 || self.settings.animating(now)
                 || self.auth_progress.is_animating(now)
                 || self.theme_anim.is_animating(now)
+                || self.season_anim.is_animating(now)
                 || self.shell.animating(now))
         {
             subscriptions.push(window::frames().map(Message::Tick));
