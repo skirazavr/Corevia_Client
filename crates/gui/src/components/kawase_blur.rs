@@ -1,10 +1,11 @@
-//! Native GPU Dual Kawase Blur backdrop widget for Corevia Client modals.
+//! Native GPU Dual Kawase Blur backdrop & rounded-SDF frosted glass widget for Corevia Client.
 //!
 //! Powered by a 1-line `COPY_SRC` swapchain patch in `patches/iced_wgpu` and a
 //! 4-pass WGSL Dual Kawase pyramid:
 //! 1. Zero-CPU VRAM copy from the active swapchain framebuffer (`target.texture()`) to `full_src`.
 //! 2. 5-tap Kawase Downsample (`full -> half`, `half -> quarter`).
-//! 3. 8-tap Kawase Upsample (`quarter -> half`, `half -> target`) with smooth scrim compositing.
+//! 3. 8-tap Kawase Upsample (`quarter -> half`, `half -> target`) with optional rounded-rectangle
+//!    SDF anti-aliased clipping (`frosted_panel`) for popovers, menus, and glass panels.
 
 use crate::theme::is_light;
 use iced::mouse;
@@ -12,13 +13,15 @@ use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::wgpu;
 use iced::{Element, Length, Rectangle};
 
-/// WGSL Dual Kawase Blur shader (fullscreen triangle + 5-tap downsample + 8-tap upsample/composite).
+/// WGSL Dual Kawase Blur shader (fullscreen triangle + 5-tap downsample + 8-tap upsample/SDF composite).
 const KAWASE_WGSL: &str = r#"
 struct Uniforms {
     texel_size: vec2<f32>,
     offset: f32,
     scrim_alpha: f32,
     scrim_rgb: vec4<f32>,
+    rect: vec4<f32>,       // (x, y, w, h) in physical pixels
+    sdf_params: vec4<f32>, // (radius_px, rounded_flag, opacity, 0.0)
 };
 
 @group(0) @binding(0) var src_tex: texture_2d<f32>;
@@ -38,6 +41,11 @@ fn vs_main(@builtin(vertex_index) idx: u32) -> VsOut {
     out.pos = vec4<f32>(x, y, 0.0, 1.0);
     out.uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5);
     return out;
+}
+
+fn sd_rounded_box(p: vec2<f32>, half_size: vec2<f32>, r: f32) -> f32 {
+    let q = abs(p) - half_size + vec2<f32>(r, r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, vec2<f32>(0.0, 0.0))) - r;
 }
 
 @fragment
@@ -64,6 +72,18 @@ fn fs_upsample(in: VsOut) -> @location(0) vec4<f32> {
     sum += textureSample(src_tex, src_sampler, in.uv + vec2<f32>(-hp.x, -hp.y)) * 2.0;
     let blurred = sum / 12.0;
     let rgb = mix(blurred.rgb, u.scrim_rgb.rgb, u.scrim_alpha);
+
+    if (u.sdf_params.y > 0.5) {
+        let half_size = u.rect.zw * 0.5;
+        let center = u.rect.xy + half_size;
+        let d = sd_rounded_box(in.pos.xy - center, half_size, u.sdf_params.x);
+        if (d > 1.0) {
+            discard;
+        }
+        let edge_a = clamp(0.5 - d, 0.0, 1.0) * u.sdf_params.z;
+        return vec4<f32>(rgb, edge_a);
+    }
+
     return vec4<f32>(rgb, 1.0);
 }
 "#;
@@ -75,6 +95,8 @@ struct KawaseUniforms {
     offset: f32,
     scrim_alpha: f32,
     scrim_rgb: [f32; 4],
+    rect: [f32; 4],
+    sdf_params: [f32; 4],
 }
 
 impl KawaseUniforms {
@@ -111,6 +133,7 @@ pub struct KawasePipeline {
     sampler: wgpu::Sampler,
     down_pipeline: wgpu::RenderPipeline,
     up_pipeline: wgpu::RenderPipeline,
+    up_blend_pipeline: wgpu::RenderPipeline,
     u_down1: wgpu::Buffer,
     u_down2: wgpu::Buffer,
     u_up1: wgpu::Buffer,
@@ -277,7 +300,7 @@ impl Pipeline for KawasePipeline {
             push_constant_ranges: &[],
         });
 
-        let make_pipe = |entry: &str, label: &str| {
+        let make_pipe = |entry: &str, blend: Option<wgpu::BlendState>, label: &str| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&layout),
@@ -292,7 +315,7 @@ impl Pipeline for KawasePipeline {
                     entry_point: Some(entry),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: None,
+                        blend,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -305,8 +328,13 @@ impl Pipeline for KawasePipeline {
             })
         };
 
-        let down_pipeline = make_pipe("fs_downsample", "kawase_down_pipeline");
-        let up_pipeline = make_pipe("fs_upsample", "kawase_up_pipeline");
+        let down_pipeline = make_pipe("fs_downsample", None, "kawase_down_pipeline");
+        let up_pipeline = make_pipe("fs_upsample", None, "kawase_up_pipeline");
+        let up_blend_pipeline = make_pipe(
+            "fs_upsample",
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            "kawase_up_blend_pipeline",
+        );
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("kawase_linear_sampler"),
@@ -332,6 +360,7 @@ impl Pipeline for KawasePipeline {
             sampler,
             down_pipeline,
             up_pipeline,
+            up_blend_pipeline,
             u_down1: make_ubuf("kawase_u_down1"),
             u_down2: make_ubuf("kawase_u_down2"),
             u_up1: make_ubuf("kawase_u_up1"),
@@ -345,6 +374,7 @@ impl Pipeline for KawasePipeline {
 struct KawaseBlurPrimitive {
     strength: f32,
     light: bool,
+    rounded_radius: Option<f32>,
 }
 
 impl Primitive for KawaseBlurPrimitive {
@@ -355,7 +385,7 @@ impl Primitive for KawaseBlurPrimitive {
         pipeline: &mut Self::Pipeline,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        _bounds: &Rectangle,
+        bounds: &Rectangle,
         viewport: &Viewport,
     ) {
         let w = viewport.physical_width();
@@ -369,38 +399,67 @@ impl Primitive for KawaseBlurPrimitive {
         let hh = (h / 2).max(1) as f32;
         let qw = (w / 4).max(1) as f32;
         let qh = (h / 4).max(1) as f32;
+        let scale = viewport.scale_factor();
 
         let offset = 0.5 + self.strength.clamp(0.0, 1.0) * 1.9;
         let scrim_rgb = if self.light {
-            [0.06, 0.07, 0.09, 1.0]
+            [0.95, 0.94, 0.92, 1.0]
         } else {
-            [0.035, 0.04, 0.045, 1.0]
+            [0.06, 0.07, 0.08, 1.0]
         };
-        let scrim_alpha = self.strength.clamp(0.0, 1.0) * if self.light { 0.28 } else { 0.44 };
+        let scrim_alpha = if self.rounded_radius.is_some() {
+            if self.light { 0.42 } else { 0.52 }
+        } else {
+            self.strength.clamp(0.0, 1.0) * if self.light { 0.28 } else { 0.44 }
+        };
+
+        let zero_rect = [0.0; 4];
+        let zero_sdf = [0.0; 4];
+        let (final_rect, final_sdf) = if let Some(rad) = self.rounded_radius {
+            (
+                [
+                    bounds.x * scale,
+                    bounds.y * scale,
+                    bounds.width * scale,
+                    bounds.height * scale,
+                ],
+                [rad * scale, 1.0, self.strength.clamp(0.0, 1.0), 0.0],
+            )
+        } else {
+            (zero_rect, zero_sdf)
+        };
 
         let d1 = KawaseUniforms {
             texel_size: [1.0 / w as f32, 1.0 / h as f32],
             offset,
             scrim_alpha: 0.0,
             scrim_rgb,
+            rect: zero_rect,
+            sdf_params: zero_sdf,
         };
         let d2 = KawaseUniforms {
             texel_size: [1.0 / hw, 1.0 / hh],
             offset,
             scrim_alpha: 0.0,
             scrim_rgb,
+            rect: zero_rect,
+            sdf_params: zero_sdf,
         };
         let u1 = KawaseUniforms {
             texel_size: [1.0 / qw, 1.0 / qh],
             offset,
             scrim_alpha: 0.0,
             scrim_rgb,
+            rect: zero_rect,
+            sdf_params: zero_sdf,
         };
         let u2 = KawaseUniforms {
             texel_size: [1.0 / hw, 1.0 / hh],
             offset,
             scrim_alpha,
             scrim_rgb,
+            rect: final_rect,
+            sdf_params: final_sdf,
         };
 
         queue.write_buffer(&pipeline.u_down1, 0, d1.as_bytes());
@@ -427,7 +486,7 @@ impl Primitive for KawaseBlurPrimitive {
             return;
         }
 
-        // 1. Copy rendered UI behind the modal into full_src (pure GPU VRAM blit)
+        // 1. Copy rendered UI behind the modal/popover into full_src (pure GPU VRAM blit)
         encoder.copy_texture_to_texture(
             src_tex.as_image_copy(),
             t.full_src.as_image_copy(),
@@ -463,18 +522,24 @@ impl Primitive for KawaseBlurPrimitive {
             pass.draw(0..3, 0..1);
         };
 
-        // 2. Dual Kawase pyramid: Down(full->half) -> Down(half->quarter) -> Up(quarter->half) -> Up(half->target)
         let _ = (&t.full_view, &t.half_tex, &t.quarter_tex);
         run_pass(encoder, &t.half_view, &pipeline.down_pipeline, &t.bg_down1, "kawase_down1");
         run_pass(encoder, &t.quarter_view, &pipeline.down_pipeline, &t.bg_down2, "kawase_down2");
         run_pass(encoder, &t.half_view, &pipeline.up_pipeline, &t.bg_up1, "kawase_up1");
-        run_pass(encoder, target, &pipeline.up_pipeline, &t.bg_up2, "kawase_up2");
+
+        let final_pipe = if self.rounded_radius.is_some() {
+            &pipeline.up_blend_pipeline
+        } else {
+            &pipeline.up_pipeline
+        };
+        run_pass(encoder, target, final_pipe, &t.bg_up2, "kawase_up2");
     }
 }
 
 struct KawaseProgram {
     strength: f32,
     light: bool,
+    rounded_radius: Option<f32>,
 }
 
 impl<M> shader::Program<M> for KawaseProgram {
@@ -485,6 +550,7 @@ impl<M> shader::Program<M> for KawaseProgram {
         KawaseBlurPrimitive {
             strength: self.strength,
             light: self.light,
+            rounded_radius: self.rounded_radius,
         }
     }
 }
@@ -494,6 +560,19 @@ pub fn view<'a, M: 'a>(strength: f32) -> Element<'a, M> {
     iced::widget::shader(KawaseProgram {
         strength: strength.clamp(0.0, 1.0),
         light: is_light(),
+        rounded_radius: None,
+    })
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}
+
+/// Renders a rounded-rectangle SDF Dual Kawase frosted-glass blur panel for popovers and menus.
+pub fn frosted_panel<'a, M: 'a>(strength: f32, radius: f32) -> Element<'a, M> {
+    iced::widget::shader(KawaseProgram {
+        strength: strength.clamp(0.0, 1.0),
+        light: is_light(),
+        rounded_radius: Some(radius),
     })
     .width(Length::Fill)
     .height(Length::Fill)

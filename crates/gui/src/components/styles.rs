@@ -5,7 +5,7 @@
 
 use crate::theme::{faded, is_light, mix, raw_rgb, rgb, rgba};
 use corevia_core::season::active_season;
-use iced::widget::{button, container, mouse_area, text_input};
+use iced::widget::{button, container, mouse_area, stack, text_input};
 use iced::{Background, Border, Color, Element, Length};
 
 /// Builds a `container::Style` closure with a `1.0 px` border, rounded corners (`radius`),
@@ -100,10 +100,14 @@ pub fn hover_surface_card<'a, M: Clone + 'a>(
     let bg = faded(mix(rgb(0x1b1d20), rgb(0x23262a), hover_t), glass_k);
     let border = seasonal_card_border(mix(rgba(0xffffff26), rgba(0xffffff40), hover_t), 0.34);
 
-    let card = container(content)
-        .width(Length::Fill)
-        .padding(padding)
-        .style(bordered_surface_style(bg, border, 12.0, alpha));
+    let card = stack![
+        container(content)
+            .width(Length::Fill)
+            .padding(padding)
+            .style(bordered_surface_style(bg, border, 12.0, alpha)),
+        crate::components::spotlight::border_glow(12.0, alpha),
+    ]
+    .width(Length::Fill);
 
     mouse_area(card)
         .on_enter(on_enter)

@@ -49,6 +49,7 @@ tokio = { version = "1", features = ["macros", "sync", "time", "net", "io-util"]
 
 [patch.crates-io]
 iced_wgpu = { path = "patches/iced_wgpu" }
+cryoglyph = { path = "patches/cryoglyph" }
 
 [workspace.lints.rust]
 unused_imports = "warn"

@@ -68,11 +68,39 @@ pub fn seasonal_accent_color() -> Color {
     }
 }
 
-/// Returns the 3-stop seasonal gradient `(start, mid, end)` matching the website's heading gradients.
-pub fn seasonal_gradient_stops() -> Option<(Color, Color, Color)> {
+static FRAME_TIME_BITS: AtomicU32 = AtomicU32::new(0);
+static CURSOR_X_BITS: AtomicU32 = AtomicU32::new(0);
+static CURSOR_Y_BITS: AtomicU32 = AtomicU32::new(0);
+
+/// Stores the latest monotonic animation timestamp in seconds for GPU shaders.
+pub fn set_frame_time_s(t: f32) {
+    FRAME_TIME_BITS.store(t.to_bits(), Ordering::Relaxed);
+}
+
+/// Returns the latest monotonic animation timestamp in seconds.
+pub fn frame_time_s() -> f32 {
+    f32::from_bits(FRAME_TIME_BITS.load(Ordering::Relaxed))
+}
+
+/// Stores the latest logical window cursor coordinates for GPU spotlight shaders.
+pub fn set_cursor_pos(x: f32, y: f32) {
+    CURSOR_X_BITS.store(x.to_bits(), Ordering::Relaxed);
+    CURSOR_Y_BITS.store(y.to_bits(), Ordering::Relaxed);
+}
+
+/// Returns the latest logical window cursor coordinates `[x, y]`.
+pub fn cursor_pos() -> [f32; 2] {
+    [
+        f32::from_bits(CURSOR_X_BITS.load(Ordering::Relaxed)),
+        f32::from_bits(CURSOR_Y_BITS.load(Ordering::Relaxed)),
+    ]
+}
+
+/// Returns the 3-stop seasonal gradient hexes `(start, mid, end)` matching the website's heading gradients.
+pub fn seasonal_gradient_hexes() -> Option<(u32, u32, u32)> {
     use corevia_core::season::{active_season, Season};
     let light = is_light();
-    let (a, b, c) = match active_season() {
+    let stops = match active_season() {
         Season::None => return None,
         Season::Christmas => {
             if light { (0x7f1d1d, 0xb91c1c, 0x166534) } else { (0xfffbeb, 0xfde68a, 0xfca5a5) }
@@ -99,11 +127,11 @@ pub fn seasonal_gradient_stops() -> Option<(Color, Color, Color)> {
             if light { (0x4c1d95, 0x7c3aed, 0xea580c) } else { (0xf3e8ff, 0xc084fc, 0xfb923c) }
         }
     };
-    Some((raw_rgb(a), raw_rgb(b), raw_rgb(c)))
+    Some(stops)
 }
 
-/// Renders a heading string with a smooth per-character 3-stop seasonal linear gradient
-/// via `iced::widget::rich_text` (matching CSS `background-clip: text` on the website).
+/// Renders a heading string with a true per-pixel 120° diagonal 3-stop WGSL gradient
+/// inside every glyph via `patches/cryoglyph` (sentinel RGB `0xfe01fd`).
 /// Falls back to a standard `text` widget when `Season::None` is active.
 pub fn seasonal_gradient_text<'a, M: 'a>(
     content: impl Into<String>,
@@ -112,32 +140,19 @@ pub fn seasonal_gradient_text<'a, M: 'a>(
     alpha: f32,
 ) -> Element<'a, M> {
     let s: String = content.into();
-    let Some((c0, c1, c2)) = seasonal_gradient_stops() else {
+    let Some((a, b, c)) = seasonal_gradient_hexes() else {
         return text(s)
             .font(font)
             .size(size)
             .color(faded(rgb(0xf0ece8), alpha))
             .into();
     };
-    let chars: Vec<char> = s.chars().collect();
-    let total = chars.len().saturating_sub(1).max(1) as f32;
-    let spans: Vec<iced::widget::text::Span<'a, ()>> = chars
-        .into_iter()
-        .enumerate()
-        .map(|(idx, ch)| {
-            let t = idx as f32 / total;
-            let col = if t < 0.5 {
-                mix(c0, c1, t * 2.0)
-            } else {
-                mix(c1, c2, (t - 0.5) * 2.0)
-            };
-            iced::widget::span(ch.to_string())
-                .font(font)
-                .size(size)
-                .color(faded(col, alpha))
-        })
-        .collect();
-    iced::widget::rich_text(spans).into()
+    cryoglyph::set_text_gradient(a, b, c);
+    text(s)
+        .font(font)
+        .size(size)
+        .color(faded(raw_rgb(0xfe01fd), alpha))
+        .into()
 }
 
 /// Standard responsive top page title font size shared across all workspace views.

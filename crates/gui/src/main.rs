@@ -11365,6 +11365,7 @@ impl App {
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let now = self.now;
         theme::set_blend(self.theme_anim.interpolate(0.0, 1.0, now));
+        theme::set_frame_time_s(now.saturating_duration_since(self.started_at).as_secs_f32());
 
         if self.splash_window == Some(id) {
             return splash::view(&self.splash, now);
@@ -11888,6 +11889,10 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
         }
         iced::Event::Window(window::Event::FileDropped(path)) => {
             Some(Message::WindowFileDropped(path))
+        }
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+            theme::set_cursor_pos(position.x, position.y);
+            None
         }
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
             Some(Message::ChatDismissContextMenu)

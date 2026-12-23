@@ -17,8 +17,12 @@ pub mod controls;
 pub mod crud_modal;
 /// Declarative macros implementing common CRUD list, modal, and Escape-key state methods.
 pub mod crud_state;
-/// Native GPU Dual Kawase Blur backdrop widget for modal dialogs.
+/// Single-pass GPU WGSL physical bloom shader for the festive top garland.
+pub mod garland_bloom;
+/// Native GPU Dual Kawase Blur backdrop widget for modal dialogs and frosted popovers.
 pub mod kawase_blur;
+/// Cursor-following GPU WGSL spotlight border sheen for interactive cards.
+pub mod spotlight;
 /// Pagination, filter pills, responsive card grids, and search/sort toolbars.
 pub mod list_view;
 /// Lightweight CommonMark/GFM-subset renderer with collapsible `<details>` and entity links.

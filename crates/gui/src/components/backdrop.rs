@@ -1,193 +1,296 @@
-//! Full-window radial backdrop with Bayer 4×4 ordered dithering and theme cross-fading.
+//! Live GPU WGSL seasonal aurora & dithered radial backdrop for Corevia Client.
 //!
-//! Precomputes 256×256 RGBA radial gradient textures once per theme (`DARK_STOPS` and
-//! `LIGHT_STOPS`) using `LazyLock`, applies subtle ordered dithering to prevent 8-bit
-//! banding, and overlays a vertical linear veil blended by `crate::theme::light_blend`.
+//! Renders directly inside Iced's active WGPU render pass (`Primitive::draw`, zero extra passes)
+//! with smooth Dark/Light cross-fading, organic drifting seasonal northern-lights lobes,
+//! and 4×4 Bayer ordered dithering to eliminate 8-bit gradient banding.
 
-use crate::theme::{faded, light_blend, mix, raw_rgb, raw_rgba};
+use crate::theme::{frame_time_s, light_blend, raw_rgb, seasonal_accent_color};
 use corevia_core::season::active_season;
-use iced::widget::{container, image, space, stack};
-use iced::{gradient, Background, Color, ContentFit, Element, Gradient, Length, Radians};
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
-use std::sync::LazyLock;
+use iced::mouse;
+use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
+use iced::wgpu;
+use iced::{Element, Length, Rectangle};
 
-/// Dark theme radial gradient color stops `(offset, 0xRRGGBB)` — warm charcoal with subtle terracotta glow.
-const DARK_STOPS: [(f32, u32); 4] = [
-    (0.00, 0x261713),
-    (0.30, 0x1c1412),
-    (0.65, 0x151110),
-    (1.00, 0x0f0d0c),
-];
+const BACKDROP_WGSL: &str = r#"
+struct Uniforms {
+    resolution: vec2<f32>,
+    time_s: f32,
+    light_blend: f32,
+    c_left: vec4<f32>,
+    c_right: vec4<f32>,
+    c_accent: vec4<f32>,
+    season_strength: f32,
+    _pad0: f32,
+    _pad1: f32,
+    _pad2: f32,
+};
 
-/// Light theme radial gradient color stops `(offset, 0xRRGGBB)` — warm alabaster with soft terracotta tint.
-const LIGHT_STOPS: [(f32, u32); 4] = [
-    (0.00, 0xfdf4ef),
-    (0.32, 0xfaf3ee),
-    (0.68, 0xf4eae3),
-    (1.00, 0xede0d7),
-];
+@group(0) @binding(0) var<uniform> u: Uniforms;
 
-/// Square pixel dimension of the cached radial gradient texture.
-const TEX_SIZE: u32 = 256;
+struct VsOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
 
-/// Normalized 4×4 Bayer threshold matrix used to dither 8-bit color channels.
-const BAYER4: [f32; 16] = [
-    0.0 / 16.0,
-    8.0 / 16.0,
-    2.0 / 16.0,
-    10.0 / 16.0,
-    12.0 / 16.0,
-    4.0 / 16.0,
-    14.0 / 16.0,
-    6.0 / 16.0,
-    3.0 / 16.0,
-    11.0 / 16.0,
-    1.0 / 16.0,
-    9.0 / 16.0,
-    15.0 / 16.0,
-    7.0 / 16.0,
-    13.0 / 16.0,
-    5.0 / 16.0,
-];
-
-/// Samples a piecewise-linear color ramp `stops` at normalized radial distance `t` (`0.0..=1.0`).
-fn color_at(stops: &[(f32, u32)], t: f32) -> Color {
-    let t = t.clamp(0.0, 1.0);
-    for pair in stops.windows(2) {
-        let (a_at, a) = pair[0];
-        let (b_at, b) = pair[1];
-
-        if t <= b_at {
-            let k = (t - a_at) / (b_at - a_at);
-            return mix(raw_rgb(a), raw_rgb(b), k);
-        }
-    }
-
-    raw_rgb(stops[stops.len() - 1].1)
+@vertex
+fn vs_main(@builtin(vertex_index) idx: u32) -> VsOut {
+    var out: VsOut;
+    let x = f32((idx & 1u) << 2u) - 1.0;
+    let y = f32((idx & 2u) << 1u) - 1.0;
+    out.pos = vec4<f32>(x, y, 0.0, 1.0);
+    out.uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5);
+    return out;
 }
 
-/// Rasterizes a `TEX_SIZE × TEX_SIZE` RGBA radial gradient image with Bayer 4×4 dithering.
-/// Uses translucent alpha on Windows/macOS so native DWM Acrylic / macOS glass shines through.
-fn build_radial_tex(stops: &[(f32, u32)]) -> image::Handle {
-    let mut pixels = vec![0u8; (TEX_SIZE * TEX_SIZE * 4) as usize];
-    let half = TEX_SIZE as f32 * 0.5;
-    let norm = 1.0_f32.hypot(9.0 / 16.0);
-    let tex_alpha: u8 = 255;
-
-    for y in 0..TEX_SIZE {
-        let v = (y as f32 + 0.5 - half) / half;
-        for x in 0..TEX_SIZE {
-            let u = (x as f32 + 0.5 - half) / half;
-            let t = (u.hypot(v) / norm).clamp(0.0, 1.0);
-            let c = color_at(stops, t);
-            let dither = (BAYER4[((y & 3) * 4 + (x & 3)) as usize] - 0.5) / 255.0;
-
-            let idx = ((y * TEX_SIZE + x) * 4) as usize;
-            pixels[idx] = ((c.r + dither).clamp(0.0, 1.0) * 255.0).round() as u8;
-            pixels[idx + 1] = ((c.g + dither).clamp(0.0, 1.0) * 255.0).round() as u8;
-            pixels[idx + 2] = ((c.b + dither).clamp(0.0, 1.0) * 255.0).round() as u8;
-            pixels[idx + 3] = tex_alpha;
-        }
-    }
-
-    image::Handle::from_rgba(TEX_SIZE, TEX_SIZE, pixels)
+fn bayer4(p: vec2<u32>) -> f32 {
+    let idx = ((p.y & 3u) << 2u) | (p.x & 3u);
+    var m = array<f32, 16>(
+        0.0, 8.0, 2.0, 10.0,
+        12.0, 4.0, 14.0, 6.0,
+        3.0, 11.0, 1.0, 9.0,
+        15.0, 7.0, 13.0, 5.0
+    );
+    return (m[idx] / 16.0 - 0.5) / 255.0;
 }
 
-/// Cached dark-mode radial backdrop texture.
-static RADIAL_TEX_DARK: LazyLock<image::Handle> = LazyLock::new(|| build_radial_tex(&DARK_STOPS));
-/// Cached light-mode radial backdrop texture.
-static RADIAL_TEX_LIGHT: LazyLock<image::Handle> = LazyLock::new(|| build_radial_tex(&LIGHT_STOPS));
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    let uv = in.uv;
+    let centered = (uv - vec2<f32>(0.5, 0.42)) * vec2<f32>(1.15, 0.92);
+    let dist = clamp(length(centered) / 0.95, 0.0, 1.0);
 
-/// Renders the root window backdrop, cross-fading dark and light radial textures
-/// according to `light_blend` beneath a subtle vertical depth veil.
-pub fn view<'a, Message: 'a>() -> Element<'a, Message> {
-    let blend = light_blend();
+    // Dark warm obsidian & Light warm alabaster base gradients
+    let dark_center = vec3<f32>(0.135, 0.092, 0.082);
+    let dark_edge   = vec3<f32>(0.056, 0.052, 0.050);
+    let dark_base   = mix(dark_center, dark_edge, smoothstep(0.0, 1.0, dist));
 
-    let stop0 = mix(raw_rgba(0x0f0d0c00), raw_rgba(0xede0d700), blend);
-    let stop1 = mix(raw_rgba(0x0f0d0c18), raw_rgba(0xede0d70c), blend);
-    let stop2 = mix(raw_rgba(0x0f0d0c66), raw_rgba(0xe5d6cb2c), blend);
+    let light_center = vec3<f32>(0.992, 0.960, 0.942);
+    let light_edge   = vec3<f32>(0.928, 0.884, 0.854);
+    let light_base   = mix(light_center, light_edge, smoothstep(0.0, 1.0, dist));
 
-    let veil = container(space())
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Gradient(Gradient::Linear(
-                gradient::Linear::new(Radians(FRAC_PI_2))
-                    .add_stop(0.0, stop0)
-                    .add_stop(0.48, stop1)
-                    .add_stop(1.0, stop2),
-            ))),
-            ..container::Style::default()
+    var col = mix(dark_base, light_base, u.light_blend);
+
+    // Organic drifting seasonal northern-lights / mist lobes
+    let t = u.time_s * 0.28;
+    let p1 = vec2<f32>(0.20 + sin(t * 0.9) * 0.09, 0.08 + cos(t * 0.7) * 0.05);
+    let p2 = vec2<f32>(0.80 + cos(t * 0.8 + 1.3) * 0.09, 0.12 + sin(t * 0.65 + 0.8) * 0.06);
+    let p3 = vec2<f32>(0.50 + sin(t * 0.6 + 2.4) * 0.11, 0.24 + cos(t * 0.55) * 0.05);
+
+    let g1 = exp(-dot((uv - p1) * vec2<f32>(1.35, 2.2), (uv - p1) * vec2<f32>(1.35, 2.2)) * 3.8);
+    let g2 = exp(-dot((uv - p2) * vec2<f32>(1.35, 2.2), (uv - p2) * vec2<f32>(1.35, 2.2)) * 3.8);
+    let g3 = exp(-dot((uv - p3) * vec2<f32>(1.5, 2.4), (uv - p3) * vec2<f32>(1.5, 2.4)) * 4.5);
+
+    let gain = mix(0.15, 0.11, u.light_blend) * u.season_strength;
+    col = mix(col, u.c_left.rgb, clamp(g1 * gain, 0.0, 0.22));
+    col = mix(col, u.c_right.rgb, clamp(g2 * gain * 0.9, 0.0, 0.20));
+    col = mix(col, u.c_accent.rgb, clamp(g3 * gain * 0.55, 0.0, 0.14));
+
+    // Subtle vertical depth veil
+    let veil_a = smoothstep(0.35, 1.0, uv.y) * mix(0.34, 0.12, u.light_blend);
+    let veil_rgb = mix(vec3<f32>(0.04, 0.036, 0.034), vec3<f32>(0.88, 0.84, 0.80), u.light_blend);
+    col = mix(col, veil_rgb, veil_a);
+
+    // 4x4 Bayer ordered dithering eliminates 8-bit color banding
+    let d = bayer4(vec2<u32>(u32(in.pos.x), u32(in.pos.y)));
+    return vec4<f32>(clamp(col + vec3<f32>(d), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+"#;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct BackdropUniforms {
+    resolution: [f32; 2],
+    time_s: f32,
+    light_blend: f32,
+    c_left: [f32; 4],
+    c_right: [f32; 4],
+    c_accent: [f32; 4],
+    season_strength: f32,
+    _pad0: f32,
+    _pad1: f32,
+    _pad2: f32,
+}
+
+impl BackdropUniforms {
+    fn as_bytes(&self) -> &[u8] {
+        // SAFETY: `BackdropUniforms` is `#[repr(C)]` plain `f32`s with explicit 16-byte alignment.
+        unsafe {
+            std::slice::from_raw_parts(
+                (self as *const Self).cast::<u8>(),
+                std::mem::size_of::<Self>(),
+            )
+        }
+    }
+}
+
+/// Persistent GPU pipeline for the live WGSL seasonal backdrop.
+pub struct BackdropPipeline {
+    pipeline: wgpu::RenderPipeline,
+    uniform_buf: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+}
+
+impl Pipeline for BackdropPipeline {
+    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("backdrop_aurora_wgsl"),
+            source: wgpu::ShaderSource::Wgsl(BACKDROP_WGSL.into()),
         });
 
-    let mut layers: Vec<Element<'a, Message>> = Vec::with_capacity(3);
-    if blend <= 0.001 {
-        layers.push(
-            image(RADIAL_TEX_DARK.clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .content_fit(ContentFit::Cover)
-                .into(),
-        );
-    } else if blend >= 0.999 {
-        layers.push(
-            image(RADIAL_TEX_LIGHT.clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .content_fit(ContentFit::Cover)
-                .into(),
-        );
-    } else {
-        layers.push(
-            image(RADIAL_TEX_DARK.clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .content_fit(ContentFit::Cover)
-                .into(),
-        );
-        layers.push(
-            image(RADIAL_TEX_LIGHT.clone())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .content_fit(ContentFit::Cover)
-                .opacity(blend)
-                .into(),
-        );
+        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("backdrop_bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("backdrop_layout"),
+            bind_group_layouts: &[&bgl],
+            push_constant_ranges: &[],
+        });
+
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("backdrop_pipeline"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("backdrop_uniforms"),
+            size: std::mem::size_of::<BackdropUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("backdrop_bg"),
+            layout: &bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform_buf.as_entire_binding(),
+            }],
+        });
+
+        Self {
+            pipeline,
+            uniform_buf,
+            bind_group,
+        }
     }
-    layers.push(veil.into());
+}
 
-    // Ambient seasonal northern-lights / mist wash across the upper window
-    if let Some((left_hex, right_hex)) = active_season().backdrop_tint_hexes() {
-        let strength = if blend > 0.5 { 0.10 } else { 0.13 };
-        let c_left = faded(raw_rgb(left_hex), strength);
-        let c_right = faded(raw_rgb(right_hex), strength * 0.85);
-        let c_clear = Color::TRANSPARENT;
+#[derive(Debug, Clone)]
+struct BackdropPrimitive {
+    time_s: f32,
+    light_blend: f32,
+    c_left: [f32; 4],
+    c_right: [f32; 4],
+    c_accent: [f32; 4],
+    season_strength: f32,
+}
 
-        let seasonal_wash_a = container(space())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Gradient(Gradient::Linear(
-                    gradient::Linear::new(Radians(FRAC_PI_4 * 3.0))
-                        .add_stop(0.0, c_left)
-                        .add_stop(0.55, c_clear),
-                ))),
-                ..container::Style::default()
-            });
-        let seasonal_wash_b = container(space())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Gradient(Gradient::Linear(
-                    gradient::Linear::new(Radians(FRAC_PI_4))
-                        .add_stop(0.0, c_right)
-                        .add_stop(0.55, c_clear),
-                ))),
-                ..container::Style::default()
-            });
-        layers.push(seasonal_wash_a.into());
-        layers.push(seasonal_wash_b.into());
+impl Primitive for BackdropPrimitive {
+    type Pipeline = BackdropPipeline;
+
+    fn prepare(
+        &self,
+        pipeline: &mut Self::Pipeline,
+        _device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _bounds: &Rectangle,
+        viewport: &Viewport,
+    ) {
+        let u = BackdropUniforms {
+            resolution: [
+                viewport.physical_width().max(1) as f32,
+                viewport.physical_height().max(1) as f32,
+            ],
+            time_s: self.time_s,
+            light_blend: self.light_blend,
+            c_left: self.c_left,
+            c_right: self.c_right,
+            c_accent: self.c_accent,
+            season_strength: self.season_strength,
+            _pad0: 0.0,
+            _pad1: 0.0,
+            _pad2: 0.0,
+        };
+        queue.write_buffer(&pipeline.uniform_buf, 0, u.as_bytes());
     }
 
-    stack(layers).width(Length::Fill).height(Length::Fill).into()
+    fn draw(&self, pipeline: &Self::Pipeline, render_pass: &mut wgpu::RenderPass<'_>) -> bool {
+        render_pass.set_pipeline(&pipeline.pipeline);
+        render_pass.set_bind_group(0, &pipeline.bind_group, &[]);
+        render_pass.draw(0..3, 0..1);
+        true
+    }
+}
+
+struct BackdropProgram;
+
+impl<M> shader::Program<M> for BackdropProgram {
+    type State = ();
+    type Primitive = BackdropPrimitive;
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        _cursor: mouse::Cursor,
+        _bounds: Rectangle,
+    ) -> Self::Primitive {
+        let season = active_season();
+        let accent = seasonal_accent_color();
+        let (c_left, c_right, season_strength) =
+            if let Some((lh, rh)) = season.backdrop_tint_hexes() {
+                let l = raw_rgb(lh);
+                let r = raw_rgb(rh);
+                ([l.r, l.g, l.b, 1.0], [r.r, r.g, r.b, 1.0], 1.0)
+            } else {
+                ([accent.r, accent.g, accent.b, 1.0], [0.22, 0.34, 0.48, 1.0], 0.35)
+            };
+        BackdropPrimitive {
+            time_s: frame_time_s(),
+            light_blend: light_blend(),
+            c_left,
+            c_right,
+            c_accent: [accent.r, accent.g, accent.b, 1.0],
+            season_strength,
+        }
+    }
+}
+
+/// Renders the live GPU WGSL seasonal aurora & dithered radial backdrop.
+pub fn view<'a, Message: 'a>() -> Element<'a, Message> {
+    iced::widget::shader(BackdropProgram)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }

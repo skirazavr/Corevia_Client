@@ -2845,24 +2845,28 @@ pub fn popover_overlay<'a, M: Clone + 'a>(
     on_close: M,
 ) -> Element<'a, M> {
     let card = mouse_area(
-        container(content)
-            .padding(16.0)
-            .width(panel_w)
-            .height(Length::Shrink)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0x1a1d21), 0.99 * alpha))),
-                border: Border {
-                    color: faded(rgba(0xffffff24), alpha),
-                    width: 1.0,
-                    radius: 14.0.into(),
-                },
-                shadow: Shadow {
-                    color: faded(rgba(0x000000b8), alpha),
-                    offset: Vector::new(0.0, 14.0 * progress),
-                    blur_radius: 34.0 * progress,
-                },
-                ..container::Style::default()
-            }),
+        stack![
+            crate::components::kawase_blur::frosted_panel(alpha, 14.0),
+            container(content)
+                .padding(16.0)
+                .width(panel_w)
+                .height(Length::Shrink)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(rgb(0x1a1d21), 0.72 * alpha))),
+                    border: Border {
+                        color: faded(rgba(0xffffff28), alpha),
+                        width: 1.0,
+                        radius: 14.0.into(),
+                    },
+                    shadow: Shadow {
+                        color: faded(rgba(0x000000b8), alpha),
+                        offset: Vector::new(0.0, 14.0 * progress),
+                        blur_radius: 34.0 * progress,
+                    },
+                    ..container::Style::default()
+                }),
+        ]
+        .width(panel_w),
     )
     .on_press(on_noop);
 

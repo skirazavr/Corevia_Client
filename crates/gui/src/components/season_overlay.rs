@@ -14,7 +14,8 @@ use crate::theme::{faded, is_light, raw_rgb};
 use crate::Message;
 use corevia_core::season::Season;
 use iced::mouse;
-use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, Path, Stroke};
+use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path};
+use iced::widget::stack;
 use iced::{Element, Length, Point, Rectangle, Renderer, Size, Theme};
 use std::f32::consts::PI;
 
@@ -23,12 +24,21 @@ struct SeasonOverlayCanvas {
     time_s: f32,
 }
 
-/// Renders the non-blocking seasonal overlay canvas filling the window below the title bar.
+/// Renders the non-blocking seasonal overlay (ambient particles + GPU WGSL bloom garland).
 pub fn view(season: Season, time_s: f32) -> Element<'static, Message> {
-    Canvas::new(SeasonOverlayCanvas { season, time_s })
+    let particles: Element<'static, Message> = Canvas::new(SeasonOverlayCanvas { season, time_s })
         .width(Length::Fill)
         .height(Length::Fill)
-        .into()
+        .into();
+
+    if matches!(season, Season::Christmas | Season::NewYear) {
+        stack![particles, crate::components::garland_bloom::view(season, time_s)]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    } else {
+        particles
+    }
 }
 
 /// Deterministic pseudo-random helper in `[0.0, 1.0]` for particle index `i` and channel `salt`.
@@ -70,12 +80,7 @@ impl canvas::Program<Message> for SeasonOverlayCanvas {
         let t = self.time_s;
         let light = is_light();
 
-        // 1. Festive top string-light garland for Christmas and New Year
-        if matches!(self.season, Season::Christmas | Season::NewYear) {
-            draw_garland(&mut frame, w, t, self.season, light);
-        }
-
-        // 2. Lightweight deterministic ambient particles
+        // Lightweight deterministic ambient particles
         let count: usize = match self.season {
             Season::Christmas | Season::Winter => 42,
             Season::Spring | Season::Autumn | Season::NewYear => 28,
@@ -175,88 +180,6 @@ impl canvas::Program<Message> for SeasonOverlayCanvas {
         }
 
         vec![frame.into_geometry()]
-    }
-}
-
-fn draw_garland(frame: &mut Frame, w: f32, t: f32, season: Season, light: bool) {
-    let span = 124.0_f32;
-    let swags = (w / span).ceil() as usize + 1;
-    let wire = Path::new(|b| {
-        b.move_to(Point::new(0.0, 1.5));
-        for i in 0..swags {
-            let x0 = i as f32 * span;
-            let xm = x0 + span * 0.5;
-            let x1 = x0 + span;
-            b.quadratic_curve_to(Point::new(xm, 15.0), Point::new(x1, 1.5));
-        }
-    });
-    let wire_col = if light {
-        faded(raw_rgb(0x334155), 0.42)
-    } else {
-        faded(raw_rgb(0x94a3b8), 0.36)
-    };
-    frame.stroke(
-        &wire,
-        Stroke::default()
-            .with_width(1.3)
-            .with_color(wire_col)
-            .with_line_cap(LineCap::Round),
-    );
-
-    let palette: [u32; 4] = if season == Season::NewYear {
-        [0xfbbf24, 0x38bdf8, 0xc084fc, 0xe0f2fe]
-    } else {
-        [0xef4444, 0xfbbf24, 0x22c55e, 0xfef3c7]
-    };
-
-    let spacing = 50.0_f32;
-    let count = ((w - 24.0).max(0.0) / spacing) as usize;
-    let start_x = (w - (count.saturating_sub(1) as f32) * spacing) * 0.5;
-
-    for i in 0..count {
-        let bx = start_x + i as f32 * spacing;
-        let local_t = (bx % span) / span;
-        let inv = 1.0 - local_t;
-        let by = inv * inv * 1.5 + 2.0 * inv * local_t * 15.0 + local_t * local_t * 1.5;
-        let slope = (local_t - 0.5) * 0.22;
-        let (ss, cs) = slope.sin_cos();
-        let rot = |lx: f32, ly: f32| Point::new(bx + lx * cs - ly * ss, by + lx * ss + ly * cs);
-        let hex = palette[i % palette.len()];
-        let twinkle = 0.62 + 0.38 * (t * (1.8 + (i % 4) as f32 * 0.35) + i as f32 * 0.7).sin();
-
-        // Angled socket following wire slope
-        let cap = Path::new(|b| {
-            b.move_to(rot(-1.9, -0.4));
-            b.line_to(rot(1.9, -0.4));
-            b.line_to(rot(1.9, 3.0));
-            b.line_to(rot(-1.9, 3.0));
-            b.close();
-        });
-        frame.fill(&cap, faded(raw_rgb(0x475569), 0.90));
-
-        // Band-free 10-layer smooth quadratic glow halo (zero concentric rings!)
-        let bulb_center = rot(0.0, 7.6);
-        let base_col = raw_rgb(hex);
-        const GLOW_STEPS: usize = 10;
-        for step in 0..GLOW_STEPS {
-            let frac = step as f32 / (GLOW_STEPS as f32 - 1.0);
-            let r = 13.5 * (1.0 - frac * 0.72);
-            let layer_a = 0.24 * twinkle * (0.04 + 0.10 * frac * frac);
-            frame.fill(&Path::circle(bulb_center, r), faded(base_col, layer_a));
-        }
-
-        // Crisp angled teardrop LED bulb
-        let bulb = Path::new(|b| {
-            b.move_to(rot(0.0, 2.8));
-            b.bezier_curve_to(rot(3.8, 4.6), rot(3.6, 11.4), rot(0.0, 12.2));
-            b.bezier_curve_to(rot(-3.6, 11.4), rot(-3.8, 4.6), rot(0.0, 2.8));
-            b.close();
-        });
-        frame.fill(&bulb, faded(base_col, 0.96 * twinkle));
-        frame.fill(
-            &Path::circle(rot(-1.0, 6.2), 1.0),
-            faded(raw_rgb(0xffffff), 0.78 * twinkle),
-        );
     }
 }
 
