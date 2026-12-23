@@ -8,7 +8,7 @@
 //! - When authenticated, displays the notification bell (with unread badge) and user avatar;
 //!   when unauthenticated, displays the settings gear trigger.
 
-use crate::components::controls::{brand_wordmark, person_avatar};
+use crate::components::controls::person_avatar;
 use crate::theme::{is_light, rgb, rgba, FONT_BOLD};
 use crate::views::notifications::bell_icon;
 use crate::views::settings::gear_icon;
@@ -340,7 +340,7 @@ fn avatar_button<'a>(
     .into()
 }
 
-/// Canvas program drawing a crisp sidebar collapse/expand toggle glyph.
+/// Canvas program drawing a clean macOS/IDE-style sidebar toggle icon.
 struct SidebarToggleGlyph {
     collapsed: bool,
     color: Color,
@@ -366,12 +366,12 @@ impl canvas::Program<Message> for SidebarToggleGlyph {
             .with_line_cap(canvas::LineCap::Round)
             .with_line_join(canvas::LineJoin::Round);
 
-        // Outer rounded panel frame (14 x 11 px)
-        let x = cx - 7.0;
-        let y = cy - 5.5;
-        let w = 14.0;
-        let h = 11.0;
-        let r = 2.2;
+        // Outer rounded frame (16 x 12.5 px)
+        let w = 16.0;
+        let h = 12.5;
+        let x = cx - w * 0.5;
+        let y = cy - h * 0.5;
+        let r = 2.4;
         let box_path = Path::new(|b| {
             b.move_to(Point::new(x + r, y));
             b.line_to(Point::new(x + w - r, y));
@@ -386,27 +386,33 @@ impl canvas::Program<Message> for SidebarToggleGlyph {
         });
         frame.stroke(&box_path, stroke);
 
-        // Inner sidebar rail divider
-        let rail_x = if self.collapsed { x + 3.6 } else { x + 5.0 };
+        // Left sidebar divider
+        let rail_w = if self.collapsed { 4.2 } else { 5.8 };
+        let rail_x = x + rail_w;
         frame.stroke(
-            &Path::line(Point::new(rail_x, y + 0.6), Point::new(rail_x, y + h - 0.6)),
+            &Path::line(Point::new(rail_x, y + 0.5), Point::new(rail_x, y + h - 0.5)),
             stroke,
         );
 
-        // Directional chevron on the right pane
-        let chev_x = x + w - 4.2;
-        let chevron = Path::new(|b| {
-            if self.collapsed {
-                b.move_to(Point::new(chev_x - 1.2, cy - 2.2));
-                b.line_to(Point::new(chev_x + 1.2, cy));
-                b.line_to(Point::new(chev_x - 1.2, cy + 2.2));
-            } else {
-                b.move_to(Point::new(chev_x + 1.2, cy - 2.2));
-                b.line_to(Point::new(chev_x - 1.2, cy));
-                b.line_to(Point::new(chev_x + 1.2, cy + 2.2));
-            }
-        });
-        frame.stroke(&chevron, stroke);
+        if !self.collapsed {
+            // Subtle sidebar item ticks when expanded
+            let tick_stroke = Stroke::default()
+                .with_color(self.color)
+                .with_width(1.1)
+                .with_line_cap(canvas::LineCap::Round);
+            frame.stroke(
+                &Path::line(Point::new(x + 2.0, y + 3.8), Point::new(rail_x - 1.8, y + 3.8)),
+                tick_stroke,
+            );
+            frame.stroke(
+                &Path::line(Point::new(x + 2.0, y + 6.3), Point::new(rail_x - 1.8, y + 6.3)),
+                tick_stroke,
+            );
+            frame.stroke(
+                &Path::line(Point::new(x + 2.0, y + 8.8), Point::new(rail_x - 2.3, y + 8.8)),
+                tick_stroke,
+            );
+        }
 
         vec![frame.into_geometry()]
     }
@@ -422,43 +428,16 @@ fn sidebar_toggle_button(collapsed: bool) -> Element<'static, Message> {
             rgb(0xc8c4bf)
         },
     })
-    .width(18.0)
-    .height(18.0);
+    .width(Length::Fill)
+    .height(Length::Fill);
 
-    button(
-        container(icon)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(alignment::Horizontal::Center)
-            .align_y(alignment::Vertical::Center),
-    )
-    .width(30.0)
-    .height(24.0)
-    .padding(0)
-    .on_press(Message::SidebarToggleCollapse)
-    .style(move |_, status| {
-        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        button::Style {
-            background: Some(Background::Color(if hovered {
-                rgba(0xffffff18)
-            } else if collapsed {
-                rgba(0xd9775720)
-            } else {
-                Color::TRANSPARENT
-            })),
-            border: Border {
-                color: if hovered || collapsed {
-                    rgba(0xd9775744)
-                } else {
-                    Color::TRANSPARENT
-                },
-                width: 1.0,
-                radius: 6.0.into(),
-            },
-            ..button::Style::default()
-        }
-    })
-    .into()
+    button(icon)
+        .width(38)
+        .height(HEIGHT)
+        .padding(0)
+        .on_press(Message::SidebarToggleCollapse)
+        .style(bar_icon_button_style(false))
+        .into()
 }
 
 /// Builds the full-width frameless window title bar with drag/double-click-to-maximize region,
@@ -479,42 +458,23 @@ pub fn view<'a>(
         .height(22)
         .content_fit(ContentFit::Contain);
 
-    let brand_left: Element<'a, Message> = if authenticated {
-        row![
-            mouse_area(
-                container(
-                    row![logo_img, brand_wordmark(14.5, 1.0)]
-                        .spacing(8.0)
-                        .align_y(alignment::Vertical::Center),
-                )
-                .height(HEIGHT)
-                .padding(Padding {
-                    top: 0.0,
-                    bottom: 0.0,
-                    left: 12.0,
-                    right: 6.0,
-                })
-                .align_y(alignment::Vertical::Center),
-            )
-            .on_press(Message::DragWindow)
-            .on_double_click(Message::ToggleMaximize),
-            container(sidebar_toggle_button(sidebar_collapsed))
-                .height(HEIGHT)
-                .align_y(alignment::Vertical::Center),
-        ]
-        .spacing(4.0)
-        .align_y(alignment::Vertical::Center)
-        .into()
-    } else {
+    let logo_slot = mouse_area(
         container(logo_img)
-            .width(48)
+            .width(62)
             .height(HEIGHT)
-            .padding(Padding {
-                top: 5.0,
-                left: 12.0,
-                ..Padding::ZERO
-            })
+            .align_x(alignment::Horizontal::Center)
+            .align_y(alignment::Vertical::Center),
+    )
+    .on_press(Message::DragWindow)
+    .on_double_click(Message::ToggleMaximize);
+
+    let brand_left: Element<'a, Message> = if authenticated {
+        row![logo_slot, sidebar_toggle_button(sidebar_collapsed)]
+            .spacing(0.0)
+            .align_y(alignment::Vertical::Center)
             .into()
+    } else {
+        logo_slot.into()
     };
 
     let drag = mouse_area(container(space()).width(Length::Fill).height(HEIGHT))
