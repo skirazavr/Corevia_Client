@@ -3775,7 +3775,7 @@ pub fn empty_state_card<'a>(
 
     let mut content: Vec<Element<'a, Message>> = vec![
         badge.into(),
-        text(title_key)
+        crate::i18n::text(title_key)
             .font(FONT_SEMIBOLD)
             .size(13.0)
             .color(faded(rgb(0xf0ece8), alpha))
@@ -3784,7 +3784,7 @@ pub fn empty_state_card<'a>(
 
     if let Some(sub) = subtitle_key {
         content.push(
-            text(sub)
+            crate::i18n::text(sub)
                 .font(FONT_LIGHT)
                 .size(10.8)
                 .color(faded(rgb(0x898d91), alpha))

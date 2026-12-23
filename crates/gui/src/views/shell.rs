@@ -3472,8 +3472,12 @@ fn dashboard_layer<'a>(
     at(wx, wy, ww, ph, body)
 }
 
+/// Canvas drawing the website-matched 48×48 circular scroll-progress ring and crisp up-arrow.
 struct ScrollTopArrow {
+    progress: f32,
+    accent: Color,
     color: Color,
+    alpha: f32,
 }
 
 impl canvas::Program<Message> for ScrollTopArrow {
@@ -3489,18 +3493,60 @@ impl canvas::Program<Message> for ScrollTopArrow {
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let side = bounds.width.min(bounds.height);
-        let s = side / 24.0;
-        let ox = (bounds.width - side) * 0.5;
-        let oy = (bounds.height - side) * 0.5;
+        let cx = bounds.width * 0.5;
+        let cy = bounds.height * 0.5;
+        let center = Point::new(cx, cy);
+
+        // Perimeter track ring
+        let ring_r = (side * 0.5 - 2.2).max(8.0);
+        let track_col = if is_light() {
+            faded(Color::from_rgb8(0x1f, 0x24, 0x28), 0.14 * self.alpha)
+        } else {
+            faded(Color::WHITE, 0.14 * self.alpha)
+        };
+        frame.stroke(
+            &Path::circle(center, ring_r),
+            Stroke::default().with_width(2.0).with_color(track_col),
+        );
+
+        // Live scroll progress arc sweeping clockwise from 12 o'clock
+        let frac = self.progress.clamp(0.02, 1.0);
+        let start = -std::f32::consts::FRAC_PI_2;
+        let sweep = std::f32::consts::TAU * frac;
+        let segs = ((frac * 48.0).ceil() as usize).max(8);
+        let arc = Path::new(|b| {
+            for i in 0..=segs {
+                let a = start + sweep * (i as f32 / segs as f32);
+                let pt = Point::new(cx + a.cos() * ring_r, cy + a.sin() * ring_r);
+                if i == 0 {
+                    b.move_to(pt);
+                } else {
+                    b.line_to(pt);
+                }
+            }
+        });
+        frame.stroke(
+            &arc,
+            Stroke::default()
+                .with_width(2.2)
+                .with_color(faded(self.accent, self.alpha))
+                .with_line_cap(LineCap::Round)
+                .with_line_join(LineJoin::Round),
+        );
+
+        // Centered crisp up-arrow
+        let s = (side * 0.42) / 24.0;
+        let ox = cx - 12.0 * s;
+        let oy = cy - 12.0 * s;
         let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
 
         let stroke = Stroke::default()
-            .with_width((2.1 * s).max(1.5))
+            .with_width((2.2 * s).max(1.65))
             .with_color(self.color)
             .with_line_cap(LineCap::Round)
             .with_line_join(LineJoin::Round);
 
-        frame.stroke(&Path::line(p(12.0, 18.0), p(12.0, 6.2)), stroke);
+        frame.stroke(&Path::line(p(12.0, 18.2), p(12.0, 6.2)), stroke);
         let head = Path::new(|b| {
             b.move_to(p(6.8, 11.4));
             b.line_to(p(12.0, 6.0));
@@ -3518,82 +3564,74 @@ fn back_to_top_overlay<'a>(
     h: f32,
     pad: f32,
     t: f32,
+    scroll_rel: f32,
     alpha: f32,
 ) -> Element<'a, Message> {
     let ba = (alpha * t).clamp(0.0, 1.0);
-    let lift = (1.0 - t) * 18.0;
+    let lift = (1.0 - t) * 16.0;
+    let accent = crate::theme::seasonal_accent_color();
+    let arrow_col = if is_light() {
+        faded(rgb(0x1f2428), ba)
+    } else {
+        faded(rgb(0xf4f0ec), ba)
+    };
 
+    let btn_size = 48.0_f32;
     let btn = button(
-        row![
-            Canvas::new(ScrollTopArrow {
-                color: faded(rgb(0x211815), ba),
-            })
-            .width(15.0)
-            .height(15.0),
-            text("shell.back_to_top")
-                .font(FONT_BOLD)
-                .size(10.5)
-                .color(faded(rgb(0x211815), ba)),
-        ]
-            .spacing(6.0)
-            .align_y(Vertical::Center),
-    )
-        .padding(Padding {
-            top: 9.0,
-            bottom: 9.0,
-            left: 14.0,
-            right: 16.0,
+        Canvas::new(ScrollTopArrow {
+            progress: scroll_rel,
+            accent,
+            color: arrow_col,
+            alpha: ba,
         })
-        .on_press(Message::PageScrollTop)
-        .style(move |_, status| {
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            let pressed = matches!(status, button::Status::Pressed);
-            button::Style {
-                background: Some(Background::Color(faded(
-                    if pressed {
-                        rgb(0xb85f46)
-                    } else if hovered {
-                        rgb(0xe48768)
+        .width(btn_size)
+        .height(btn_size),
+    )
+    .width(btn_size)
+    .height(btn_size)
+    .padding(0.0)
+    .on_press(Message::PageScrollTop)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = if is_light() {
+            faded(rgb(0xf5f2ee), (if hovered { 0.86 } else { 0.76 }) * ba)
+        } else {
+            faded(rgb(0x16181c), (if hovered { 0.80 } else { 0.68 }) * ba)
+        };
+        button::Style {
+            background: Some(Background::Color(bg)),
+            border: Border {
+                color: if hovered {
+                    faded(accent, 0.55 * ba)
+                } else {
+                    faded(rgba(0xffffff22), ba)
+                },
+                width: 1.0,
+                radius: 24.0.into(),
+            },
+            shadow: Shadow {
+                color: faded(
+                    if is_light() {
+                        rgba(0x00000038)
                     } else {
-                        rgb(0xd97757)
+                        rgba(0x000000b0)
                     },
                     ba,
-                ))),
-                border: Border {
-                    color: faded(rgba(0xffffff28), ba),
-                    width: 1.0,
-                    radius: 999.0.into(),
-                },
-                shadow: Shadow {
-                    color: faded(
-                        if is_light() {
-                            rgba(0x00000040)
-                        } else {
-                            rgba(0x000000a8)
-                        },
-                        ba,
-                    ),
-                    offset: Vector::new(0.0, if hovered { 10.0 } else { 7.0 }),
-                    blur_radius: if hovered { 26.0 } else { 20.0 },
-                },
-                ..button::Style::default()
-            }
-        });
+                ),
+                offset: Vector::new(0.0, if hovered { 10.0 } else { 7.0 }),
+                blur_radius: if hovered { 26.0 } else { 20.0 },
+            },
+            ..button::Style::default()
+        }
+    });
 
-    let page_padding = (ww * 0.035).clamp(16.0, 34.0);
-    let bottom_band = (pad + page_padding).max(46.0);
+    let frosted = crate::components::kawase_blur::frosted_glass(btn, ba, 24.0);
+    let margin_r = (pad + 22.0).max(28.0);
+    let margin_b = (pad + 22.0).max(28.0);
+    let bx = (wx + ww - btn_size - margin_r).max(wx + 12.0);
+    let by = (h - btn_size - margin_b + lift).min(h);
 
-    at(
-        wx,
-        (h - bottom_band + lift).min(h),
-        ww,
-        bottom_band,
-        container(btn)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(Horizontal::Center)
-            .align_y(Vertical::Center),
-    )
+    at(bx, by, btn_size, btn_size, frosted)
 }
 
 /// Dispatches rendering of `page` at the given viewport geometry and transition
@@ -3797,7 +3835,15 @@ pub fn view<'a>(
     let actually_scrolled = get_page_scroll_overflow(page_idx) > 200.0
         && get_page_scroll_y(page_idx) > 200.0;
     if s.current_page != Page::Assistant && top_btn_t > 0.01 && actually_scrolled {
-        layers.push(back_to_top_overlay(wx, ww, h, pad, top_btn_t, alpha));
+        layers.push(back_to_top_overlay(
+            wx,
+            ww,
+            h,
+            pad,
+            top_btn_t,
+            s.page_scroll_rel_y[page_idx],
+            alpha,
+        ));
     }
 
     if s.drop_hovered {
