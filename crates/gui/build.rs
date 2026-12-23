@@ -370,6 +370,7 @@ fn main() {
     println!("cargo:rustc-env=COREVIA_BUILD_OS={target_os}");
 
     if target_os == "windows" {
+        println!("cargo:rustc-link-arg=/STACK:8388608");
         if profile != "debug" {
             println!("cargo:rustc-link-arg=/DEBUG:NONE");
         }

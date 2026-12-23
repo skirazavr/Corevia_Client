@@ -207,7 +207,7 @@ pub enum Message {
     SettingsOpenUpdates,
     SettingsCloseUpdates,
     SettingsCheckUpdates,
-    SettingsUpdatesChecked(Result<Option<corevia_api::UpdateInfo>, String>, bool),
+    SettingsUpdatesChecked(Result<Option<Box<corevia_api::UpdateInfo>>, String>, bool),
     SettingsInstallUpdate,
     SettingsUpdateDownloaded(Result<std::path::PathBuf, String>),
     SettingsOpenReleaseUrl,
@@ -1351,6 +1351,7 @@ impl App {
                 api_upd
                     .check_for_update_result(env!("CARGO_PKG_VERSION"))
                     .await
+                    .map(|opt| opt.map(Box::new))
             },
             |res| Message::SettingsUpdatesChecked(res, true),
         );
@@ -3364,12 +3365,14 @@ impl App {
                     async move {
                         api.check_for_update_result(env!("CARGO_PKG_VERSION"))
                             .await
+                            .map(|opt| opt.map(Box::new))
                     },
                     |res| Message::SettingsUpdatesChecked(res, false),
                 );
             }
             Message::SettingsUpdatesChecked(result, silent) => match result {
                 Ok(Some(info)) => {
+                    let info = *info;
                     let ver = info.version.clone();
                     self.settings.update_state = settings::UpdateState::Available(info);
                     if silent {

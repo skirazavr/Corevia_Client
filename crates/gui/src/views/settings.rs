@@ -1837,6 +1837,7 @@ pub fn appearance_page_view<'a>(
     )
 }
 
+#[inline(never)]
 fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     let (a1, y1) = crate::components::animation::stagger_slot(2, alpha);
     let seg = |caption: &'static str, value: bool, active: bool| -> Element<'a, Message> {
@@ -1908,6 +1909,7 @@ fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Messa
     crate::components::animation::stagger_slide(sound_card, y1, Length::Fill)
 }
 
+#[inline(never)]
 fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'a, Message> {
     let (a1, y1) = crate::components::animation::stagger_slot(2, alpha);
     let current_ver = format!("v{}", env!("CARGO_PKG_VERSION"));
@@ -2091,6 +2093,7 @@ fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'
     crate::components::animation::stagger_slide(card, y1, Length::Fill)
 }
 
+#[inline(never)]
 fn about_page_body<'a>(
     s: &'a Settings,
     base_url: &'a str,
@@ -2248,6 +2251,7 @@ fn about_page_body<'a>(
     crate::components::animation::stagger_slide(wrap, y1, Length::Fill)
 }
 
+#[inline(never)]
 fn ai_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     let (a1, y1) = crate::components::animation::stagger_slot(2, alpha);
     let badge = if s.ai_loading {
@@ -2414,6 +2418,7 @@ fn ai_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     crate::components::animation::stagger_slide(card, y1, Length::Fill)
 }
 
+#[inline(never)]
 fn mail_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     let (a1, y1) = crate::components::animation::stagger_slot(2, alpha);
     let badge = if s.mail_loading {
