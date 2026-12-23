@@ -3,7 +3,7 @@
 //! Renders a subtle radial highlight along a card's `1.2 px` rounded border perimeter
 //! centered on the user's live mouse cursor, tinted with the active seasonal accent color.
 
-use crate::theme::{cursor_pos, is_light, seasonal_accent_color};
+use crate::theme::{cursor_pos, is_light, ripple_state, seasonal_accent_color};
 use iced::mouse;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::wgpu;
@@ -14,6 +14,7 @@ struct Uniforms {
     rect: vec4<f32>,   // (x, y, w, h) in physical pixels
     cursor: vec4<f32>, // (cx, cy, radius_px, alpha)
     color: vec4<f32>,  // (r, g, b, spotlight_radius)
+    ripple: vec4<f32>, // (rx, ry, age_0_1, max_radius)
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -47,18 +48,29 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     let dist_mouse = length(in.pos.xy - u.cursor.xy);
     let spot = exp(-dist_mouse * dist_mouse / (u.color.w * u.color.w));
-    if (spot < 0.01) {
-        discard;
-    }
 
-    // Crisp 1.4px border ring + ultra-soft 4% interior glass sheen
+    // Crisp 1.4px border ring + ultra-soft 5.5% interior glass sheen
     let border_mask = clamp(1.35 - abs(d + 0.6), 0.0, 1.0);
     let interior_sheen = clamp(-d * 0.15, 0.0, 1.0) * 0.055;
-    let a = (border_mask * 0.62 + interior_sheen) * spot * u.cursor.w;
+    var a = (border_mask * 0.62 + interior_sheen) * spot * u.cursor.w;
+
+    // GPU expanding light ripple from click origin
+    let age = u.ripple.z;
+    if (age >= 0.0 && age < 1.0) {
+        let eased = 1.0 - pow(1.0 - age, 3.0);
+        let wave_r = eased * u.ripple.w;
+        let dist_click = length(in.pos.xy - u.ripple.xy);
+        let ring = exp(-pow((dist_click - wave_r) / 26.0, 2.0));
+        let fill = smoothstep(wave_r + 12.0, 0.0, dist_click) * 0.35;
+        let fade = (1.0 - age) * (1.0 - age);
+        let inside = clamp(0.5 - d, 0.0, 1.0);
+        a = a + (ring * 0.24 + fill * 0.14) * fade * inside * u.cursor.w;
+    }
+
     if (a <= 0.002) {
         discard;
     }
-    return vec4<f32>(u.color.rgb, a);
+    return vec4<f32>(u.color.rgb, clamp(a, 0.0, 0.85));
 }
 "#;
 
@@ -68,6 +80,7 @@ struct SpotlightUniforms {
     rect: [f32; 4],
     cursor: [f32; 4],
     color: [f32; 4],
+    ripple: [f32; 4],
 }
 
 impl SpotlightUniforms {
@@ -171,6 +184,8 @@ struct SpotlightPrimitive {
     radius: f32,
     alpha: f32,
     cursor: [f32; 2],
+    ripple_pos: [f32; 2],
+    ripple_age: f32,
     color: [f32; 3],
 }
 
@@ -186,6 +201,7 @@ impl Primitive for SpotlightPrimitive {
         viewport: &Viewport,
     ) {
         let scale = viewport.scale_factor();
+        let max_r = bounds.width.hypot(bounds.height).max(120.0) * 0.65 * scale;
         let u = SpotlightUniforms {
             rect: [
                 bounds.x * scale,
@@ -200,6 +216,12 @@ impl Primitive for SpotlightPrimitive {
                 self.alpha,
             ],
             color: [self.color[0], self.color[1], self.color[2], 145.0 * scale],
+            ripple: [
+                self.ripple_pos[0] * scale,
+                self.ripple_pos[1] * scale,
+                self.ripple_age,
+                max_r,
+            ],
         };
         queue.write_buffer(&pipeline.uniform_buf, 0, u.as_bytes());
     }
@@ -229,10 +251,13 @@ impl<M> shader::Program<M> for SpotlightProgram {
     ) -> Self::Primitive {
         let col = seasonal_accent_color();
         let gain = if is_light() { 0.85 } else { 1.0 };
+        let (ripple_pos, ripple_age) = ripple_state();
         SpotlightPrimitive {
             radius: self.radius,
             alpha: self.alpha * gain,
             cursor: cursor_pos(),
+            ripple_pos,
+            ripple_age,
             color: [col.r, col.g, col.b],
         }
     }

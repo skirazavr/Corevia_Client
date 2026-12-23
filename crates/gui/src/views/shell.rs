@@ -326,6 +326,14 @@ struct BottomGlide {
     duration: Duration,
 }
 
+/// Active inertial smooth mouse-wheel scroll glide state.
+struct WheelGlide {
+    page: Page,
+    current_y: f32,
+    target_y: f32,
+    last_tick: Instant,
+}
+
 /// Scroll command produced by `Shell::tick_scroll_glide` for Iced's `scrollable` runtime.
 pub enum ScrollStep {
     /// Scroll `Page` to an absolute vertical pixel offset (`0.0` at top).
@@ -374,6 +382,7 @@ pub struct Shell {
     scroll_top_anim: Animation<bool>,
     scroll_glide: Option<ScrollGlide>,
     bottom_glide: Option<BottomGlide>,
+    wheel_glide: Option<WheelGlide>,
     search_scroll_check: Option<(Page, u32)>,
     pub logout_busy: bool,
     pub ws_connected: bool,
@@ -430,6 +439,7 @@ impl Shell {
             scroll_top_anim: anim_out(false, 340),
             scroll_glide: None,
             bottom_glide: None,
+            wheel_glide: None,
             search_scroll_check: None,
             logout_busy: false,
             ws_connected: false,
@@ -492,6 +502,7 @@ impl Shell {
         self.scroll_top_anim = anim_out(false, 340);
         self.scroll_glide = None;
         self.bottom_glide = None;
+        self.wheel_glide = None;
         self.search_scroll_check = None;
         self.logout_busy = false;
         self.enabled_features.clear();
@@ -519,6 +530,7 @@ impl Shell {
     pub fn reset_current_page_scroll(&mut self, now: Instant) {
         let idx = self.current_page.index();
         self.scroll_glide = None;
+        self.wheel_glide = None;
         self.page_scroll_y[idx] = 0.0;
         self.page_scroll_rel_y[idx] = 0.0;
         set_page_scroll_y(idx, 0.0);
@@ -577,6 +589,7 @@ impl Shell {
             return;
         }
         self.bottom_glide = None;
+        self.wheel_glide = None;
         let ms = (240.0 + (start_y / 1400.0).clamp(0.0, 1.0) * 180.0) as u64;
         self.scroll_glide = Some(ScrollGlide {
             page,
@@ -599,6 +612,7 @@ impl Shell {
             return;
         }
         self.scroll_glide = None;
+        self.wheel_glide = None;
         let start_rel = if force {
             cur_rel.clamp(0.0, 0.96)
         } else {
@@ -615,6 +629,62 @@ impl Shell {
     /// Advances any active `ScrollGlide` or `BottomGlide` at `now` and
     /// returns the resulting `ScrollStep` command, clearing the glide when done.
     pub fn tick_scroll_glide(&mut self, now: Instant) -> Option<ScrollStep> {
+        if let Some((page_idx, delta_y)) = crate::components::controls::take_pending_wheel()
+            && page_idx == self.current_page.index()
+        {
+            let overflow = get_page_scroll_overflow(page_idx);
+            if overflow > 1.0 {
+                self.scroll_glide = None;
+                self.bottom_glide = None;
+                let page = self.current_page;
+                match self.wheel_glide.as_mut() {
+                    Some(g) if g.page == page => {
+                        g.target_y = (g.target_y + delta_y).clamp(0.0, overflow);
+                    }
+                    _ => {
+                        let start_y = get_page_scroll_y(page_idx).clamp(0.0, overflow);
+                        self.wheel_glide = Some(WheelGlide {
+                            page,
+                            current_y: start_y,
+                            target_y: (start_y + delta_y).clamp(0.0, overflow),
+                            last_tick: now,
+                        });
+                    }
+                }
+            }
+        }
+
+        if let Some(g) = self.wheel_glide.as_mut() {
+            let page = g.page;
+            let idx = page.index();
+            let overflow = get_page_scroll_overflow(idx);
+            g.target_y = g.target_y.clamp(0.0, overflow);
+            let dt = now
+                .saturating_duration_since(g.last_tick)
+                .as_secs_f32()
+                .clamp(0.001, 0.05);
+            g.last_tick = now;
+            let k = 1.0 - (-15.0 * dt).exp();
+            g.current_y += (g.target_y - g.current_y) * k;
+            let y = if (g.target_y - g.current_y).abs() < 0.35 {
+                let final_y = g.target_y;
+                self.wheel_glide = None;
+                final_y
+            } else {
+                g.current_y
+            };
+            self.page_scroll_y[idx] = y;
+            self.page_scroll_rel_y[idx] = if overflow > 0.0 {
+                (y / overflow).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            set_page_scroll_y(idx, y);
+            self.scroll_top_anim
+                .go_mut(page != Page::Assistant && y > 200.0, now);
+            return Some(ScrollStep::Absolute(page, y));
+        }
+
         if let Some(glide) = self.scroll_glide.as_ref() {
             let elapsed = now.saturating_duration_since(glide.started_at);
             let raw = (elapsed.as_secs_f32() / glide.duration.as_secs_f32()).clamp(0.0, 1.0);
@@ -665,6 +735,7 @@ impl Shell {
         let prev = self.current_page;
         self.scroll_glide = None;
         self.bottom_glide = None;
+        self.wheel_glide = None;
         self.search_scroll_check = None;
         self.nav_selected[prev.index()].go_mut(false, now);
         self.prev_page = Some(prev);
@@ -840,6 +911,8 @@ impl Shell {
             || self.sidebar_collapse_anim.is_animating(now)
             || self.sidebar_group_anims.iter().any(|a| a.is_animating(now))
             || self.scroll_glide.is_some()
+            || self.wheel_glide.is_some()
+            || crate::components::controls::has_pending_wheel()
             || self.bottom_glide.is_some()
             || self.search_scroll_check.is_some()
             || self.notifications.animating(now)
@@ -1323,12 +1396,67 @@ fn nav_button(
             ..container::Style::default()
         });
 
-        return mouse_area(compact_box)
+        let compact_trigger = mouse_area(compact_box)
             .on_press(Message::Navigate(page))
             .on_enter(Message::NavHover(page, true))
             .on_exit(Message::NavHover(page, false))
-            .interaction(mouse::Interaction::Pointer)
-            .into();
+            .interaction(mouse::Interaction::Pointer);
+
+        let badge_count: usize = match page {
+            Page::Chats => s.chats.total_unread(),
+            Page::Tasks => s.tasks.board.active.len() + s.tasks.board.overdue.len(),
+            Page::Deals => s
+                .orders
+                .items
+                .iter()
+                .filter(|o| !o.closed && !o.is_cancelled())
+                .count(),
+            _ => 0,
+        };
+
+        let mut tip_row: Vec<Element<'_, Message>> = vec![text(page.label())
+            .font(FONT_MEDIUM)
+            .size(11.0)
+            .color(faded(rgb(0xf0ece8), alpha))
+            .into()];
+        if badge_count > 0 {
+            tip_row.push(if page == Page::Chats {
+                unread_badge(badge_count, alpha)
+            } else {
+                muted_count_badge(badge_count, alpha)
+            });
+        }
+
+        let tip_pill = container(row(tip_row).spacing(7.0).align_y(Vertical::Center))
+            .padding(Padding {
+                top: 5.0,
+                bottom: 5.0,
+                left: 10.0,
+                right: 10.0,
+            })
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x1a1d21), 0.94 * alpha))),
+                border: Border {
+                    color: faded(rgba(0xffffff28), alpha),
+                    width: 1.0,
+                    radius: 8.0.into(),
+                },
+                shadow: Shadow {
+                    color: faded(rgba(0x00000090), alpha),
+                    offset: Vector::new(0.0, 4.0),
+                    blur_radius: 14.0,
+                },
+                ..container::Style::default()
+            });
+
+        return iced::widget::tooltip(
+            compact_trigger,
+            tip_pill,
+            iced::widget::tooltip::Position::Right,
+        )
+        .gap(8.0)
+        .delay(Duration::from_millis(100))
+        .into();
     }
 
     let mut nav_row: Vec<Element<'_, Message>> = vec![

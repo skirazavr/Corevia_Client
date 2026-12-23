@@ -784,6 +784,38 @@ pub fn panel_card_surface<'a, M: 'a>(
 static PAGE_SCROLL_Y: [AtomicU32; 20] = [const { AtomicU32::new(0) }; 20];
 static PAGE_SCROLL_OVERFLOW: [AtomicU32; 20] = [const { AtomicU32::new(0) }; 20];
 static PAGE_SCROLL_DRAW_GEN: [AtomicU32; 20] = [const { AtomicU32::new(0) }; 20];
+static PENDING_WHEEL_PAGE: AtomicU32 = AtomicU32::new(u32::MAX);
+static PENDING_WHEEL_DELTA: AtomicU32 = AtomicU32::new(0);
+
+/// Queues a smooth inertial mouse-wheel delta (in logical pixels) for `page_idx`.
+fn push_pending_wheel(page_idx: usize, delta_y: f32) {
+    let prev_page = PENDING_WHEEL_PAGE.swap(page_idx as u32, Ordering::Relaxed);
+    let prev_delta = if prev_page == page_idx as u32 {
+        f32::from_bits(PENDING_WHEEL_DELTA.load(Ordering::Relaxed))
+    } else {
+        0.0
+    };
+    PENDING_WHEEL_DELTA.store((prev_delta + delta_y).to_bits(), Ordering::Relaxed);
+}
+
+/// Returns `true` when an unconsumed smooth mouse-wheel impulse is waiting.
+pub fn has_pending_wheel() -> bool {
+    PENDING_WHEEL_PAGE.load(Ordering::Relaxed) != u32::MAX
+}
+
+/// Takes and clears any queued mouse-wheel impulse `(page_idx, delta_y)`.
+pub fn take_pending_wheel() -> Option<(usize, f32)> {
+    let page = PENDING_WHEEL_PAGE.swap(u32::MAX, Ordering::Relaxed);
+    if page == u32::MAX {
+        return None;
+    }
+    let delta = f32::from_bits(PENDING_WHEEL_DELTA.swap(0.0_f32.to_bits(), Ordering::Relaxed));
+    if delta.abs() <= 0.001 {
+        None
+    } else {
+        Some((page as usize, delta))
+    }
+}
 
 /// Records the current vertical scroll offset `y` (clamped `>= 0.0`) for `page_idx`.
 pub fn set_page_scroll_y(page_idx: usize, y: f32) {
@@ -1018,6 +1050,18 @@ impl<'a, M> Widget<M, Theme, Renderer> for GaussianScrollEdge<'a, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        if let Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { y, .. },
+        }) = event
+            && cursor.is_over(layout.bounds())
+            && y.abs() > 0.001
+            && get_page_scroll_overflow(self.page_idx) > 1.0
+        {
+            push_pending_wheel(self.page_idx, -y * 84.0);
+            shell.capture_event();
+            return;
+        }
+
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,

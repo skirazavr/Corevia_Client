@@ -83,6 +83,25 @@ fn solid_fs_main(
         );
     }
 
+    // Subtle 1px specular top-edge glass highlight on dark rounded cards
+    if (input.border_width >= 0.5
+        && input.border_radius.x >= 8.0
+        && input.scale.y >= 36.0
+        && input.color.a > 0.15)
+    {
+        let luma = dot(input.color.rgb, vec3<f32>(0.299, 0.587, 0.114));
+        if (luma < 0.55) {
+            let local_y = input.position.y - input.pos.y;
+            let top_edge = 1.0 - smoothstep(0.0, 2.0, local_y);
+            let inner = clamp(-dist - input.border_width + 0.5, 0.0, 1.0);
+            let sheen = top_edge * inner * 0.055 * input.color.a;
+            mixed_color = vec4<f32>(
+                min(mixed_color.rgb + vec3<f32>(sheen), vec3<f32>(1.0)),
+                mixed_color.a
+            );
+        }
+    }
+
     var quad_alpha: f32 = clamp(0.5-dist, 0.0, 1.0);
 
     let quad_color = mixed_color * quad_alpha;

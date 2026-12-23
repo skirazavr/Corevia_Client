@@ -323,12 +323,21 @@ impl graphics::Compositor for Compositor {
         width: u32,
         height: u32,
     ) {
+        let caps = surface.get_capabilities(&self.adapter);
+        let present_mode = if self.settings.present_mode == wgpu::PresentMode::AutoVsync
+            && caps.present_modes.contains(&wgpu::PresentMode::Mailbox)
+        {
+            wgpu::PresentMode::Mailbox
+        } else {
+            self.settings.present_mode
+        };
+
         surface.configure(
             &self.engine.device,
             &wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 format: self.format,
-                present_mode: self.settings.present_mode,
+                present_mode,
                 width,
                 height,
                 alpha_mode: self.alpha_mode,

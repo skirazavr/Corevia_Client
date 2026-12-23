@@ -11781,6 +11781,7 @@ impl App {
             || waiting_main
             || login_mascot_live
             || seasonal_live
+            || theme::is_ripple_active()
             || self.login.animating(now)
             || self.setup.animating(now)
             || self.settings.animating(now)
@@ -11896,6 +11897,10 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
         }
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
             theme::set_cursor_pos(position.x, position.y);
+            None
+        }
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
+            theme::trigger_ripple();
             None
         }
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {

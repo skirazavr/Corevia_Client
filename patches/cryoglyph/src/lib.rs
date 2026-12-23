@@ -23,6 +23,7 @@ static GRAD_C0: AtomicU32 = AtomicU32::new(0xfffbeb);
 static GRAD_C1: AtomicU32 = AtomicU32::new(0xfde68a);
 static GRAD_C2: AtomicU32 = AtomicU32::new(0xfca5a5);
 static GRAD_VER: AtomicU32 = AtomicU32::new(1);
+static GRAD_TIME_BITS: AtomicU32 = AtomicU32::new(0);
 
 /// Updates the 3-stop RGB hex colors (`0xRRGGBB`) used by the per-pixel diagonal
 /// text gradient shader for glyphs tagged with the sentinel RGB `0xfe01fd`.
@@ -35,12 +36,18 @@ pub fn set_text_gradient(c0: u32, c1: u32, c2: u32) {
     }
 }
 
-pub(crate) fn current_text_gradient() -> (u32, u32, u32, u32) {
+/// Updates the elapsed animation time (in seconds) used for live GPU text gradient shimmer.
+pub fn set_text_gradient_time(time_s: f32) {
+    GRAD_TIME_BITS.store(time_s.to_bits(), Ordering::Relaxed);
+}
+
+pub(crate) fn current_text_gradient() -> (u32, u32, u32, u32, f32) {
     (
         GRAD_VER.load(Ordering::Relaxed),
         GRAD_C0.load(Ordering::Relaxed),
         GRAD_C1.load(Ordering::Relaxed),
         GRAD_C2.load(Ordering::Relaxed),
+        f32::from_bits(GRAD_TIME_BITS.load(Ordering::Relaxed)),
     )
 }
 

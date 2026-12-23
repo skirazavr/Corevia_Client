@@ -126,9 +126,10 @@ fn fs_main(in_frag: VertexOutput) -> @location(0) vec4<f32> {
         case 1u: {
             let mask = textureSampleLevel(mask_atlas_texture, atlas_sampler, in_frag.uv, 0.0).x;
             if (in_frag.is_gradient == 1u) {
-                // Smooth per-pixel 120-degree diagonal 3-stop linear gradient inside each glyph
+                // Smooth per-pixel 120-degree diagonal 3-stop linear gradient with live shimmer
                 let diag = in_frag.position.x * 0.866 + in_frag.position.y * 0.5;
-                let t = 0.5 + 0.5 * sin(diag * 0.011);
+                let phase = params.grad_c0.w * 0.72;
+                let t = 0.5 + 0.5 * sin(diag * 0.011 - phase);
                 var grad_rgb: vec3<f32>;
                 if (t < 0.5) {
                     grad_rgb = mix(params.grad_c0.rgb, params.grad_c1.rgb, t * 2.0);

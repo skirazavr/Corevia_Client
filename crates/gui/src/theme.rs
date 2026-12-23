@@ -71,10 +71,14 @@ pub fn seasonal_accent_color() -> Color {
 static FRAME_TIME_BITS: AtomicU32 = AtomicU32::new(0);
 static CURSOR_X_BITS: AtomicU32 = AtomicU32::new(0);
 static CURSOR_Y_BITS: AtomicU32 = AtomicU32::new(0);
+static RIPPLE_X_BITS: AtomicU32 = AtomicU32::new(0);
+static RIPPLE_Y_BITS: AtomicU32 = AtomicU32::new(0);
+static RIPPLE_START_BITS: AtomicU32 = AtomicU32::new(0xbf80_0000); // -1.0f32
 
 /// Stores the latest monotonic animation timestamp in seconds for GPU shaders.
 pub fn set_frame_time_s(t: f32) {
     FRAME_TIME_BITS.store(t.to_bits(), Ordering::Relaxed);
+    cryoglyph::set_text_gradient_time(t);
 }
 
 /// Returns the latest monotonic animation timestamp in seconds.
@@ -94,6 +98,37 @@ pub fn cursor_pos() -> [f32; 2] {
         f32::from_bits(CURSOR_X_BITS.load(Ordering::Relaxed)),
         f32::from_bits(CURSOR_Y_BITS.load(Ordering::Relaxed)),
     ]
+}
+
+/// Triggers a GPU click ripple anchored at the current cursor coordinates.
+pub fn trigger_ripple() {
+    let [x, y] = cursor_pos();
+    RIPPLE_X_BITS.store(x.to_bits(), Ordering::Relaxed);
+    RIPPLE_Y_BITS.store(y.to_bits(), Ordering::Relaxed);
+    RIPPLE_START_BITS.store(frame_time_s().to_bits(), Ordering::Relaxed);
+}
+
+/// Returns `([x, y], normalized_age)` for the active GPU click ripple (`age > 1.0` when idle).
+pub fn ripple_state() -> ([f32; 2], f32) {
+    let start = f32::from_bits(RIPPLE_START_BITS.load(Ordering::Relaxed));
+    if start < 0.0 {
+        return ([0.0, 0.0], 2.0);
+    }
+    let dt = (frame_time_s() - start).max(0.0);
+    let age = dt / 0.45;
+    (
+        [
+            f32::from_bits(RIPPLE_X_BITS.load(Ordering::Relaxed)),
+            f32::from_bits(RIPPLE_Y_BITS.load(Ordering::Relaxed)),
+        ],
+        age,
+    )
+}
+
+/// Returns `true` while a GPU click ripple wave is actively expanding.
+pub fn is_ripple_active() -> bool {
+    let (_, age) = ripple_state();
+    age < 1.0
 }
 
 /// Returns the 3-stop seasonal gradient hexes `(start, mid, end)` matching the website's heading gradients.
