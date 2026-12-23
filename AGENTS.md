@@ -1,6 +1,6 @@
 # AGENTS.md — Corevia Client (Rust 2024 / Iced 0.14)
 
-This document defines the architecture, localization rules, build/security invariants, and verification workflow for AI agents working on **Corevia Client** (`d:\Corevia_Client`).
+This document defines the architecture, localization rules, build/security invariants, and verification workflow for AI agents working on **Corevia Client** (`Corevia_Client`).
 
 ---
 
