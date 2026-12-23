@@ -2257,19 +2257,29 @@ fn dashboard_layer<'a>(
     let (pay_a, pay_y) = stagger_step(elapsed_ms, 570.0, 300.0, alpha);
     let (not_a, not_y) = stagger_step(elapsed_ms, 620.0, 300.0, alpha);
 
+    let on_primary = if crate::theme::is_light() {
+        crate::theme::raw_rgb(0xffffff)
+    } else {
+        crate::theme::raw_rgb(0x16181c)
+    };
+
     let ai_digest_btn = button(
-        row![
-            Canvas::new(SparklesGlyph {
-                color: faded(rgb(0xf5f2ee), hdr_a),
-            })
-            .width(16.0)
-            .height(16.0),
-            text("dashboard.ai_brief")
-                .font(FONT_SEMIBOLD)
-                .size(11.5)
-                .color(faded(rgb(0xf5f2ee), hdr_a)),
-        ]
-        .spacing(7.0)
+        container(
+            row![
+                Canvas::new(SparklesGlyph {
+                    color: faded(on_primary, hdr_a),
+                })
+                .width(16.0)
+                .height(16.0),
+                text("dashboard.ai_brief")
+                    .font(FONT_SEMIBOLD)
+                    .size(11.5)
+                    .color(faded(on_primary, hdr_a)),
+            ]
+            .spacing(7.0)
+            .align_y(Vertical::Center),
+        )
+        .height(Length::Fill)
         .align_y(Vertical::Center),
     )
     .height(38.0)
@@ -2287,7 +2297,7 @@ fn dashboard_layer<'a>(
         };
         button::Style {
             background: Some(Background::Color(faded(bg, hdr_a))),
-            text_color: faded(rgb(0xf5f2ee), hdr_a),
+            text_color: faded(on_primary, hdr_a),
             border: Border {
                 color: faded(rgba(0xffffff22), hdr_a),
                 width: 1.0,
