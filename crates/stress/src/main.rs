@@ -1,14 +1,8 @@
 //! Corevia Stress Lab — Graphical Load, Concurrency & Network-Chaos Studio for Corevia CRM.
 //!
-//! Shares Corevia Client's signature visual language:
-//! - Frameless custom 36 px title bar with the Corevia fox emblem, drag region, Dark/Light
-//!   switcher, and crisp vector window controls (minimize, maximize/restore, close).
-//! - Ambient obsidian/alabaster gradient backdrop with soft corner glows.
-//! - Collapsible left navigation rail with 4 spacious Bento workspaces:
-//!   1. Overview & Launchpad (one-click scenarios, KPI Bento cards, live telemetry canvas).
-//!   2. Configuration (Target server, workload parameters, traffic shape, chaos options).
-//!   3. Operations & Checks (17-point E2E/Security/Network-Drop checks + per-op latency bars).
-//!   4. Live Console (searchable real-time log stream + JSON report export).
+//! Built directly on top of the reusable `corevia-ui` desktop engine (frameless chrome,
+//! cached raster `AppIcon`, drifting obsidian/alabaster backdrop, smooth animations at native
+//! monitor refresh rate, Merriweather typography, Bento cards, and sleek 4 px scrollbars).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -16,17 +10,23 @@ mod generator;
 mod metrics;
 mod runner;
 
+use corevia_ui::chrome::{title_bar, window_settings, AmbientBackdrop, TitleBarActions};
+use corevia_ui::icon::AppIcon;
+use corevia_ui::theme::{
+    corevia_fonts, palette_blended, Palette, SANS, SANS_BOLD, SANS_MEDIUM, SANS_SEMIBOLD,
+};
+use corevia_ui::widgets::{
+    action_btn, app_scroll, bento_card, brand_header, input_style, kpi_card, labeled_input,
+    legend_pill, nav_item, pill_btn, sidebar_shell, status_dot, styled_checkbox,
+    styled_progress_bar, BtnKind, TelemetryChart,
+};
 use iced::alignment::Vertical;
 use iced::animation::Easing;
-use iced::font::Weight;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
-use iced::widget::{
-    button, checkbox, column, container, image as iced_image, mouse_area, progress_bar, row,
-    scrollable, space, stack, text, text_input,
-};
+use iced::widget::{column, container, row, space, stack, text, text_input};
 use iced::{
-    mouse, window, Animation, Background, Border, Color, Element, Font, Length, Padding, Point,
-    Rectangle, Renderer, Shadow, Size, Subscription, Task, Theme, Vector,
+    mouse, window, Animation, Background, Border, Color, Element, Length, Padding, Point, Rectangle,
+    Renderer, Size, Subscription, Task, Theme,
 };
 use metrics::{MetricsCollector, OperationReport, StressReport};
 use runner::{execute_stress_run, LoadProfile, StressConfig, StressEvent};
@@ -37,203 +37,26 @@ use tokio::sync::mpsc;
 
 const APP_LOGO_PNG: &[u8] = include_bytes!("../assets/stress_icon.png");
 
-static APP_LOGO_RGBA: LazyLock<Option<(u32, u32, Vec<u8>)>> = LazyLock::new(|| {
-    let img = image::load_from_memory(APP_LOGO_PNG).ok()?.to_rgba8();
-    let (w, h) = img.dimensions();
-    Some((w, h, img.into_raw()))
-});
-
-static APP_LOGO_HANDLE: LazyLock<iced_image::Handle> = LazyLock::new(|| match &*APP_LOGO_RGBA {
-    Some((w, h, rgba)) => iced_image::Handle::from_rgba(*w, *h, rgba.clone()),
-    None => iced_image::Handle::from_bytes(APP_LOGO_PNG),
-});
-
-// ── Corevia Typography (Unified Merriweather across all UI & telemetry) ─────
-const UI_FONT_NAME: &str = "Merriweather";
-
-const SANS: Font = Font::with_name(UI_FONT_NAME);
-const SANS_MEDIUM: Font = Font {
-    weight: Weight::Medium,
-    ..Font::with_name(UI_FONT_NAME)
-};
-const SANS_SEMIBOLD: Font = Font {
-    weight: Weight::Semibold,
-    ..Font::with_name(UI_FONT_NAME)
-};
-const SANS_BOLD: Font = Font {
-    weight: Weight::Bold,
-    ..Font::with_name(UI_FONT_NAME)
-};
-const MONO: Font = SANS;
-const MONO_BOLD: Font = SANS_SEMIBOLD;
-
-// ── Dynamic Corevia Dark / Light Palette ────────────────────────────────────
-#[derive(Clone, Copy)]
-struct Palette {
-    light: bool,
-    bg_base: Color,
-    bg_sidebar: Color,
-    bg_card: Color,
-    bg_elevated: Color,
-    bg_input: Color,
-    bg_input_focus: Color,
-    border_subtle: Color,
-    border_strong: Color,
-    border_divider: Color,
-    text_primary: Color,
-    text_secondary: Color,
-    text_muted: Color,
-    text_dim: Color,
-    accent: Color,
-    accent_hover: Color,
-    accent_dark: Color,
-    accent_text: Color,
-    mint: Color,
-    amber: Color,
-    rose: Color,
-    rose_hover: Color,
-    sky: Color,
-}
-
-const fn rgb(hex: u32) -> Color {
-    Color {
-        r: ((hex >> 16) & 0xff) as f32 / 255.0,
-        g: ((hex >> 8) & 0xff) as f32 / 255.0,
-        b: (hex & 0xff) as f32 / 255.0,
-        a: 1.0,
-    }
-}
-
-const fn rgba(hex: u32) -> Color {
-    Color {
-        r: ((hex >> 24) & 0xff) as f32 / 255.0,
-        g: ((hex >> 16) & 0xff) as f32 / 255.0,
-        b: ((hex >> 8) & 0xff) as f32 / 255.0,
-        a: (hex & 0xff) as f32 / 255.0,
-    }
-}
-
-fn palette(light: bool) -> Palette {
-    if light {
-        Palette {
-            light: true,
-            bg_base: rgb(0xf6f2ec),
-            bg_sidebar: rgb(0xefeae2),
-            bg_card: rgb(0xffffff),
-            bg_elevated: rgb(0xf3eee6),
-            bg_input: rgb(0xf8f5f0),
-            bg_input_focus: rgb(0xffffff),
-            border_subtle: rgba(0x2c221b1a),
-            border_strong: rgba(0x2c221b30),
-            border_divider: rgba(0x2c221b12),
-            text_primary: rgb(0x221b16),
-            text_secondary: rgb(0x4c4038),
-            text_muted: rgb(0x786a60),
-            text_dim: rgb(0x9a8d83),
-            accent: rgb(0xc86443),
-            accent_hover: rgb(0xd97757),
-            accent_dark: rgb(0xa84828),
-            accent_text: rgb(0x181310),
-            mint: rgb(0x2f7d57),
-            amber: rgb(0xc27803),
-            rose: rgb(0xd65a63),
-            rose_hover: rgb(0xe17078),
-            sky: rgb(0x2563eb),
-        }
-    } else {
-        Palette {
-            light: false,
-            bg_base: rgb(0x121012),
-            bg_sidebar: rgb(0x171417),
-            bg_card: rgb(0x241f27),
-            bg_elevated: rgb(0x2d2731),
-            bg_input: rgb(0x18151a),
-            bg_input_focus: rgb(0x28222c),
-            border_subtle: rgba(0xfff4f014),
-            border_strong: rgba(0xfff4f026),
-            border_divider: rgba(0xfff4f00e),
-            text_primary: rgb(0xf5f0ec),
-            text_secondary: rgb(0xd6ccc4),
-            text_muted: rgb(0x968a84),
-            text_dim: rgb(0x6d6360),
-            accent: rgb(0xd97757),
-            accent_hover: rgb(0xe88c6d),
-            accent_dark: rgb(0xa84828),
-            accent_text: rgb(0x141112),
-            mint: rgb(0x8faf9a),
-            amber: rgb(0xfbbf24),
-            rose: rgb(0xe18b79),
-            rose_hover: rgb(0xeb9e8e),
-            sky: rgb(0x7eb8da),
-        }
-    }
-}
-
-fn mix_color(a: Color, b: Color, t: f32) -> Color {
-    let t = t.clamp(0.0, 1.0);
-    Color {
-        r: a.r + (b.r - a.r) * t,
-        g: a.g + (b.g - a.g) * t,
-        b: a.b + (b.b - a.b) * t,
-        a: a.a + (b.a - a.a) * t,
-    }
-}
-
-fn palette_blended(light_blend: f32) -> Palette {
-    let d = palette(false);
-    let l = palette(true);
-    let t = light_blend.clamp(0.0, 1.0);
-    Palette {
-        light: t > 0.5,
-        bg_base: mix_color(d.bg_base, l.bg_base, t),
-        bg_sidebar: mix_color(d.bg_sidebar, l.bg_sidebar, t),
-        bg_card: mix_color(d.bg_card, l.bg_card, t),
-        bg_elevated: mix_color(d.bg_elevated, l.bg_elevated, t),
-        bg_input: mix_color(d.bg_input, l.bg_input, t),
-        bg_input_focus: mix_color(d.bg_input_focus, l.bg_input_focus, t),
-        border_subtle: mix_color(d.border_subtle, l.border_subtle, t),
-        border_strong: mix_color(d.border_strong, l.border_strong, t),
-        border_divider: mix_color(d.border_divider, l.border_divider, t),
-        text_primary: mix_color(d.text_primary, l.text_primary, t),
-        text_secondary: mix_color(d.text_secondary, l.text_secondary, t),
-        text_muted: mix_color(d.text_muted, l.text_muted, t),
-        text_dim: mix_color(d.text_dim, l.text_dim, t),
-        accent: mix_color(d.accent, l.accent, t),
-        accent_hover: mix_color(d.accent_hover, l.accent_hover, t),
-        accent_dark: mix_color(d.accent_dark, l.accent_dark, t),
-        accent_text: mix_color(d.accent_text, l.accent_text, t),
-        mint: mix_color(d.mint, l.mint, t),
-        amber: mix_color(d.amber, l.amber, t),
-        rose: mix_color(d.rose, l.rose, t),
-        rose_hover: mix_color(d.rose_hover, l.rose_hover, t),
-        sky: mix_color(d.sky, l.sky, t),
-    }
-}
-
-fn app_window_icon() -> Option<window::Icon> {
-    let (w, h, rgba) = APP_LOGO_RGBA.as_ref()?;
-    window::icon::from_rgba(rgba.clone(), *w, *h).ok()
-}
+static APP_ICON: LazyLock<AppIcon> = LazyLock::new(|| AppIcon::from_png_bytes(APP_LOGO_PNG));
 
 fn main() -> iced::Result {
     corevia_core::i18n::set(corevia_core::i18n::Language::Ru);
+    let [f_light, f_reg, f_med, f_semi, f_bold] = corevia_fonts();
     iced::application(StressApp::new, StressApp::update, StressApp::view)
         .title("Corevia Stress Lab")
         .theme(|app: &StressApp| if app.light { Theme::Light } else { Theme::Dark })
-        .font(corevia_core::assets::get("font_light_ttf"))
-        .font(corevia_core::assets::get("font_regular_ttf"))
-        .font(corevia_core::assets::get("font_medium_ttf"))
-        .font(corevia_core::assets::get("font_semibold_ttf"))
-        .font(corevia_core::assets::get("font_bold_ttf"))
+        .font(f_light)
+        .font(f_reg)
+        .font(f_med)
+        .font(f_semi)
+        .font(f_bold)
         .default_font(SANS)
         .subscription(StressApp::subscription)
-        .window(window::Settings {
-            size: Size::new(1380.0, 880.0),
-            min_size: Some(Size::new(1020.0, 680.0)),
-            decorations: false,
-            icon: app_window_icon(),
-            ..window::Settings::default()
-        })
+        .window(window_settings(
+            Size::new(1380.0, 880.0),
+            Size::new(1020.0, 680.0),
+            &APP_ICON,
+        ))
         .run()
 }
 
@@ -299,13 +122,6 @@ enum RunVerdict {
     Pass,
     Attention,
     Error,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum BtnKind {
-    Primary,
-    Secondary,
-    Danger,
 }
 
 struct StressApp {
@@ -651,7 +467,8 @@ impl StressApp {
             Message::StopRun => {
                 if let Some(flag) = &self.stop_flag {
                     flag.store(true, Ordering::Relaxed);
-                    self.status_banner = "Остановка воркеров и очистка тестовых данных...".to_string();
+                    self.status_banner =
+                        "Остановка воркеров и очистка тестовых данных...".to_string();
                 }
             }
             Message::SaveReport => {
@@ -662,8 +479,9 @@ impl StressApp {
                     );
                     match serde_json::to_string_pretty(report)
                         .map_err(|e| e.to_string())
-                        .and_then(|json| std::fs::write(&filename, json).map_err(|e| e.to_string()))
-                    {
+                        .and_then(|json| {
+                            std::fs::write(&filename, json).map_err(|e| e.to_string())
+                        }) {
                         Ok(()) => {
                             self.status_banner = format!("Отчёт сохранён: {filename}");
                             self.logs.push(format!("[EXPORT] Saved {filename}"));
@@ -792,7 +610,10 @@ impl StressApp {
     fn view(&self) -> Element<'_, Message> {
         let light_blend = self.theme_anim.interpolate(0.0_f32, 1.0_f32, self.now);
         let p = palette_blended(light_blend);
-        let time_s = self.now.saturating_duration_since(self.app_started_at).as_secs_f32();
+        let time_s = self
+            .now
+            .saturating_duration_since(self.app_started_at)
+            .as_secs_f32();
         let backdrop = Canvas::new(AmbientBackdrop {
             light_blend,
             time_s,
@@ -800,8 +621,24 @@ impl StressApp {
         .width(Length::Fill)
         .height(Length::Fill);
 
+        let top_bar = title_bar(
+            p,
+            "Corevia Stress Lab",
+            &APP_ICON,
+            self.maximized,
+            if p.light { "Тёмная" } else { "Светлая" },
+            TitleBarActions {
+                toggle_sidebar: Message::ToggleSidebar,
+                drag_window: Message::DragWindow,
+                toggle_theme: Message::ToggleTheme,
+                minimize: Message::MinimizeWindow,
+                toggle_maximize: Message::ToggleMaximizeWindow,
+                close: Message::CloseWindow,
+            },
+        );
+
         let shell = column![
-            self.view_title_bar(p),
+            top_bar,
             row![self.view_sidebar(p), self.view_main_content(p, time_s)]
                 .width(Length::Fill)
                 .height(Length::Fill),
@@ -815,125 +652,21 @@ impl StressApp {
             .into()
     }
 
-    fn view_title_bar(&self, p: Palette) -> Element<'_, Message> {
-        let logo = iced_image(APP_LOGO_HANDLE.clone())
-            .width(22)
-            .height(22);
-
-        let sidebar_btn = button(
-            Canvas::new(SidebarGlyph {
-                color: p.text_secondary,
-            })
-            .width(15)
-            .height(15),
-        )
-        .padding([6, 8])
-        .on_press(Message::ToggleSidebar)
-        .style(move |_, status| button::Style {
-            background: Some(Background::Color(if matches!(status, button::Status::Hovered) {
-                p.bg_elevated
-            } else {
-                Color::TRANSPARENT
-            })),
-            border: Border {
-                radius: 7.0.into(),
-                ..Border::default()
-            },
-            ..button::Style::default()
-        });
-
-        let drag_region = mouse_area(
-            row![
-                space().width(Length::Fixed(10.0)),
-                logo,
-                space().width(Length::Fixed(8.0)),
-                text("Corevia Stress Lab")
-                    .font(SANS_MEDIUM)
-                    .size(12)
-                    .color(p.text_secondary),
-                space().width(Length::Fill),
-            ]
-            .align_y(Vertical::Center)
-            .height(Length::Fill),
-        )
-        .on_press(Message::DragWindow);
-
-        let theme_btn = button(
-            text(if p.light { "Тёмная" } else { "Светлая" })
-                .font(SANS_MEDIUM)
-                .size(11)
-                .color(p.text_secondary),
-        )
-        .padding([4, 10])
-        .on_press(Message::ToggleTheme)
-        .style(move |_, status| button::Style {
-            background: Some(Background::Color(if matches!(status, button::Status::Hovered) {
-                p.bg_elevated
-            } else {
-                Color::TRANSPARENT
-            })),
-            border: Border {
-                color: p.border_subtle,
-                width: 1.0,
-                radius: 999.0.into(),
-            },
-            ..button::Style::default()
-        });
-
-        let controls = row![
-            theme_btn,
-            space().width(Length::Fixed(6.0)),
-            win_ctrl_btn(p, ControlKind::Minimize, false, Message::MinimizeWindow),
-            win_ctrl_btn(
-                p,
-                if self.maximized {
-                    ControlKind::Restore
-                } else {
-                    ControlKind::Maximize
-                },
-                false,
-                Message::ToggleMaximizeWindow,
-            ),
-            win_ctrl_btn(p, ControlKind::Close, true, Message::CloseWindow),
-        ]
-        .align_y(Vertical::Center);
-
-        container(
-            row![
-                space().width(Length::Fixed(6.0)),
-                sidebar_btn,
-                drag_region,
-                controls,
-            ]
-            .align_y(Vertical::Center)
-            .height(Length::Fill),
-        )
-        .width(Length::Fill)
-        .height(Length::Fixed(36.0))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(Color { a: 0.72, ..p.bg_sidebar })),
-            border: Border {
-                color: p.border_divider,
-                width: 1.0,
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .into()
-    }
-
     fn view_sidebar(&self, p: Palette) -> Element<'_, Message> {
         let collapse_t = self.sidebar_anim.interpolate(0.0_f32, 1.0_f32, self.now);
         let width = 228.0 + (62.0 - 228.0) * collapse_t;
         let show_compact = collapse_t > 0.55;
 
+        let header = brand_header(p, &APP_ICON, "Corevia", "Stress Lab", show_compact);
+
         let nav_items = column![
-            nav_btn(p, "Обзор и запуск", NavPage::Overview, self.page, show_compact),
-            nav_btn(p, "Настройка", NavPage::Config, self.page, show_compact),
-            nav_btn(p, "Проверки и метрики", NavPage::Operations, self.page, show_compact),
-            nav_btn(p, "Консоль", NavPage::Console, self.page, show_compact),
+            self.nav_entry(p, "Обзор и запуск", NavPage::Overview, show_compact),
+            self.nav_entry(p, "Настройка", NavPage::Config, show_compact),
+            self.nav_entry(p, "Проверки и метрики", NavPage::Operations, show_compact),
+            self.nav_entry(p, "Консоль", NavPage::Console, show_compact),
         ]
-        .spacing(4);
+        .spacing(4)
+        .into();
 
         let (dot_color, status_label) = match self.verdict {
             RunVerdict::Idle => (p.text_muted, "Ожидание"),
@@ -960,7 +693,7 @@ impl StressApp {
                             .color(p.text_primary),
                         space().width(Length::Fill),
                         text(format_elapsed(self.elapsed_secs))
-                            .font(MONO)
+                            .font(SANS_MEDIUM)
                             .size(11)
                             .color(p.text_muted),
                     ]
@@ -991,27 +724,25 @@ impl StressApp {
             .into()
         };
 
-        container(
-            column![
-                nav_items,
-                space().height(Length::Fill),
-                footer,
-            ]
-            .spacing(12)
-            .padding(Padding::from([14, 10])),
-        )
-        .width(Length::Fixed(width))
-        .height(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(Color { a: 0.85, ..p.bg_sidebar })),
-            border: Border {
-                color: p.border_divider,
-                width: 1.0,
-                ..Border::default()
-            },
-            ..container::Style::default()
+        sidebar_shell(p, width, header, nav_items, footer)
+    }
+
+    fn nav_entry<'a>(
+        &self,
+        p: Palette,
+        label: &'a str,
+        target: NavPage,
+        compact: bool,
+    ) -> Element<'a, Message> {
+        let is_active = self.page == target;
+        let icon = Canvas::new(NavIcon {
+            page: target,
+            color: if is_active { p.accent } else { p.text_muted },
         })
-        .into()
+        .width(16)
+        .height(16)
+        .into();
+        nav_item(p, label, icon, is_active, compact, Message::SelectPage(target))
     }
 
     fn view_main_content(&self, p: Palette, time_s: f32) -> Element<'_, Message> {
@@ -1022,14 +753,12 @@ impl StressApp {
             NavPage::Console => self.view_console_page(p),
         };
 
-        scrollable(
+        app_scroll(
+            p,
             container(body)
                 .width(Length::Fill)
                 .padding(Padding::from([24, 30])),
         )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
     }
 
     fn view_overview_page(&self, p: Palette, time_s: f32) -> Element<'_, Message> {
@@ -1067,59 +796,94 @@ impl StressApp {
         ]
         .align_y(Vertical::Center);
 
-        // Quick inline password reminder when empty
-        let auth_bar: Element<'_, Message> = if self.admin_password.trim().is_empty() && !self.running {
-            bento_card(
-                p,
-                row![
-                    labeled_input(
-                        p,
-                        "Адрес сервера",
-                        "http://localhost:8080",
-                        &self.url,
-                        false,
-                        Message::UrlChanged,
-                    ),
-                    labeled_input(
-                        p,
-                        "Логин админа",
-                        "admin",
-                        &self.admin_user,
-                        false,
-                        Message::UserChanged,
-                    ),
-                    labeled_input(
-                        p,
-                        "Пароль",
-                        "Введите пароль...",
-                        &self.admin_password,
-                        true,
-                        Message::PasswordChanged,
-                    ),
-                ]
-                .spacing(14),
-            )
-        } else {
-            space().height(0).into()
-        };
+        let auth_bar: Element<'_, Message> =
+            if self.admin_password.trim().is_empty() && !self.running {
+                bento_card(
+                    p,
+                    row![
+                        labeled_input(
+                            p,
+                            "Адрес сервера",
+                            "http://localhost:8080",
+                            &self.url,
+                            false,
+                            Message::UrlChanged,
+                        ),
+                        labeled_input(
+                            p,
+                            "Логин админа",
+                            "admin",
+                            &self.admin_user,
+                            false,
+                            Message::UserChanged,
+                        ),
+                        labeled_input(
+                            p,
+                            "Пароль",
+                            "Введите пароль...",
+                            &self.admin_password,
+                            true,
+                            Message::PasswordChanged,
+                        ),
+                    ]
+                    .spacing(14),
+                )
+            } else {
+                space().height(0).into()
+            };
 
-        // Scenario selector pills
         let scenario_strip = row![
             text("Сценарии:")
                 .font(SANS_MEDIUM)
                 .size(12)
                 .color(p.text_muted),
-            preset_pill(p, "Дымовой (15с)", Preset::Smoke, self.active_preset),
-            preset_pill(p, "Рабочий (30с)", Preset::Normal, self.active_preset),
-            preset_pill(p, "Тяжёлый (60с)", Preset::Heavy, self.active_preset),
-            preset_pill(p, "Отвал сети", Preset::Blackout, self.active_preset),
-            preset_pill(p, "Лимиты & 429", Preset::Security, self.active_preset),
-            preset_pill(p, "Экстрим", Preset::Extreme, self.active_preset),
+            pill_btn(
+                p,
+                "Дымовой (15с)",
+                self.active_preset == Some(Preset::Smoke),
+                Message::ApplyPreset(Preset::Smoke),
+            ),
+            pill_btn(
+                p,
+                "Рабочий (30с)",
+                self.active_preset == Some(Preset::Normal),
+                Message::ApplyPreset(Preset::Normal),
+            ),
+            pill_btn(
+                p,
+                "Тяжёлый (60с)",
+                self.active_preset == Some(Preset::Heavy),
+                Message::ApplyPreset(Preset::Heavy),
+            ),
+            pill_btn(
+                p,
+                "Отвал сети",
+                self.active_preset == Some(Preset::Blackout),
+                Message::ApplyPreset(Preset::Blackout),
+            ),
+            pill_btn(
+                p,
+                "Лимиты & 429",
+                self.active_preset == Some(Preset::Security),
+                Message::ApplyPreset(Preset::Security),
+            ),
+            pill_btn(
+                p,
+                "Экстрим",
+                self.active_preset == Some(Preset::Extreme),
+                Message::ApplyPreset(Preset::Extreme),
+            ),
         ]
         .spacing(8)
         .align_y(Vertical::Center);
 
-        // Progress + status card
+        let bar_color = match self.verdict {
+            RunVerdict::Error => p.rose,
+            RunVerdict::Pass => p.mint,
+            RunVerdict::Attention => p.amber,
+            _ => p.accent,
+        };
+
         let status_card = bento_card(
             p,
             column![
@@ -1130,26 +894,12 @@ impl StressApp {
                         .color(p.text_primary),
                     space().width(Length::Fill),
                     text(format!("{:.0}%", self.display_progress * 100.0))
-                        .font(MONO_BOLD)
+                        .font(SANS_SEMIBOLD)
                         .size(13)
                         .color(p.accent),
                 ]
                 .align_y(Vertical::Center),
-                progress_bar(0.0..=1.0, self.display_progress)
-                    .girth(6.0)
-                    .style(move |_| progress_bar::Style {
-                        background: Background::Color(p.bg_input),
-                        bar: Background::Color(match self.verdict {
-                            RunVerdict::Error => p.rose,
-                            RunVerdict::Pass => p.mint,
-                            RunVerdict::Attention => p.amber,
-                            _ => p.accent,
-                        }),
-                        border: Border {
-                            radius: 999.0.into(),
-                            ..Border::default()
-                        },
-                    }),
+                styled_progress_bar(p, self.display_progress, bar_color),
                 if !self.status_banner.is_empty() {
                     Element::from(
                         text(&self.status_banner)
@@ -1231,8 +981,8 @@ impl StressApp {
                 ]
                 .align_y(Vertical::Center),
                 Canvas::new(TelemetryChart {
-                    rps: &self.rps_history,
-                    p95: &self.p95_history,
+                    primary: &self.rps_history,
+                    secondary: &self.p95_history,
                     p,
                     pulse: if self.running {
                         0.5 + 0.5 * (time_s * 4.5).sin()
@@ -1259,12 +1009,12 @@ impl StressApp {
             p,
             row![
                 text(rmq_line)
-                    .font(MONO)
+                    .font(SANS_MEDIUM)
                     .size(12)
                     .color(p.text_secondary),
                 space().width(Length::Fill),
                 text(format!("Вебхуки: {}", self.webhook_callbacks))
-                    .font(MONO)
+                    .font(SANS_MEDIUM)
                     .size(12)
                     .color(p.text_muted),
             ]
@@ -1392,12 +1142,42 @@ impl StressApp {
                     .size(15)
                     .color(p.text_primary),
                 row![
-                    profile_pill(p, LoadProfile::Steady, self.load_profile),
-                    profile_pill(p, LoadProfile::RampUp, self.load_profile),
-                    profile_pill(p, LoadProfile::Spike, self.load_profile),
-                    profile_pill(p, LoadProfile::Chaos, self.load_profile),
-                    profile_pill(p, LoadProfile::NetworkDrop, self.load_profile),
-                    profile_pill(p, LoadProfile::RateLimit, self.load_profile),
+                    pill_btn(
+                        p,
+                        profile_ru(LoadProfile::Steady),
+                        self.load_profile == LoadProfile::Steady,
+                        Message::SelectProfile(LoadProfile::Steady),
+                    ),
+                    pill_btn(
+                        p,
+                        profile_ru(LoadProfile::RampUp),
+                        self.load_profile == LoadProfile::RampUp,
+                        Message::SelectProfile(LoadProfile::RampUp),
+                    ),
+                    pill_btn(
+                        p,
+                        profile_ru(LoadProfile::Spike),
+                        self.load_profile == LoadProfile::Spike,
+                        Message::SelectProfile(LoadProfile::Spike),
+                    ),
+                    pill_btn(
+                        p,
+                        profile_ru(LoadProfile::Chaos),
+                        self.load_profile == LoadProfile::Chaos,
+                        Message::SelectProfile(LoadProfile::Chaos),
+                    ),
+                    pill_btn(
+                        p,
+                        profile_ru(LoadProfile::NetworkDrop),
+                        self.load_profile == LoadProfile::NetworkDrop,
+                        Message::SelectProfile(LoadProfile::NetworkDrop),
+                    ),
+                    pill_btn(
+                        p,
+                        profile_ru(LoadProfile::RateLimit),
+                        self.load_profile == LoadProfile::RateLimit,
+                        Message::SelectProfile(LoadProfile::RateLimit),
+                    ),
                 ]
                 .spacing(8),
                 row![
@@ -1445,6 +1225,7 @@ impl StressApp {
             space().width(Length::Fill),
             container(
                 text_input("Поиск по операциям и проверкам...", &self.search_query)
+                    .font(SANS)
                     .on_input(Message::SearchChanged)
                     .padding([9, 14])
                     .size(13)
@@ -1488,8 +1269,11 @@ impl StressApp {
                                 .size(12.5)
                                 .color(p.text_primary),
                             space().width(Length::Fill),
-                            text(&item.detail).font(MONO).size(11).color(p.text_muted),
-                            text(badge_txt).font(MONO_BOLD).size(11).color(badge_col),
+                            text(&item.detail).font(SANS).size(11).color(p.text_muted),
+                            text(badge_txt)
+                                .font(SANS_SEMIBOLD)
+                                .size(11)
+                                .color(badge_col),
                         ]
                         .spacing(10)
                         .align_y(Vertical::Center),
@@ -1535,27 +1319,27 @@ impl StressApp {
                     container(
                         row![
                             text(&op.operation)
-                                .font(MONO_BOLD)
+                                .font(SANS_SEMIBOLD)
                                 .size(12)
                                 .color(p.text_primary)
                                 .width(Length::FillPortion(4)),
                             text(format!("{} запр.", op.total))
-                                .font(MONO)
+                                .font(SANS)
                                 .size(11.5)
                                 .color(p.text_secondary)
                                 .width(Length::FillPortion(2)),
                             text(format!("p50 {:.0} мс", op.p50_ms))
-                                .font(MONO)
+                                .font(SANS)
                                 .size(11.5)
                                 .color(p.text_muted)
                                 .width(Length::FillPortion(2)),
                             text(format!("p95 {:.0} мс", op.p95_ms))
-                                .font(MONO_BOLD)
+                                .font(SANS_SEMIBOLD)
                                 .size(11.5)
                                 .color(if op.p95_ms < 500.0 { p.sky } else { p.amber })
                                 .width(Length::FillPortion(2)),
                             text(format!("err {}", op.errors))
-                                .font(MONO_BOLD)
+                                .font(SANS_SEMIBOLD)
                                 .size(11.5)
                                 .color(err_col)
                                 .width(Length::FillPortion(1)),
@@ -1610,7 +1394,7 @@ impl StressApp {
         ]
         .align_y(Vertical::Center);
 
-        let mut lines = column![].spacing(4);
+        let mut lines = column![].spacing(5);
         for line in self.logs.iter().rev().take(200).rev() {
             let color = if line.contains("FAIL") || line.contains("ERROR") {
                 p.rose
@@ -1621,14 +1405,15 @@ impl StressApp {
             } else {
                 p.text_secondary
             };
-            lines = lines.push(text(line).font(MONO).size(12).color(color));
+            lines = lines.push(text(line).font(SANS).size(12).color(color));
         }
 
         let console_card = bento_card(
             p,
-            container(scrollable(lines).height(Length::Fixed(580.0)))
+            container(app_scroll(p, lines))
                 .padding(12)
                 .width(Length::Fill)
+                .height(Length::Fixed(580.0))
                 .style(move |_| container::Style {
                     background: Some(Background::Color(p.bg_input)),
                     border: Border {
@@ -1642,384 +1427,6 @@ impl StressApp {
 
         column![header, console_card].spacing(16).into()
     }
-}
-
-// ── Reusable Corevia UI Components ──────────────────────────────────────────
-fn bento_card<'a>(p: Palette, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    container(content)
-        .padding(18)
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(p.bg_card)),
-            border: Border {
-                color: p.border_subtle,
-                width: 1.0,
-                radius: 16.0.into(),
-            },
-            shadow: Shadow {
-                color: Color {
-                    a: if p.light { 0.06 } else { 0.25 },
-                    ..Color::BLACK
-                },
-                offset: Vector::new(0.0, 6.0),
-                blur_radius: 18.0,
-            },
-            ..container::Style::default()
-        })
-        .into()
-}
-
-fn kpi_card<'a>(
-    p: Palette,
-    title: &'a str,
-    value: String,
-    subtitle: String,
-    accent: Color,
-) -> Element<'a, Message> {
-    bento_card(
-        p,
-        column![
-            row![
-                text(title).font(SANS_MEDIUM).size(12).color(p.text_muted),
-                space().width(Length::Fill),
-                status_dot(accent),
-            ]
-            .align_y(Vertical::Center),
-            text(value).font(SANS_BOLD).size(26).color(p.text_primary),
-            text(subtitle).font(SANS).size(11.5).color(p.text_muted),
-        ]
-        .spacing(6),
-    )
-}
-
-fn nav_btn<'a>(
-    p: Palette,
-    label: &'a str,
-    target: NavPage,
-    active: NavPage,
-    collapsed: bool,
-) -> Element<'a, Message> {
-    let is_active = target == active;
-    let icon_color = if is_active { p.accent } else { p.text_muted };
-    let glyph = Canvas::new(NavIcon {
-        page: target,
-        color: icon_color,
-    })
-    .width(16)
-    .height(16);
-
-    let content: Element<'a, Message> = if collapsed {
-        container(glyph)
-            .width(Length::Fill)
-            .center_x(Length::Fill)
-            .into()
-    } else {
-        row![
-            glyph,
-            text(label)
-                .font(if is_active { SANS_SEMIBOLD } else { SANS })
-                .size(13)
-                .color(if is_active {
-                    p.text_primary
-                } else {
-                    p.text_secondary
-                }),
-        ]
-        .spacing(10)
-        .align_y(Vertical::Center)
-        .into()
-    };
-
-    button(content)
-        .padding([10, 12])
-        .width(Length::Fill)
-        .on_press(Message::SelectPage(target))
-        .style(move |_, status| {
-            let hovered = matches!(status, button::Status::Hovered);
-            button::Style {
-                background: Some(Background::Color(if is_active {
-                    Color { a: 0.16, ..p.accent }
-                } else if hovered {
-                    p.bg_elevated
-                } else {
-                    Color::TRANSPARENT
-                })),
-                text_color: if is_active {
-                    p.text_primary
-                } else {
-                    p.text_secondary
-                },
-                border: Border {
-                    color: if is_active {
-                        Color { a: 0.35, ..p.accent }
-                    } else {
-                        Color::TRANSPARENT
-                    },
-                    width: 1.0,
-                    radius: 11.0.into(),
-                },
-                ..button::Style::default()
-            }
-        })
-        .into()
-}
-
-fn preset_pill<'a>(
-    p: Palette,
-    label: &'a str,
-    preset: Preset,
-    active: Option<Preset>,
-) -> Element<'a, Message> {
-    let selected = active == Some(preset);
-    button(
-        text(label)
-            .font(if selected { SANS_SEMIBOLD } else { SANS })
-            .size(12),
-    )
-    .padding([6, 13])
-    .on_press(Message::ApplyPreset(preset))
-    .style(move |_, status| {
-        let hovered = matches!(status, button::Status::Hovered);
-        button::Style {
-            background: Some(Background::Color(if selected {
-                Color { a: 0.22, ..p.accent }
-            } else if hovered {
-                p.bg_elevated
-            } else {
-                p.bg_card
-            })),
-            text_color: if selected {
-                p.text_primary
-            } else {
-                p.text_secondary
-            },
-            border: Border {
-                color: if selected {
-                    p.accent
-                } else {
-                    p.border_subtle
-                },
-                width: 1.0,
-                radius: 999.0.into(),
-            },
-            ..button::Style::default()
-        }
-    })
-    .into()
-}
-
-fn profile_pill<'a>(
-    p: Palette,
-    profile: LoadProfile,
-    active: LoadProfile,
-) -> Element<'a, Message> {
-    let selected = profile == active;
-    button(
-        text(profile_ru(profile))
-            .font(if selected { SANS_SEMIBOLD } else { SANS })
-            .size(12),
-    )
-    .padding([7, 14])
-    .on_press(Message::SelectProfile(profile))
-    .style(move |_, status| {
-        let hovered = matches!(status, button::Status::Hovered);
-        button::Style {
-            background: Some(Background::Color(if selected {
-                Color { a: 0.22, ..p.accent }
-            } else if hovered {
-                p.bg_elevated
-            } else {
-                p.bg_input
-            })),
-            text_color: if selected {
-                p.text_primary
-            } else {
-                p.text_secondary
-            },
-            border: Border {
-                color: if selected {
-                    p.accent
-                } else {
-                    p.border_subtle
-                },
-                width: 1.0,
-                radius: 999.0.into(),
-            },
-            ..button::Style::default()
-        }
-    })
-    .into()
-}
-
-fn action_btn<'a>(
-    p: Palette,
-    label: &'a str,
-    kind: BtnKind,
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    let mut b = button(text(label).font(SANS_BOLD).size(12.5))
-        .padding([10, 18])
-        .style(move |_, status| {
-            let (bg, border, fg) = match (kind, status) {
-                (BtnKind::Primary, button::Status::Hovered) => {
-                    (p.accent_hover, p.accent_hover, p.accent_text)
-                }
-                (BtnKind::Primary, button::Status::Pressed) => {
-                    (p.accent_dark, p.accent_dark, p.accent_text)
-                }
-                (BtnKind::Primary, button::Status::Disabled) => {
-                    (p.bg_elevated, p.border_subtle, p.text_dim)
-                }
-                (BtnKind::Primary, _) => (p.accent, p.accent, p.accent_text),
-
-                (BtnKind::Danger, button::Status::Hovered) => {
-                    (p.rose_hover, p.rose_hover, p.accent_text)
-                }
-                (BtnKind::Danger, button::Status::Disabled) => {
-                    (p.bg_elevated, p.border_subtle, p.text_dim)
-                }
-                (BtnKind::Danger, _) => (p.rose, p.rose, p.accent_text),
-
-                (BtnKind::Secondary, button::Status::Hovered) => {
-                    (p.bg_elevated, p.border_strong, p.text_primary)
-                }
-                (BtnKind::Secondary, button::Status::Disabled) => {
-                    (p.bg_input, p.border_divider, p.text_dim)
-                }
-                (BtnKind::Secondary, _) => (p.bg_card, p.border_subtle, p.text_primary),
-            };
-            button::Style {
-                background: Some(Background::Color(bg)),
-                text_color: fg,
-                border: Border {
-                    color: border,
-                    width: 1.0,
-                    radius: 11.0.into(),
-                },
-                ..button::Style::default()
-            }
-        });
-    if let Some(m) = on_press {
-        b = b.on_press(m);
-    }
-    b.into()
-}
-
-fn input_style(p: Palette, status: text_input::Status) -> text_input::Style {
-    let focused = matches!(status, text_input::Status::Focused { .. });
-    let hovered = matches!(status, text_input::Status::Hovered);
-    text_input::Style {
-        background: Background::Color(if focused {
-            p.bg_input_focus
-        } else {
-            p.bg_input
-        }),
-        border: Border {
-            color: if focused {
-                p.accent
-            } else if hovered {
-                p.border_strong
-            } else {
-                p.border_subtle
-            },
-            width: 1.0,
-            radius: 10.0.into(),
-        },
-        icon: Color::TRANSPARENT,
-        placeholder: p.text_dim,
-        value: p.text_primary,
-        selection: Color { a: 0.35, ..p.accent },
-    }
-}
-
-fn labeled_input<'a>(
-    p: Palette,
-    label_txt: &'a str,
-    placeholder: &'a str,
-    value: &'a str,
-    secure: bool,
-    on_input: fn(String) -> Message,
-) -> Element<'a, Message> {
-    column![
-        text(label_txt).font(SANS_MEDIUM).size(11.5).color(p.text_muted),
-        text_input(placeholder, value)
-            .font(MONO)
-            .secure(secure)
-            .on_input(on_input)
-            .padding([9, 12])
-            .size(12.5)
-            .style(move |_, status| input_style(p, status)),
-    ]
-    .spacing(5)
-    .width(Length::Fill)
-    .into()
-}
-
-fn styled_checkbox<'a>(
-    p: Palette,
-    label_txt: &'a str,
-    checked: bool,
-    on_toggle: fn(bool) -> Message,
-) -> Element<'a, Message> {
-    checkbox(checked)
-        .label(label_txt)
-        .font(SANS)
-        .text_size(12.5)
-        .on_toggle(on_toggle)
-        .style(move |_, status| {
-            let is_checked = matches!(
-                status,
-                checkbox::Status::Active { is_checked: true }
-                    | checkbox::Status::Hovered { is_checked: true }
-                    | checkbox::Status::Disabled { is_checked: true }
-            );
-            checkbox::Style {
-                background: Background::Color(if is_checked { p.accent } else { p.bg_input }),
-                icon_color: p.accent_text,
-                border: Border {
-                    color: if is_checked { p.accent } else { p.border_strong },
-                    width: 1.0,
-                    radius: 6.0.into(),
-                },
-                text_color: Some(p.text_secondary),
-            }
-        })
-        .into()
-}
-
-fn legend_pill<'a>(p: Palette, label: &'a str, color: Color) -> Element<'a, Message> {
-    container(
-        row![
-            status_dot(color),
-            text(label).font(SANS_MEDIUM).size(11).color(p.text_secondary),
-        ]
-        .spacing(6)
-        .align_y(Vertical::Center),
-    )
-    .padding([4, 10])
-    .style(move |_| container::Style {
-        background: Some(Background::Color(p.bg_elevated)),
-        border: Border {
-            color: p.border_subtle,
-            width: 1.0,
-            radius: 999.0.into(),
-        },
-        ..container::Style::default()
-    })
-    .into()
-}
-
-fn status_dot<'a>(color: Color) -> Element<'a, Message> {
-    container(space().width(Length::Fixed(8.0)).height(Length::Fixed(8.0)))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(color)),
-            border: Border {
-                radius: 999.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .into()
 }
 
 fn profile_ru(p: LoadProfile) -> &'static str {
@@ -2049,109 +1456,6 @@ fn format_elapsed(secs: u64) -> String {
     format!("{:02}:{:02}", secs / 60, secs % 60)
 }
 
-// ── Window Control Glyphs & Ambient Backdrop ────────────────────────────────
-#[derive(Clone, Copy)]
-enum ControlKind {
-    Minimize,
-    Maximize,
-    Restore,
-    Close,
-}
-
-fn win_ctrl_btn(
-    p: Palette,
-    kind: ControlKind,
-    is_close: bool,
-    msg: Message,
-) -> Element<'static, Message> {
-    button(
-        Canvas::new(WindowControlGlyph {
-            kind,
-            color: p.text_secondary,
-        })
-        .width(12)
-        .height(12),
-    )
-    .padding([10, 15])
-    .on_press(msg)
-    .style(move |_, status| {
-        let hovered = matches!(status, button::Status::Hovered);
-        button::Style {
-            background: Some(Background::Color(if hovered && is_close {
-                rgb(0xc42b1c)
-            } else if hovered {
-                p.bg_elevated
-            } else {
-                Color::TRANSPARENT
-            })),
-            ..button::Style::default()
-        }
-    })
-    .into()
-}
-
-struct WindowControlGlyph {
-    kind: ControlKind,
-    color: Color,
-}
-
-impl canvas::Program<Message> for WindowControlGlyph {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let cx = bounds.width * 0.5;
-        let cy = bounds.height * 0.5;
-        let stroke = Stroke::default().with_color(self.color).with_width(1.1);
-        match self.kind {
-            ControlKind::Minimize => {
-                frame.stroke(
-                    &Path::line(Point::new(cx - 5.0, cy), Point::new(cx + 5.0, cy)),
-                    stroke,
-                );
-            }
-            ControlKind::Maximize => {
-                frame.stroke(
-                    &Path::rectangle(Point::new(cx - 4.5, cy - 4.5), Size::new(9.0, 9.0)),
-                    stroke,
-                );
-            }
-            ControlKind::Restore => {
-                frame.stroke(
-                    &Path::rectangle(Point::new(cx - 5.0, cy - 3.0), Size::new(7.5, 7.5)),
-                    stroke,
-                );
-                frame.stroke(
-                    &Path::line(Point::new(cx - 3.0, cy - 5.0), Point::new(cx + 4.5, cy - 5.0)),
-                    stroke,
-                );
-                frame.stroke(
-                    &Path::line(Point::new(cx + 4.5, cy - 5.0), Point::new(cx + 4.5, cy + 2.5)),
-                    stroke,
-                );
-            }
-            ControlKind::Close => {
-                frame.stroke(
-                    &Path::line(Point::new(cx - 4.5, cy - 4.5), Point::new(cx + 4.5, cy + 4.5)),
-                    stroke,
-                );
-                frame.stroke(
-                    &Path::line(Point::new(cx + 4.5, cy - 4.5), Point::new(cx - 4.5, cy + 4.5)),
-                    stroke,
-                );
-            }
-        }
-        vec![frame.into_geometry()]
-    }
-}
-
 struct NavIcon {
     page: NavPage,
     color: Color,
@@ -2175,11 +1479,8 @@ impl canvas::Program<Message> for NavIcon {
 
         match self.page {
             NavPage::Overview => {
-                // 4-tile Corevia dashboard bento grid
                 let gap = 2.0;
                 let cell = (w.min(h) - 4.0 - gap) * 0.5;
-                let x0 = 2.0;
-                let y0 = 2.0;
                 for (dx, dy) in [
                     (0.0, 0.0),
                     (cell + gap, 0.0),
@@ -2188,7 +1489,7 @@ impl canvas::Program<Message> for NavIcon {
                 ] {
                     frame.stroke(
                         &Path::rounded_rectangle(
-                            Point::new(x0 + dx, y0 + dy),
+                            Point::new(2.0 + dx, 2.0 + dy),
                             Size::new(cell, cell),
                             2.0.into(),
                         ),
@@ -2197,7 +1498,6 @@ impl canvas::Program<Message> for NavIcon {
                 }
             }
             NavPage::Config => {
-                // 3 horizontal sliders with circular knobs
                 for (y_frac, knob_x) in [(0.24, 0.36), (0.50, 0.68), (0.76, 0.44)] {
                     let y = h * y_frac;
                     frame.stroke(
@@ -2208,7 +1508,6 @@ impl canvas::Program<Message> for NavIcon {
                 }
             }
             NavPage::Operations => {
-                // Telemetry pulse / heartbeat wave
                 let pulse = Path::new(|b| {
                     b.move_to(Point::new(1.5, h * 0.55));
                     b.line_to(Point::new(w * 0.30, h * 0.55));
@@ -2220,7 +1519,6 @@ impl canvas::Program<Message> for NavIcon {
                 frame.stroke(&pulse, stroke);
             }
             NavPage::Console => {
-                // Rounded terminal window with >_ prompt
                 frame.stroke(
                     &Path::rounded_rectangle(
                         Point::new(1.5, 2.0),
@@ -2247,172 +1545,4 @@ impl canvas::Program<Message> for NavIcon {
 
         vec![frame.into_geometry()]
     }
-}
-
-struct SidebarGlyph {
-    color: Color,
-}
-
-impl canvas::Program<Message> for SidebarGlyph {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let stroke = Stroke::default().with_color(self.color).with_width(1.2);
-        frame.stroke(
-            &Path::rounded_rectangle(
-                Point::new(1.0, 2.0),
-                Size::new(bounds.width - 2.0, bounds.height - 4.0),
-                3.0.into(),
-            ),
-            stroke,
-        );
-        frame.stroke(
-            &Path::line(
-                Point::new(bounds.width * 0.38, 2.0),
-                Point::new(bounds.width * 0.38, bounds.height - 2.0),
-            ),
-            stroke,
-        );
-        vec![frame.into_geometry()]
-    }
-}
-
-struct AmbientBackdrop {
-    light_blend: f32,
-    time_s: f32,
-}
-
-impl canvas::Program<Message> for AmbientBackdrop {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let p = palette_blended(self.light_blend);
-        frame.fill_rectangle(Point::ORIGIN, bounds.size(), p.bg_base);
-
-        // Soft drifting multi-layer ambient corner glows matching Corevia's aurora backdrop
-        let glow_left = mix_color(rgb(0x4a2538), rgb(0xe8a88a), self.light_blend);
-        let glow_right = mix_color(rgb(0x1b3d32), rgb(0xa8d5ba), self.light_blend);
-        let t = self.time_s * 0.25;
-        let left_center = Point::new(
-            bounds.width * (0.16 + (t * 0.8).sin() * 0.04),
-            bounds.height * (0.12 + (t * 0.6).cos() * 0.03),
-        );
-        let right_center = Point::new(
-            bounds.width * (0.86 + (t * 0.7 + 1.2).cos() * 0.04),
-            bounds.height * (0.18 + (t * 0.55 + 0.7).sin() * 0.03),
-        );
-        let max_alpha = 0.022 + (0.014 - 0.022) * self.light_blend;
-        for i in 0..20 {
-            let f = i as f32 / 20.0;
-            let r = (bounds.width.max(bounds.height) * 0.42) * (1.0 - f * 0.82);
-            let alpha = (1.0 - f) * max_alpha;
-            frame.fill(&Path::circle(left_center, r), Color { a: alpha, ..glow_left });
-            frame.fill(&Path::circle(right_center, r), Color { a: alpha, ..glow_right });
-        }
-
-        vec![frame.into_geometry()]
-    }
-}
-
-struct TelemetryChart<'a> {
-    rps: &'a [f64],
-    p95: &'a [f64],
-    p: Palette,
-    pulse: f32,
-}
-
-impl canvas::Program<Message> for TelemetryChart<'_> {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let w = bounds.width;
-        let h = bounds.height;
-
-        frame.fill(
-            &Path::rounded_rectangle(Point::ORIGIN, bounds.size(), 12.0.into()),
-            self.p.bg_input,
-        );
-        for i in 1..4 {
-            let y = h * (i as f32 / 4.0);
-            frame.stroke(
-                &Path::line(Point::new(0.0, y), Point::new(w, y)),
-                Stroke::default()
-                    .with_width(1.0)
-                    .with_color(self.p.border_divider),
-            );
-        }
-
-        draw_series(&mut frame, w, h, self.rps, self.p.accent_hover, self.pulse);
-        draw_series(&mut frame, w, h, self.p95, self.p.amber, self.pulse);
-
-        vec![frame.into_geometry()]
-    }
-}
-
-fn draw_series(frame: &mut Frame, w: f32, h: f32, data: &[f64], color: Color, pulse: f32) {
-    if data.len() < 2 {
-        return;
-    }
-    let max_val = data.iter().copied().fold(1.0_f64, f64::max);
-    let step_x = w / (data.len() - 1) as f32;
-    let pad_y = 16.0;
-    let usable_h = (h - pad_y * 2.0).max(1.0);
-
-    let mut last_pt = Point::ORIGIN;
-    let area = Path::new(|b| {
-        b.move_to(Point::new(0.0, h));
-        for (i, &val) in data.iter().enumerate() {
-            let x = i as f32 * step_x;
-            let norm = (val / max_val).clamp(0.0, 1.0) as f32;
-            let y = h - pad_y - norm * usable_h;
-            last_pt = Point::new(x, y);
-            b.line_to(last_pt);
-        }
-        b.line_to(Point::new(w, h));
-        b.close();
-    });
-    frame.fill(&area, Color { a: 0.13, ..color });
-
-    let line = Path::new(|b| {
-        for (i, &val) in data.iter().enumerate() {
-            let x = i as f32 * step_x;
-            let norm = (val / max_val).clamp(0.0, 1.0) as f32;
-            let y = h - pad_y - norm * usable_h;
-            if i == 0 {
-                b.move_to(Point::new(x, y));
-            } else {
-                b.line_to(Point::new(x, y));
-            }
-        }
-    });
-    frame.stroke(&line, Stroke::default().with_width(2.2).with_color(color));
-
-    let halo_r = 6.0 + pulse * 4.5;
-    let halo_a = 0.24 - pulse * 0.10;
-    frame.fill(&Path::circle(last_pt, halo_r), Color { a: halo_a, ..color });
-    frame.fill(&Path::circle(last_pt, 3.0), color);
 }

@@ -1,0 +1,16 @@
+[package]
+name = "corevia-ui"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+description = "Reusable desktop UI engine built on Iced 0.14 with Corevia's frameless chrome, ambient backdrop, Bento cards, smooth animations, and custom scrollbars"
+
+[dependencies]
+corevia-core = { path = "../core", default-features = false, features = ["embedded-assets"] }
+iced = { version = "0.14", default-features = false, features = ["wgpu", "crisp", "web-colors", "tokio", "canvas", "image-without-codecs"] }
+image.workspace = true
+
+[lints]
+workspace = true

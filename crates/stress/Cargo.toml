@@ -14,8 +14,8 @@ anyhow.workspace = true
 chrono.workspace = true
 corevia-api = { path = "../api" }
 corevia-core = { path = "../core", default-features = false, features = ["embedded-assets", "embedded-i18n"] }
+corevia-ui = { path = "../ui" }
 iced = { version = "0.14", default-features = false, features = ["wgpu", "crisp", "web-colors", "tokio", "canvas", "image-without-codecs"] }
-image.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
