@@ -1876,210 +1876,387 @@ impl canvas::Program<Message> for SeasonSwatchCanvas {
         let h = bounds.height;
         let r = 10.0_f32;
 
-        let (c_left, c_right, motif_col) = match self.season {
+        let (c_left, c_mid, c_right, glow_col, motif_col) = match self.season {
             Season::Christmas => (
-                Color::from_rgb8(0x1f, 0x45, 0x33),
-                Color::from_rgb8(0x6b, 0x22, 0x26),
-                Color::from_rgba8(0xf4, 0xc9, 0x6b, 0.55),
+                Color::from_rgb8(0x11, 0x2b, 0x20),
+                Color::from_rgb8(0x1f, 0x3b, 0x28),
+                Color::from_rgb8(0x5e, 0x1a, 0x22),
+                Color::from_rgba8(0xf4, 0xc9, 0x6b, 0.24),
+                Color::from_rgba8(0xf7, 0xd8, 0x86, 0.88),
             ),
             Season::NewYear => (
-                Color::from_rgb8(0x2b, 0x26, 0x3b),
-                Color::from_rgb8(0x69, 0x4e, 0x22),
-                Color::from_rgba8(0xff, 0xe0, 0x8a, 0.65),
+                Color::from_rgb8(0x12, 0x16, 0x29),
+                Color::from_rgb8(0x21, 0x22, 0x3e),
+                Color::from_rgb8(0x63, 0x49, 0x20),
+                Color::from_rgba8(0xff, 0xe2, 0x8a, 0.28),
+                Color::from_rgba8(0xff, 0xe8, 0xa3, 0.92),
             ),
             Season::Winter => (
-                Color::from_rgb8(0x1d, 0x39, 0x52),
-                Color::from_rgb8(0x46, 0x76, 0x99),
-                Color::from_rgba8(0xe0, 0xf2, 0xff, 0.55),
+                Color::from_rgb8(0x10, 0x24, 0x38),
+                Color::from_rgb8(0x1d, 0x3f, 0x5c),
+                Color::from_rgb8(0x46, 0x7b, 0xa1),
+                Color::from_rgba8(0xc8, 0xea, 0xff, 0.26),
+                Color::from_rgba8(0xe6, 0xf6, 0xff, 0.88),
             ),
             Season::Valentine => (
-                Color::from_rgb8(0x5c, 0x22, 0x3a),
-                Color::from_rgb8(0x9e, 0x42, 0x64),
-                Color::from_rgba8(0xff, 0xb8, 0xd0, 0.55),
+                Color::from_rgb8(0x3a, 0x16, 0x28),
+                Color::from_rgb8(0x61, 0x22, 0x3c),
+                Color::from_rgb8(0xa6, 0x3c, 0x60),
+                Color::from_rgba8(0xff, 0x9e, 0xbf, 0.28),
+                Color::from_rgba8(0xff, 0xc8, 0xda, 0.90),
             ),
             Season::Spring => (
-                Color::from_rgb8(0x28, 0x4a, 0x3c),
-                Color::from_rgb8(0x8c, 0x4f, 0x66),
-                Color::from_rgba8(0xff, 0xd2, 0xe0, 0.55),
+                Color::from_rgb8(0x1d, 0x42, 0x38),
+                Color::from_rgb8(0x38, 0x66, 0x58),
+                Color::from_rgb8(0x9e, 0x5c, 0x74),
+                Color::from_rgba8(0xff, 0xc4, 0xd8, 0.28),
+                Color::from_rgba8(0xff, 0xd9, 0xe6, 0.92),
             ),
             Season::Summer => (
-                Color::from_rgb8(0x6e, 0x49, 0x1c),
-                Color::from_rgb8(0xa8, 0x6c, 0x24),
-                Color::from_rgba8(0xff, 0xe3, 0x8a, 0.60),
+                Color::from_rgb8(0x4f, 0x34, 0x14),
+                Color::from_rgb8(0x82, 0x53, 0x1a),
+                Color::from_rgb8(0xc7, 0x82, 0x28),
+                Color::from_rgba8(0xff, 0xe8, 0x8c, 0.30),
+                Color::from_rgba8(0xff, 0xf0, 0xb0, 0.92),
             ),
             Season::Autumn => (
-                Color::from_rgb8(0x52, 0x2b, 0x1c),
-                Color::from_rgb8(0x8f, 0x4a, 0x24),
-                Color::from_rgba8(0xf4, 0xb2, 0x66, 0.55),
+                Color::from_rgb8(0x38, 0x1c, 0x14),
+                Color::from_rgb8(0x63, 0x2e, 0x18),
+                Color::from_rgb8(0xa8, 0x56, 0x24),
+                Color::from_rgba8(0xf7, 0xb2, 0x5c, 0.26),
+                Color::from_rgba8(0xff, 0xc7, 0x78, 0.90),
             ),
             Season::Halloween => (
-                Color::from_rgb8(0x2b, 0x1c, 0x40),
-                Color::from_rgb8(0x87, 0x42, 0x19),
-                Color::from_rgba8(0xff, 0xa8, 0x4c, 0.60),
+                Color::from_rgb8(0x19, 0x11, 0x29),
+                Color::from_rgb8(0x2e, 0x1c, 0x48),
+                Color::from_rgb8(0x7a, 0x3a, 0x18),
+                Color::from_rgba8(0xff, 0x9b, 0x3d, 0.28),
+                Color::from_rgba8(0xff, 0xba, 0x66, 0.92),
             ),
             Season::None => (
-                Color::from_rgb8(0x24, 0x28, 0x2e),
-                Color::from_rgb8(0x32, 0x37, 0x40),
-                Color::from_rgba8(0xd9, 0x77, 0x57, 0.55),
+                Color::from_rgb8(0x20, 0x24, 0x2a),
+                Color::from_rgb8(0x27, 0x2b, 0x32),
+                Color::from_rgb8(0x34, 0x39, 0x42),
+                Color::from_rgba8(0xd9, 0x77, 0x57, 0.18),
+                Color::from_rgba8(0xd9, 0x77, 0x57, 0.65),
             ),
         };
 
         let bg_grad = canvas::gradient::Linear::new(Point::new(0.0, 0.0), Point::new(w, h))
             .add_stop(0.0, faded(c_left, self.alpha))
+            .add_stop(0.55, faded(c_mid, self.alpha))
             .add_stop(1.0, faded(c_right, self.alpha));
         let card = Path::rounded_rectangle(Point::ORIGIN, Size::new(w, h), r.into());
         frame.fill(&card, bg_grad);
 
-        // Decorative vector motif on the right side
-        let mx = w - 22.0;
+        // Ambient flowing silk ribbon + soft radial glow on the right
+        let mx = w - 28.0;
         let my = h * 0.5;
+        for step in 0..8 {
+            let t = (step as f32 + 1.0) / 8.0;
+            let rad = 10.0 + t * 34.0;
+            let a = (1.0 - t).powi(2) * glow_col.a * self.alpha;
+            frame.fill(
+                &Path::circle(Point::new(mx, my), rad),
+                Color { a, ..glow_col },
+            );
+        }
+        let ribbon = Path::new(|b| {
+            b.move_to(Point::new(w * 0.22, h + 4.0));
+            b.bezier_curve_to(
+                Point::new(w * 0.48, h * 0.18),
+                Point::new(w * 0.72, h * 0.85),
+                Point::new(w + 6.0, h * 0.18),
+            );
+            b.line_to(Point::new(w + 6.0, h + 6.0));
+            b.close();
+        });
+        frame.fill(
+            &ribbon,
+            faded(Color::from_rgba8(0xff, 0xff, 0xff, 0.045), self.alpha),
+        );
+
         let stroke = Stroke::default()
-            .with_width(1.6)
+            .with_width(1.5)
             .with_color(faded(motif_col, self.alpha))
             .with_line_cap(LineCap::Round)
             .with_line_join(LineJoin::Round);
+        let thin_stroke = Stroke::default()
+            .with_width(1.1)
+            .with_color(faded(motif_col, 0.55 * self.alpha))
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        let draw_4pt_star = |frame: &mut Frame, cx: f32, cy: f32, rad: f32, col: Color| {
+            let p = Path::new(|b| {
+                b.move_to(Point::new(cx, cy - rad));
+                b.bezier_curve_to(
+                    Point::new(cx + rad * 0.18, cy - rad * 0.18),
+                    Point::new(cx + rad * 0.18, cy - rad * 0.18),
+                    Point::new(cx + rad, cy),
+                );
+                b.bezier_curve_to(
+                    Point::new(cx + rad * 0.18, cy + rad * 0.18),
+                    Point::new(cx + rad * 0.18, cy + rad * 0.18),
+                    Point::new(cx, cy + rad),
+                );
+                b.bezier_curve_to(
+                    Point::new(cx - rad * 0.18, cy + rad * 0.18),
+                    Point::new(cx - rad * 0.18, cy + rad * 0.18),
+                    Point::new(cx - rad, cy),
+                );
+                b.bezier_curve_to(
+                    Point::new(cx - rad * 0.18, cy - rad * 0.18),
+                    Point::new(cx - rad * 0.18, cy - rad * 0.18),
+                    Point::new(cx, cy - rad),
+                );
+                b.close();
+            });
+            frame.fill(&p, col);
+        };
 
         match self.season {
             Season::Christmas => {
-                let tree = Path::new(|b| {
-                    b.move_to(Point::new(mx, my - 11.0));
-                    b.line_to(Point::new(mx + 9.0, my + 7.0));
-                    b.line_to(Point::new(mx - 9.0, my + 7.0));
-                    b.close();
-                });
-                frame.stroke(&tree, stroke);
-                frame.fill(
-                    &Path::circle(Point::new(mx, my - 12.0), 2.2),
-                    faded(motif_col, self.alpha),
-                );
+                // Layered evergreen pine tiers
+                let pine = Color::from_rgba8(0x52, 0xb7, 0x88, 0.32 * self.alpha);
+                for (y_off, half_w, tier_h) in [(-12.0, 8.0, 10.0), (-5.0, 12.0, 11.0), (2.0, 15.0, 12.0)] {
+                    let tier = Path::new(|b| {
+                        b.move_to(Point::new(mx, my + y_off));
+                        b.line_to(Point::new(mx + half_w, my + y_off + tier_h));
+                        b.line_to(Point::new(mx - half_w, my + y_off + tier_h));
+                        b.close();
+                    });
+                    frame.fill(&tier, pine);
+                    frame.stroke(&tier, thin_stroke);
+                }
+                // Star topper + ruby holly berries
+                draw_4pt_star(&mut frame, mx, my - 15.0, 5.5, faded(motif_col, self.alpha));
+                let berry = Color::from_rgba8(0xe6, 0x48, 0x52, 0.9 * self.alpha);
+                frame.fill(&Path::circle(Point::new(mx - 4.5, my + 2.0), 2.1), berry);
+                frame.fill(&Path::circle(Point::new(mx + 5.0, my + 8.0), 2.1), berry);
+                frame.fill(&Path::circle(Point::new(mx - 1.5, my + 10.5), 1.9), faded(motif_col, self.alpha));
             }
             Season::NewYear => {
-                let star = Path::new(|b| {
-                    b.move_to(Point::new(mx, my - 10.0));
-                    b.bezier_curve_to(
-                        Point::new(mx + 1.5, my - 2.0),
-                        Point::new(mx + 2.0, my - 1.5),
-                        Point::new(mx + 10.0, my),
+                // Firework starburst rays + 4-point diamond stars + bokeh rings
+                for i in 0..12 {
+                    let a = (i as f32) * (PI / 6.0);
+                    let (sa, ca) = a.sin_cos();
+                    let r_in = if i % 2 == 0 { 6.0 } else { 9.0 };
+                    let r_out = if i % 2 == 0 { 19.0 } else { 14.0 };
+                    frame.stroke(
+                        &Path::line(
+                            Point::new(mx + ca * r_in, my + sa * r_in),
+                            Point::new(mx + ca * r_out, my + sa * r_out),
+                        ),
+                        if i % 2 == 0 { stroke } else { thin_stroke },
                     );
-                    b.bezier_curve_to(
-                        Point::new(mx + 2.0, my + 1.5),
-                        Point::new(mx + 1.5, my + 2.0),
-                        Point::new(mx, my + 10.0),
-                    );
-                    b.bezier_curve_to(
-                        Point::new(mx - 1.5, my + 2.0),
-                        Point::new(mx - 2.0, my + 1.5),
-                        Point::new(mx - 10.0, my),
-                    );
-                    b.bezier_curve_to(
-                        Point::new(mx - 2.0, my - 1.5),
-                        Point::new(mx - 1.5, my - 2.0),
-                        Point::new(mx, my - 10.0),
-                    );
-                    b.close();
-                });
-                frame.fill(&star, faded(motif_col, self.alpha));
+                }
+                draw_4pt_star(&mut frame, mx, my, 7.5, faded(motif_col, self.alpha));
+                draw_4pt_star(&mut frame, mx - 20.0, my - 10.0, 4.2, faded(motif_col, 0.72 * self.alpha));
+                draw_4pt_star(&mut frame, mx - 14.0, my + 12.0, 3.2, faded(motif_col, 0.55 * self.alpha));
+                frame.stroke(&Path::circle(Point::new(mx - 26.0, my + 4.0), 4.0), thin_stroke);
             }
             Season::Winter => {
+                // Detailed 6-branch geometric snowflake + companion crystal
+                for i in 0..6 {
+                    let a = (i as f32) * (PI / 3.0);
+                    let (sa, ca) = a.sin_cos();
+                    let tip = Point::new(mx + ca * 15.0, my + sa * 15.0);
+                    frame.stroke(&Path::line(Point::new(mx, my), tip), stroke);
+                    let mid = Point::new(mx + ca * 9.5, my + sa * 9.5);
+                    for side in [-1.0_f32, 1.0_f32] {
+                        let ba = a + side * 0.65;
+                        let (bsa, bca) = ba.sin_cos();
+                        frame.stroke(
+                            &Path::line(mid, Point::new(mid.x + bca * 4.5, mid.y + bsa * 4.5)),
+                            thin_stroke,
+                        );
+                    }
+                }
+                frame.fill(&Path::circle(Point::new(mx, my), 2.6), faded(motif_col, self.alpha));
+                // Small secondary snowflake
+                let sx = mx - 22.0;
+                let sy = my - 10.0;
                 for i in 0..3 {
                     let a = (i as f32) * (PI / 3.0);
                     let (sa, ca) = a.sin_cos();
                     frame.stroke(
                         &Path::line(
-                            Point::new(mx - ca * 10.0, my - sa * 10.0),
-                            Point::new(mx + ca * 10.0, my + sa * 10.0),
+                            Point::new(sx - ca * 5.5, sy - sa * 5.5),
+                            Point::new(sx + ca * 5.5, sy + sa * 5.5),
                         ),
-                        stroke,
+                        thin_stroke,
                     );
                 }
-                frame.fill(&Path::circle(Point::new(mx, my), 2.5), faded(motif_col, self.alpha));
             }
             Season::Valentine => {
-                let heart = Path::new(|b| {
-                    b.move_to(Point::new(mx, my + 8.0));
-                    b.bezier_curve_to(
-                        Point::new(mx - 11.0, my + 1.0),
-                        Point::new(mx - 10.0, my - 9.0),
-                        Point::new(mx, my - 3.0),
-                    );
-                    b.bezier_curve_to(
-                        Point::new(mx + 10.0, my - 9.0),
-                        Point::new(mx + 11.0, my + 1.0),
-                        Point::new(mx, my + 8.0),
-                    );
-                    b.close();
-                });
-                frame.fill(&heart, faded(motif_col, self.alpha));
-            }
-            Season::Spring => {
-                for i in 0..5 {
-                    let a = (i as f32) * (2.0 * PI / 5.0);
-                    let (sa, ca) = a.sin_cos();
-                    frame.fill(
-                        &Path::circle(Point::new(mx + ca * 5.5, my + sa * 5.5), 3.4),
-                        faded(motif_col, self.alpha),
-                    );
-                }
+                // Two layered cubic-Bezier hearts
+                let draw_heart = |frame: &mut Frame, cx: f32, cy: f32, sc: f32, fill: Color, st: Option<Stroke>| {
+                    let p = Path::new(|b| {
+                        b.move_to(Point::new(cx, cy + 9.5 * sc));
+                        b.bezier_curve_to(
+                            Point::new(cx - 13.0 * sc, cy + 1.5 * sc),
+                            Point::new(cx - 12.0 * sc, cy - 10.5 * sc),
+                            Point::new(cx, cy - 3.2 * sc),
+                        );
+                        b.bezier_curve_to(
+                            Point::new(cx + 12.0 * sc, cy - 10.5 * sc),
+                            Point::new(cx + 13.0 * sc, cy + 1.5 * sc),
+                            Point::new(cx, cy + 9.5 * sc),
+                        );
+                        b.close();
+                    });
+                    frame.fill(&p, fill);
+                    if let Some(s) = st {
+                        frame.stroke(&p, s);
+                    }
+                };
+                draw_heart(&mut frame, mx - 13.0, my + 7.0, 0.65, faded(motif_col, 0.30 * self.alpha), Some(thin_stroke));
+                draw_heart(&mut frame, mx + 2.0, my - 1.0, 1.15, faded(motif_col, 0.42 * self.alpha), Some(stroke));
                 frame.fill(
-                    &Path::circle(Point::new(mx, my), 2.4),
-                    faded(Color::from_rgba8(0xff, 0xf2, 0xb0, 0.8), self.alpha),
+                    &Path::circle(Point::new(mx - 20.0, my - 11.0), 2.0),
+                    faded(motif_col, 0.65 * self.alpha),
                 );
             }
+            Season::Spring => {
+                // Graceful branch + two 5-petal sakura blossoms + drifting petals
+                let branch = Path::new(|b| {
+                    b.move_to(Point::new(w + 2.0, my - 8.0));
+                    b.bezier_curve_to(
+                        Point::new(mx + 6.0, my - 2.0),
+                        Point::new(mx - 10.0, my + 8.0),
+                        Point::new(mx - 28.0, my + 12.0),
+                    );
+                });
+                frame.stroke(&branch, thin_stroke);
+                let draw_blossom = |frame: &mut Frame, cx: f32, cy: f32, rad: f32, a_mul: f32| {
+                    for i in 0..5 {
+                        let a = (i as f32) * (2.0 * PI / 5.0) - PI * 0.5;
+                        let (sa, ca) = a.sin_cos();
+                        frame.fill(
+                            &Path::circle(Point::new(cx + ca * rad, cy + sa * rad), rad * 0.62),
+                            faded(motif_col, a_mul * self.alpha),
+                        );
+                    }
+                    frame.fill(
+                        &Path::circle(Point::new(cx, cy), rad * 0.42),
+                        faded(Color::from_rgba8(0xff, 0xee, 0x9c, 0.92), a_mul * self.alpha),
+                    );
+                };
+                draw_blossom(&mut frame, mx + 2.0, my - 2.0, 6.2, 0.85);
+                draw_blossom(&mut frame, mx - 15.0, my + 7.0, 4.4, 0.68);
+                frame.fill(&Path::circle(Point::new(mx - 24.0, my - 9.0), 2.2), faded(motif_col, 0.55 * self.alpha));
+            }
             Season::Summer => {
-                frame.fill(&Path::circle(Point::new(mx, my), 5.2), faded(motif_col, self.alpha));
-                for i in 0..8 {
-                    let a = (i as f32) * (PI / 4.0);
+                // Radiant vector sun with halo + alternating sunbeams + warm wave
+                frame.fill(&Path::circle(Point::new(mx, my), 11.0), faded(motif_col, 0.22 * self.alpha));
+                frame.fill(&Path::circle(Point::new(mx, my), 6.5), faded(motif_col, 0.88 * self.alpha));
+                for i in 0..12 {
+                    let a = (i as f32) * (PI / 6.0);
                     let (sa, ca) = a.sin_cos();
+                    let r_out = if i % 2 == 0 { 16.5 } else { 12.5 };
                     frame.stroke(
                         &Path::line(
-                            Point::new(mx + ca * 7.5, my + sa * 7.5),
-                            Point::new(mx + ca * 10.5, my + sa * 10.5),
+                            Point::new(mx + ca * 9.0, my + sa * 9.0),
+                            Point::new(mx + ca * r_out, my + sa * r_out),
                         ),
-                        stroke,
+                        if i % 2 == 0 { stroke } else { thin_stroke },
                     );
                 }
+                let wave = Path::new(|b| {
+                    b.move_to(Point::new(mx - 32.0, h - 7.0));
+                    b.bezier_curve_to(
+                        Point::new(mx - 18.0, h - 13.0),
+                        Point::new(mx - 4.0, h - 3.0),
+                        Point::new(w + 2.0, h - 9.0),
+                    );
+                });
+                frame.stroke(&wave, thin_stroke);
             }
             Season::Autumn => {
+                // Stylized maple leaf + veins + sweeping breeze curve
+                let breeze = Path::new(|b| {
+                    b.move_to(Point::new(mx - 30.0, my + 10.0));
+                    b.bezier_curve_to(
+                        Point::new(mx - 16.0, my - 6.0),
+                        Point::new(mx - 4.0, my + 12.0),
+                        Point::new(w + 2.0, my - 10.0),
+                    );
+                });
+                frame.stroke(&breeze, thin_stroke);
                 let leaf = Path::new(|b| {
-                    b.move_to(Point::new(mx, my - 9.0));
-                    b.bezier_curve_to(
-                        Point::new(mx + 9.0, my - 4.0),
-                        Point::new(mx + 8.0, my + 5.0),
-                        Point::new(mx, my + 8.0),
-                    );
-                    b.bezier_curve_to(
-                        Point::new(mx - 8.0, my + 5.0),
-                        Point::new(mx - 9.0, my - 4.0),
-                        Point::new(mx, my - 9.0),
-                    );
+                    b.move_to(Point::new(mx, my - 14.0));
+                    b.line_to(Point::new(mx + 4.5, my - 5.0));
+                    b.line_to(Point::new(mx + 13.0, my - 6.0));
+                    b.line_to(Point::new(mx + 7.0, my + 2.0));
+                    b.line_to(Point::new(mx + 10.0, my + 8.0));
+                    b.line_to(Point::new(mx, my + 6.0));
+                    b.line_to(Point::new(mx - 10.0, my + 8.0));
+                    b.line_to(Point::new(mx - 7.0, my + 2.0));
+                    b.line_to(Point::new(mx - 13.0, my - 6.0));
+                    b.line_to(Point::new(mx - 4.5, my - 5.0));
                     b.close();
                 });
-                frame.fill(&leaf, faded(motif_col, self.alpha));
+                frame.fill(&leaf, faded(motif_col, 0.36 * self.alpha));
+                frame.stroke(&leaf, stroke);
                 frame.stroke(
-                    &Path::line(Point::new(mx, my - 5.0), Point::new(mx, my + 10.0)),
+                    &Path::line(Point::new(mx, my - 8.0), Point::new(mx, my + 13.0)),
                     stroke,
                 );
             }
             Season::Halloween => {
-                frame.fill(
-                    &Path::circle(Point::new(mx - 3.5, my + 1.0), 5.5),
-                    faded(motif_col, self.alpha),
-                );
-                frame.fill(
-                    &Path::circle(Point::new(mx + 3.5, my + 1.0), 5.5),
-                    faded(motif_col, self.alpha),
-                );
-                frame.stroke(
-                    &Path::line(Point::new(mx, my - 4.5), Point::new(mx + 1.5, my - 9.0)),
-                    stroke,
-                );
+                // Glowing crescent moon + two flying bat silhouettes
+                let moon = Path::new(|b| {
+                    b.move_to(Point::new(mx + 4.0, my - 13.0));
+                    b.bezier_curve_to(
+                        Point::new(mx - 12.0, my - 11.0),
+                        Point::new(mx - 12.0, my + 11.0),
+                        Point::new(mx + 4.0, my + 13.0),
+                    );
+                    b.bezier_curve_to(
+                        Point::new(mx - 4.0, my + 8.0),
+                        Point::new(mx - 4.0, my - 8.0),
+                        Point::new(mx + 4.0, my - 13.0),
+                    );
+                    b.close();
+                });
+                frame.fill(&moon, faded(motif_col, 0.88 * self.alpha));
+                let draw_bat = |frame: &mut Frame, bx: f32, by: f32, sc: f32| {
+                    let bat = Path::new(|b| {
+                        b.move_to(Point::new(bx - 9.0 * sc, by + 1.0 * sc));
+                        b.bezier_curve_to(
+                            Point::new(bx - 5.0 * sc, by - 5.0 * sc),
+                            Point::new(bx - 2.0 * sc, by - 2.0 * sc),
+                            Point::new(bx, by),
+                        );
+                        b.bezier_curve_to(
+                            Point::new(bx + 2.0 * sc, by - 2.0 * sc),
+                            Point::new(bx + 5.0 * sc, by - 5.0 * sc),
+                            Point::new(bx + 9.0 * sc, by + 1.0 * sc),
+                        );
+                        b.bezier_curve_to(
+                            Point::new(bx + 4.0 * sc, by + 0.5 * sc),
+                            Point::new(bx + 2.0 * sc, by + 3.0 * sc),
+                            Point::new(bx, by + 2.2 * sc),
+                        );
+                        b.bezier_curve_to(
+                            Point::new(bx - 2.0 * sc, by + 3.0 * sc),
+                            Point::new(bx - 4.0 * sc, by + 0.5 * sc),
+                            Point::new(bx - 9.0 * sc, by + 1.0 * sc),
+                        );
+                        b.close();
+                    });
+                    frame.fill(&bat, faded(Color::from_rgba8(0x16, 0x0e, 0x24, 0.85), self.alpha));
+                };
+                draw_bat(&mut frame, mx - 18.0, my - 8.0, 0.95);
+                draw_bat(&mut frame, mx - 8.0, my + 7.0, 0.72);
             }
             Season::None => {}
         }
 
         // Subtle left legibility wash so white text always reads cleanly
-        let wash = canvas::gradient::Linear::new(Point::new(0.0, 0.0), Point::new(w * 0.72, 0.0))
-            .add_stop(0.0, faded(Color::from_rgba8(0x0c, 0x0d, 0x10, 0.36), self.alpha))
+        let wash = canvas::gradient::Linear::new(Point::new(0.0, 0.0), Point::new(w * 0.68, 0.0))
+            .add_stop(0.0, faded(Color::from_rgba8(0x0a, 0x0b, 0x0e, 0.34), self.alpha))
             .add_stop(1.0, Color::TRANSPARENT);
         frame.fill(&card, wash);
 
@@ -2344,79 +2521,167 @@ fn settings_nav_badge<'a>(kind: MenuGlyphKind, tint: Color, alpha: f32) -> Eleme
 
 /// Renders a single Settings list row with title/subtitle on the left and a compact control on the right.
 fn settings_option_row<'a>(
+    icon: Option<(MenuGlyphKind, Color)>,
     title: &'a str,
     subtitle: Option<&'a str>,
+    query_lower: &str,
     control: Element<'a, Message>,
     alpha: f32,
 ) -> Element<'a, Message> {
-    let left: Element<'a, Message> = if let Some(sub) = subtitle {
-        column![
-            text(title)
-                .font(FONT_MEDIUM)
-                .size(12.0)
-                .color(faded(rgb(0xf5f2ee), alpha)),
-            text(sub)
-                .font(FONT_LIGHT)
-                .size(10.0)
-                .color(faded(rgb(0x898d91), alpha)),
-        ]
-        .spacing(2.0)
-        .width(Length::Fill)
-        .into()
+    let hl_title = !query_lower.is_empty() && corevia_core::search::contains_fuzzy(title, query_lower);
+    let hl_sub = subtitle
+        .is_some_and(|sub| !query_lower.is_empty() && corevia_core::search::contains_fuzzy(sub, query_lower));
+    let matched = hl_title || hl_sub;
+
+    let title_el = if hl_title {
+        crate::components::controls::highlighted_text(
+            title,
+            query_lower,
+            true,
+            12.0,
+            rgb(0xf5f2ee),
+            alpha,
+        )
     } else {
         text(title)
             .font(FONT_MEDIUM)
             .size(12.0)
             .color(faded(rgb(0xf5f2ee), alpha))
-            .width(Length::Fill)
             .into()
     };
 
-    row![left, control]
-        .spacing(16.0)
-        .align_y(Vertical::Center)
-        .width(Length::Fill)
-        .into()
+    let text_col: Element<'a, Message> = if let Some(sub) = subtitle {
+        let sub_el = if hl_sub {
+            crate::components::controls::highlighted_text(
+                sub,
+                query_lower,
+                true,
+                10.0,
+                rgb(0x898d91),
+                alpha,
+            )
+        } else {
+            text(sub)
+                .font(FONT_LIGHT)
+                .size(10.0)
+                .color(faded(rgb(0x898d91), alpha))
+                .into()
+        };
+        column![title_el, sub_el]
+            .spacing(2.5)
+            .width(Length::Fill)
+            .into()
+    } else {
+        container(title_el).width(Length::Fill).into()
+    };
+
+    let mut row_items: Vec<Element<'a, Message>> = Vec::with_capacity(3);
+    if let Some((glyph, tint)) = icon {
+        row_items.push(settings_nav_badge(glyph, tint, alpha));
+    }
+    row_items.push(text_col);
+    row_items.push(control);
+
+    let accent = crate::theme::seasonal_accent_color();
+    container(
+        row(row_items)
+            .spacing(12.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
+    )
+    .padding(Padding {
+        top: 11.0,
+        bottom: 11.0,
+        left: 13.0,
+        right: 13.0,
+    })
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(if matched {
+            faded(accent, 0.11 * alpha)
+        } else {
+            faded(rgba(0xffffff05), alpha)
+        })),
+        border: Border {
+            color: if matched {
+                faded(accent, 0.52 * alpha)
+            } else {
+                faded(rgba(0xffffff0e), alpha)
+            },
+            width: 1.0,
+            radius: 11.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
 }
 
-/// Lazily loads and caches illustrated PNG handles for the 8 seasonal theme cards.
-fn season_card_handle(season: corevia_core::season::Season) -> Option<&'static image::Handle> {
-    use corevia_core::season::Season;
-    use std::sync::LazyLock;
-
-    fn load(key: &str) -> Option<image::Handle> {
-        let bytes = corevia_core::assets::get(key);
-        if bytes.is_empty() {
-            return None;
-        }
-        if let Ok(img) = ::image::load_from_memory(bytes) {
-            let rgba = img.to_rgba8();
-            let (w, h) = rgba.dimensions();
-            return Some(image::Handle::from_rgba(w, h, rgba.into_raw()));
-        }
-        Some(image::Handle::from_bytes(bytes))
+/// Returns whether a settings section (`tab`) matches `query` either by its own title
+/// or by any individual setting item inside that section (EN/RU layout-agnostic).
+pub fn settings_tab_matches(tab: SettingsTab, query: &str) -> bool {
+    let q = query.trim();
+    if q.is_empty() {
+        return true;
     }
-
-    static CHRISTMAS: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_christmas_png"));
-    static NEW_YEAR: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_new_year_png"));
-    static WINTER: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_winter_png"));
-    static VALENTINE: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_valentine_png"));
-    static SPRING: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_spring_png"));
-    static SUMMER: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_summer_png"));
-    static AUTUMN: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_autumn_png"));
-    static HALLOWEEN: LazyLock<Option<image::Handle>> = LazyLock::new(|| load("season_halloween_png"));
-
-    match season {
-        Season::Christmas => CHRISTMAS.as_ref(),
-        Season::NewYear => NEW_YEAR.as_ref(),
-        Season::Winter => WINTER.as_ref(),
-        Season::Valentine => VALENTINE.as_ref(),
-        Season::Spring => SPRING.as_ref(),
-        Season::Summer => SUMMER.as_ref(),
-        Season::Autumn => AUTUMN.as_ref(),
-        Season::Halloween => HALLOWEEN.as_ref(),
-        Season::None => None,
-    }
+    let keys: &[&str] = match tab {
+        SettingsTab::Appearance => &[
+            "settings.appearance_menu",
+            "settings.appearance",
+            "settings.dark",
+            "settings.light",
+            "settings.auto",
+            "season.title",
+            "season.christmas",
+            "season.new_year",
+            "season.winter",
+            "season.valentine",
+            "season.spring",
+            "season.summer",
+            "season.autumn",
+            "season.halloween",
+            "settings.additional_options",
+            "settings.interface_language",
+            "settings.density",
+            "settings.density_desc",
+            "settings.help_hints",
+            "settings.reset_page_on_switch",
+            "settings.reset_page_on_switch_desc",
+            "settings.idle_lock",
+        ],
+        SettingsTab::Notifications => &[
+            "settings.notifications",
+            "settings.sound_alerts",
+            "settings.sound_alerts_and_desktop_popups",
+            "settings.test_sound",
+        ],
+        SettingsTab::Updates => &[
+            "settings.updates",
+            "settings.check_updates",
+            "settings.up_to_date",
+        ],
+        SettingsTab::Ai => &[
+            "settings.ai_assistant",
+            "settings.ai_provider",
+            "settings.ai_model",
+            "settings.ai_api_key",
+        ],
+        SettingsTab::Mail => &[
+            "settings.mail_settings",
+            "settings.mail_smtp",
+            "settings.mail_imap",
+            "mail.enabled",
+            "mail.starttls",
+            "mail.ssl",
+        ],
+        SettingsTab::About => &[
+            "settings.about",
+            "settings.version",
+            "settings.server",
+            "settings.platform",
+        ],
+    };
+    keys.iter()
+        .any(|k| corevia_core::search::contains_fuzzy(i18n::t(k), q))
 }
 
 /// Renders the Appearance tab content in Variant 2 macOS Sequoia style:
@@ -2429,6 +2694,7 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
     let (c2_a, c2_y) = crate::components::animation::stagger_slot(2, alpha);
     let (c3_a, c3_y) = crate::components::animation::stagger_slot(3, alpha);
 
+    let query_lower = s.search_query.trim().to_lowercase();
     let accent = crate::theme::seasonal_accent_color();
 
     // Card 1: Visual Theme Preview Thumbnails (Dark / Light / Auto)
@@ -2483,11 +2749,14 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
 
     let theme_card = container(
         column![
-            text(i18n::t("settings.appearance"))
-                .font(FONT_SEMIBOLD)
-                .size(13.0)
-                .color(faded(rgb(0xf5f2ee), c1_a))
-                .width(Length::Fill),
+            crate::components::controls::highlighted_text(
+                i18n::t("settings.appearance"),
+                &query_lower,
+                !query_lower.is_empty(),
+                13.0,
+                rgb(0xf5f2ee),
+                c1_a,
+            ),
             row![
                 theme_thumb(ThemeMode::Dark, "settings.dark"),
                 theme_thumb(ThemeMode::Light, "settings.light"),
@@ -2536,45 +2805,46 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
         let selected = s.season_mode == SeasonMode::Fixed(season)
             || (s.season_mode == SeasonMode::Auto && current_calendar_season() == season);
         let tile_h = 62.0_f32;
-        let swatch_bg: Element<'a, Message> = match season_card_handle(season) {
-            Some(handle) => container(
-                image(handle.clone())
-                    .width(Length::Fill)
-                    .height(tile_h)
-                    .content_fit(ContentFit::Cover)
-                    .border_radius(10.0)
-                    .opacity(c2_a),
-            )
-            .width(Length::Fill)
-            .height(tile_h)
-            .clip(true)
-            .into(),
-            None => Canvas::new(SeasonSwatchCanvas {
-                season,
-                selected,
-                accent,
-                alpha: c2_a,
-            })
-            .width(Length::Fill)
-            .height(tile_h)
-            .into(),
-        };
-
-        let label_layer = container(
-            text(i18n::t(season.i18n_key()))
-                .font(if selected { FONT_BOLD } else { FONT_SEMIBOLD })
-                .size(11.5)
-                .color(faded(Color::from_rgb8(0xfc, 0xfa, 0xf7), c2_a)),
-        )
-        .padding(Padding {
-            top: 0.0,
-            bottom: 0.0,
-            left: 13.0,
-            right: 42.0,
+        let swatch_bg: Element<'a, Message> = Canvas::new(SeasonSwatchCanvas {
+            season,
+            selected,
+            accent,
+            alpha: c2_a,
         })
         .width(Length::Fill)
         .height(tile_h)
-        .align_y(Vertical::Center);
+        .into();
+
+        let season_name = i18n::t(season.i18n_key());
+        let label_el: Element<'a, Message> = if !query_lower.is_empty()
+            && corevia_core::search::contains_fuzzy(season_name, &query_lower)
+        {
+            crate::components::controls::highlighted_text(
+                season_name,
+                &query_lower,
+                true,
+                11.5,
+                Color::from_rgb8(0xfc, 0xfa, 0xf7),
+                c2_a,
+            )
+        } else {
+            text(season_name)
+                .font(if selected { FONT_BOLD } else { FONT_SEMIBOLD })
+                .size(11.5)
+                .color(faded(Color::from_rgb8(0xfc, 0xfa, 0xf7), c2_a))
+                .into()
+        };
+
+        let label_layer = container(label_el)
+            .padding(Padding {
+                top: 0.0,
+                bottom: 0.0,
+                left: 13.0,
+                right: 42.0,
+            })
+            .width(Length::Fill)
+            .height(tile_h)
+            .align_y(Vertical::Center);
 
         let selection_overlay: Element<'a, Message> = Canvas::new(SeasonSelectionOverlay {
             selected,
@@ -2654,10 +2924,14 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
         column![
             row![
                 column![
-                    text(i18n::t("season.title"))
-                        .font(FONT_SEMIBOLD)
-                        .size(13.0)
-                        .color(faded(rgb(0xf5f2ee), c2_a)),
+                    crate::components::controls::highlighted_text(
+                        i18n::t("season.title"),
+                        &query_lower,
+                        !query_lower.is_empty(),
+                        13.0,
+                        rgb(0xf5f2ee),
+                        c2_a,
+                    ),
                     text(season_subtitle)
                         .font(FONT_LIGHT)
                         .size(10.0)
@@ -2754,53 +3028,66 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
 
     let options_card = container(
         column![
-            text(i18n::t("settings.additional_options"))
-                .font(FONT_SEMIBOLD)
-                .size(13.0)
-                .color(faded(rgb(0xf5f2ee), c3_a)),
-            divider(rgba(0xffffff10), c3_a),
-            settings_option_row(
-                i18n::t("settings.interface_language"),
-                None,
-                lang_tray,
+            crate::components::controls::highlighted_text(
+                i18n::t("settings.additional_options"),
+                &query_lower,
+                !query_lower.is_empty(),
+                13.0,
+                rgb(0xf5f2ee),
                 c3_a,
             ),
-            divider(rgba(0xffffff10), c3_a),
-            settings_option_row(
-                i18n::t("settings.density"),
-                Some(i18n::t("settings.density_desc")),
-                density_tray,
-                c3_a,
-            ),
-            divider(rgba(0xffffff10), c3_a),
-            settings_option_row(
-                i18n::t("settings.help_hints"),
-                None,
-                pill_toggle_switch(
-                    s.help_hints_enabled,
-                    Message::SettingsSetHelpHints(!s.help_hints_enabled),
+            column![
+                settings_option_row(
+                    Some((MenuGlyphKind::Language, Color::from_rgb8(0x52, 0x9b, 0xd8))),
+                    i18n::t("settings.interface_language"),
+                    None,
+                    &query_lower,
+                    lang_tray,
                     c3_a,
                 ),
-                c3_a,
-            ),
-            divider(rgba(0xffffff10), c3_a),
-            settings_option_row(
-                i18n::t("settings.reset_page_on_switch"),
-                Some(i18n::t("settings.reset_page_on_switch_desc")),
-                pill_toggle_switch(
-                    s.reset_page_on_switch,
-                    Message::SettingsSetResetPageOnSwitch(!s.reset_page_on_switch),
+                settings_option_row(
+                    Some((MenuGlyphKind::Gear, Color::from_rgb8(0xd9, 0x77, 0x57))),
+                    i18n::t("settings.density"),
+                    Some(i18n::t("settings.density_desc")),
+                    &query_lower,
+                    density_tray,
                     c3_a,
                 ),
-                c3_a,
-            ),
-            divider(rgba(0xffffff10), c3_a),
-            settings_option_row(
-                i18n::t("settings.idle_lock"),
-                None,
-                idle_tray,
-                c3_a,
-            ),
+                settings_option_row(
+                    Some((MenuGlyphKind::About, Color::from_rgb8(0x6c, 0xaa, 0x90))),
+                    i18n::t("settings.help_hints"),
+                    None,
+                    &query_lower,
+                    pill_toggle_switch(
+                        s.help_hints_enabled,
+                        Message::SettingsSetHelpHints(!s.help_hints_enabled),
+                        c3_a,
+                    ),
+                    c3_a,
+                ),
+                settings_option_row(
+                    Some((MenuGlyphKind::Update, Color::from_rgb8(0x9a, 0x7a, 0xc8))),
+                    i18n::t("settings.reset_page_on_switch"),
+                    Some(i18n::t("settings.reset_page_on_switch_desc")),
+                    &query_lower,
+                    pill_toggle_switch(
+                        s.reset_page_on_switch,
+                        Message::SettingsSetResetPageOnSwitch(!s.reset_page_on_switch),
+                        c3_a,
+                    ),
+                    c3_a,
+                ),
+                settings_option_row(
+                    Some((MenuGlyphKind::Profile, Color::from_rgb8(0xc9, 0x97, 0x4c))),
+                    i18n::t("settings.idle_lock"),
+                    None,
+                    &query_lower,
+                    idle_tray,
+                    c3_a,
+                ),
+            ]
+            .spacing(8.0)
+            .width(Length::Fill),
         ]
         .spacing(12.0)
         .width(Length::Fill),
@@ -3028,14 +3315,26 @@ pub fn appearance_page_view<'a>(
     let mut nav_rows: Vec<Element<'a, Message>> = Vec::new();
     for (tab, label_key, glyph_kind, tint) in categories {
         let label = i18n::t(label_key);
-        if !query.is_empty() && !label.to_lowercase().contains(&query) {
+        if !query.is_empty() && !settings_tab_matches(tab, &query) {
             continue;
         }
         let active = s.active_tab == tab;
         let show_dot = tab == SettingsTab::Updates && has_update_badge;
+        let label_matches = !query.is_empty() && corevia_core::search::contains_fuzzy(label, &query);
+        let inner_only_match = !query.is_empty() && !label_matches;
 
-        let mut row_items: Vec<Element<'a, Message>> = vec![
-            settings_nav_badge(glyph_kind, tint, alpha),
+        let label_el: Element<'a, Message> = if label_matches {
+            container(crate::components::controls::highlighted_text(
+                label,
+                &query,
+                true,
+                11.5,
+                if active { rgb(0xf5f2ee) } else { rgb(0xc8c4bf) },
+                alpha,
+            ))
+            .width(Length::Fill)
+            .into()
+        } else {
             text(label)
                 .font(if active { FONT_SEMIBOLD } else { FONT_MEDIUM })
                 .size(11.5)
@@ -3044,8 +3343,30 @@ pub fn appearance_page_view<'a>(
                     alpha,
                 ))
                 .width(Length::Fill)
-                .into(),
+                .into()
+        };
+
+        let mut row_items: Vec<Element<'a, Message>> = vec![
+            settings_nav_badge(glyph_kind, tint, alpha),
+            label_el,
         ];
+        if inner_only_match {
+            let accent = crate::theme::seasonal_accent_color();
+            row_items.push(
+                container(space().width(6.0).height(6.0))
+                    .width(6.0)
+                    .height(6.0)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(faded(accent, alpha))),
+                        border: Border {
+                            radius: 999.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    })
+                    .into(),
+            );
+        }
         if show_dot {
             row_items.push(
                 container(space().width(7.0).height(7.0))
@@ -3173,12 +3494,15 @@ pub fn appearance_page_view<'a>(
 #[inline(never)]
 fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
     let (a1, y1) = crate::components::animation::stagger_slot(1, alpha);
+    let query_lower = s.search_query.trim().to_lowercase();
 
     let sound_card = container(
         column![
             settings_option_row(
+                Some((MenuGlyphKind::Notifications, Color::from_rgb8(0xd9, 0x77, 0x57))),
                 i18n::t("settings.sound_alerts"),
                 Some(i18n::t("settings.sound_alerts_and_desktop_popups")),
+                &query_lower,
                 pill_toggle_switch(
                     s.sound_enabled,
                     Message::SettingsSetSoundEnabled(!s.sound_enabled),
@@ -3186,10 +3510,11 @@ fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Messa
                 ),
                 a1,
             ),
-            divider(rgba(0xffffff10), a1),
             settings_option_row(
+                Some((MenuGlyphKind::Gear, Color::from_rgb8(0x7f, 0xa8, 0xd1))),
                 i18n::t("settings.test_sound"),
                 None,
+                &query_lower,
                 container(action_button(
                     "settings.test_sound",
                     ButtonKind::Default,
@@ -3203,7 +3528,7 @@ fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Messa
                 a1,
             ),
         ]
-        .spacing(12.0)
+        .spacing(8.0)
         .width(Length::Fill),
     )
     .padding(18.0)
@@ -4207,39 +4532,46 @@ fn mail_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Message> {
             ]
             .align_y(Vertical::Center)
             .width(Length::Fill),
-            divider(rgba(0xffffff10), a1),
-            settings_option_row(
-                i18n::t("mail.enabled"),
-                None,
-                pill_toggle_switch(
-                    s.mail_enabled,
-                    Message::SettingsMailToggle(MailSettingsToggle::Enabled),
+            column![
+                settings_option_row(
+                    Some((MenuGlyphKind::Mail, Color::from_rgb8(0x52, 0x9b, 0xd8))),
+                    i18n::t("mail.enabled"),
+                    None,
+                    &s.search_query.trim().to_lowercase(),
+                    pill_toggle_switch(
+                        s.mail_enabled,
+                        Message::SettingsMailToggle(MailSettingsToggle::Enabled),
+                        a1,
+                    ),
                     a1,
                 ),
-                a1,
-            ),
-            divider(rgba(0xffffff10), a1),
-            settings_option_row(
-                i18n::t("mail.starttls"),
-                None,
-                pill_toggle_switch(
-                    s.mail_starttls,
-                    Message::SettingsMailToggle(MailSettingsToggle::StartTls),
+                settings_option_row(
+                    Some((MenuGlyphKind::Gear, Color::from_rgb8(0x6c, 0xaa, 0x90))),
+                    i18n::t("mail.starttls"),
+                    None,
+                    &s.search_query.trim().to_lowercase(),
+                    pill_toggle_switch(
+                        s.mail_starttls,
+                        Message::SettingsMailToggle(MailSettingsToggle::StartTls),
+                        a1,
+                    ),
                     a1,
                 ),
-                a1,
-            ),
-            divider(rgba(0xffffff10), a1),
-            settings_option_row(
-                i18n::t("mail.ssl"),
-                None,
-                pill_toggle_switch(
-                    s.mail_ssl_enabled,
-                    Message::SettingsMailToggle(MailSettingsToggle::SslEnabled),
+                settings_option_row(
+                    Some((MenuGlyphKind::Profile, Color::from_rgb8(0xc9, 0x97, 0x4c))),
+                    i18n::t("mail.ssl"),
+                    None,
+                    &s.search_query.trim().to_lowercase(),
+                    pill_toggle_switch(
+                        s.mail_ssl_enabled,
+                        Message::SettingsMailToggle(MailSettingsToggle::SslEnabled),
+                        a1,
+                    ),
                     a1,
                 ),
-                a1,
-            ),
+            ]
+            .spacing(8.0)
+            .width(Length::Fill),
         ]
         .spacing(12.0)
         .width(Length::Fill),

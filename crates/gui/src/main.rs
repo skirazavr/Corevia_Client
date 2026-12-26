@@ -3404,6 +3404,28 @@ impl App {
             }
             Message::SettingsSearchChanged(query) => {
                 self.settings.search_query = query;
+                let q = self.settings.search_query.trim();
+                if !q.is_empty() && !settings::settings_tab_matches(self.settings.active_tab, q) {
+                    let mut all_tabs = vec![
+                        settings::SettingsTab::Appearance,
+                        settings::SettingsTab::Notifications,
+                        settings::SettingsTab::Updates,
+                    ];
+                    if self.shell.session.can_manage_ai() {
+                        all_tabs.push(settings::SettingsTab::Ai);
+                    }
+                    if self.shell.session.can_administer {
+                        all_tabs.push(settings::SettingsTab::Mail);
+                    }
+                    all_tabs.push(settings::SettingsTab::About);
+                    if let Some(first_match) = all_tabs
+                        .into_iter()
+                        .find(|t| settings::settings_tab_matches(*t, q))
+                    {
+                        self.settings.active_tab = first_match;
+                        self.settings.tab_opened_at = now;
+                    }
+                }
             }
             Message::SettingsSelectTab(tab) => {
                 if self.settings.active_tab != tab {
