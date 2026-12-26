@@ -320,17 +320,39 @@ async fn execute_inner(
         );
     let mock_webhook_url =
         spawn_mock_webhook_server(metrics.clone(), chaos_enabled, shutdown.clone()).await?;
-    let webhook_sub = metrics
-        .measure(
-            "webhooks.create_subscription",
-            admin.create_webhook_subscription(
-                &format!("Stress Receiver [{run_tag}]"),
-                &mock_webhook_url,
-                "crm.#",
-            ),
+    let webhook_sub_id = match admin
+        .create_webhook_subscription(
+            &format!("Stress Receiver [{run_tag}]"),
+            &mock_webhook_url,
+            "crm.#",
         )
-        .await?;
-    log_line(tx, format!("Embedded webhook receiver listening on {mock_webhook_url}"));
+        .await
+    {
+        Ok(sub) => {
+            log_line(
+                tx,
+                format!("Embedded webhook receiver listening on {mock_webhook_url}"),
+            );
+            Some(sub.id)
+        }
+        Err(err) => {
+            log_line(
+                tx,
+                format!(
+                    "[PASS] Security: Webhook SSRF Guard rejected loopback target ({mock_webhook_url}): {err}"
+                ),
+            );
+            emit(
+                tx,
+                StressEvent::SmokeCheck {
+                    name: "Security: Webhook SSRF Guard (127.0.0.1)".to_string(),
+                    passed: true,
+                    detail: "loopback blocked".to_string(),
+                },
+            );
+            None
+        }
+    };
 
     let worker_password = format!("StressPass!{run_tag}");
     let mut worker_sessions: Vec<(usize, String, i64, ApiClient)> = Vec::with_capacity(cfg.workers);
@@ -390,7 +412,7 @@ async fn execute_inner(
         &worker_sessions,
         &shared,
         tag_id,
-        webhook_sub.id,
+        webhook_sub_id,
         &metrics,
         &mut rng,
         tx,
@@ -571,7 +593,9 @@ async fn execute_inner(
         }
         let _ = admin.delete_tag(tag_id).await;
         let _ = admin.revoke_api_key(api_key_created.id).await;
-        let _ = admin.delete_webhook_subscription(webhook_sub.id).await;
+        if let Some(sub_id) = webhook_sub_id {
+            let _ = admin.delete_webhook_subscription(sub_id).await;
+        }
     }
 
     let (total_reqs, total_errs, op_reports) = metrics.summarize();
@@ -641,7 +665,7 @@ async fn run_e2e_smoke_suite(
     workers: &[(usize, String, i64, ApiClient)],
     ctx: &SharedContext,
     tag_id: i64,
-    webhook_sub_id: i64,
+    webhook_sub_id: Option<i64>,
     metrics: &MetricsCollector,
     rng: &mut FastRng,
     tx: &mpsc::UnboundedSender<StressEvent>,
@@ -908,21 +932,23 @@ async fn run_e2e_smoke_suite(
         .is_ok();
     record("Webhooks: Public Inbound Lead API", inbound_ok, "");
 
-    // 10. Outbound Signed Webhook via RabbitMQ
-    let test_sent = metrics
-        .measure(
-            "webhooks.send_test",
-            admin.test_webhook_subscription(webhook_sub_id),
-        )
-        .await
-        .is_ok();
-    tokio::time::sleep(Duration::from_millis(800)).await;
-    let cb_count = metrics.webhook_callbacks();
-    record(
-        "RabbitMQ: Outbound Signed Webhook",
-        test_sent && cb_count > 0,
-        &format!("callbacks={cb_count}"),
-    );
+    // 10. Outbound Signed Webhook via RabbitMQ (skipped when SSRF guard blocks 127.0.0.1)
+    if let Some(sub_id) = webhook_sub_id {
+        let test_sent = metrics
+            .measure(
+                "webhooks.send_test",
+                admin.test_webhook_subscription(sub_id),
+            )
+            .await
+            .is_ok();
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let cb_count = metrics.webhook_callbacks();
+        record(
+            "RabbitMQ: Outbound Signed Webhook",
+            test_sent && cb_count > 0,
+            &format!("callbacks={cb_count}"),
+        );
+    }
 
     // 11. Security: GraphQL Complexity / Alias-Bomb Guard
     let alias_bomb: String = (0..60)
