@@ -568,3 +568,118 @@ pub fn quote_status_label(status: &str) -> &'static str {
         _ => crate::i18n::t("common.unknown"),
     }
 }
+
+/// Projected cashflow horizon bucket returned by `GET /api/reports/cashflow`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CashflowHorizon {
+    pub days: i32,
+    #[serde(default)]
+    pub through_date: String,
+    #[serde(default)]
+    pub expected_order_inflow: f64,
+    #[serde(default)]
+    pub weighted_quote_inflow: f64,
+    #[serde(default)]
+    pub overdue_risk: f64,
+    #[serde(default)]
+    pub net_projected_inflow: f64,
+}
+
+/// 30/60/90-day cashflow forecast returned by `GET /api/reports/cashflow`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CashflowForecastResponse {
+    #[serde(default)]
+    pub generated_at: String,
+    #[serde(default)]
+    pub total_unpaid_orders: f64,
+    #[serde(default)]
+    pub total_open_quotes: f64,
+    #[serde(default)]
+    pub recent30d_collected: f64,
+    #[serde(default)]
+    pub horizons: Vec<CashflowHorizon>,
+}
+
+/// Deal profitability & margin calculation returned by `GET /api/orders/{id}/margin`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderMarginResponse {
+    pub order_id: i64,
+    #[serde(default)]
+    pub revenue: f64,
+    #[serde(default)]
+    pub items_cost: f64,
+    #[serde(default)]
+    pub labor_cost: f64,
+    #[serde(default)]
+    pub net_profit: f64,
+    #[serde(default)]
+    pub margin_percent: f64,
+    #[serde(default)]
+    pub total_minutes: i32,
+}
+
+/// Single time-tracking entry on an order (`GET /api/orders/{id}/time-entries`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderTimeEntry {
+    pub id: i64,
+    pub order_id: i64,
+    pub minutes: i32,
+    #[serde(default)]
+    pub hourly_rate: f64,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub logged_at: String,
+}
+
+/// Lightweight delta-sync response returned by `GET /api/sync/delta`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeltaSyncResponse {
+    #[serde(default)]
+    pub server_time: String,
+    #[serde(default)]
+    pub since: String,
+    #[serde(default)]
+    pub changed_counts: std::collections::HashMap<String, i64>,
+}
+
+/// Extracted company legal/banking requisites returned by `POST /api/ai/extract-requisites`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractedRequisitesResponse {
+    #[serde(default)]
+    pub company_name: String,
+    #[serde(default)]
+    pub tax_id: String,
+    #[serde(default)]
+    pub bank_account: String,
+    #[serde(default)]
+    pub bic: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub phone: String,
+}
+
+/// Curated external integration manifest returned by `GET /api/webhooks/manifests`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookAppManifest {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub recommended_events: Vec<String>,
+    #[serde(default)]
+    pub sample_target_url: String,
+}

@@ -51,6 +51,22 @@ fn default_ui_scale() -> f32 {
     1.0
 }
 
+/// Saved workspace filter preset (`K9` Saved Views, switchable via `Ctrl+1..9`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedView {
+    /// Display name chosen by the user (e.g. "Overdue Orders").
+    pub name: String,
+    /// Target page key (`"orders"`, `"tasks"`, `"clients"`, `"payments"`).
+    pub page: String,
+    /// Optional search query string.
+    #[serde(default)]
+    pub search: String,
+    /// Optional status filter key.
+    #[serde(default)]
+    pub status: String,
+}
+
 /// User preferences persisted to `settings.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,6 +110,12 @@ pub struct AppSettings {
     /// Do Not Disturb mode suppressing background notification popups and sounds.
     #[serde(default)]
     pub dnd_enabled: bool,
+    /// Optional expected SHA-256 hex fingerprint of the server TLS certificate (`S4` pinning).
+    #[serde(default)]
+    pub tls_pinned_sha256: Option<String>,
+    /// User-saved quick filter views (`K9`, accessible via `Ctrl+1..9`).
+    #[serde(default)]
+    pub saved_views: Vec<SavedView>,
 }
 
 impl Default for AppSettings {
@@ -112,6 +134,8 @@ impl Default for AppSettings {
             ui_scale: default_ui_scale(),
             reduced_motion: false,
             dnd_enabled: false,
+            tls_pinned_sha256: None,
+            saved_views: Vec::new(),
         }
     }
 }

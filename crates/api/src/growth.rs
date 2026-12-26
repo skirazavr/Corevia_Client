@@ -651,4 +651,103 @@ impl ApiClient {
     pub async fn import_products_file(&self, file_name: String, bytes: Vec<u8>) -> Result<ImportResult> {
         self.import_file("/api/import/products", file_name, bytes).await
     }
+
+    // ── Cashflow Forecast, Order Margin, Delta Sync, Requisites & Manifests ──
+
+    /// Fetches the 30/60/90-day cashflow forecast via `GET /api/reports/cashflow?days={days}`.
+    pub async fn get_cashflow_forecast(
+        &self,
+        days: i32,
+    ) -> Result<corevia_core::growth::CashflowForecastResponse> {
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/reports/cashflow?days={days}", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json().await?)
+    }
+
+    /// Fetches real-time profitability & margin for an order via `GET /api/orders/{order_id}/margin`.
+    pub async fn get_order_margin(
+        &self,
+        order_id: i64,
+    ) -> Result<corevia_core::growth::OrderMarginResponse> {
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/orders/{order_id}/margin", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json().await?)
+    }
+
+    /// Fetches lightweight delta-sync counts since an optional ISO-8601 timestamp via `GET /api/sync/delta`.
+    pub async fn get_delta_sync(
+        &self,
+        since: Option<&str>,
+    ) -> Result<corevia_core::growth::DeltaSyncResponse> {
+        let client = self.client()?;
+        let url = match since {
+            Some(ts) if !ts.is_empty() => format!("{}/api/sync/delta?since={ts}", self.base_url),
+            _ => format!("{}/api/sync/delta", self.base_url),
+        };
+        let resp = self
+            .dispatch(client.get(url).header(ACCEPT, "application/json"))
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json().await?)
+    }
+
+    /// Extracts company requisites from pasted/OCR text via `POST /api/ai/extract-requisites`.
+    pub async fn extract_requisites(
+        &self,
+        raw_text: &str,
+    ) -> Result<corevia_core::growth::ExtractedRequisitesResponse> {
+        let (h_name, h_val) = self.csrf_header().await?;
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .post(format!("{}/api/ai/extract-requisites", self.base_url))
+                    .header(ACCEPT, "application/json")
+                    .header(h_name, h_val)
+                    .json(&serde_json::json!({ "rawText": raw_text })),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json().await?)
+    }
+
+    /// Lists curated webhook integration manifests via `GET /api/webhooks/manifests`.
+    pub async fn list_webhook_manifests(
+        &self,
+    ) -> Result<Vec<corevia_core::growth::WebhookAppManifest>> {
+        let client = self.client()?;
+        let resp = self
+            .dispatch(
+                client
+                    .get(format!("{}/api/webhooks/manifests", self.base_url))
+                    .header(ACCEPT, "application/json"),
+            )
+            .await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {}", resp.status().as_u16()));
+        }
+        Ok(resp.json().await?)
+    }
 }

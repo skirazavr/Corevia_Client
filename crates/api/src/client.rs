@@ -14,9 +14,29 @@ use reqwest::header::{HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE};
 use reqwest::{Client, Method, RequestBuilder, Response, Url};
 use serde::Deserialize;
 use serde_json::Value;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::broadcast;
+
+static TRACE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Generates a W3C Trace Context `traceparent` header (`00-<32-hex-trace-id>-<16-hex-span-id>-01`)
+/// for end-to-end OpenTelemetry correlation across desktop client, Spring Boot, and RabbitMQ.
+fn generate_w3c_traceparent() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(1);
+    let seq = TRACE_SEQ.fetch_add(1, Ordering::Relaxed) as u128;
+    let hi = ((nanos ^ (seq.wrapping_mul(0x9e37_79b9_7f4a_7c15))) as u64).max(1);
+    let lo = (((nanos >> 64) as u64)
+        ^ (seq as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9)
+        ^ (std::process::id() as u64).wrapping_mul(0x94d0_49bb_1331_11eb))
+        .max(1);
+    let span = (hi ^ lo.rotate_left(17) ^ (seq as u64)).max(1);
+    format!("00-{hi:016x}{lo:016x}-{span:016x}-01")
+}
 
 /// Connectivity and authentication lifecycle events emitted by `ApiClient`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -363,6 +383,9 @@ impl ApiClient {
     ///   returns a localized unavailability error.
     pub(crate) async fn dispatch(&self, request: RequestBuilder) -> Result<Response> {
         const MAX_IDEMPOTENT_RETRIES: usize = 2;
+
+        // Propagate W3C Trace Context (`traceparent`) for end-to-end OpenTelemetry correlation.
+        let request = request.header("traceparent", generate_w3c_traceparent());
 
         let can_retry = request
             .try_clone()

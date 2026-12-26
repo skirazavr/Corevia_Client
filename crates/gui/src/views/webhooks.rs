@@ -598,6 +598,13 @@ pub fn view<'a>(
 
     // ── Section 4: RabbitMQ Queues, Outbox & DLQ Monitor ──
     if let Some(rmq) = &w.rabbitmq {
+        let total_dlq: i64 = rmq
+            .queues
+            .iter()
+            .filter(|q| q.dlq || q.name.ends_with(".dlq"))
+            .map(|q| q.message_count.max(0))
+            .sum();
+
         let mut status_badges = row![
             chip(
                 if rmq.broker_available {
@@ -616,6 +623,13 @@ pub fn view<'a>(
         .spacing(8.0)
         .align_y(Vertical::Center);
 
+        if total_dlq > 0 {
+            status_badges = status_badges.push(chip(
+                format!("DLQ: {total_dlq}"),
+                rgb(0xe18b79),
+                body_alpha,
+            ));
+        }
         if rmq.quorum_queues_enabled {
             status_badges = status_badges.push(chip("rabbitmq.quorum_on", rgb(0x8faf9a), body_alpha));
         }
@@ -672,8 +686,17 @@ pub fn view<'a>(
             divider(rgba(0xffffff12), body_alpha),
         ];
 
-        for q in &rmq.queues {
-            let count_color = if q.dlq && q.message_count > 0 {
+        // Sort queues so DLQ queues with pending messages appear first.
+        let mut sorted_queues: Vec<&corevia_core::growth::RabbitMqQueueStats> =
+            rmq.queues.iter().collect();
+        sorted_queues.sort_by_key(|q| {
+            let is_dlq = q.dlq || q.name.ends_with(".dlq");
+            (if is_dlq && q.message_count > 0 { 0 } else if is_dlq { 1 } else { 2 }, &q.name)
+        });
+
+        for q in sorted_queues {
+            let is_dlq = q.dlq || q.name.ends_with(".dlq");
+            let count_color = if is_dlq && q.message_count > 0 {
                 rgb(0xe18b79)
             } else if q.retry_queue && q.message_count > 0 {
                 rgb(0xd97757)
@@ -707,29 +730,29 @@ pub fn view<'a>(
             .spacing(8.0)
             .align_y(Vertical::Center);
 
-            if q.dlq {
+            if is_dlq {
                 r = r
                     .push(
                         container(action_button(
                             "rabbitmq.replay",
                             ButtonKind::Primary,
-                            28.0,
+                            30.0,
                             w.busy || q.message_count <= 0,
                             Message::RabbitMqReplayDlq(q.name.clone()),
                             body_alpha,
                         ))
-                        .width(94.0),
+                        .width(118.0),
                     )
                     .push(
                         container(action_button(
                             "rabbitmq.purge",
                             ButtonKind::Danger,
-                            28.0,
+                            30.0,
                             w.busy || q.message_count <= 0,
                             Message::RabbitMqPurgeDlq(q.name.clone()),
                             body_alpha,
                         ))
-                        .width(88.0),
+                        .width(106.0),
                     );
             }
 
@@ -742,7 +765,33 @@ pub fn view<'a>(
             );
         }
 
-        sections.push(section_card(rmq_items));
+        let rmq_card = section_card(rmq_items);
+        if total_dlq > 0 {
+            sections.insert(0, rmq_card);
+        } else {
+            sections.push(rmq_card);
+        }
+    } else {
+        sections.push(section_card(vec![
+            row![
+                column![
+                    text("rabbitmq.title")
+                        .font(FONT_BOLD)
+                        .size(14.0)
+                        .color(faded(rgb(0xf0ece8), body_alpha)),
+                    text("rabbitmq.subtitle")
+                        .font(FONT_LIGHT)
+                        .size(10.0)
+                        .color(faded(rgb(0x898d91), body_alpha)),
+                ]
+                .spacing(2.0)
+                .width(Length::Fill),
+                chip("rabbitmq.broker_offline", rgb(0xe18b79), body_alpha),
+            ]
+            .spacing(10.0)
+            .align_y(Vertical::Center)
+            .into(),
+        ]));
     }
 
     let scroll = page_scroll(
