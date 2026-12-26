@@ -1,10 +1,16 @@
-//! Modern Observability & Load-Testing Studio for Corevia CRM (`corevia-stress`).
+//! Corevia Stress Lab — Graphical Load, Concurrency & Network-Chaos Studio for Corevia CRM.
 //!
-//! Combines Corevia's **Nordic Obsidian & Emerald Teal** dark palette with a modern
-//! DevOps studio layout: left configuration sidebar with one-click load presets,
-//! live KPI cards with accent bars, real-time Canvas telemetry chart with peak labels,
-//! and a tabbed workspace for Per-Operation Latency Bars, 10-Module E2E Verification,
-//! and Live Monospace Console.
+//! Shares Corevia Client's signature visual language:
+//! - Frameless custom 36 px title bar with the Corevia fox emblem, drag region, Dark/Light
+//!   switcher, and crisp vector window controls (minimize, maximize/restore, close).
+//! - Ambient obsidian/alabaster gradient backdrop with soft corner glows.
+//! - Collapsible left navigation rail with 4 spacious Bento workspaces:
+//!   1. Overview & Launchpad (one-click scenarios, KPI Bento cards, live telemetry canvas).
+//!   2. Configuration (Target server, workload parameters, traffic shape, chaos options).
+//!   3. Operations & Checks (17-point E2E/Security/Network-Drop checks + per-op latency bars).
+//!   4. Live Console (searchable real-time log stream + JSON report export).
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod generator;
 mod metrics;
@@ -14,12 +20,12 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::font::Weight;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
 use iced::widget::{
-    button, checkbox, column, container, image as iced_image, progress_bar, row, scrollable, space,
-    text, text_input,
+    button, checkbox, column, container, image as iced_image, mouse_area, progress_bar, row,
+    scrollable, space, stack, text, text_input,
 };
 use iced::{
-    window, Background, Border, Color, Element, Font, Length, Point, Rectangle, Renderer, Shadow,
-    Size, Subscription, Task, Theme, Vector,
+    mouse, window, Background, Border, Color, Element, Font, Length, Padding, Point, Rectangle,
+    Renderer, Shadow, Size, Subscription, Task, Theme, Vector,
 };
 use metrics::{MetricsCollector, OperationReport, StressReport};
 use runner::{execute_stress_run, LoadProfile, StressConfig, StressEvent};
@@ -28,7 +34,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-const APP_LOGO_PNG: &[u8] = include_bytes!("../../gui/assets/icons/app_dark.png");
+const APP_LOGO_PNG: &[u8] = include_bytes!("../assets/stress_icon.png");
 
 // ── Corevia Typography (Merriweather UI + Consolas Telemetry) ───────────────
 const UI_FONT_NAME: &str = "Merriweather";
@@ -53,8 +59,35 @@ const MONO_BOLD: Font = Font {
     ..Font::with_name(MONO_FONT_NAME)
 };
 
-// ── Nordic Obsidian & Emerald Teal Modern Palette ───────────────────────────
-const fn hex_rgb(hex: u32) -> Color {
+// ── Dynamic Corevia Dark / Light Palette ────────────────────────────────────
+#[derive(Clone, Copy)]
+struct Palette {
+    light: bool,
+    bg_base: Color,
+    bg_sidebar: Color,
+    bg_card: Color,
+    bg_elevated: Color,
+    bg_input: Color,
+    bg_input_focus: Color,
+    border_subtle: Color,
+    border_strong: Color,
+    border_divider: Color,
+    text_primary: Color,
+    text_secondary: Color,
+    text_muted: Color,
+    text_dim: Color,
+    accent: Color,
+    accent_hover: Color,
+    accent_dark: Color,
+    accent_text: Color,
+    mint: Color,
+    amber: Color,
+    rose: Color,
+    rose_hover: Color,
+    sky: Color,
+}
+
+const fn rgb(hex: u32) -> Color {
     Color {
         r: ((hex >> 16) & 0xff) as f32 / 255.0,
         g: ((hex >> 8) & 0xff) as f32 / 255.0,
@@ -63,7 +96,7 @@ const fn hex_rgb(hex: u32) -> Color {
     }
 }
 
-const fn hex_rgba(hex: u32) -> Color {
+const fn rgba(hex: u32) -> Color {
     Color {
         r: ((hex >> 24) & 0xff) as f32 / 255.0,
         g: ((hex >> 16) & 0xff) as f32 / 255.0,
@@ -72,29 +105,61 @@ const fn hex_rgba(hex: u32) -> Color {
     }
 }
 
-const BG_CANVAS: Color = hex_rgb(0x111010);
-const BG_SIDEBAR: Color = hex_rgb(0x161413);
-const BG_CARD: Color = hex_rgb(0x1b1817);
-const BG_ELEVATED: Color = hex_rgb(0x231f1d);
-const BG_INPUT: Color = hex_rgb(0x141211);
-const BG_INPUT_FOCUS: Color = hex_rgb(0x28221f);
-
-const BORDER_SUBTLE: Color = hex_rgba(0xfff0e814);
-const BORDER_STRONG: Color = hex_rgba(0xfff0e824);
-const BORDER_DIVIDER: Color = hex_rgba(0xfff0e80e);
-
-const TEXT_PRIMARY: Color = hex_rgb(0xf5f0ec);
-const TEXT_SECONDARY: Color = hex_rgb(0xd6ccc4);
-const TEXT_MUTED: Color = hex_rgb(0x8a7d75);
-const TEXT_DIM: Color = hex_rgb(0x665c56);
-
-const TEAL: Color = hex_rgb(0xd97757);
-const TEAL_BRIGHT: Color = hex_rgb(0xe88c6d);
-const TEAL_DARK: Color = hex_rgb(0xa84828);
-const SKY: Color = hex_rgb(0xe89b72);
-const MINT: Color = hex_rgb(0x8faf9a);
-const AMBER: Color = hex_rgb(0xfbbf24);
-const ROSE: Color = hex_rgb(0xfb7185);
+fn palette(light: bool) -> Palette {
+    if light {
+        Palette {
+            light: true,
+            bg_base: rgb(0xf6f2ec),
+            bg_sidebar: rgb(0xefeae2),
+            bg_card: rgb(0xffffff),
+            bg_elevated: rgb(0xf3eee6),
+            bg_input: rgb(0xf8f5f0),
+            bg_input_focus: rgb(0xffffff),
+            border_subtle: rgba(0x2c221b1a),
+            border_strong: rgba(0x2c221b30),
+            border_divider: rgba(0x2c221b12),
+            text_primary: rgb(0x221b16),
+            text_secondary: rgb(0x4c4038),
+            text_muted: rgb(0x786a60),
+            text_dim: rgb(0x9a8d83),
+            accent: rgb(0xc86443),
+            accent_hover: rgb(0xd97757),
+            accent_dark: rgb(0xa84828),
+            accent_text: rgb(0x181310),
+            mint: rgb(0x2f7d57),
+            amber: rgb(0xc27803),
+            rose: rgb(0xd65a63),
+            rose_hover: rgb(0xe17078),
+            sky: rgb(0x2563eb),
+        }
+    } else {
+        Palette {
+            light: false,
+            bg_base: rgb(0x121012),
+            bg_sidebar: rgb(0x171417),
+            bg_card: rgb(0x241f27),
+            bg_elevated: rgb(0x2d2731),
+            bg_input: rgb(0x18151a),
+            bg_input_focus: rgb(0x28222c),
+            border_subtle: rgba(0xfff4f014),
+            border_strong: rgba(0xfff4f026),
+            border_divider: rgba(0xfff4f00e),
+            text_primary: rgb(0xf5f0ec),
+            text_secondary: rgb(0xd6ccc4),
+            text_muted: rgb(0x968a84),
+            text_dim: rgb(0x6d6360),
+            accent: rgb(0xd97757),
+            accent_hover: rgb(0xe88c6d),
+            accent_dark: rgb(0xa84828),
+            accent_text: rgb(0x141112),
+            mint: rgb(0x8faf9a),
+            amber: rgb(0xfbbf24),
+            rose: rgb(0xe18b79),
+            rose_hover: rgb(0xeb9e8e),
+            sky: rgb(0x7eb8da),
+        }
+    }
+}
 
 fn app_window_icon() -> Option<window::Icon> {
     let img = image::load_from_memory(APP_LOGO_PNG).ok()?.to_rgba8();
@@ -105,7 +170,7 @@ fn app_window_icon() -> Option<window::Icon> {
 fn main() -> iced::Result {
     iced::application(StressApp::new, StressApp::update, StressApp::view)
         .title("Corevia Stress Lab")
-        .theme(|_: &StressApp| Theme::Dark)
+        .theme(|app: &StressApp| if app.light { Theme::Light } else { Theme::Dark })
         .font(corevia_core::assets::get("font_light_ttf"))
         .font(corevia_core::assets::get("font_regular_ttf"))
         .font(corevia_core::assets::get("font_medium_ttf"))
@@ -114,7 +179,9 @@ fn main() -> iced::Result {
         .default_font(SANS)
         .subscription(StressApp::subscription)
         .window(window::Settings {
-            size: Size::new(1360.0, 880.0),
+            size: Size::new(1380.0, 880.0),
+            min_size: Some(Size::new(1020.0, 680.0)),
+            decorations: false,
             icon: app_window_icon(),
             ..window::Settings::default()
         })
@@ -122,9 +189,10 @@ fn main() -> iced::Result {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WorkspaceTab {
+enum NavPage {
+    Overview,
+    Config,
     Operations,
-    SmokeChecks,
     Console,
 }
 
@@ -140,6 +208,14 @@ enum Preset {
 
 #[derive(Debug, Clone)]
 enum Message {
+    DragWindow,
+    MinimizeWindow,
+    ToggleMaximizeWindow,
+    CloseWindow,
+    ToggleTheme,
+    ToggleSidebar,
+    SelectPage(NavPage),
+
     UrlChanged(String),
     UserChanged(String),
     PasswordChanged(String),
@@ -147,12 +223,12 @@ enum Message {
     ProductsChanged(String),
     WorkersChanged(String),
     DurationChanged(String),
+    SearchChanged(String),
     ToggleWs(bool),
     ToggleCleanup(bool),
     ToggleChaos(bool),
     SelectProfile(LoadProfile),
     ApplyPreset(Preset),
-    SelectTab(WorkspaceTab),
     StartRun,
     StopRun,
     SaveReport,
@@ -183,6 +259,12 @@ enum BtnKind {
 }
 
 struct StressApp {
+    light: bool,
+    maximized: bool,
+    sidebar_collapsed: bool,
+    page: NavPage,
+    search_query: String,
+
     url: String,
     admin_user: String,
     admin_password: String,
@@ -195,7 +277,6 @@ struct StressApp {
     load_profile: LoadProfile,
     chaos_mode: bool,
     active_preset: Option<Preset>,
-    active_tab: WorkspaceTab,
 
     running: bool,
     verdict: RunVerdict,
@@ -236,6 +317,12 @@ impl StressApp {
         let default_pass = std::env::var("COREVIA_STRESS_PASSWORD").unwrap_or_default();
         (
             Self {
+                light: false,
+                maximized: false,
+                sidebar_collapsed: false,
+                page: NavPage::Overview,
+                search_query: String::new(),
+
                 url: "http://localhost:8080".to_string(),
                 admin_user: "admin".to_string(),
                 admin_password: default_pass,
@@ -248,11 +335,11 @@ impl StressApp {
                 load_profile: LoadProfile::Steady,
                 chaos_mode: false,
                 active_preset: Some(Preset::Normal),
-                active_tab: WorkspaceTab::Operations,
 
                 running: false,
                 verdict: RunVerdict::Idle,
-                phase_title: "Ready - choose a preset and launch stress test".to_string(),
+                phase_title: "Готов к запуску — выберите сценарий и нажмите «Запустить тест»"
+                    .to_string(),
                 progress: 0.0,
                 status_banner: String::new(),
 
@@ -280,7 +367,10 @@ impl StressApp {
                 p95_history: Vec::new(),
                 smoke_checks: Vec::new(),
                 operations: Vec::new(),
-                logs: vec!["Configure server credentials in the sidebar and click Launch Stress Test.".to_string()],
+                logs: vec![
+                    "Укажите пароль администратора на вкладке «Настройка» или выберите сценарий и запустите прогон."
+                        .to_string(),
+                ],
                 last_report: None,
             },
             Task::none(),
@@ -297,6 +387,20 @@ impl StressApp {
 
     fn update(&mut self, msg: Message) -> Task<Message> {
         match msg {
+            Message::DragWindow => return window::oldest().and_then(window::drag),
+            Message::MinimizeWindow => {
+                return window::oldest().and_then(|id| window::minimize(id, true));
+            }
+            Message::ToggleMaximizeWindow => {
+                self.maximized = !self.maximized;
+                return window::oldest().and_then(window::toggle_maximize);
+            }
+            Message::CloseWindow => return iced::exit(),
+            Message::ToggleTheme => self.light = !self.light,
+            Message::ToggleSidebar => self.sidebar_collapsed = !self.sidebar_collapsed,
+            Message::SelectPage(p) => self.page = p,
+            Message::SearchChanged(v) => self.search_query = v,
+
             Message::UrlChanged(v) => self.url = v,
             Message::UserChanged(v) => self.admin_user = v,
             Message::PasswordChanged(v) => self.admin_password = v,
@@ -328,14 +432,29 @@ impl StressApp {
                     self.chaos_mode = true;
                 }
             }
-            Message::SelectTab(tab) => self.active_tab = tab,
             Message::ApplyPreset(preset) => {
                 self.active_preset = Some(preset);
                 let (c, p, w, d) = match preset {
-                    Preset::Smoke => ("10", "10", "4", "15"),
-                    Preset::Normal => ("25", "15", "12", "30"),
-                    Preset::Heavy => ("60", "25", "25", "60"),
-                    Preset::Extreme => ("120", "40", "50", "120"),
+                    Preset::Smoke => {
+                        self.load_profile = LoadProfile::Steady;
+                        self.chaos_mode = false;
+                        ("10", "10", "4", "15")
+                    }
+                    Preset::Normal => {
+                        self.load_profile = LoadProfile::Steady;
+                        self.chaos_mode = false;
+                        ("25", "15", "12", "30")
+                    }
+                    Preset::Heavy => {
+                        self.load_profile = LoadProfile::RampUp;
+                        self.chaos_mode = false;
+                        ("60", "25", "25", "60")
+                    }
+                    Preset::Extreme => {
+                        self.load_profile = LoadProfile::Spike;
+                        self.chaos_mode = true;
+                        ("120", "40", "50", "120")
+                    }
                     Preset::Blackout => {
                         self.load_profile = LoadProfile::NetworkDrop;
                         self.chaos_mode = true;
@@ -359,9 +478,19 @@ impl StressApp {
                     return Task::none();
                 }
                 let clients = self.clients_input.trim().parse::<usize>().unwrap_or(20).max(1);
-                let products = self.products_input.trim().parse::<usize>().unwrap_or(15).max(1);
+                let products = self
+                    .products_input
+                    .trim()
+                    .parse::<usize>()
+                    .unwrap_or(15)
+                    .max(1);
                 let workers = self.workers_input.trim().parse::<usize>().unwrap_or(8).max(1);
-                let duration_secs = self.duration_input.trim().parse::<u64>().unwrap_or(30).max(5);
+                let duration_secs = self
+                    .duration_input
+                    .trim()
+                    .parse::<u64>()
+                    .unwrap_or(30)
+                    .max(5);
 
                 let cfg = StressConfig {
                     url: self.url.trim().trim_end_matches('/').to_string(),
@@ -383,15 +512,11 @@ impl StressApp {
 
                 self.running = true;
                 self.verdict = RunVerdict::Running;
-                self.phase_title = "Initializing stress studio...".to_string();
+                self.phase_title = "Инициализация стресс-теста...".to_string();
                 self.progress = 0.02;
                 self.status_banner.clear();
                 self.started_at = Some(Instant::now());
                 self.elapsed_secs = 0;
-                self.active_metrics = Some(metrics.clone());
-                self.stop_flag = Some(stop_flag.clone());
-                self.event_rx = Some(rx);
-
                 self.total_requests = 0;
                 self.total_errors = 0;
                 self.last_req_count = 0;
@@ -411,54 +536,65 @@ impl StressApp {
                 self.operations.clear();
                 self.logs.clear();
                 self.last_report = None;
+                self.active_metrics = Some(metrics.clone());
+                self.stop_flag = Some(stop_flag.clone());
+                self.event_rx = Some(rx);
 
-                tokio::spawn(async move {
-                    execute_stress_run(cfg, metrics, stop_flag, tx).await;
+                std::thread::spawn(move || {
+                    let rt = tokio::runtime::Builder::new_multi_thread()
+                        .enable_all()
+                        .build()
+                        .expect("failed to start Tokio runtime");
+                    rt.block_on(async move {
+                        execute_stress_run(cfg, metrics, stop_flag, tx).await;
+                    });
                 });
             }
             Message::StopRun => {
                 if let Some(flag) = &self.stop_flag {
                     flag.store(true, Ordering::Relaxed);
-                    self.logs
-                        .push("[UI] Stop requested - draining in-flight requests...".to_string());
+                    self.status_banner = "Остановка воркеров и очистка тестовых данных...".to_string();
                 }
             }
             Message::SaveReport => {
                 if let Some(report) = &self.last_report {
-                    let filename = format!("stress-report-{}.json", report.run_tag);
-                    match serde_json::to_string_pretty(report) {
-                        Ok(json) => match std::fs::write(&filename, json) {
-                            Ok(()) => {
-                                self.status_banner = format!("Exported JSON report -> {filename}");
-                                self.logs
-                                    .push(format!("[UI] Exported JSON report -> {filename}"));
-                            }
-                            Err(e) => {
-                                self.status_banner = format!("Failed to save report: {e}");
-                            }
-                        },
+                    let filename = format!(
+                        "corevia-stress-report-{}.json",
+                        chrono::Utc::now().format("%Y%m%d-%H%M%S")
+                    );
+                    match serde_json::to_string_pretty(report)
+                        .map_err(|e| e.to_string())
+                        .and_then(|json| std::fs::write(&filename, json).map_err(|e| e.to_string()))
+                    {
+                        Ok(()) => {
+                            self.status_banner = format!("Отчёт сохранён: {filename}");
+                            self.logs.push(format!("[EXPORT] Saved {filename}"));
+                        }
                         Err(e) => {
-                            self.status_banner = format!("Failed to serialize report: {e}");
+                            self.status_banner = format!("Ошибка сохранения отчёта: {e}");
                         }
                     }
                 }
             }
             Message::Tick => {
-                if let Some(start) = self.started_at {
-                    self.elapsed_secs = start.elapsed().as_secs();
+                if let Some(started) = self.started_at
+                    && self.running
+                {
+                    self.elapsed_secs = started.elapsed().as_secs();
                 }
 
-                let mut drained = Vec::new();
+                let mut pending_events = Vec::new();
                 if let Some(rx) = &mut self.event_rx {
                     while let Ok(evt) = rx.try_recv() {
-                        drained.push(evt);
+                        pending_events.push(evt);
                     }
                 }
-                for evt in drained {
+
+                for evt in pending_events {
                     match evt {
                         StressEvent::Log(line) => {
                             self.logs.push(line);
-                            if self.logs.len() > 250 {
+                            if self.logs.len() > 800 {
                                 self.logs.remove(0);
                             }
                         }
@@ -556,117 +692,804 @@ impl StressApp {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let sidebar = self.view_sidebar();
-        let workspace = self.view_workspace();
+        let p = palette(self.light);
+        let backdrop = Canvas::new(AmbientBackdrop { light: self.light })
+            .width(Length::Fill)
+            .height(Length::Fill);
 
-        row![sidebar, workspace]
+        let shell = column![
+            self.view_title_bar(p),
+            row![self.view_sidebar(p), self.view_main_content(p)]
+                .width(Length::Fill)
+                .height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill);
+
+        stack![backdrop, shell]
             .width(Length::Fill)
             .height(Length::Fill)
             .into()
     }
 
-    fn view_sidebar(&self) -> Element<'_, Message> {
-        let logo_badge = container(
-            iced_image(iced_image::Handle::from_bytes(APP_LOGO_PNG))
-                .width(28)
-                .height(28),
+    fn view_title_bar(&self, p: Palette) -> Element<'_, Message> {
+        let logo = iced_image(iced_image::Handle::from_bytes(APP_LOGO_PNG))
+            .width(22)
+            .height(22);
+
+        let sidebar_btn = button(
+            Canvas::new(SidebarGlyph {
+                color: p.text_secondary,
+            })
+            .width(15)
+            .height(15),
         )
-        .padding(4)
-        .style(|_| container::Style {
-            background: Some(Background::Color(Color { a: 0.14, ..TEAL })),
+        .padding([6, 8])
+        .on_press(Message::ToggleSidebar)
+        .style(move |_, status| button::Style {
+            background: Some(Background::Color(if matches!(status, button::Status::Hovered) {
+                p.bg_elevated
+            } else {
+                Color::TRANSPARENT
+            })),
             border: Border {
-                color: Color { a: 0.35, ..TEAL },
-                width: 1.0,
-                radius: 10.0.into(),
+                radius: 7.0.into(),
+                ..Border::default()
             },
-            ..container::Style::default()
+            ..button::Style::default()
         });
 
-        let brand = row![
-            logo_badge,
-            column![
-                text("COREVIA").font(SANS_BOLD).size(15).color(TEXT_PRIMARY),
-                text("STRESS LAB").font(MONO_BOLD).size(10).color(TEAL),
+        let drag_region = mouse_area(
+            row![
+                space().width(Length::Fixed(10.0)),
+                logo,
+                space().width(Length::Fixed(8.0)),
+                text("Corevia Stress Lab")
+                    .font(SANS_MEDIUM)
+                    .size(12)
+                    .color(p.text_secondary),
+                space().width(Length::Fill),
             ]
-            .spacing(1),
+            .align_y(Vertical::Center)
+            .height(Length::Fill),
+        )
+        .on_press(Message::DragWindow);
+
+        let theme_btn = button(
+            text(if p.light { "Тёмная" } else { "Светлая" })
+                .font(SANS_MEDIUM)
+                .size(11)
+                .color(p.text_secondary),
+        )
+        .padding([4, 10])
+        .on_press(Message::ToggleTheme)
+        .style(move |_, status| button::Style {
+            background: Some(Background::Color(if matches!(status, button::Status::Hovered) {
+                p.bg_elevated
+            } else {
+                Color::TRANSPARENT
+            })),
+            border: Border {
+                color: p.border_subtle,
+                width: 1.0,
+                radius: 999.0.into(),
+            },
+            ..button::Style::default()
+        });
+
+        let controls = row![
+            theme_btn,
+            space().width(Length::Fixed(6.0)),
+            win_ctrl_btn(p, ControlKind::Minimize, false, Message::MinimizeWindow),
+            win_ctrl_btn(
+                p,
+                if self.maximized {
+                    ControlKind::Restore
+                } else {
+                    ControlKind::Maximize
+                },
+                false,
+                Message::ToggleMaximizeWindow,
+            ),
+            win_ctrl_btn(p, ControlKind::Close, true, Message::CloseWindow),
         ]
-        .spacing(10)
         .align_y(Vertical::Center);
 
-        let presets = column![
-            section_label("SCENARIO PRESETS"),
+        container(
             row![
-                preset_btn("Smoke", Preset::Smoke, self.active_preset),
-                preset_btn("Normal", Preset::Normal, self.active_preset),
+                space().width(Length::Fixed(6.0)),
+                sidebar_btn,
+                drag_region,
+                controls,
             ]
-            .spacing(6),
-            row![
-                preset_btn("Heavy", Preset::Heavy, self.active_preset),
-                preset_btn("Extreme", Preset::Extreme, self.active_preset),
-            ]
-            .spacing(6),
-            row![
-                preset_btn("Blackout", Preset::Blackout, self.active_preset),
-                preset_btn("Security", Preset::Security, self.active_preset),
-            ]
-            .spacing(6),
-        ]
-        .spacing(6);
+            .align_y(Vertical::Center)
+            .height(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fixed(36.0))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(Color { a: 0.72, ..p.bg_sidebar })),
+            border: Border {
+                color: p.border_divider,
+                width: 1.0,
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+    }
 
-        let target_form = column![
-            section_label("TARGET SERVER"),
-            labeled_input("Base URL", "http://localhost:8080", &self.url, false, Message::UrlChanged),
-            labeled_input("Admin Username", "admin", &self.admin_user, false, Message::UserChanged),
-            labeled_input("Password", "Password", &self.admin_password, true, Message::PasswordChanged),
-        ]
-        .spacing(10);
+    fn view_sidebar(&self, p: Palette) -> Element<'_, Message> {
+        let width = if self.sidebar_collapsed { 62.0 } else { 228.0 };
 
-        let workload_form = column![
-            section_label("WORKLOAD PROFILE"),
-            row![
-                labeled_input("Clients", "25", &self.clients_input, false, Message::ClientsChanged),
-                labeled_input("Products", "15", &self.products_input, false, Message::ProductsChanged),
+        let nav_items = column![
+            nav_btn(p, "Обзор и запуск", "●", NavPage::Overview, self.page, self.sidebar_collapsed),
+            nav_btn(p, "Настройка", "⚙", NavPage::Config, self.page, self.sidebar_collapsed),
+            nav_btn(p, "Проверки и метрики", "✓", NavPage::Operations, self.page, self.sidebar_collapsed),
+            nav_btn(p, "Консоль", ">_", NavPage::Console, self.page, self.sidebar_collapsed),
+        ]
+        .spacing(4);
+
+        let (dot_color, status_label) = match self.verdict {
+            RunVerdict::Idle => (p.text_muted, "Ожидание"),
+            RunVerdict::Running => (p.accent, "Выполняется"),
+            RunVerdict::Pass => (p.mint, "Успешно"),
+            RunVerdict::Attention => (p.amber, "Есть ошибки"),
+            RunVerdict::Error => (p.rose, "Сбой"),
+        };
+
+        let footer: Element<'_, Message> = if self.sidebar_collapsed {
+            container(status_dot(dot_color))
+                .width(Length::Fill)
+                .center_x(Length::Fill)
+                .padding([8, 0])
+                .into()
+        } else {
+            container(
+                column![
+                    row![
+                        status_dot(dot_color),
+                        text(status_label)
+                            .font(SANS_SEMIBOLD)
+                            .size(12)
+                            .color(p.text_primary),
+                        space().width(Length::Fill),
+                        text(format_elapsed(self.elapsed_secs))
+                            .font(MONO)
+                            .size(11)
+                            .color(p.text_muted),
+                    ]
+                    .spacing(8)
+                    .align_y(Vertical::Center),
+                    text(format!(
+                        "{} · {} воркеров",
+                        profile_ru(self.load_profile),
+                        self.workers_input
+                    ))
+                    .font(SANS)
+                    .size(11)
+                    .color(p.text_muted),
+                ]
+                .spacing(4),
+            )
+            .padding(12)
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(p.bg_card)),
+                border: Border {
+                    color: p.border_subtle,
+                    width: 1.0,
+                    radius: 12.0.into(),
+                },
+                ..container::Style::default()
+            })
+            .into()
+        };
+
+        container(
+            column![
+                nav_items,
+                space().height(Length::Fill),
+                footer,
             ]
-            .spacing(8),
-            row![
-                labeled_input("Workers", "12", &self.workers_input, false, Message::WorkersChanged),
-                labeled_input("Duration (s)", "30", &self.duration_input, false, Message::DurationChanged),
+            .spacing(12)
+            .padding(Padding::from([14, 10])),
+        )
+        .width(Length::Fixed(width))
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(Color { a: 0.85, ..p.bg_sidebar })),
+            border: Border {
+                color: p.border_divider,
+                width: 1.0,
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+    }
+
+    fn view_main_content(&self, p: Palette) -> Element<'_, Message> {
+        let body: Element<'_, Message> = match self.page {
+            NavPage::Overview => self.view_overview_page(p),
+            NavPage::Config => self.view_config_page(p),
+            NavPage::Operations => self.view_operations_page(p),
+            NavPage::Console => self.view_console_page(p),
+        };
+
+        scrollable(
+            container(body)
+                .width(Length::Fill)
+                .padding(Padding::from([24, 30])),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+    }
+
+    fn view_overview_page(&self, p: Palette) -> Element<'_, Message> {
+        let primary_cta = if self.running {
+            action_btn(p, "Остановить тест", BtnKind::Danger, Some(Message::StopRun))
+        } else {
+            action_btn(p, "Запустить тест", BtnKind::Primary, Some(Message::StartRun))
+        };
+
+        let export_btn = action_btn(
+            p,
+            "Экспорт JSON",
+            BtnKind::Secondary,
+            if self.last_report.is_some() && !self.running {
+                Some(Message::SaveReport)
+            } else {
+                None
+            },
+        );
+
+        let header = row![
+            column![
+                text("Стресс-тестирование")
+                    .font(SANS_BOLD)
+                    .size(28)
+                    .color(p.text_primary),
+                text("Нагрузочное тестирование, отвал сети, реконнект и проверка лимитов Corevia")
+                    .font(SANS)
+                    .size(13)
+                    .color(p.text_muted),
             ]
-            .spacing(8),
-            styled_checkbox("Live STOMP WebSockets", self.enable_ws, Message::ToggleWs),
-            styled_checkbox(
-                "Chaos Mode (drops, churn, 503s)",
-                self.chaos_mode,
-                Message::ToggleChaos,
+            .spacing(4),
+            space().width(Length::Fill),
+            row![export_btn, primary_cta].spacing(10),
+        ]
+        .align_y(Vertical::Center);
+
+        // Quick inline password reminder when empty
+        let auth_bar: Element<'_, Message> = if self.admin_password.trim().is_empty() && !self.running {
+            bento_card(
+                p,
+                row![
+                    labeled_input(
+                        p,
+                        "Адрес сервера",
+                        "http://localhost:8080",
+                        &self.url,
+                        false,
+                        Message::UrlChanged,
+                    ),
+                    labeled_input(
+                        p,
+                        "Логин админа",
+                        "admin",
+                        &self.admin_user,
+                        false,
+                        Message::UserChanged,
+                    ),
+                    labeled_input(
+                        p,
+                        "Пароль",
+                        "Введите пароль...",
+                        &self.admin_password,
+                        true,
+                        Message::PasswordChanged,
+                    ),
+                ]
+                .spacing(14),
+            )
+        } else {
+            space().height(0).into()
+        };
+
+        // Scenario selector pills
+        let scenario_strip = row![
+            text("Сценарии:")
+                .font(SANS_MEDIUM)
+                .size(12)
+                .color(p.text_muted),
+            preset_pill(p, "Дымовой (15с)", Preset::Smoke, self.active_preset),
+            preset_pill(p, "Рабочий (30с)", Preset::Normal, self.active_preset),
+            preset_pill(p, "Тяжёлый (60с)", Preset::Heavy, self.active_preset),
+            preset_pill(p, "Отвал сети", Preset::Blackout, self.active_preset),
+            preset_pill(p, "Лимиты & 429", Preset::Security, self.active_preset),
+            preset_pill(p, "Экстрим", Preset::Extreme, self.active_preset),
+        ]
+        .spacing(8)
+        .align_y(Vertical::Center);
+
+        // Progress + status card
+        let status_card = bento_card(
+            p,
+            column![
+                row![
+                    text(&self.phase_title)
+                        .font(SANS_SEMIBOLD)
+                        .size(14)
+                        .color(p.text_primary),
+                    space().width(Length::Fill),
+                    text(format!("{:.0}%", self.progress * 100.0))
+                        .font(MONO_BOLD)
+                        .size(13)
+                        .color(p.accent),
+                ]
+                .align_y(Vertical::Center),
+                progress_bar(0.0..=1.0, self.progress)
+                    .girth(6.0)
+                    .style(move |_| progress_bar::Style {
+                        background: Background::Color(p.bg_input),
+                        bar: Background::Color(match self.verdict {
+                            RunVerdict::Error => p.rose,
+                            RunVerdict::Pass => p.mint,
+                            RunVerdict::Attention => p.amber,
+                            _ => p.accent,
+                        }),
+                        border: Border {
+                            radius: 999.0.into(),
+                            ..Border::default()
+                        },
+                    }),
+                if !self.status_banner.is_empty() {
+                    Element::from(
+                        text(&self.status_banner)
+                            .font(SANS)
+                            .size(12)
+                            .color(if self.verdict == RunVerdict::Error {
+                                p.rose
+                            } else {
+                                p.text_secondary
+                            }),
+                    )
+                } else {
+                    space().height(0).into()
+                },
+            ]
+            .spacing(10),
+        );
+
+        let err_rate = if self.total_requests == 0 {
+            0.0
+        } else {
+            (self.total_errors as f64 / self.total_requests as f64) * 100.0
+        };
+        let passed_checks = self.smoke_checks.iter().filter(|s| s.passed).count();
+
+        let kpis = row![
+            kpi_card(
+                p,
+                "Запросов / сек",
+                format!("{:.1}", self.current_rps),
+                format!("Пик {:.1} RPS", self.peak_rps),
+                p.accent,
             ),
-            styled_checkbox("Auto-Cleanup after run", self.cleanup, Message::ToggleCleanup),
-            section_label("TRAFFIC SHAPE"),
-            row![
-                profile_btn(LoadProfile::Steady, self.load_profile),
-                profile_btn(LoadProfile::RampUp, self.load_profile),
-            ]
-            .spacing(6),
-            row![
-                profile_btn(LoadProfile::Spike, self.load_profile),
-                profile_btn(LoadProfile::Chaos, self.load_profile),
-            ]
-            .spacing(6),
-            row![
-                profile_btn(LoadProfile::NetworkDrop, self.load_profile),
-                profile_btn(LoadProfile::RateLimit, self.load_profile),
-            ]
-            .spacing(6),
+            kpi_card(
+                p,
+                "Всего запросов",
+                format_num(self.total_requests),
+                format!("Ошибок: {} ({:.2}%)", self.total_errors, err_rate),
+                if self.total_errors == 0 { p.mint } else { p.amber },
+            ),
+            kpi_card(
+                p,
+                "Задержка p95",
+                format!("{:.0} мс", self.avg_p95_ms),
+                format!("Профиль: {}", profile_ru(self.load_profile)),
+                if self.avg_p95_ms < 500.0 { p.sky } else { p.amber },
+            ),
+            kpi_card(
+                p,
+                "События / Проверки",
+                format!("{}/{}", passed_checks, self.smoke_checks.len()),
+                format!("WS: {} · Хаос: {}", self.ws_events, self.chaos_events),
+                p.mint,
+            ),
         ]
+        .spacing(14);
+
+        let chart_card = bento_card(
+            p,
+            column![
+                row![
+                    column![
+                        text("Телеметрия в реальном времени")
+                            .font(SANS_SEMIBOLD)
+                            .size(15)
+                            .color(p.text_primary),
+                        text("Скорость обработки (RPS) и задержка p95")
+                            .font(SANS)
+                            .size(12)
+                            .color(p.text_muted),
+                    ]
+                    .spacing(2),
+                    space().width(Length::Fill),
+                    row![
+                        legend_pill(p, "RPS", p.accent),
+                        legend_pill(p, "p95 (мс)", p.amber),
+                    ]
+                    .spacing(8),
+                ]
+                .align_y(Vertical::Center),
+                Canvas::new(TelemetryChart {
+                    rps: &self.rps_history,
+                    p95: &self.p95_history,
+                    p,
+                })
+                .width(Length::Fill)
+                .height(Length::Fixed(220.0)),
+            ]
+            .spacing(12),
+        );
+
+        let rmq_line = match self.rmq_online {
+            Some(true) => format!(
+                "RabbitMQ: Онлайн · Outbox: {} · Ошибки: {} · DLQ: {}",
+                self.outbox_pending, self.outbox_failed, self.dlq_messages
+            ),
+            Some(false) => "RabbitMQ: Офлайн".to_string(),
+            None => "RabbitMQ: снимок обновится после запуска теста".to_string(),
+        };
+
+        let footer_card = bento_card(
+            p,
+            row![
+                text(rmq_line)
+                    .font(MONO)
+                    .size(12)
+                    .color(p.text_secondary),
+                space().width(Length::Fill),
+                text(format!("Вебхуки: {}", self.webhook_callbacks))
+                    .font(MONO)
+                    .size(12)
+                    .color(p.text_muted),
+            ]
+            .align_y(Vertical::Center),
+        );
+
+        column![
+            header,
+            auth_bar,
+            scenario_strip,
+            status_card,
+            kpis,
+            chart_card,
+            footer_card,
+        ]
+        .spacing(16)
+        .into()
+    }
+
+    fn view_config_page(&self, p: Palette) -> Element<'_, Message> {
+        let header = column![
+            text("Настройка прогона")
+                .font(SANS_BOLD)
+                .size(28)
+                .color(p.text_primary),
+            text("Подключение к серверу, объём данных, профиль трафика и хаос-инъекции")
+                .font(SANS)
+                .size(13)
+                .color(p.text_muted),
+        ]
+        .spacing(4);
+
+        let server_card = bento_card(
+            p,
+            column![
+                text("Целевой сервер")
+                    .font(SANS_SEMIBOLD)
+                    .size(15)
+                    .color(p.text_primary),
+                labeled_input(
+                    p,
+                    "Base URL",
+                    "http://localhost:8080",
+                    &self.url,
+                    false,
+                    Message::UrlChanged,
+                ),
+                row![
+                    labeled_input(
+                        p,
+                        "Администратор",
+                        "admin",
+                        &self.admin_user,
+                        false,
+                        Message::UserChanged,
+                    ),
+                    labeled_input(
+                        p,
+                        "Пароль",
+                        "Пароль",
+                        &self.admin_password,
+                        true,
+                        Message::PasswordChanged,
+                    ),
+                ]
+                .spacing(12),
+            ]
+            .spacing(12),
+        );
+
+        let load_card = bento_card(
+            p,
+            column![
+                text("Параметры нагрузки")
+                    .font(SANS_SEMIBOLD)
+                    .size(15)
+                    .color(p.text_primary),
+                row![
+                    labeled_input(
+                        p,
+                        "Клиенты (seed)",
+                        "25",
+                        &self.clients_input,
+                        false,
+                        Message::ClientsChanged,
+                    ),
+                    labeled_input(
+                        p,
+                        "Товары (seed)",
+                        "15",
+                        &self.products_input,
+                        false,
+                        Message::ProductsChanged,
+                    ),
+                ]
+                .spacing(12),
+                row![
+                    labeled_input(
+                        p,
+                        "Параллельные воркеры",
+                        "12",
+                        &self.workers_input,
+                        false,
+                        Message::WorkersChanged,
+                    ),
+                    labeled_input(
+                        p,
+                        "Длительность (сек)",
+                        "30",
+                        &self.duration_input,
+                        false,
+                        Message::DurationChanged,
+                    ),
+                ]
+                .spacing(12),
+            ]
+            .spacing(12),
+        );
+
+        let profile_card = bento_card(
+            p,
+            column![
+                text("Профиль трафика и сценарий сбоев")
+                    .font(SANS_SEMIBOLD)
+                    .size(15)
+                    .color(p.text_primary),
+                row![
+                    profile_pill(p, LoadProfile::Steady, self.load_profile),
+                    profile_pill(p, LoadProfile::RampUp, self.load_profile),
+                    profile_pill(p, LoadProfile::Spike, self.load_profile),
+                    profile_pill(p, LoadProfile::Chaos, self.load_profile),
+                    profile_pill(p, LoadProfile::NetworkDrop, self.load_profile),
+                    profile_pill(p, LoadProfile::RateLimit, self.load_profile),
+                ]
+                .spacing(8),
+                row![
+                    styled_checkbox(p, "Живые STOMP WebSockets", self.enable_ws, Message::ToggleWs),
+                    styled_checkbox(
+                        p,
+                        "Режим хаоса (обрывы, 503, перелогины)",
+                        self.chaos_mode,
+                        Message::ToggleChaos,
+                    ),
+                    styled_checkbox(
+                        p,
+                        "Авто-очистка данных после теста",
+                        self.cleanup,
+                        Message::ToggleCleanup,
+                    ),
+                ]
+                .spacing(20),
+            ]
+            .spacing(14),
+        );
+
+        column![
+            header,
+            row![server_card, load_card].spacing(16),
+            profile_card,
+        ]
+        .spacing(16)
+        .into()
+    }
+
+    fn view_operations_page(&self, p: Palette) -> Element<'_, Message> {
+        let header = row![
+            column![
+                text("Проверки и операции")
+                    .font(SANS_BOLD)
+                    .size(28)
+                    .color(p.text_primary),
+                text("17 E2E / Security / Network-Drop проверок и задержки по каждой операции")
+                    .font(SANS)
+                    .size(13)
+                    .color(p.text_muted),
+            ]
+            .spacing(4),
+            space().width(Length::Fill),
+            container(
+                text_input("Поиск по операциям и проверкам...", &self.search_query)
+                    .on_input(Message::SearchChanged)
+                    .padding([9, 14])
+                    .size(13)
+                    .width(Length::Fixed(300.0))
+                    .style(move |_, status| input_style(p, status)),
+            ),
+        ]
+        .align_y(Vertical::Center);
+
+        let q = self.search_query.trim().to_lowercase();
+
+        let mut checks_col = column![text("E2E, безопасность и отвал сети")
+            .font(SANS_SEMIBOLD)
+            .size(15)
+            .color(p.text_primary)]
         .spacing(8);
 
-        let actions = column![
-            if self.running {
-                action_btn("Stop Stress Test", BtnKind::Danger, Some(Message::StopRun))
-            } else {
-                action_btn("Launch Stress Test", BtnKind::Primary, Some(Message::StartRun))
-            },
+        let matching_checks: Vec<&SmokeItem> = self
+            .smoke_checks
+            .iter()
+            .filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q))
+            .collect();
+
+        if matching_checks.is_empty() {
+            checks_col = checks_col.push(
+                text("Запустите тест на вкладке «Обзор», чтобы увидеть результаты проверок.")
+                    .font(SANS)
+                    .size(12.5)
+                    .color(p.text_muted),
+            );
+        } else {
+            for item in matching_checks {
+                let badge_col = if item.passed { p.mint } else { p.rose };
+                let badge_txt = if item.passed { "OK" } else { "FAIL" };
+                checks_col = checks_col.push(
+                    container(
+                        row![
+                            status_dot(badge_col),
+                            text(&item.name)
+                                .font(SANS_MEDIUM)
+                                .size(12.5)
+                                .color(p.text_primary),
+                            space().width(Length::Fill),
+                            text(&item.detail).font(MONO).size(11).color(p.text_muted),
+                            text(badge_txt).font(MONO_BOLD).size(11).color(badge_col),
+                        ]
+                        .spacing(10)
+                        .align_y(Vertical::Center),
+                    )
+                    .padding([9, 12])
+                    .width(Length::Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(p.bg_elevated)),
+                        border: Border {
+                            color: p.border_subtle,
+                            width: 1.0,
+                            radius: 10.0.into(),
+                        },
+                        ..container::Style::default()
+                    }),
+                );
+            }
+        }
+
+        let mut ops_col = column![text("Задержки по операциям (p50 / p95 / p99)")
+            .font(SANS_SEMIBOLD)
+            .size(15)
+            .color(p.text_primary)]
+        .spacing(8);
+
+        let matching_ops: Vec<&OperationReport> = self
+            .operations
+            .iter()
+            .filter(|o| q.is_empty() || o.operation.to_lowercase().contains(&q))
+            .collect();
+
+        if matching_ops.is_empty() {
+            ops_col = ops_col.push(
+                text("Метрики операций появятся во время выполнения теста.")
+                    .font(SANS)
+                    .size(12.5)
+                    .color(p.text_muted),
+            );
+        } else {
+            for op in matching_ops {
+                let err_col = if op.errors == 0 { p.mint } else { p.rose };
+                ops_col = ops_col.push(
+                    container(
+                        row![
+                            text(&op.operation)
+                                .font(MONO_BOLD)
+                                .size(12)
+                                .color(p.text_primary)
+                                .width(Length::FillPortion(4)),
+                            text(format!("{} запр.", op.total))
+                                .font(MONO)
+                                .size(11.5)
+                                .color(p.text_secondary)
+                                .width(Length::FillPortion(2)),
+                            text(format!("p50 {:.0} мс", op.p50_ms))
+                                .font(MONO)
+                                .size(11.5)
+                                .color(p.text_muted)
+                                .width(Length::FillPortion(2)),
+                            text(format!("p95 {:.0} мс", op.p95_ms))
+                                .font(MONO_BOLD)
+                                .size(11.5)
+                                .color(if op.p95_ms < 500.0 { p.sky } else { p.amber })
+                                .width(Length::FillPortion(2)),
+                            text(format!("err {}", op.errors))
+                                .font(MONO_BOLD)
+                                .size(11.5)
+                                .color(err_col)
+                                .width(Length::FillPortion(1)),
+                        ]
+                        .spacing(8)
+                        .align_y(Vertical::Center),
+                    )
+                    .padding([9, 12])
+                    .width(Length::Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(p.bg_elevated)),
+                        border: Border {
+                            color: p.border_subtle,
+                            width: 1.0,
+                            radius: 10.0.into(),
+                        },
+                        ..container::Style::default()
+                    }),
+                );
+            }
+        }
+
+        column![header, bento_card(p, checks_col), bento_card(p, ops_col)]
+            .spacing(16)
+            .into()
+    }
+
+    fn view_console_page(&self, p: Palette) -> Element<'_, Message> {
+        let header = row![
+            column![
+                text("Консоль выполнения")
+                    .font(SANS_BOLD)
+                    .size(28)
+                    .color(p.text_primary),
+                text("Поток событий стресс-теста, реконнектов и ошибок в реальном времени")
+                    .font(SANS)
+                    .size(13)
+                    .color(p.text_muted),
+            ]
+            .spacing(4),
+            space().width(Length::Fill),
             action_btn(
-                "Export JSON Report",
+                p,
+                "Экспорт JSON",
                 BtnKind::Secondary,
                 if self.last_report.is_some() && !self.running {
                     Some(Message::SaveReport)
@@ -675,606 +1498,154 @@ impl StressApp {
                 },
             ),
         ]
-        .spacing(8)
-        .width(Length::Fill);
-
-        let inner = column![
-            brand,
-            hairline(),
-            presets,
-            hairline(),
-            target_form,
-            hairline(),
-            workload_form,
-            space().height(Length::Fill),
-            actions,
-        ]
-        .spacing(14)
-        .width(Length::Fill)
-        .height(Length::Fill);
-
-        container(scrollable(inner).height(Length::Fill))
-            .width(284)
-            .height(Length::Fill)
-            .padding(18)
-            .style(|_| container::Style {
-                background: Some(Background::Color(BG_SIDEBAR)),
-                border: Border {
-                    color: BORDER_SUBTLE,
-                    width: 1.0,
-                    radius: 0.0.into(),
-                },
-                ..container::Style::default()
-            })
-            .into()
-    }
-
-    fn view_workspace(&self) -> Element<'_, Message> {
-        let (verdict_label, verdict_color) = match self.verdict {
-            RunVerdict::Idle => ("READY", TEXT_MUTED),
-            RunVerdict::Running => ("LIVE", TEAL_BRIGHT),
-            RunVerdict::Pass => ("PASS", MINT),
-            RunVerdict::Attention => ("ATTENTION", AMBER),
-            RunVerdict::Error => ("ERROR", ROSE),
-        };
-
-        let mins = self.elapsed_secs / 60;
-        let secs = self.elapsed_secs % 60;
-        let timer_txt = format!("{mins:02}:{secs:02}");
-
-        // ── Top Live Status Bar ──
-        let top_bar = card(
-            column![
-                row![
-                    column![
-                        text(&self.phase_title)
-                            .font(SANS_SEMIBOLD)
-                            .size(14)
-                            .color(TEXT_PRIMARY),
-                        text(format!(
-                            "{}  |  Profile: {}  |  Chaos faults: {}  |  Elapsed {}",
-                            self.url,
-                            self.load_profile.label(),
-                            self.chaos_events,
-                            timer_txt
-                        ))
-                            .font(MONO)
-                            .size(11)
-                            .color(TEXT_MUTED),
-                    ]
-                    .spacing(3)
-                    .width(Length::Fill),
-                    pill(verdict_label, verdict_color),
-                    text(format!("{:.0}%", self.progress * 100.0))
-                        .font(MONO_BOLD)
-                        .size(13)
-                        .color(TEAL_BRIGHT),
-                ]
-                .spacing(12)
-                .align_y(Vertical::Center),
-                progress_bar(0.0..=1.0, self.progress)
-                    .girth(5)
-                    .style(|_| progress_bar::Style {
-                        background: Background::Color(BG_INPUT),
-                        bar: Background::Color(TEAL),
-                        border: Border {
-                            radius: 999.0.into(),
-                            ..Border::default()
-                        },
-                    }),
-            ]
-            .spacing(10),
-        );
-
-        // ── KPI Strip (5 sleek metric cards with colored top accent) ──
-        let err_pct = if self.total_requests == 0 {
-            0.0
-        } else {
-            (self.total_errors as f64 / self.total_requests as f64) * 100.0
-        };
-        let rmq_val = match self.rmq_online {
-            Some(true) => format!("{} / {}", self.outbox_pending, self.dlq_messages),
-            Some(false) => "OFFLINE".to_string(),
-            None => "-".to_string(),
-        };
-
-        let kpis = row![
-            metric_card(
-                "TOTAL REQUESTS",
-                format!("{}", self.total_requests),
-                format!("Peak {:.1} req/s", self.peak_rps),
-                TEAL,
-            ),
-            metric_card(
-                "THROUGHPUT",
-                format!("{:.1}/s", self.current_rps),
-                format!("Avg p95 {:.0} ms", self.avg_p95_ms),
-                SKY,
-            ),
-            metric_card(
-                "ERROR RATE",
-                format!("{:.2}%", err_pct),
-                format!("{} failed reqs", self.total_errors),
-                if self.total_errors == 0 { MINT } else { ROSE },
-            ),
-            metric_card(
-                "REALTIME & HOOKS",
-                format!("{} WS", self.ws_events),
-                format!("{} signed callbacks", self.webhook_callbacks),
-                AMBER,
-            ),
-            metric_card(
-                "RABBITMQ OUTBOX / DLQ",
-                rmq_val,
-                format!("Failed outbox: {}", self.outbox_failed),
-                if self.dlq_messages > 0 { ROSE } else { MINT },
-            ),
-        ]
-        .spacing(10)
-        .width(Length::Fill);
-
-        // ── Live Telemetry Canvas Card ──
-        let max_rps = self.rps_history.iter().copied().fold(0.0_f64, f64::max);
-        let max_p95 = self.p95_history.iter().copied().fold(0.0_f64, f64::max);
-
-        let chart_card = card(
-            column![
-                row![
-                    text("REAL-TIME TELEMETRY")
-                        .font(SANS_BOLD)
-                        .size(11.5)
-                        .color(TEXT_MUTED)
-                        .width(Length::Fill),
-                    pill(format!("RPS peak {:.1}", max_rps), TEAL_BRIGHT),
-                    pill(format!("p95 peak {:.0} ms", max_p95), AMBER),
-                ]
-                .spacing(8)
-                .align_y(Vertical::Center),
-                Canvas::new(TelemetryChart {
-                    rps: &self.rps_history,
-                    p95: &self.p95_history,
-                })
-                .width(Length::Fill)
-                .height(175),
-            ]
-            .spacing(10),
-        );
-
-        // ── Segmented Workspace Tabs ──
-        let smoke_passed = self.smoke_checks.iter().filter(|s| s.passed).count();
-        let smoke_tab_label = if self.smoke_checks.is_empty() {
-            "E2E & Security (15)".to_string()
-        } else {
-            format!("E2E & Security ({}/{})", smoke_passed, self.smoke_checks.len())
-        };
-        let ops_tab_label = format!("Operations ({})", self.operations.len());
-        let log_tab_label = format!("Console ({})", self.logs.len());
-
-        let tab_bar = row![
-            tab_btn(ops_tab_label, WorkspaceTab::Operations, self.active_tab),
-            tab_btn(smoke_tab_label, WorkspaceTab::SmokeChecks, self.active_tab),
-            tab_btn(log_tab_label, WorkspaceTab::Console, self.active_tab),
-            space().width(Length::Fill),
-        ]
-        .spacing(6)
         .align_y(Vertical::Center);
 
-        let tab_body: Element<'_, Message> = match self.active_tab {
-            WorkspaceTab::Operations => self.view_operations_table(),
-            WorkspaceTab::SmokeChecks => self.view_smoke_grid(),
-            WorkspaceTab::Console => self.view_console(),
-        };
+        let mut lines = column![].spacing(4);
+        for line in self.logs.iter().rev().take(200).rev() {
+            let color = if line.contains("FAIL") || line.contains("ERROR") {
+                p.rose
+            } else if line.contains("OK") || line.contains("PASS") {
+                p.mint
+            } else if line.contains("Phase") || line.contains("BLACKOUT") {
+                p.accent
+            } else {
+                p.text_secondary
+            };
+            lines = lines.push(text(line).font(MONO).size(12).color(color));
+        }
 
-        let detail_card = card(column![tab_bar, hairline(), tab_body].spacing(12));
-
-        let mut content = column![top_bar, kpis].spacing(12).width(Length::Fill);
-
-        if !self.status_banner.is_empty() {
-            content = content.push(
-                container(
-                    text(&self.status_banner)
-                        .font(SANS_MEDIUM)
-                        .size(12)
-                        .color(TEXT_PRIMARY),
-                )
-                .padding([10, 14])
+        let console_card = bento_card(
+            p,
+            container(scrollable(lines).height(Length::Fixed(580.0)))
+                .padding(12)
                 .width(Length::Fill)
-                .style(|_| container::Style {
-                    background: Some(Background::Color(Color { a: 0.12, ..TEAL })),
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(p.bg_input)),
                     border: Border {
-                        color: Color { a: 0.45, ..TEAL },
+                        color: p.border_subtle,
                         width: 1.0,
                         radius: 10.0.into(),
                     },
                     ..container::Style::default()
                 }),
-            );
-        }
+        );
 
-        content = content.push(chart_card).push(detail_card);
-
-        let scroll = scrollable(container(content).padding(20).width(Length::Fill)).style(|_, _| {
-            let rail = scrollable::Rail {
-                background: None,
-                border: Border::default(),
-                scroller: scrollable::Scroller {
-                    background: Background::Color(hex_rgba(0xd9775745)),
-                    border: Border {
-                        radius: 999.0.into(),
-                        ..Border::default()
-                    },
-                },
-            };
-            scrollable::Style {
-                container: container::Style::default(),
-                vertical_rail: rail,
-                horizontal_rail: rail,
-                gap: None,
-                auto_scroll: scrollable::AutoScroll {
-                    background: Background::Color(BG_CARD),
-                    border: Border::default(),
-                    shadow: Shadow::default(),
-                    icon: TEXT_PRIMARY,
-                },
-            }
-        });
-
-        container(scroll)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_| container::Style {
-                background: Some(Background::Color(BG_CANVAS)),
-                ..container::Style::default()
-            })
-            .into()
-    }
-
-    fn view_operations_table(&self) -> Element<'_, Message> {
-        let mut col = column![
-            row![
-                text("ENDPOINT / OPERATION").font(SANS_BOLD).size(10.5).color(TEXT_MUTED).width(Length::FillPortion(4)),
-                text("COUNT").font(SANS_BOLD).size(10.5).color(TEXT_MUTED).width(Length::FillPortion(1)),
-                text("ERRORS").font(SANS_BOLD).size(10.5).color(TEXT_MUTED).width(Length::FillPortion(1)),
-                text("p50").font(SANS_BOLD).size(10.5).color(TEXT_MUTED).width(Length::FillPortion(1)),
-                text("p95").font(SANS_BOLD).size(10.5).color(TEXT_MUTED).width(Length::FillPortion(1)),
-                text("p99").font(SANS_BOLD).size(10.5).color(TEXT_MUTED).width(Length::FillPortion(1)),
-                text("MAX").font(SANS_BOLD).size(10.5).color(TEXT_MUTED).width(Length::FillPortion(1)),
-            ]
-            .padding([0, 10])
-            .spacing(6),
-        ]
-        .spacing(6);
-
-        if self.operations.is_empty() {
-            return col
-                .push(
-                    text("No operations recorded yet - launch a test to stream live latency percentiles.")
-                        .size(12)
-                        .color(TEXT_MUTED),
-                )
-                .into();
-        }
-
-        let slowest_p95 = self
-            .operations
-            .iter()
-            .map(|o| o.p95_ms)
-            .fold(1.0_f64, f64::max);
-
-        for op in &self.operations {
-            let err_col = if op.errors > 0 { ROSE } else { TEXT_DIM };
-            let lat_col = if op.p95_ms > 2000.0 {
-                ROSE
-            } else if op.p95_ms > 500.0 {
-                AMBER
-            } else {
-                MINT
-            };
-            let bar_frac = (op.p95_ms / slowest_p95).clamp(0.02, 1.0) as f32;
-
-            let mut row_content = column![
-                row![
-                    text(&op.operation).font(MONO).size(12).color(TEXT_PRIMARY).width(Length::FillPortion(4)),
-                    text(format!("{}", op.total)).font(MONO).size(12).color(TEXT_SECONDARY).width(Length::FillPortion(1)),
-                    text(format!("{}", op.errors)).font(MONO_BOLD).size(12).color(err_col).width(Length::FillPortion(1)),
-                    text(format!("{:.0}ms", op.p50_ms)).font(MONO).size(12).color(TEXT_SECONDARY).width(Length::FillPortion(1)),
-                    text(format!("{:.0}ms", op.p95_ms)).font(MONO_BOLD).size(12).color(lat_col).width(Length::FillPortion(1)),
-                    text(format!("{:.0}ms", op.p99_ms)).font(MONO).size(12).color(TEXT_SECONDARY).width(Length::FillPortion(1)),
-                    text(format!("{:.0}ms", op.max_ms)).font(MONO).size(12).color(TEXT_MUTED).width(Length::FillPortion(1)),
-                ]
-                .spacing(6)
-                .align_y(Vertical::Center),
-                progress_bar(0.0..=1.0, bar_frac)
-                    .girth(3)
-                    .style(move |_| progress_bar::Style {
-                        background: Background::Color(BG_INPUT),
-                        bar: Background::Color(Color { a: 0.75, ..lat_col }),
-                        border: Border {
-                            radius: 999.0.into(),
-                            ..Border::default()
-                        },
-                    }),
-            ]
-            .spacing(5);
-
-            if let Some(err) = &op.sample_error {
-                row_content = row_content.push(
-                    text(format!("error: {err}")).font(MONO).size(10.5).color(ROSE),
-                );
-            }
-
-            col = col.push(
-                container(row_content)
-                    .padding([8, 10])
-                    .width(Length::Fill)
-                    .style(bordered_box_style(BG_ELEVATED, 8.0)),
-            );
-        }
-
-        col.into()
-    }
-
-    fn view_smoke_grid(&self) -> Element<'_, Message> {
-        if self.smoke_checks.is_empty() {
-            return text("10 end-to-end CRM module checks will populate here during Phase 2.")
-                .size(12)
-                .color(TEXT_MUTED)
-                .into();
-        }
-
-        let mut grid = column![].spacing(8);
-        for chunk in self.smoke_checks.chunks(2) {
-            let mut r = row![].spacing(8).width(Length::Fill);
-            for item in chunk {
-                let col = if item.passed { MINT } else { ROSE };
-                let badge = if item.passed { "PASS" } else { "FAIL" };
-                let subtitle = if item.detail.is_empty() {
-                    if item.passed {
-                        "Verified end-to-end"
-                    } else {
-                        "Check failed - inspect Operations / Console"
-                    }
-                } else {
-                    item.detail.as_str()
-                };
-                r = r.push(
-                    container(
-                        row![
-                            pill(badge, col),
-                            column![
-                                text(&item.name).font(SANS_SEMIBOLD).size(12).color(TEXT_PRIMARY),
-                                text(subtitle).font(MONO).size(10.5).color(TEXT_MUTED),
-                            ]
-                            .spacing(2)
-                            .width(Length::Fill),
-                        ]
-                        .spacing(10)
-                        .align_y(Vertical::Center),
-                    )
-                    .padding(10)
-                    .width(Length::FillPortion(1))
-                    .style(bordered_box_style(BG_ELEVATED, 9.0)),
-                );
-            }
-            if chunk.len() == 1 {
-                r = r.push(space().width(Length::FillPortion(1)));
-            }
-            grid = grid.push(r);
-        }
-        grid.into()
-    }
-
-    fn view_console(&self) -> Element<'_, Message> {
-        let mut lines = column![].spacing(4);
-        for line in self.logs.iter().rev().take(60).rev() {
-            let color = if line.contains("FATAL") || line.contains("FAIL") {
-                ROSE
-            } else if line.contains("Completed:") {
-                MINT
-            } else {
-                TEXT_SECONDARY
-            };
-            lines = lines.push(text(line).font(MONO).size(11).color(color));
-        }
-        container(lines)
-            .padding(12)
-            .width(Length::Fill)
-            .style(bordered_box_style(BG_INPUT, 8.0))
-            .into()
+        column![header, console_card].spacing(16).into()
     }
 }
 
-fn bordered_box_style(bg: Color, radius: f32) -> impl Fn(&Theme) -> container::Style {
-    move |_| container::Style {
-        background: Some(Background::Color(bg)),
-        border: Border {
-            color: BORDER_DIVIDER,
-            width: 1.0,
-            radius: radius.into(),
-        },
-        ..container::Style::default()
-    }
-}
-
-fn section_label(label: &str) -> Element<'_, Message> {
-    text(label).font(SANS_BOLD).size(10).color(TEXT_MUTED).into()
-}
-
-fn card<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+// ── Reusable Corevia UI Components ──────────────────────────────────────────
+fn bento_card<'a>(p: Palette, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content)
-        .padding(16)
+        .padding(18)
         .width(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(BG_CARD)),
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.bg_card)),
             border: Border {
-                color: BORDER_SUBTLE,
+                color: p.border_subtle,
                 width: 1.0,
-                radius: 12.0.into(),
+                radius: 16.0.into(),
             },
             shadow: Shadow {
-                color: Color::from_rgba(0.0, 0.0, 0.0, 0.22),
-                offset: Vector::new(0.0, 4.0),
-                blur_radius: 14.0,
+                color: Color {
+                    a: if p.light { 0.06 } else { 0.25 },
+                    ..Color::BLACK
+                },
+                offset: Vector::new(0.0, 6.0),
+                blur_radius: 18.0,
             },
             ..container::Style::default()
         })
         .into()
 }
 
-fn metric_card(
-    label: &str,
+fn kpi_card<'a>(
+    p: Palette,
+    title: &'a str,
     value: String,
-    sub: String,
+    subtitle: String,
     accent: Color,
-) -> Element<'_, Message> {
-    let accent_strip = container(space().height(2))
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(accent)),
-            border: Border {
-                radius: 999.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
-
-    container(
-        column![
-            accent_strip,
-            space().height(6),
-            text(label).font(SANS_BOLD).size(9.5).color(TEXT_MUTED),
-            text(value).font(MONO_BOLD).size(20).color(TEXT_PRIMARY),
-            text(sub).font(MONO).size(10.5).color(accent),
-        ]
-        .spacing(3),
-    )
-    .padding(13)
-    .width(Length::Fill)
-    .style(|_| container::Style {
-        background: Some(Background::Color(BG_CARD)),
-        border: Border {
-            color: BORDER_SUBTLE,
-            width: 1.0,
-            radius: 12.0.into(),
-        },
-        ..container::Style::default()
-    })
-    .into()
-}
-
-fn hairline<'a>() -> Element<'a, Message> {
-    container(space().height(1))
-        .width(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(BORDER_DIVIDER)),
-            ..container::Style::default()
-        })
-        .into()
-}
-
-fn pill<'a>(label: impl Into<String>, color: Color) -> Element<'a, Message> {
-    container(text(label.into()).font(SANS_BOLD).size(10).color(color))
-        .padding([4, 9])
-        .style(move |_| container::Style {
-            background: Some(Background::Color(Color { a: 0.13, ..color })),
-            border: Border {
-                color: Color { a: 0.38, ..color },
-                width: 1.0,
-                radius: 999.0.into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
-}
-
-fn profile_btn<'a>(profile: LoadProfile, active: LoadProfile) -> Element<'a, Message> {
-    let selected = active == profile;
-    let accent = if profile == LoadProfile::Chaos { AMBER } else { TEAL };
-    let text_active = if profile == LoadProfile::Chaos { AMBER } else { TEAL_BRIGHT };
-    button(
-        text(profile.label())
-            .font(SANS_SEMIBOLD)
-            .size(11.0)
-            .align_x(Horizontal::Center)
-            .width(Length::Fill),
-    )
-    .padding([6, 8])
-    .width(Length::Fill)
-    .on_press(Message::SelectProfile(profile))
-    .style(selectable_btn_style(selected, accent, text_active))
-    .into()
-}
-
-fn preset_btn(label: &str, preset: Preset, active: Option<Preset>) -> Element<'_, Message> {
-    let selected = active == Some(preset);
-    button(
-        text(label)
-            .font(SANS_SEMIBOLD)
-            .size(11.5)
-            .align_x(Horizontal::Center)
-            .width(Length::Fill),
-    )
-    .padding([7, 8])
-    .width(Length::Fill)
-    .on_press(Message::ApplyPreset(preset))
-    .style(selectable_btn_style(selected, TEAL, TEAL_BRIGHT))
-    .into()
-}
-
-fn selectable_btn_style(
-    selected: bool,
-    accent: Color,
-    text_active: Color,
-) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_, status| {
-        let hovered = matches!(status, button::Status::Hovered);
-        button::Style {
-            background: Some(Background::Color(if selected {
-                Color { a: 0.18, ..accent }
-            } else if hovered {
-                BG_ELEVATED
-            } else {
-                BG_INPUT
-            })),
-            text_color: if selected { text_active } else { TEXT_SECONDARY },
-            border: Border {
-                color: if selected { accent } else { BORDER_SUBTLE },
-                width: 1.0,
-                radius: 8.0.into(),
-            },
-            ..button::Style::default()
-        }
-    }
-}
-
-fn tab_btn<'a>(
-    label: impl Into<String>,
-    tab: WorkspaceTab,
-    active: WorkspaceTab,
 ) -> Element<'a, Message> {
-    let selected = tab == active;
-    button(text(label.into()).font(SANS_SEMIBOLD).size(12))
-        .padding([7, 14])
-        .on_press(Message::SelectTab(tab))
+    bento_card(
+        p,
+        column![
+            row![
+                text(title).font(SANS_MEDIUM).size(12).color(p.text_muted),
+                space().width(Length::Fill),
+                status_dot(accent),
+            ]
+            .align_y(Vertical::Center),
+            text(value).font(SANS_BOLD).size(26).color(p.text_primary),
+            text(subtitle).font(SANS).size(11.5).color(p.text_muted),
+        ]
+        .spacing(6),
+    )
+}
+
+fn nav_btn<'a>(
+    p: Palette,
+    label: &'a str,
+    icon: &'a str,
+    target: NavPage,
+    active: NavPage,
+    collapsed: bool,
+) -> Element<'a, Message> {
+    let is_active = target == active;
+    let content: Element<'a, Message> = if collapsed {
+        text(icon)
+            .font(MONO_BOLD)
+            .size(14)
+            .align_x(Horizontal::Center)
+            .width(Length::Fill)
+            .into()
+    } else {
+        row![
+            text(icon)
+                .font(MONO_BOLD)
+                .size(13)
+                .color(if is_active { p.accent } else { p.text_muted })
+                .width(Length::Fixed(20.0)),
+            text(label)
+                .font(if is_active { SANS_SEMIBOLD } else { SANS })
+                .size(13)
+                .color(if is_active {
+                    p.text_primary
+                } else {
+                    p.text_secondary
+                }),
+        ]
+        .spacing(8)
+        .align_y(Vertical::Center)
+        .into()
+    };
+
+    button(content)
+        .padding([10, 12])
+        .width(Length::Fill)
+        .on_press(Message::SelectPage(target))
         .style(move |_, status| {
             let hovered = matches!(status, button::Status::Hovered);
             button::Style {
-                background: Some(Background::Color(if selected {
-                    Color { a: 0.16, ..TEAL }
+                background: Some(Background::Color(if is_active {
+                    Color { a: 0.16, ..p.accent }
                 } else if hovered {
-                    BG_ELEVATED
+                    p.bg_elevated
                 } else {
                     Color::TRANSPARENT
                 })),
-                text_color: if selected { TEAL_BRIGHT } else { TEXT_MUTED },
+                text_color: if is_active {
+                    p.text_primary
+                } else {
+                    p.text_secondary
+                },
                 border: Border {
-                    color: if selected {
-                        Color { a: 0.5, ..TEAL }
+                    color: if is_active {
+                        Color { a: 0.35, ..p.accent }
                     } else {
                         Color::TRANSPARENT
                     },
                     width: 1.0,
-                    radius: 8.0.into(),
+                    radius: 11.0.into(),
                 },
                 ..button::Style::default()
             }
@@ -1282,63 +1653,176 @@ fn tab_btn<'a>(
         .into()
 }
 
-fn action_btn(
-    label: &str,
-    kind: BtnKind,
-    on_press: Option<Message>,
-) -> Element<'_, Message> {
-    let text_col = match kind {
-        BtnKind::Primary => BG_CANVAS,
-        BtnKind::Secondary => TEXT_PRIMARY,
-        BtnKind::Danger => BG_CANVAS,
-    };
-    let mut b = button(
+fn preset_pill<'a>(
+    p: Palette,
+    label: &'a str,
+    preset: Preset,
+    active: Option<Preset>,
+) -> Element<'a, Message> {
+    let selected = active == Some(preset);
+    button(
         text(label)
-            .font(SANS_BOLD)
-            .size(12.5)
-            .align_x(Horizontal::Center)
-            .width(Length::Fill),
+            .font(if selected { SANS_SEMIBOLD } else { SANS })
+            .size(12),
     )
-    .padding([10, 14])
-    .width(Length::Fill)
+    .padding([6, 13])
+    .on_press(Message::ApplyPreset(preset))
     .style(move |_, status| {
-        let (bg, border) = match (kind, status) {
-            (BtnKind::Primary, button::Status::Hovered) => (TEAL_BRIGHT, TEAL_BRIGHT),
-            (BtnKind::Primary, button::Status::Pressed) => (TEAL_DARK, TEAL_DARK),
-            (BtnKind::Primary, button::Status::Disabled) => (BG_ELEVATED, BORDER_SUBTLE),
-            (BtnKind::Primary, _) => (TEAL, TEAL),
-
-            (BtnKind::Danger, button::Status::Hovered) => (hex_rgb(0xd45c62), hex_rgb(0xd45c62)),
-            (BtnKind::Danger, button::Status::Pressed) => (hex_rgb(0xa83b41), hex_rgb(0xa83b41)),
-            (BtnKind::Danger, button::Status::Disabled) => (BG_ELEVATED, BORDER_SUBTLE),
-            (BtnKind::Danger, _) => (hex_rgb(0xc4494f), hex_rgb(0xc4494f)),
-
-            (BtnKind::Secondary, button::Status::Hovered) => (BG_ELEVATED, BORDER_STRONG),
-            (BtnKind::Secondary, button::Status::Disabled) => (BG_INPUT, BORDER_DIVIDER),
-            (BtnKind::Secondary, _) => (BG_CARD, BORDER_SUBTLE),
-        };
+        let hovered = matches!(status, button::Status::Hovered);
         button::Style {
-            background: Some(Background::Color(bg)),
-            text_color: if matches!(status, button::Status::Disabled) {
-                TEXT_DIM
+            background: Some(Background::Color(if selected {
+                Color { a: 0.22, ..p.accent }
+            } else if hovered {
+                p.bg_elevated
             } else {
-                text_col
+                p.bg_card
+            })),
+            text_color: if selected {
+                p.text_primary
+            } else {
+                p.text_secondary
             },
             border: Border {
-                color: border,
+                color: if selected {
+                    p.accent
+                } else {
+                    p.border_subtle
+                },
                 width: 1.0,
-                radius: 9.0.into(),
+                radius: 999.0.into(),
             },
             ..button::Style::default()
         }
-    });
+    })
+    .into()
+}
+
+fn profile_pill<'a>(
+    p: Palette,
+    profile: LoadProfile,
+    active: LoadProfile,
+) -> Element<'a, Message> {
+    let selected = profile == active;
+    button(
+        text(profile_ru(profile))
+            .font(if selected { SANS_SEMIBOLD } else { SANS })
+            .size(12),
+    )
+    .padding([7, 14])
+    .on_press(Message::SelectProfile(profile))
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered);
+        button::Style {
+            background: Some(Background::Color(if selected {
+                Color { a: 0.22, ..p.accent }
+            } else if hovered {
+                p.bg_elevated
+            } else {
+                p.bg_input
+            })),
+            text_color: if selected {
+                p.text_primary
+            } else {
+                p.text_secondary
+            },
+            border: Border {
+                color: if selected {
+                    p.accent
+                } else {
+                    p.border_subtle
+                },
+                width: 1.0,
+                radius: 999.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+fn action_btn<'a>(
+    p: Palette,
+    label: &'a str,
+    kind: BtnKind,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let mut b = button(text(label).font(SANS_BOLD).size(12.5))
+        .padding([10, 18])
+        .style(move |_, status| {
+            let (bg, border, fg) = match (kind, status) {
+                (BtnKind::Primary, button::Status::Hovered) => {
+                    (p.accent_hover, p.accent_hover, p.accent_text)
+                }
+                (BtnKind::Primary, button::Status::Pressed) => {
+                    (p.accent_dark, p.accent_dark, p.accent_text)
+                }
+                (BtnKind::Primary, button::Status::Disabled) => {
+                    (p.bg_elevated, p.border_subtle, p.text_dim)
+                }
+                (BtnKind::Primary, _) => (p.accent, p.accent, p.accent_text),
+
+                (BtnKind::Danger, button::Status::Hovered) => {
+                    (p.rose_hover, p.rose_hover, p.accent_text)
+                }
+                (BtnKind::Danger, button::Status::Disabled) => {
+                    (p.bg_elevated, p.border_subtle, p.text_dim)
+                }
+                (BtnKind::Danger, _) => (p.rose, p.rose, p.accent_text),
+
+                (BtnKind::Secondary, button::Status::Hovered) => {
+                    (p.bg_elevated, p.border_strong, p.text_primary)
+                }
+                (BtnKind::Secondary, button::Status::Disabled) => {
+                    (p.bg_input, p.border_divider, p.text_dim)
+                }
+                (BtnKind::Secondary, _) => (p.bg_card, p.border_subtle, p.text_primary),
+            };
+            button::Style {
+                background: Some(Background::Color(bg)),
+                text_color: fg,
+                border: Border {
+                    color: border,
+                    width: 1.0,
+                    radius: 11.0.into(),
+                },
+                ..button::Style::default()
+            }
+        });
     if let Some(m) = on_press {
         b = b.on_press(m);
     }
     b.into()
 }
 
+fn input_style(p: Palette, status: text_input::Status) -> text_input::Style {
+    let focused = matches!(status, text_input::Status::Focused { .. });
+    let hovered = matches!(status, text_input::Status::Hovered);
+    text_input::Style {
+        background: Background::Color(if focused {
+            p.bg_input_focus
+        } else {
+            p.bg_input
+        }),
+        border: Border {
+            color: if focused {
+                p.accent
+            } else if hovered {
+                p.border_strong
+            } else {
+                p.border_subtle
+            },
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        icon: Color::TRANSPARENT,
+        placeholder: p.text_dim,
+        value: p.text_primary,
+        selection: Color { a: 0.35, ..p.accent },
+    }
+}
+
 fn labeled_input<'a>(
+    p: Palette,
     label_txt: &'a str,
     placeholder: &'a str,
     value: &'a str,
@@ -1346,56 +1830,32 @@ fn labeled_input<'a>(
     on_input: fn(String) -> Message,
 ) -> Element<'a, Message> {
     column![
-        text(label_txt).font(SANS_MEDIUM).size(11).color(TEXT_MUTED),
+        text(label_txt).font(SANS_MEDIUM).size(11.5).color(p.text_muted),
         text_input(placeholder, value)
             .font(MONO)
             .secure(secure)
             .on_input(on_input)
-            .padding([8, 10])
-            .size(12)
-            .style(|_, status| {
-                let focused = matches!(status, text_input::Status::Focused { .. });
-                let hovered = matches!(status, text_input::Status::Hovered);
-                text_input::Style {
-                    background: Background::Color(if focused {
-                        BG_INPUT_FOCUS
-                    } else {
-                        BG_INPUT
-                    }),
-                    border: Border {
-                        color: if focused {
-                            TEAL
-                        } else if hovered {
-                            BORDER_STRONG
-                        } else {
-                            BORDER_SUBTLE
-                        },
-                        width: 1.0,
-                        radius: 8.0.into(),
-                    },
-                    icon: Color::TRANSPARENT,
-                    placeholder: TEXT_DIM,
-                    value: TEXT_PRIMARY,
-                    selection: hex_rgba(0xd9775755),
-                }
-            }),
+            .padding([9, 12])
+            .size(12.5)
+            .style(move |_, status| input_style(p, status)),
     ]
-    .spacing(4)
+    .spacing(5)
     .width(Length::Fill)
     .into()
 }
 
-fn styled_checkbox(
-    label_txt: &str,
+fn styled_checkbox<'a>(
+    p: Palette,
+    label_txt: &'a str,
     checked: bool,
     on_toggle: fn(bool) -> Message,
-) -> Element<'_, Message> {
+) -> Element<'a, Message> {
     checkbox(checked)
         .label(label_txt)
         .font(SANS)
-        .text_size(12)
+        .text_size(12.5)
         .on_toggle(on_toggle)
-        .style(|_, status| {
+        .style(move |_, status| {
             let is_checked = matches!(
                 status,
                 checkbox::Status::Active { is_checked: true }
@@ -1403,22 +1863,272 @@ fn styled_checkbox(
                     | checkbox::Status::Disabled { is_checked: true }
             );
             checkbox::Style {
-                background: Background::Color(if is_checked { TEAL } else { BG_INPUT }),
-                icon_color: BG_CANVAS,
+                background: Background::Color(if is_checked { p.accent } else { p.bg_input }),
+                icon_color: p.accent_text,
                 border: Border {
-                    color: if is_checked { TEAL } else { BORDER_STRONG },
+                    color: if is_checked { p.accent } else { p.border_strong },
                     width: 1.0,
-                    radius: 5.0.into(),
+                    radius: 6.0.into(),
                 },
-                text_color: Some(TEXT_SECONDARY),
+                text_color: Some(p.text_secondary),
             }
         })
         .into()
 }
 
+fn legend_pill<'a>(p: Palette, label: &'a str, color: Color) -> Element<'a, Message> {
+    container(
+        row![
+            status_dot(color),
+            text(label).font(SANS_MEDIUM).size(11).color(p.text_secondary),
+        ]
+        .spacing(6)
+        .align_y(Vertical::Center),
+    )
+    .padding([4, 10])
+    .style(move |_| container::Style {
+        background: Some(Background::Color(p.bg_elevated)),
+        border: Border {
+            color: p.border_subtle,
+            width: 1.0,
+            radius: 999.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+fn status_dot<'a>(color: Color) -> Element<'a, Message> {
+    container(space().width(Length::Fixed(8.0)).height(Length::Fixed(8.0)))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(color)),
+            border: Border {
+                radius: 999.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+fn profile_ru(p: LoadProfile) -> &'static str {
+    match p {
+        LoadProfile::Steady => "Ровная",
+        LoadProfile::RampUp => "Разгон",
+        LoadProfile::Spike => "Пики",
+        LoadProfile::Chaos => "Хаос",
+        LoadProfile::NetworkDrop => "Отвал сети",
+        LoadProfile::RateLimit => "Лимиты 429",
+    }
+}
+
+fn format_num(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, ch) in s.chars().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(ch);
+    }
+    out.chars().rev().collect()
+}
+
+fn format_elapsed(secs: u64) -> String {
+    format!("{:02}:{:02}", secs / 60, secs % 60)
+}
+
+// ── Window Control Glyphs & Ambient Backdrop ────────────────────────────────
+#[derive(Clone, Copy)]
+enum ControlKind {
+    Minimize,
+    Maximize,
+    Restore,
+    Close,
+}
+
+fn win_ctrl_btn(
+    p: Palette,
+    kind: ControlKind,
+    is_close: bool,
+    msg: Message,
+) -> Element<'static, Message> {
+    button(
+        Canvas::new(WindowControlGlyph {
+            kind,
+            color: p.text_secondary,
+        })
+        .width(12)
+        .height(12),
+    )
+    .padding([10, 15])
+    .on_press(msg)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered);
+        button::Style {
+            background: Some(Background::Color(if hovered && is_close {
+                rgb(0xc42b1c)
+            } else if hovered {
+                p.bg_elevated
+            } else {
+                Color::TRANSPARENT
+            })),
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+struct WindowControlGlyph {
+    kind: ControlKind,
+    color: Color,
+}
+
+impl canvas::Program<Message> for WindowControlGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let cx = bounds.width * 0.5;
+        let cy = bounds.height * 0.5;
+        let stroke = Stroke::default().with_color(self.color).with_width(1.1);
+        match self.kind {
+            ControlKind::Minimize => {
+                frame.stroke(
+                    &Path::line(Point::new(cx - 5.0, cy), Point::new(cx + 5.0, cy)),
+                    stroke,
+                );
+            }
+            ControlKind::Maximize => {
+                frame.stroke(
+                    &Path::rectangle(Point::new(cx - 4.5, cy - 4.5), Size::new(9.0, 9.0)),
+                    stroke,
+                );
+            }
+            ControlKind::Restore => {
+                frame.stroke(
+                    &Path::rectangle(Point::new(cx - 5.0, cy - 3.0), Size::new(7.5, 7.5)),
+                    stroke,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(cx - 3.0, cy - 5.0), Point::new(cx + 4.5, cy - 5.0)),
+                    stroke,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(cx + 4.5, cy - 5.0), Point::new(cx + 4.5, cy + 2.5)),
+                    stroke,
+                );
+            }
+            ControlKind::Close => {
+                frame.stroke(
+                    &Path::line(Point::new(cx - 4.5, cy - 4.5), Point::new(cx + 4.5, cy + 4.5)),
+                    stroke,
+                );
+                frame.stroke(
+                    &Path::line(Point::new(cx + 4.5, cy - 4.5), Point::new(cx - 4.5, cy + 4.5)),
+                    stroke,
+                );
+            }
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+struct SidebarGlyph {
+    color: Color,
+}
+
+impl canvas::Program<Message> for SidebarGlyph {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let stroke = Stroke::default().with_color(self.color).with_width(1.2);
+        frame.stroke(
+            &Path::rounded_rectangle(
+                Point::new(1.0, 2.0),
+                Size::new(bounds.width - 2.0, bounds.height - 4.0),
+                3.0.into(),
+            ),
+            stroke,
+        );
+        frame.stroke(
+            &Path::line(
+                Point::new(bounds.width * 0.38, 2.0),
+                Point::new(bounds.width * 0.38, bounds.height - 2.0),
+            ),
+            stroke,
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
+struct AmbientBackdrop {
+    light: bool,
+}
+
+impl canvas::Program<Message> for AmbientBackdrop {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let p = palette(self.light);
+        frame.fill_rectangle(Point::ORIGIN, bounds.size(), p.bg_base);
+
+        // Soft multi-layer ambient corner glows matching Corevia's atmospheric backdrop
+        let glow_left = if self.light {
+            rgb(0xe8a88a)
+        } else {
+            rgb(0x4a2538)
+        };
+        let glow_right = if self.light {
+            rgb(0xa8d5ba)
+        } else {
+            rgb(0x1b3d32)
+        };
+        for i in 0..18 {
+            let t = i as f32 / 18.0;
+            let r = (bounds.width.max(bounds.height) * 0.42) * (1.0 - t * 0.82);
+            let alpha = (1.0 - t) * if self.light { 0.014 } else { 0.022 };
+            frame.fill(
+                &Path::circle(Point::new(bounds.width * 0.16, bounds.height * 0.12), r),
+                Color { a: alpha, ..glow_left },
+            );
+            frame.fill(
+                &Path::circle(Point::new(bounds.width * 0.86, bounds.height * 0.18), r),
+                Color { a: alpha, ..glow_right },
+            );
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
 struct TelemetryChart<'a> {
     rps: &'a [f64],
     p95: &'a [f64],
+    p: Palette,
 }
 
 impl canvas::Program<Message> for TelemetryChart<'_> {
@@ -1430,24 +2140,28 @@ impl canvas::Program<Message> for TelemetryChart<'_> {
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: iced::mouse::Cursor,
+        _cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let w = bounds.width;
         let h = bounds.height;
 
         frame.fill(
-            &Path::rounded_rectangle(Point::ORIGIN, bounds.size(), 9.0.into()),
-            BG_INPUT,
+            &Path::rounded_rectangle(Point::ORIGIN, bounds.size(), 12.0.into()),
+            self.p.bg_input,
         );
         for i in 1..4 {
             let y = h * (i as f32 / 4.0);
-            let grid = Path::line(Point::new(0.0, y), Point::new(w, y));
-            frame.stroke(&grid, Stroke::default().with_width(1.0).with_color(BORDER_DIVIDER));
+            frame.stroke(
+                &Path::line(Point::new(0.0, y), Point::new(w, y)),
+                Stroke::default()
+                    .with_width(1.0)
+                    .with_color(self.p.border_divider),
+            );
         }
 
-        draw_series(&mut frame, w, h, self.rps, TEAL_BRIGHT);
-        draw_series(&mut frame, w, h, self.p95, AMBER);
+        draw_series(&mut frame, w, h, self.rps, self.p.accent_hover);
+        draw_series(&mut frame, w, h, self.p95, self.p.amber);
 
         vec![frame.into_geometry()]
     }
@@ -1459,7 +2173,7 @@ fn draw_series(frame: &mut Frame, w: f32, h: f32, data: &[f64], color: Color) {
     }
     let max_val = data.iter().copied().fold(1.0_f64, f64::max);
     let step_x = w / (data.len() - 1) as f32;
-    let pad_y = 14.0;
+    let pad_y = 16.0;
     let usable_h = (h - pad_y * 2.0).max(1.0);
 
     let mut last_pt = Point::ORIGIN;
@@ -1475,7 +2189,7 @@ fn draw_series(frame: &mut Frame, w: f32, h: f32, data: &[f64], color: Color) {
         b.line_to(Point::new(w, h));
         b.close();
     });
-    frame.fill(&area, Color { a: 0.11, ..color });
+    frame.fill(&area, Color { a: 0.13, ..color });
 
     let line = Path::new(|b| {
         for (i, &val) in data.iter().enumerate() {
@@ -1491,7 +2205,6 @@ fn draw_series(frame: &mut Frame, w: f32, h: f32, data: &[f64], color: Color) {
     });
     frame.stroke(&line, Stroke::default().with_width(2.2).with_color(color));
 
-    // Glowing live endpoint dot
-    frame.fill(&Path::circle(last_pt, 6.0), Color { a: 0.22, ..color });
+    frame.fill(&Path::circle(last_pt, 6.0), Color { a: 0.24, ..color });
     frame.fill(&Path::circle(last_pt, 3.0), color);
 }
