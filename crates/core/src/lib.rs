@@ -32,6 +32,8 @@ pub mod clients;
 pub mod companies;
 /// Cross-platform OS-native encrypted storage for remembered login credentials.
 pub mod credentials;
+/// Native OS-backed persistence for the draggable Dashboard widget layout.
+pub mod dashboard_layout;
 /// CRM document registry models, timestamp formatting, and filtering helpers.
 pub mod documents;
 /// Shared SHA-256 verified Corevia Data File (`.cdf`) compressed archive loader.
