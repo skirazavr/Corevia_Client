@@ -667,7 +667,7 @@ pub fn action_button<'a, M: Clone + 'a>(
     let text_alpha = if disabled && matches!(kind, ButtonKind::Primary | ButtonKind::Danger) {
         alpha * 0.85
     } else if disabled {
-        alpha * 0.62
+        alpha * 0.36
     } else {
         alpha
     };

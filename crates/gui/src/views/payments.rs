@@ -33,6 +33,7 @@ use iced::alignment::Vertical;
 use iced::animation::Easing;
 use crate::i18n::text;
 use iced::widget::{button, column, container, row, space};
+use iced::{Background, Border};
 use iced::{Animation, Color, Element, Length, Padding, Size};
 use std::time::{Duration, Instant};
 
@@ -543,7 +544,7 @@ fn debtor_card<'a>(
             &debtor.invoice_number,
             query_lower,
             hl_invoice,
-            12.5,
+            13.0,
             rgb(0xf5f2ee),
             alpha,
         ))
@@ -566,75 +567,168 @@ fn debtor_card<'a>(
         alpha,
     ))
     .width(Length::Fill)
-    .height(18.0)
+    .height(17.0)
     .align_y(Vertical::Center);
 
-    let metrics = row![
-        container(metric_pair(
-            "common.amount",
-            format_price(debtor.invoice_amount, &debtor.currency),
-            rgb(0xe8e4df),
-            alpha,
-        ))
-        .width(Length::FillPortion(1)),
-        container(metric_pair(
-            "payments.paid",
-            format_price(debtor.paid_amount, &debtor.currency),
-            rgb(0x8faf9a),
-            alpha,
-        ))
-        .width(Length::FillPortion(1)),
-    ]
-    .spacing(10.0)
-    .width(Length::Fill);
-
-    let footer = row![
-        container(
-            text(format!(
-                "{}: {}", crate::i18n::t("common.remaining"),
-                format_price(debtor.outstanding_amount, &debtor.currency)
-            ))
-            .font(FONT_MEDIUM)
-            .size(11.0)
-            .color(faded(
-                if overdue { rgb(0xe18b79) } else { rgb(0xd97757) },
-                alpha,
-            )),
-        )
+    let paid_ratio = if debtor.invoice_amount > 0.001 {
+        (debtor.paid_amount / debtor.invoice_amount).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let paid_pct = (paid_ratio * 100.0).round() as u16;
+    let progress_bar: Element<'a, Message> = if paid_pct == 0 {
+        space().width(Length::Fill).height(5.0).into()
+    } else if paid_pct >= 100 {
+        container(space().width(Length::Fill).height(5.0))
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x8faf9a), alpha))),
+                border: Border {
+                    radius: 999.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+            .into()
+    } else {
+        let fill_p = paid_pct.clamp(4, 98);
+        let rest_p = 100u16.saturating_sub(fill_p);
+        row![
+            container(space().width(Length::Fill).height(5.0))
+                .width(Length::FillPortion(fill_p))
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(rgb(0x8faf9a), alpha))),
+                    border: Border {
+                        radius: 999.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+            space().width(Length::FillPortion(rest_p)),
+        ]
         .width(Length::Fill)
-        .height(18.0)
-        .align_y(Vertical::Center),
-        text(format_date(&debtor.due_date))
-            .font(FONT_MEDIUM)
-            .size(10.0)
-            .color(faded(
-                if overdue { rgb(0xe18b79) } else { rgb(0x898d91) },
+        .height(5.0)
+        .into()
+    };
+
+    let accent_col = if overdue {
+        rgb(0xe18b79)
+    } else {
+        rgb(0xd97757)
+    };
+    let due_str = format_date(&debtor.due_date);
+    let mut balance_row: Vec<Element<'a, Message>> = vec![
+        column![
+            text(crate::i18n::t("common.remaining"))
+                .font(FONT_LIGHT)
+                .size(9.0)
+                .color(faded(rgb(0x898d91), alpha)),
+            text(format_price(debtor.outstanding_amount, &debtor.currency))
+                .font(FONT_BOLD)
+                .size(16.5)
+                .color(faded(accent_col, alpha)),
+        ]
+        .spacing(1.0)
+        .width(Length::Fill)
+        .into(),
+    ];
+    if !debtor.due_date.trim().is_empty() && due_str != "—" {
+        balance_row.push(
+            container(
+                text(due_str)
+                    .font(FONT_MEDIUM)
+                    .size(9.5)
+                    .color(faded(
+                        if overdue { rgb(0xe18b79) } else { rgb(0xa8a39e) },
+                        alpha,
+                    )),
+            )
+            .padding([3.0, 8.0])
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(
+                    if overdue { rgba(0xe18b7922) } else { rgba(0xffffff0a) },
+                    alpha,
+                ))),
+                border: Border {
+                    color: faded(
+                        if overdue { rgba(0xe18b7955) } else { rgba(0xffffff16) },
+                        alpha,
+                    ),
+                    width: 1.0,
+                    radius: 7.0.into(),
+                },
+                ..container::Style::default()
+            })
+            .into(),
+        );
+    }
+
+    let metrics_strip = container(
+        row![
+            container(metric_pair(
+                "common.amount",
+                format_price(debtor.invoice_amount, &debtor.currency),
+                rgb(0xe8e4df),
                 alpha,
             ))
-            .height(18.0)
-            .align_y(Vertical::Center),
-    ]
-    .spacing(8.0)
-    .height(18.0)
-    .width(Length::Fill);
+            .width(Length::FillPortion(1)),
+            container(space().width(1.0).height(24.0))
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(rgba(0xffffff14), alpha))),
+                    ..container::Style::default()
+                }),
+            container(metric_pair(
+                "payments.paid",
+                format_price(debtor.paid_amount, &debtor.currency),
+                rgb(0x8faf9a),
+                alpha,
+            ))
+            .width(Length::FillPortion(1)),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .padding([7.0, 10.0])
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgba(0xffffff05), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff0f), alpha),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    let progress_track = container(progress_bar)
+        .width(Length::Fill)
+        .height(5.0)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgba(0xffffff12), alpha))),
+            border: Border {
+                radius: 999.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
 
     let body = column![
-        header,
-        client_line,
-        container(metrics)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_y(Vertical::Center),
-        footer,
+        column![header, client_line].spacing(3.0).width(Length::Fill),
+        row(balance_row)
+            .spacing(8.0)
+            .align_y(Vertical::Bottom)
+            .width(Length::Fill),
+        progress_track,
+        metrics_strip,
     ]
     .spacing(8.0)
-    .width(Length::Fill)
-    .height(Length::Fill);
+    .width(Length::Fill);
 
     interactive_card(
         body,
         14.0,
-        Some(156.0),
+        Some(176.0),
         overdue,
         Message::PaymentOpenInvoice(debtor.invoice_id.clone()),
         alpha,
