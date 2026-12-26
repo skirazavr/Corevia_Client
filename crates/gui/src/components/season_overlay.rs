@@ -214,6 +214,60 @@ impl canvas::Program<Message> for SeasonOverlayCanvas {
     }
 }
 
+/// Renders a short, celebratory burst of gravity-arcing confetti ribbons (`progress` in `0.0..=1.0`).
+pub fn celebration_view<'a>(progress: f32) -> Element<'a, Message> {
+    Canvas::new(CelebrationCanvas {
+        progress: progress.clamp(0.0, 1.0),
+    })
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
+}
+
+struct CelebrationCanvas {
+    progress: f32,
+}
+
+impl canvas::Program<Message> for CelebrationCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        if self.progress <= 0.001 || self.progress >= 0.999 {
+            return vec![frame.into_geometry()];
+        }
+        let t = self.progress;
+        let fade = if t > 0.65 {
+            1.0 - (t - 0.65) / 0.35
+        } else {
+            1.0
+        };
+        let palette = [0xd97757_u32, 0x8faf9a, 0x7fa8d1, 0xfbbf24, 0xf472b6, 0xe8e4df];
+        let origin_x = bounds.width * 0.5;
+        let origin_y = 64.0;
+        for i in 0..36 {
+            let spread = (hash01(i, 11) - 0.5) * 2.0;
+            let vx = spread * (160.0 + hash01(i, 12) * 280.0);
+            let vy = -(90.0 + hash01(i, 13) * 180.0);
+            let gravity = 520.0;
+            let x = origin_x + vx * t;
+            let y = origin_y + vy * t + 0.5 * gravity * t * t;
+            let w = 4.0 + hash01(i, 14) * 4.5;
+            let h = 2.4 + hash01(i, 15) * 2.5;
+            let col = faded(raw_rgb(palette[i % palette.len()]), 0.88 * fade);
+            frame.fill(&Path::rectangle(Point::new(x, y), Size::new(w, h)), col);
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
 fn draw_heart(frame: &mut Frame, cx: f32, cy: f32, r: f32, color: iced::Color) {
     let heart = Path::new(|b| {
         b.move_to(Point::new(cx, cy + r * 0.72));

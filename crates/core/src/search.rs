@@ -93,6 +93,36 @@ pub fn contains_fuzzy(haystack: &str, query_lower: &str) -> bool {
     alt != query_lower && hay_lower.contains(&alt)
 }
 
+/// Evaluates a simple binary arithmetic expression (`a+b`, `a-b`, `a*b`, `a/b`)
+/// entered in numeric price/amount fields, returning `None` for plain numbers or invalid input.
+pub fn eval_price_expr(raw: &str) -> Option<f64> {
+    let clean: String = raw
+        .trim()
+        .trim_end_matches('=')
+        .replace(',', ".")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    for (op_ch, op_idx) in clean.char_indices().skip(1) {
+        if matches!(op_idx, '+' | '-' | '*' | '/') {
+            let lhs: f64 = clean[..op_ch].parse().ok()?;
+            let rhs: f64 = clean[op_ch + 1..].parse().ok()?;
+            let res = match op_idx {
+                '+' => lhs + rhs,
+                '-' => lhs - rhs,
+                '*' => lhs * rhs,
+                '/' if rhs.abs() > f64::EPSILON => lhs / rhs,
+                _ => return None,
+            };
+            if res.is_finite() && res >= 0.0 {
+                return Some((res * 100.0).round() / 100.0);
+            }
+            return None;
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,5 +132,15 @@ mod tests {
         assert!(contains_fuzzy("Привет, клиент", "ghbdtn"));
         assert!(contains_fuzzy("Corevia CRM", "сщкумшф"));
         assert!(!contains_fuzzy("Invoice #104", "zzzzz"));
+    }
+
+    #[test]
+    fn evaluates_inline_price_expressions() {
+        assert_eq!(eval_price_expr("120*3="), Some(360.0));
+        assert_eq!(eval_price_expr("450 + 50,5="), Some(500.5));
+        assert_eq!(eval_price_expr("1000-125.25="), Some(874.75));
+        assert_eq!(eval_price_expr("90/4="), Some(22.5));
+        assert_eq!(eval_price_expr("100/0="), None);
+        assert_eq!(eval_price_expr("250.00"), None);
     }
 }

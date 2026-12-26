@@ -2102,22 +2102,60 @@ fn create_modal<'a>(t: &'a Tasks, size: Size, now: Instant, shell_alpha: f32) ->
     );
 
     form_items.push(
-        column![
-            container(
-                label(
-                    spaced("tasks.due_date", 0.5, 10.0),
-                    10.0,
-                    faded(rgb(0xa8a39e), alpha),
+        {
+            let preset_btn = |key: &'static str, msg: Message| -> Element<'a, Message> {
+                button(
+                    text(key)
+                        .font(FONT_MEDIUM)
+                        .size(9.5)
+                        .color(faded(rgb(0xd8d4cf), alpha)),
                 )
-                .font(FONT_SEMIBOLD)
-            )
+                .padding([3.0, 9.0])
+                .on_press(msg)
+                .style(move |_, status| {
+                    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    button::Style {
+                        background: Some(Background::Color(faded(
+                            if hovered { rgba(0xffffff1a) } else { rgba(0xffffff0a) },
+                            alpha,
+                        ))),
+                        border: Border {
+                            color: faded(rgba(0xffffff18), alpha),
+                            width: 1.0,
+                            radius: 7.0.into(),
+                        },
+                        ..button::Style::default()
+                    }
+                })
+                .into()
+            };
+
+            column![
+                container(
+                    label(
+                        spaced("tasks.due_date", 0.5, 10.0),
+                        10.0,
+                        faded(rgb(0xa8a39e), alpha),
+                    )
+                    .font(FONT_SEMIBOLD)
+                )
+                .width(Length::Fill)
+                .height(16.0),
+                space().height(8.0),
+                due_anchored,
+                space().height(6.0),
+                row![
+                    preset_btn("date.today", Message::TaskDuePresetDays(0)),
+                    preset_btn("date.plus_7d", Message::TaskDuePresetDays(7)),
+                    preset_btn("date.plus_14d", Message::TaskDuePresetDays(14)),
+                    preset_btn("date.end_of_month", Message::TaskDuePresetEndOfMonth),
+                ]
+                .spacing(6.0)
+                .wrap(),
+            ]
             .width(Length::Fill)
-            .height(16.0),
-            space().height(8.0),
-            due_anchored,
-        ]
-        .width(Length::Fill)
-        .into(),
+            .into()
+        },
     );
 
     let scroll_form: Element<'a, Message> =
