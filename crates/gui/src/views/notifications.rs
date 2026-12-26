@@ -120,6 +120,8 @@ pub struct Notifications {
     pub unread_count: usize,
     /// Whether the notification popover panel is open.
     pub panel_open: bool,
+    /// When `true`, suppresses incoming notification sounds and floating toasts.
+    pub dnd_enabled: bool,
     panel_anim: Animation<bool>,
     item_anims: HashMap<String, Animation<bool>>,
     dismissing_ids: HashSet<String>,
@@ -140,6 +142,7 @@ impl Notifications {
             total_pages: 1,
             unread_count: 0,
             panel_open: false,
+            dnd_enabled: false,
             panel_anim: Animation::new(false)
                 .easing(Easing::EaseOutQuart)
                 .duration(Duration::from_millis(200)),
@@ -1790,6 +1793,60 @@ pub fn panel_view<'a>(
         title_row.push(chip(badge_text(n.unread_count), rgb(0xd97757), alpha));
     }
 
+    let dnd_active = n.dnd_enabled;
+    let dnd_btn = button(
+        row![
+            container(space().width(6.0).height(6.0))
+                .width(6.0)
+                .height(6.0)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(
+                        if dnd_active { rgb(0xd97757) } else { rgb(0x898d91) },
+                        alpha,
+                    ))),
+                    border: Border {
+                        radius: 999.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+            text("notifications.dnd_label")
+                .font(FONT_MEDIUM)
+                .size(9.5)
+                .color(faded(
+                    if dnd_active { rgb(0xf5f2ee) } else { rgb(0xa8a39e) },
+                    alpha,
+                )),
+        ]
+        .spacing(5.0)
+        .align_y(Vertical::Center),
+    )
+    .padding([4.0, 9.0])
+    .on_press(Message::NotificationsToggleDnd)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = if dnd_active {
+            faded(rgb(0xd97757), if hovered { 0.28 } else { 0.18 } * alpha)
+        } else {
+            faded(
+                if hovered { rgb(0x2d3036) } else { rgb(0x212428) },
+                alpha,
+            )
+        };
+        button::Style {
+            background: Some(Background::Color(bg)),
+            border: Border {
+                color: faded(
+                    if dnd_active { rgb(0xd97757) } else { rgba(0xffffff18) },
+                    if dnd_active { 0.55 * alpha } else { alpha },
+                ),
+                width: 1.0,
+                radius: 8.0.into(),
+            },
+            ..button::Style::default()
+        }
+    });
+
     let header = column![
         row![
             column![
@@ -1801,7 +1858,10 @@ pub fn panel_view<'a>(
             ]
             .spacing(3.0)
             .width(Length::Fill),
+            dnd_btn,
         ]
+        .spacing(8.0)
+        .align_y(Vertical::Center)
         .width(Length::Fill),
         row![
             panel_action_link(
@@ -1899,7 +1959,14 @@ pub fn panel_view<'a>(
             max_body_h
         };
         let list_el = crate::components::controls::modal_scroll(
-            column(rows).width(Length::Fill),
+            container(column(rows).width(Length::Fill))
+                .padding(Padding {
+                    top: 4.0,
+                    bottom: 4.0,
+                    left: 0.0,
+                    right: 0.0,
+                })
+                .width(Length::Fill),
             list_max_h,
             alpha,
         );

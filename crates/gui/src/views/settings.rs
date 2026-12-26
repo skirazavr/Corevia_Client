@@ -1179,9 +1179,8 @@ fn theme_selector_card<'a>(mode: ThemeMode, alpha: f32) -> Element<'a, Message> 
         ThemeMode::Dark => i18n::t("settings.dark").to_string(),
         ThemeMode::Light => i18n::t("settings.light").to_string(),
         ThemeMode::System => format!(
-            "{} {} ({})",
+            "{} ({})",
             i18n::t("settings.system"),
-            os_label(),
             if light_now {
                 i18n::t("common.light")
             } else {

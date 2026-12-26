@@ -233,6 +233,7 @@ pub enum Message {
     NotificationDismiss(String),
     NotificationsReadAll,
     NotificationsClearAll,
+    NotificationsToggleDnd,
     NotificationToastDismiss(u64),
     NotificationToastHover(u64, bool),
     NotificationToastOpen {
@@ -398,6 +399,8 @@ pub enum Message {
     PaymentDueDateInput(String),
     PaymentSaveDueDate,
     PaymentClearDueDate,
+    PaymentDuePresetDays(i64),
+    PaymentDuePresetEndOfMonth,
     PaymentDueDateSaved(String, bool, Result<(), String>),
     PaymentOpenCreate,
     PaymentCloseCreate,
@@ -640,6 +643,10 @@ pub enum Message {
     AuditSearchChanged(String),
     AuditPageSelected(usize),
     AuditRefresh,
+    AuditVerifyIntegrity,
+    AuditIntegrityVerified(Result<(bool, usize, Option<i64>), String>),
+    UiScaleDelta(f32),
+    UiScaleReset,
 
     ChatTogglePeers,
     ChatSearchChanged(String),
@@ -1105,6 +1112,7 @@ struct App {
     lock_error: String,
     lock_busy: bool,
     clipboard_secret_seq: u64,
+    ui_scale: f32,
     last_activity: Instant,
 }
 
@@ -1229,6 +1237,10 @@ impl App {
             .expect("failed to create HTTP client");
         let (splash_id, open_splash) = window::open(splash_window_settings());
 
+        let mut shell = Shell::new();
+        shell.notifications.dnd_enabled = app_settings.dnd_enabled;
+        let ui_scale = app_settings.ui_scale.clamp(0.85, 1.25);
+
         let app = Self {
             api,
             splash_window: Some(splash_id),
@@ -1265,13 +1277,14 @@ impl App {
             ai_stream_handle: None,
             now: Instant::now(),
             started_at: Instant::now(),
-            shell: Shell::new(),
+            shell,
             shortcuts_open: false,
             screen_locked: false,
             lock_password: String::new(),
             lock_error: String::new(),
             lock_busy: false,
             clipboard_secret_seq: 0,
+            ui_scale,
             last_activity: Instant::now(),
         };
 
@@ -1292,6 +1305,14 @@ impl App {
     /// Returns the window title displayed by the OS taskbar and switcher.
     fn title(&self, _window: window::Id) -> String {
         "Corevia".to_string()
+    }
+
+    fn scale_factor(&self, window: window::Id) -> f32 {
+        if self.splash_window == Some(window) {
+            1.0
+        } else {
+            self.ui_scale.clamp(0.85, 1.25)
+        }
     }
 
     /// Keeps the Windows 11 taskbar unread indicator synchronized with unread notifications and chats.
@@ -3006,11 +3027,13 @@ impl App {
                             return Task::none();
                         }
 
-                        desktop_notify::play_notification_sound();
+                        if !self.shell.notifications.dnd_enabled {
+                            desktop_notify::play_notification_sound();
+                        }
 
                         let is_active =
                             self.main_focused && native_window::is_window_active(self.main_hwnd);
-                        if !is_active {
+                        if !is_active && !self.shell.notifications.dnd_enabled {
                             desktop_notify::show_desktop_notification_with_target(
                                 self.main_hwnd,
                                 &entry.title,
@@ -5374,6 +5397,47 @@ impl App {
                     },
                     |(id, had, res)| Message::PaymentDueDateSaved(id, had, res),
                 );
+            }
+            Message::PaymentDuePresetDays(days) => {
+                let secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                let z = (secs / 86_400) + days + 719_468;
+                let era = z.div_euclid(146_097);
+                let doe = z.rem_euclid(146_097);
+                let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+                let y = yoe + era * 400;
+                let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+                let mp = (5 * doy + 2) / 153;
+                let d = doy - (153 * mp + 2) / 5 + 1;
+                let m = if mp < 10 { mp + 3 } else { mp - 9 };
+                let y = if m <= 2 { y + 1 } else { y };
+                self.shell.payments.due_date_input = format!("{y:04}-{m:02}-{d:02}");
+                self.shell.payments.active_calendar = None;
+            }
+            Message::PaymentDuePresetEndOfMonth => {
+                let secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                let z = (secs / 86_400) + 719_468;
+                let era = z.div_euclid(146_097);
+                let doe = z.rem_euclid(146_097);
+                let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+                let y = yoe + era * 400;
+                let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+                let mp = (5 * doy + 2) / 153;
+                let m = if mp < 10 { mp + 3 } else { mp - 9 };
+                let y = if m <= 2 { y + 1 } else { y };
+                let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+                let last_day = match m {
+                    2 => if leap { 29 } else { 28 },
+                    4 | 6 | 9 | 11 => 30,
+                    _ => 31,
+                };
+                self.shell.payments.due_date_input = format!("{y:04}-{m:02}-{last_day:02}");
+                self.shell.payments.active_calendar = None;
             }
             Message::PaymentClearDueDate => {
                 if !self.authenticated || self.shell.payments.due_busy {
@@ -8256,6 +8320,87 @@ impl App {
                     return self.load_audit_task();
                 }
             }
+            Message::AuditVerifyIntegrity => {
+                if self.authenticated && self.shell.session.can_administer {
+                    self.start_live("audit_verify", "audit.verify_integrity", "", now);
+                    let api = self.api.clone();
+                    return Task::perform(
+                        async move { api.verify_audit_integrity().await.map_err(|e| e.to_string()) },
+                        Message::AuditIntegrityVerified,
+                    );
+                }
+            }
+            Message::AuditIntegrityVerified(res) => match res {
+                Ok((true, count, _)) => {
+                    self.finish_live_ok(
+                        "audit_verify",
+                        i18n::tf("audit.integrity_ok", &[&count.to_string()]),
+                        now,
+                    );
+                }
+                Ok((false, _, broken)) => {
+                    let id_str = broken.map(|id| id.to_string()).unwrap_or_else(|| "?".into());
+                    self.finish_live_err(
+                        "audit_verify",
+                        i18n::tf("audit.integrity_broken", &[&id_str]),
+                        now,
+                    );
+                }
+                Err(e) => self.finish_live_err("audit_verify", e, now),
+            },
+            Message::UiScaleDelta(delta) => {
+                let next = ((self.ui_scale + delta) * 20.0).round() / 20.0;
+                self.ui_scale = next.clamp(0.85, 1.25);
+                let mut cfg = corevia_core::settings::AppSettings::load_or_create();
+                cfg.ui_scale = self.ui_scale;
+                cfg.save();
+                let pct = (self.ui_scale * 100.0).round() as i32;
+                self.shell.notifications.push_toast(
+                    None,
+                    i18n::tf("ui.zoom_level", &[&pct.to_string()]),
+                    views::notifications::ToastTone::Info,
+                    Some(Duration::from_secs(2)),
+                    None,
+                    String::new(),
+                    now,
+                );
+            }
+            Message::UiScaleReset => {
+                self.ui_scale = 1.0;
+                let mut cfg = corevia_core::settings::AppSettings::load_or_create();
+                cfg.ui_scale = 1.0;
+                cfg.save();
+                self.shell.notifications.push_toast(
+                    None,
+                    i18n::tf("ui.zoom_level", &["100"]),
+                    views::notifications::ToastTone::Info,
+                    Some(Duration::from_secs(2)),
+                    None,
+                    String::new(),
+                    now,
+                );
+            }
+            Message::NotificationsToggleDnd => {
+                self.shell.notifications.dnd_enabled = !self.shell.notifications.dnd_enabled;
+                let enabled = self.shell.notifications.dnd_enabled;
+                let mut cfg = corevia_core::settings::AppSettings::load_or_create();
+                cfg.dnd_enabled = enabled;
+                cfg.save();
+                let key = if enabled {
+                    "notifications.dnd_on"
+                } else {
+                    "notifications.dnd_off"
+                };
+                self.shell.notifications.push_toast(
+                    None,
+                    i18n::t(key).to_string(),
+                    views::notifications::ToastTone::Info,
+                    Some(Duration::from_secs(2)),
+                    None,
+                    String::new(),
+                    now,
+                );
+            }
             Message::SettingsOpenAi => {
                 if self.authenticated && self.shell.session.can_manage_ai() {
                     self.settings.open_ai_modal(now);
@@ -8845,7 +8990,7 @@ impl App {
                     let label = {
                         let raw = self.shell.profile.passkey_label.trim().to_string();
                         if raw.is_empty() {
-                            "Windows Hello / Security Key".to_string()
+                            "Passkey / Security Key".to_string()
                         } else {
                             raw
                         }
@@ -12608,6 +12753,25 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
             key: keyboard::Key::Character(ref ch),
             modifiers,
             ..
+        }) if modifiers.command() && matches!(ch.as_str(), "+" | "=") => {
+            Some(Message::UiScaleDelta(0.05))
+        }
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Character(ref ch),
+            modifiers,
+            ..
+        }) if modifiers.command() && matches!(ch.as_str(), "-" | "_") => {
+            Some(Message::UiScaleDelta(-0.05))
+        }
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Character(ref ch),
+            modifiers,
+            ..
+        }) if modifiers.command() && ch.as_str() == "0" => Some(Message::UiScaleReset),
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Character(ref ch),
+            modifiers,
+            ..
         }) if modifiers.alt() && !modifiers.command() => match ch.as_str() {
             "1" => Some(Message::Navigate(Page::Dashboard)),
             "2" => Some(Message::Navigate(Page::Tasks)),
@@ -12673,6 +12837,7 @@ fn main() -> iced::Result {
 
     iced::daemon(App::new, App::update, App::view)
         .title(App::title)
+        .scale_factor(App::scale_factor)
         .subscription(App::subscription)
         .style(|_app, _| iced::theme::Style {
             background_color: rgb(0x111315),

@@ -206,9 +206,15 @@ pub enum ButtonKind {
 }
 
 impl ButtonKind {
-    /// Returns the canonical foreground text color for this variant, preserving
-    /// the active ink color when `disabled` (dimmed softly via alpha in `action_button`).
-    pub fn text_color(self, _disabled: bool) -> Color {
+    /// Returns the canonical foreground text color for this variant, keeping
+    /// disabled primary/danger buttons legible against translucent dark surfaces.
+    pub fn text_color(self, disabled: bool) -> Color {
+        if disabled && !is_light() {
+            return match self {
+                ButtonKind::Primary | ButtonKind::Danger => rgb(0xe0dcd7),
+                ButtonKind::Default => rgb(0x9a9691),
+            };
+        }
         match self {
             ButtonKind::Primary => rgb(0x211815),
             ButtonKind::Danger => rgb(0x211815),

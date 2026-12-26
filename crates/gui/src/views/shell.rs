@@ -1720,10 +1720,17 @@ fn sidebar<'a>(
             nav_items.push(
                 button(
                     row![
-                        text("★")
-                            .font(FONT_BOLD)
-                            .size(10.5)
-                            .color(f(rgb(0xd9a857))),
+                        container(space().width(6.0).height(6.0))
+                            .width(6.0)
+                            .height(6.0)
+                            .style(move |_| container::Style {
+                                background: Some(Background::Color(f(rgb(0xd9a857)))),
+                                border: Border {
+                                    radius: 999.0.into(),
+                                    ..Border::default()
+                                },
+                                ..container::Style::default()
+                            }),
                         text(&pin.title)
                             .font(FONT_MEDIUM)
                             .size(10.5)
@@ -2740,10 +2747,20 @@ fn dashboard_layer<'a>(
         }
     };
 
+    let count_t = (elapsed_ms / 480.0).clamp(0.0, 1.0);
+    let count_eased = 1.0 - (1.0 - count_t).powi(3);
+    let anim_count = |n: usize| -> String {
+        if n == 0 || count_t >= 0.99 {
+            n.to_string()
+        } else {
+            ((n as f32 * count_eased).round() as usize).min(n).to_string()
+        }
+    };
+
     let kpi_tasks = stagger_wrap(
         brief_kpi_card(
             "shell.active_tasks",
-            active_tasks.to_string(),
+            anim_count(active_tasks),
             if upcoming_tasks > 0 {
                 format!("{}: {upcoming_tasks}", crate::i18n::t("shell.upcoming"))
             } else {
@@ -2767,7 +2784,7 @@ fn dashboard_layer<'a>(
     let kpi_overdue = stagger_wrap(
         brief_kpi_card(
             "common.overdue",
-            overdue_tasks.to_string(),
+            anim_count(overdue_tasks),
             if overdue_tasks > 0 {
                 crate::i18n::t("shell.urgent_attention").to_string()
             } else {
@@ -2795,7 +2812,7 @@ fn dashboard_layer<'a>(
     let kpi_deals = stagger_wrap(
         brief_kpi_card(
             "shell.open_deals",
-            open_orders_total.to_string(),
+            anim_count(open_orders_total),
             if open_orders_total == 0 {
                 crate::i18n::t("shell.no_open_deals").to_string()
             } else {
@@ -2820,7 +2837,7 @@ fn dashboard_layer<'a>(
         if s.session.can_view_finance {
             brief_kpi_card(
                 "shell.due",
-                unpaid_debtors.len().to_string(),
+                anim_count(unpaid_debtors.len()),
                 if unpaid_debtors.is_empty() {
                     crate::i18n::t("shell.no_overdue_balances").to_string()
                 } else {
@@ -3144,8 +3161,40 @@ fn dashboard_layer<'a>(
             .map(|x| x.count)
             .unwrap_or(0);
         let pct = ((count as f32 / pipeline_total as f32) * 100.0).round() as u16;
-        let fill_p = pct.clamp(3, 100);
-        let rest_p = 100u16.saturating_sub(fill_p);
+        let bar_track: Element<'a, Message> = if count == 0 {
+            space().width(Length::Fill).height(6.0).into()
+        } else if pct >= 100 {
+            container(space().width(Length::Fill).height(6.0))
+                .width(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(faded(color, alpha))),
+                    border: Border {
+                        radius: 4.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                })
+                .into()
+        } else {
+            let fill_p = pct.clamp(3, 99);
+            let rest_p = 100u16.saturating_sub(fill_p);
+            row![
+                container(space().width(Length::Fill).height(6.0))
+                    .width(Length::FillPortion(fill_p))
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(faded(color, alpha))),
+                        border: Border {
+                            radius: 4.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }),
+                space().width(Length::FillPortion(rest_p)),
+            ]
+            .width(Length::Fill)
+            .height(6.0)
+            .into()
+        };
         stage_bars.push(
             column![
                 row![
@@ -3160,33 +3209,17 @@ fn dashboard_layer<'a>(
                         .color(faded(rgb(0x898d91), alpha)),
                 ]
                 .align_y(Vertical::Center),
-                container(
-                    row![
-                        container(space().width(Length::Fill).height(6.0))
-                            .width(Length::FillPortion(fill_p))
-                            .style(move |_| container::Style {
-                                background: Some(Background::Color(faded(color, alpha))),
-                                border: Border {
-                                    radius: 4.0.into(),
-                                    ..Border::default()
-                                },
-                                ..container::Style::default()
-                            }),
-                        space().width(Length::FillPortion(rest_p)),
-                    ]
+                container(bar_track)
                     .width(Length::Fill)
-                    .height(6.0),
-                )
-                .width(Length::Fill)
-                .height(6.0)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(faded(rgb(0x212428), alpha))),
-                    border: Border {
-                        radius: 4.0.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                }),
+                    .height(6.0)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(faded(rgb(0x212428), alpha))),
+                        border: Border {
+                            radius: 4.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }),
             ]
             .spacing(4.0)
             .width(Length::Fill)
@@ -3228,10 +3261,45 @@ fn dashboard_layer<'a>(
     );
 
     // Visual Tasks & Finance Health + Live Team card
-    let total_tasks_all = (active_tasks + upcoming_tasks + overdue_tasks).max(1);
-    let act_p = ((active_tasks * 100) / total_tasks_all).max(4) as u16;
-    let up_p = ((upcoming_tasks * 100) / total_tasks_all).max(4) as u16;
-    let ov_p = ((overdue_tasks * 100) / total_tasks_all).max(if overdue_tasks > 0 { 6 } else { 1 }) as u16;
+    let total_tasks_raw = active_tasks + upcoming_tasks + overdue_tasks;
+    let mut pulse_segments: Vec<Element<'a, Message>> = Vec::new();
+    if total_tasks_raw > 0 {
+        let segs = [
+            (active_tasks, rgb(0xd97757)),
+            (upcoming_tasks, rgb(0x7fa8d1)),
+            (overdue_tasks, rgb(0xe18b79)),
+        ];
+        for (cnt, col) in segs {
+            if cnt > 0 {
+                let portion = (cnt * 100)
+                    .checked_div(total_tasks_raw)
+                    .unwrap_or(0)
+                    .max(4) as u16;
+                pulse_segments.push(
+                    container(space().width(Length::Fill).height(10.0))
+                        .width(Length::FillPortion(portion))
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(faded(col, hlth_a))),
+                            border: Border {
+                                radius: 4.0.into(),
+                                ..Border::default()
+                            },
+                            ..container::Style::default()
+                        })
+                        .into(),
+                );
+            }
+        }
+    }
+    let pulse_bar: Element<'a, Message> = if pulse_segments.is_empty() {
+        space().width(Length::Fill).height(10.0).into()
+    } else {
+        row(pulse_segments)
+            .spacing(2.0)
+            .width(Length::Fill)
+            .height(10.0)
+            .into()
+    };
 
     let mut team_chips: Vec<Element<'a, Message>> = Vec::new();
     for u in s.online_users.iter().take(6) {
@@ -3241,7 +3309,7 @@ fn dashboard_layer<'a>(
             format!(" · {}", corevia_core::notifications::localize_presence_page(&u.current_page))
         };
         team_chips.push(chip(
-            format!("● {}{page_lbl}", u.display_name),
+            format!("{}{page_lbl}", u.display_name),
             rgb(0x8faf9a),
             alpha,
         ));
@@ -3264,44 +3332,17 @@ fn dashboard_layer<'a>(
             "shell.reports",
             Message::Navigate(Page::Reports),
             column![
-                container(
-                    row![
-                        container(space().width(Length::Fill).height(10.0))
-                            .width(Length::FillPortion(act_p))
-                            .style(move |_| container::Style {
-                                background: Some(Background::Color(faded(rgb(0xd97757), hlth_a))),
-                                ..container::Style::default()
-                            }),
-                        container(space().width(Length::Fill).height(10.0))
-                            .width(Length::FillPortion(up_p))
-                            .style(move |_| container::Style {
-                                background: Some(Background::Color(faded(rgb(0x7fa8d1), hlth_a))),
-                                ..container::Style::default()
-                            }),
-                        container(space().width(Length::Fill).height(10.0))
-                            .width(Length::FillPortion(ov_p))
-                            .style(move |_| container::Style {
-                                background: Some(Background::Color(faded(
-                                    if overdue_tasks > 0 { rgb(0xe18b79) } else { rgb(0x8faf9a) },
-                                    hlth_a,
-                                ))),
-                                ..container::Style::default()
-                            }),
-                    ]
-                    .spacing(2.0)
+                container(pulse_bar)
                     .width(Length::Fill)
-                    .height(10.0),
-                )
-                .width(Length::Fill)
-                .height(10.0)
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(faded(rgb(0x212428), hlth_a))),
-                    border: Border {
-                        radius: 5.0.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                }),
+                    .height(10.0)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(faded(rgb(0x212428), hlth_a))),
+                        border: Border {
+                            radius: 5.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }),
                 row![
                     chip(format!("{}: {active_tasks}", crate::i18n::t("shell.active_tasks")), rgb(0xd97757), hlth_a),
                     chip(format!("{}: {upcoming_tasks}", crate::i18n::t("shell.upcoming")), rgb(0x7fa8d1), hlth_a),

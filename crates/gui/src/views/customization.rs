@@ -2547,14 +2547,14 @@ fn currency_section(c: &Customization, alpha: f32, now: Instant) -> Element<'_, 
                     .width(84.0)
                     .style(form_input_style(ma)),
                 container(action_button(
-                    "⇄",
+                    "←→",
                     ButtonKind::Default,
                     34.0,
                     c.busy,
                     Message::CustomCurrencySwapManualPair,
                     ma,
                 ))
-                .width(40.0),
+                .width(46.0),
                 text_input("BYN", &c.manual_rate_target)
                     .font(FONT)
                     .size(11.0)

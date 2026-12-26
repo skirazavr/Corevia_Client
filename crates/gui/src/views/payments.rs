@@ -1290,6 +1290,36 @@ fn invoice_modal<'a>(
             .into(),
         );
 
+        let presets_row = row![
+            crate::components::controls::pill_toggle(
+                crate::i18n::t("date.today"),
+                false,
+                Message::PaymentDuePresetDays(0),
+                alpha,
+            ),
+            crate::components::controls::pill_toggle(
+                crate::i18n::t("date.plus_7d"),
+                false,
+                Message::PaymentDuePresetDays(7),
+                alpha,
+            ),
+            crate::components::controls::pill_toggle(
+                crate::i18n::t("date.plus_14d"),
+                false,
+                Message::PaymentDuePresetDays(14),
+                alpha,
+            ),
+            crate::components::controls::pill_toggle(
+                crate::i18n::t("date.end_of_month"),
+                false,
+                Message::PaymentDuePresetEndOfMonth,
+                alpha,
+            ),
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center)
+        .wrap();
+
         let due_items: Vec<Element<'a, Message>> = vec![
             form_field(
                 "payments.due_date_yyyy_mm_dd",
@@ -1299,6 +1329,7 @@ fn invoice_modal<'a>(
                 Message::PaymentDueDateInput,
                 alpha,
             ),
+            presets_row.into(),
             text(hint_text)
                 .font(FONT)
                 .size(10.0)

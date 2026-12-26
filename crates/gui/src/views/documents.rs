@@ -382,91 +382,31 @@ fn document_card<'a>(
         .and_then(|s| s.parse::<i64>().ok())
         .unwrap_or(0);
 
-    let btn_font = (btn_height * 0.30).max(10.5);
-
-    let verify_btn = {
-        let caption = crate::i18n::t_owned("documents.verify_link".to_string());
-        let accent = rgb(0x7fa8d1);
-        iced::widget::button(
-            label(caption, btn_font, faded(accent, alpha))
-                .font(crate::theme::FONT_SEMIBOLD)
-                .align_x(iced::alignment::Horizontal::Center),
-        )
-        .width(Length::Fill)
-        .height(btn_height)
-        .padding(Padding {
-            top: 0.0,
-            bottom: 0.0,
-            left: 10.0,
-            right: 10.0,
-        })
-        .on_press(Message::DocumentVerifyIssue {
+    let verify_btn = action_button(
+        "documents.verify_link",
+        ButtonKind::Default,
+        btn_height,
+        false,
+        Message::DocumentVerifyIssue {
             doc_type: doc.doc_type.clone(),
             entity_id,
             doc_number: doc.name.clone(),
             client_name: doc.client_name.clone(),
-        })
-        .style(move |_, status| {
-            let hovered = matches!(
-                status,
-                iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
-            );
-            iced::widget::button::Style {
-                background: Some(Background::Color(faded(
-                    accent,
-                    if hovered { 0.22 * alpha } else { 0.12 * alpha },
-                ))),
-                text_color: faded(accent, alpha),
-                border: iced::Border {
-                    color: faded(accent, if hovered { 0.72 * alpha } else { 0.45 * alpha }),
-                    width: 1.0,
-                    radius: 10.0.into(),
-                },
-                ..iced::widget::button::Style::default()
-            }
-        })
-    };
+        },
+        alpha,
+    );
 
-    let revoke_btn = {
-        let caption = crate::i18n::t_owned("documents.verify_revoke".to_string());
-        let danger = rgb(0xe18b79);
-        iced::widget::button(
-            label(caption, btn_font, faded(danger, alpha))
-                .font(crate::theme::FONT_SEMIBOLD)
-                .align_x(iced::alignment::Horizontal::Center),
-        )
-        .width(Length::Fill)
-        .height(btn_height)
-        .padding(Padding {
-            top: 0.0,
-            bottom: 0.0,
-            left: 10.0,
-            right: 10.0,
-        })
-        .on_press(Message::DocumentVerifyRevoke {
+    let revoke_btn = action_button(
+        "documents.verify_revoke",
+        ButtonKind::Danger,
+        btn_height,
+        false,
+        Message::DocumentVerifyRevoke {
             doc_type: doc.doc_type.clone(),
             entity_id,
-        })
-        .style(move |_, status| {
-            let hovered = matches!(
-                status,
-                iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
-            );
-            iced::widget::button::Style {
-                background: Some(Background::Color(faded(
-                    danger,
-                    if hovered { 0.20 * alpha } else { 0.08 * alpha },
-                ))),
-                text_color: faded(danger, alpha),
-                border: iced::Border {
-                    color: faded(danger, if hovered { 0.65 * alpha } else { 0.35 * alpha }),
-                    width: 1.0,
-                    radius: 10.0.into(),
-                },
-                ..iced::widget::button::Style::default()
-            }
-        })
-    };
+        },
+        alpha,
+    );
 
     let content: Element<'a, Message> = if compact {
         column![

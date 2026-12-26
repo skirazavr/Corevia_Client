@@ -277,6 +277,15 @@ pub fn view<'a>(
         ]
         .width(Length::Fill),
         container(action_button(
+            "audit.verify_integrity",
+            ButtonKind::Default,
+            36.0,
+            a.loading,
+            Message::AuditVerifyIntegrity,
+            alpha,
+        ))
+        .width(156.0),
+        container(action_button(
             "common.export_excel",
             ButtonKind::Default,
             36.0,

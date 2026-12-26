@@ -46,6 +46,11 @@ fn default_seasonal_theme() -> String {
     "auto".to_string()
 }
 
+/// Returns the default UI zoom scale (`1.0`).
+fn default_ui_scale() -> f32 {
+    1.0
+}
+
 /// User preferences persisted to `settings.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,6 +85,15 @@ pub struct AppSettings {
     /// Whether the left navigation sidebar is collapsed to compact icon-rail mode.
     #[serde(default)]
     pub sidebar_collapsed: bool,
+    /// User-configurable UI zoom scale (`0.85..=1.25`, default `1.0`).
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: f32,
+    /// Reduces background particles and heavy motion effects for accessibility / low-power GPUs.
+    #[serde(default)]
+    pub reduced_motion: bool,
+    /// Do Not Disturb mode suppressing background notification popups and sounds.
+    #[serde(default)]
+    pub dnd_enabled: bool,
 }
 
 impl Default for AppSettings {
@@ -95,6 +109,9 @@ impl Default for AppSettings {
             compact_mode: false,
             seasonal_theme: default_seasonal_theme(),
             sidebar_collapsed: false,
+            ui_scale: default_ui_scale(),
+            reduced_motion: false,
+            dnd_enabled: false,
         }
     }
 }

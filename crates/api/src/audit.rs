@@ -62,4 +62,18 @@ impl ApiClient {
         let value = self.send_authenticated(Method::GET, &path, None).await?;
         Ok(parse_page(&value, parse_audit_events))
     }
+
+    /// Verifies the server-side SHA-256 hash chain on `audit_events` (`GET /api/audit/verify`).
+    pub async fn verify_audit_integrity(&self) -> Result<(bool, usize, Option<i64>)> {
+        let value = self
+            .send_authenticated(Method::GET, "/api/audit/verify", None)
+            .await?;
+        let valid = value.get("valid").and_then(|v| v.as_bool()).unwrap_or(false);
+        let checked = value
+            .get("checkedCount")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as usize;
+        let broken = value.get("brokenEventId").and_then(|v| v.as_i64());
+        Ok((valid, checked, broken))
+    }
 }
