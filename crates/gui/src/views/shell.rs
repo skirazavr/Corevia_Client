@@ -374,6 +374,8 @@ pub struct Shell {
     pub notifications: Notifications,
     pub current_page: Page,
     prev_page: Option<Page>,
+    pub nav_back: Vec<Page>,
+    pub nav_forward: Vec<Page>,
     page_transition: MacSpring,
     nav_selected: [Animation<bool>; PAGE_COUNT],
     nav_hovered: [Animation<bool>; PAGE_COUNT],
@@ -433,6 +435,8 @@ impl Shell {
             notifications: Notifications::new(),
             current_page: Page::Dashboard,
             prev_page: None,
+            nav_back: Vec::new(),
+            nav_forward: Vec::new(),
             page_transition: MacSpring::new(300),
             nav_selected,
             nav_hovered: std::array::from_fn(|_| anim_hover(false, 220)),
@@ -725,8 +729,44 @@ impl Shell {
     }
 
     /// Transitions to `page` if permitted by the user's session capabilities,
-    /// cancelling active scroll glides and cross-fading from the previous page.
+    /// recording navigation history and cross-fading from the previous page.
     pub fn navigate(&mut self, page: Page, now: Instant) {
+        self.navigate_internal(page, now, true);
+    }
+
+    /// Jumps back one step in page navigation history (`Alt+Left` / Mouse Back).
+    pub fn navigate_back(&mut self, now: Instant) -> Option<Page> {
+        while let Some(target) = self.nav_back.pop() {
+            if target != self.current_page && self.is_page_visible(target) {
+                let curr = self.current_page;
+                self.nav_forward.push(curr);
+                if self.nav_forward.len() > 32 {
+                    self.nav_forward.remove(0);
+                }
+                self.navigate_internal(target, now, false);
+                return Some(target);
+            }
+        }
+        None
+    }
+
+    /// Jumps forward one step in page navigation history (`Alt+Right` / Mouse Forward).
+    pub fn navigate_forward(&mut self, now: Instant) -> Option<Page> {
+        while let Some(target) = self.nav_forward.pop() {
+            if target != self.current_page && self.is_page_visible(target) {
+                let curr = self.current_page;
+                self.nav_back.push(curr);
+                if self.nav_back.len() > 32 {
+                    self.nav_back.remove(0);
+                }
+                self.navigate_internal(target, now, false);
+                return Some(target);
+            }
+        }
+        None
+    }
+
+    fn navigate_internal(&mut self, page: Page, now: Instant, record_history: bool) {
         if !self.is_page_visible(page) {
             return;
         }
@@ -736,6 +776,13 @@ impl Shell {
         }
 
         let prev = self.current_page;
+        if record_history {
+            self.nav_back.push(prev);
+            if self.nav_back.len() > 32 {
+                self.nav_back.remove(0);
+            }
+            self.nav_forward.clear();
+        }
         self.scroll_glide = None;
         self.bottom_glide = None;
         self.wheel_glide = None;
@@ -1641,8 +1688,7 @@ fn sidebar<'a>(
         .width(Length::Fill)
         .into()
     } else {
-        container(
-            button(
+        let search_btn = button(
                 row![
                     Canvas::new(SearchLensGlyph {
                         color: f(rgb(0x898d91)),
@@ -1687,7 +1733,50 @@ fn sidebar<'a>(
                     },
                     ..button::Style::default()
                 }
-            }),
+            });
+
+        let hist_btn = |glyph: &'static str, enabled: bool, msg: Message| -> Element<'a, Message> {
+            button(
+                text(glyph)
+                    .font(FONT_SEMIBOLD)
+                    .size(11.0)
+                    .color(f(if enabled { rgb(0xe8e4df) } else { rgb(0x5c6066) }))
+                    .align_x(Horizontal::Center)
+                    .align_y(Vertical::Center),
+            )
+            .width(26.0)
+            .height(29.0)
+            .padding(0.0)
+            .on_press_maybe(enabled.then_some(msg))
+            .style(move |_, status| {
+                let hovered = enabled
+                    && matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(Background::Color(f(if hovered {
+                        rgba(0xffffff16)
+                    } else {
+                        rgba(0xffffff08)
+                    }))),
+                    border: Border {
+                        color: f(rgba(0xffffff14)),
+                        width: 1.0,
+                        radius: 7.0.into(),
+                    },
+                    ..button::Style::default()
+                }
+            })
+            .into()
+        };
+
+        container(
+            row![
+                search_btn,
+                hist_btn("←", !s.nav_back.is_empty(), Message::NavigateBack),
+                hist_btn("→", !s.nav_forward.is_empty(), Message::NavigateForward),
+            ]
+            .spacing(4.0)
+            .align_y(Vertical::Center)
+            .width(Length::Fill),
         )
         .padding(Padding {
             top: 0.0,

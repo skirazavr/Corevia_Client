@@ -163,6 +163,8 @@ pub enum Message {
     Tab(bool),
     Escape,
     Navigate(Page),
+    NavigateBack,
+    NavigateForward,
     NavHover(Page, bool),
     PageScrolled(Page, scrollable::Viewport),
     PageScrollTop,
@@ -2727,6 +2729,26 @@ impl App {
                             self.login.set_error(failure.message, now);
                         }
                     },
+                }
+            }
+            Message::NavigateBack => {
+                if self.authenticated && let Some(target) = self.shell.navigate_back(now) {
+                    self.last_activity = now;
+                    if let Ok(guard) = self.ws_page_tx.lock()
+                        && let Some(tx) = guard.as_ref()
+                    {
+                        tx.send_page(target.presence_key());
+                    }
+                }
+            }
+            Message::NavigateForward => {
+                if self.authenticated && let Some(target) = self.shell.navigate_forward(now) {
+                    self.last_activity = now;
+                    if let Ok(guard) = self.ws_page_tx.lock()
+                        && let Some(tx) = guard.as_ref()
+                    {
+                        tx.send_page(target.presence_key());
+                    }
                 }
             }
             Message::Navigate(page) => {
@@ -12834,6 +12856,22 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
             "6" => Some(Message::Navigate(Page::Payments)),
             _ => None,
         },
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::ArrowLeft),
+            modifiers,
+            ..
+        }) if modifiers.alt() && !modifiers.command() => Some(Message::NavigateBack),
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::ArrowRight),
+            modifiers,
+            ..
+        }) if modifiers.alt() && !modifiers.command() => Some(Message::NavigateForward),
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {
+            Some(Message::NavigateBack)
+        }
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Forward)) => {
+            Some(Message::NavigateForward)
+        }
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Named(keyboard::key::Named::ArrowDown),
             ..
