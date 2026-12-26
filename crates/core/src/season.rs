@@ -22,26 +22,26 @@ pub enum Season {
     Autumn = 7,
     Halloween = 8,
     Easter = 9,
-    Aurora = 10,
-    Sakura = 11,
-    Starlight = 12,
+    WomensDay = 10,
+    VictoryDay = 11,
+    KnowledgeDay = 12,
 }
 
 impl Season {
-    /// All 12 active seasonal and atmospheric subthemes in display order.
+    /// All 12 calendar-bound seasonal and holiday subthemes in chronological display order.
     pub const ALL: [Season; 12] = [
         Season::Christmas,
         Season::NewYear,
         Season::Winter,
         Season::Valentine,
+        Season::WomensDay,
         Season::Spring,
         Season::Easter,
+        Season::VictoryDay,
         Season::Summer,
+        Season::KnowledgeDay,
         Season::Autumn,
         Season::Halloween,
-        Season::Aurora,
-        Season::Sakura,
-        Season::Starlight,
     ];
 
     /// Stable lowercase identifier used in `settings.json`.
@@ -52,14 +52,14 @@ impl Season {
             Season::NewYear => "newyear",
             Season::Winter => "winter",
             Season::Valentine => "valentine",
+            Season::WomensDay => "womens_day",
             Season::Spring => "spring",
+            Season::Easter => "easter",
+            Season::VictoryDay => "victory_day",
             Season::Summer => "summer",
+            Season::KnowledgeDay => "knowledge_day",
             Season::Autumn => "autumn",
             Season::Halloween => "halloween",
-            Season::Easter => "easter",
-            Season::Aurora => "aurora",
-            Season::Sakura => "sakura",
-            Season::Starlight => "starlight",
         }
     }
 
@@ -71,14 +71,14 @@ impl Season {
             Season::NewYear => "season.newyear",
             Season::Winter => "season.winter",
             Season::Valentine => "season.valentine",
+            Season::WomensDay => "season.womens_day",
             Season::Spring => "season.spring",
+            Season::Easter => "season.easter",
+            Season::VictoryDay => "season.victory_day",
             Season::Summer => "season.summer",
+            Season::KnowledgeDay => "season.knowledge_day",
             Season::Autumn => "season.autumn",
             Season::Halloween => "season.halloween",
-            Season::Easter => "season.easter",
-            Season::Aurora => "season.aurora",
-            Season::Sakura => "season.sakura",
-            Season::Starlight => "season.starlight",
         }
     }
 
@@ -90,14 +90,14 @@ impl Season {
             Season::NewYear => 0xfde047,
             Season::Winter => 0x7ec8e3,
             Season::Valentine => 0xfb7185,
-            Season::Spring => 0xf472b6,
+            Season::WomensDay => 0xf472b6,
+            Season::Spring => 0x34d399,
+            Season::Easter => 0xa78bfa,
+            Season::VictoryDay => 0xf59e0b,
             Season::Summer => 0xf59e0b,
+            Season::KnowledgeDay => 0xd97706,
             Season::Autumn => 0xea580c,
             Season::Halloween => 0xa855f7,
-            Season::Easter => 0xa78bfa,
-            Season::Aurora => 0x2dd4bf,
-            Season::Sakura => 0xf472b6,
-            Season::Starlight => 0x60a5fa,
         }
     }
 
@@ -109,14 +109,14 @@ impl Season {
             Season::NewYear => Some(0xc4b5fd),
             Season::Winter => Some(0xbae6fd),
             Season::Valentine => Some(0xfda4af),
+            Season::WomensDay => Some(0xfde047),
             Season::Spring => Some(0xfbcfe8),
+            Season::Easter => Some(0xddd6fe),
+            Season::VictoryDay => Some(0xfca5a5),
             Season::Summer => Some(0xfde047),
+            Season::KnowledgeDay => Some(0x93c5fd),
             Season::Autumn => Some(0xfdba74),
             Season::Halloween => Some(0xc084fc),
-            Season::Easter => Some(0xddd6fe),
-            Season::Aurora => Some(0x99f6e4),
-            Season::Sakura => Some(0xf9a8d4),
-            Season::Starlight => Some(0xbfdbfe),
         }
     }
 
@@ -128,14 +128,14 @@ impl Season {
             Season::NewYear => Some((0xfbbf24, 0x6366f1)),
             Season::Winter => Some((0x38bdf8, 0x818cf8)),
             Season::Valentine => Some((0xf43f5e, 0xec4899)),
+            Season::WomensDay => Some((0xf472b6, 0xfacc15)),
             Season::Spring => Some((0xf472b6, 0x34d399)),
+            Season::Easter => Some((0xa78bfa, 0x34d399)),
+            Season::VictoryDay => Some((0xdc2626, 0xf59e0b)),
             Season::Summer => Some((0xf59e0b, 0x14b8a6)),
+            Season::KnowledgeDay => Some((0x2563eb, 0xd97706)),
             Season::Autumn => Some((0xd97706, 0xb91c1c)),
             Season::Halloween => Some((0x7c3aed, 0xf97316)),
-            Season::Easter => Some((0xa78bfa, 0x34d399)),
-            Season::Aurora => Some((0x14b8a6, 0x6366f1)),
-            Season::Sakura => Some((0xec4899, 0x6366f1)),
-            Season::Starlight => Some((0x3b82f6, 0x8b5cf6)),
         }
     }
 
@@ -147,14 +147,14 @@ impl Season {
             "newyear" | "new_year" => Some(Season::NewYear),
             "winter" => Some(Season::Winter),
             "valentine" => Some(Season::Valentine),
+            "womens_day" | "march8" => Some(Season::WomensDay),
             "spring" => Some(Season::Spring),
+            "easter" => Some(Season::Easter),
+            "victory_day" | "may9" => Some(Season::VictoryDay),
             "summer" => Some(Season::Summer),
+            "knowledge_day" | "sept1" => Some(Season::KnowledgeDay),
             "autumn" | "fall" => Some(Season::Autumn),
             "halloween" => Some(Season::Halloween),
-            "easter" => Some(Season::Easter),
-            "aurora" => Some(Season::Aurora),
-            "sakura" => Some(Season::Sakura),
-            "starlight" => Some(Season::Starlight),
             _ => None,
         }
     }
@@ -170,9 +170,9 @@ impl Season {
             7 => Season::Autumn,
             8 => Season::Halloween,
             9 => Season::Easter,
-            10 => Season::Aurora,
-            11 => Season::Sakura,
-            12 => Season::Starlight,
+            10 => Season::WomensDay,
+            11 => Season::VictoryDay,
+            12 => Season::KnowledgeDay,
             _ => Season::None,
         }
     }
@@ -221,16 +221,57 @@ impl SeasonMode {
     }
 }
 
+/// Computes Orthodox Easter `(month, day)` in the Gregorian calendar for `year` (Meeus Julian algorithm).
+fn orthodox_easter_date(year: i32) -> (u32, u32) {
+    let a = year % 4;
+    let b = year % 7;
+    let c = year % 19;
+    let d = (19 * c + 15) % 30;
+    let e = (2 * a + 4 * b - d + 34) % 7;
+    let julian_month = (d + e + 114) / 31;
+    let julian_day = ((d + e + 114) % 31) + 1;
+    // Gregorian offset for 1900..=2099 is +13 days
+    let mut month = julian_month as u32;
+    let mut day = (julian_day + 13) as u32;
+    let days_in_m = if month == 3 { 31 } else { 30 };
+    if day > days_in_m {
+        day -= days_in_m;
+        month += 1;
+    }
+    (month, day)
+}
+
 /// Pure calendar-date mapping used by `current_calendar_season()` and unit tests.
-pub fn detect_calendar_season_for_date(month: u32, day: u32) -> Season {
+pub fn detect_calendar_season_for_date_in_year(year: i32, month: u32, day: u32) -> Season {
     if (month == 12 && day >= 31) || (month == 1 && day <= 3) {
         return Season::NewYear;
     }
-    if month == 12 && day >= 15 {
+    if (month == 12 && day >= 15) || (month == 1 && (6..=7).contains(&day)) {
         return Season::Christmas;
     }
     if month == 2 && (10..=16).contains(&day) {
         return Season::Valentine;
+    }
+    if month == 3 && (6..=9).contains(&day) {
+        return Season::WomensDay;
+    }
+    let (em, ed) = orthodox_easter_date(year);
+    let to_doy = |m: u32, d: u32| -> i32 {
+        match m {
+            3 => 59 + d as i32,
+            4 => 90 + d as i32,
+            5 => 120 + d as i32,
+            _ => -100,
+        }
+    };
+    if (to_doy(month, day) - to_doy(em, ed)).abs() <= 2 {
+        return Season::Easter;
+    }
+    if month == 5 && (7..=10).contains(&day) {
+        return Season::VictoryDay;
+    }
+    if (month == 8 && day >= 30) || (month == 9 && day <= 3) {
+        return Season::KnowledgeDay;
     }
     if matches!(month, 12 | 1 | 2) {
         return Season::Winter;
@@ -247,17 +288,24 @@ pub fn detect_calendar_season_for_date(month: u32, day: u32) -> Season {
     Season::Autumn
 }
 
-/// Computes `(month, day)` from Unix seconds using Howard Hinnant's civil-from-days algorithm.
-fn civil_month_day_from_unix_secs(secs: i64) -> (u32, u32) {
+/// Pure calendar-date mapping used by unit tests (defaults to year 2026).
+pub fn detect_calendar_season_for_date(month: u32, day: u32) -> Season {
+    detect_calendar_season_for_date_in_year(2026, month, day)
+}
+
+/// Computes `(year, month, day)` from Unix seconds using Howard Hinnant's civil-from-days algorithm.
+fn civil_ymd_from_unix_secs(secs: i64) -> (i32, u32, u32) {
     let z = secs.div_euclid(86_400) + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = (z - era * 146_097) as u64;
     let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (m as u32, d as u32)
+    let year = if m <= 2 { y + 1 } else { y };
+    (year as i32, m as u32, d as u32)
 }
 
 /// Returns the seasonal theme for today's calendar date.
@@ -266,8 +314,8 @@ pub fn current_calendar_season() -> Season {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    let (month, day) = civil_month_day_from_unix_secs(secs);
-    detect_calendar_season_for_date(month, day)
+    let (year, month, day) = civil_ymd_from_unix_secs(secs);
+    detect_calendar_season_for_date_in_year(year, month, day)
 }
 
 static ACTIVE_SEASON: AtomicU8 = AtomicU8::new(0);
@@ -293,8 +341,12 @@ mod tests {
         assert_eq!(detect_calendar_season_for_date(1, 2), Season::NewYear);
         assert_eq!(detect_calendar_season_for_date(1, 15), Season::Winter);
         assert_eq!(detect_calendar_season_for_date(2, 14), Season::Valentine);
-        assert_eq!(detect_calendar_season_for_date(4, 10), Season::Spring);
+        assert_eq!(detect_calendar_season_for_date(3, 8), Season::WomensDay);
+        assert_eq!(detect_calendar_season_for_date(4, 12), Season::Easter);
+        assert_eq!(detect_calendar_season_for_date(4, 20), Season::Spring);
+        assert_eq!(detect_calendar_season_for_date(5, 9), Season::VictoryDay);
         assert_eq!(detect_calendar_season_for_date(7, 20), Season::Summer);
+        assert_eq!(detect_calendar_season_for_date(9, 1), Season::KnowledgeDay);
         assert_eq!(detect_calendar_season_for_date(9, 15), Season::Autumn);
         assert_eq!(detect_calendar_season_for_date(10, 31), Season::Halloween);
         assert_eq!(detect_calendar_season_for_date(11, 10), Season::Autumn);

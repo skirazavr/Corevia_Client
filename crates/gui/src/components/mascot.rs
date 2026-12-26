@@ -997,9 +997,9 @@ fn seasonal_aurora_hexes(season: Season) -> [u32; 7] {
         Season::Autumn => [0xd97706, 0xea580c, 0xf59e0b, 0xb91c1c, 0xfb923c, 0xfbbf24, 0xc2410c],
         Season::Halloween => [0x7c3aed, 0xf97316, 0xa855f7, 0x6d28d9, 0xea580c, 0xc084fc, 0xfb923c],
         Season::Easter => [0xa78bfa, 0x6ee7b7, 0xfde68a, 0xf9a8d4, 0xc4b5fd, 0x34d399, 0xfbbf24],
-        Season::Aurora => [0x2dd4bf, 0x38bdf8, 0x818cf8, 0x34d399, 0x6366f1, 0x5eead4, 0xa78bfa],
-        Season::Sakura => [0xf472b6, 0xec4899, 0x818cf8, 0xf9a8d4, 0xc084fc, 0xfbcfe8, 0x6366f1],
-        Season::Starlight => [0x60a5fa, 0x38bdf8, 0xa78bfa, 0x93c5fd, 0x818cf8, 0xe0f2fe, 0x3b82f6],
+        Season::WomensDay => [0xf472b6, 0xfacc15, 0xf9a8d4, 0x34d399, 0xfde047, 0xec4899, 0xfbcfe8],
+        Season::VictoryDay => [0xdc2626, 0xf59e0b, 0xfbbf24, 0xb91c1c, 0xfb923c, 0xfde68a, 0xef4444],
+        Season::KnowledgeDay => [0x2563eb, 0xd97706, 0xf59e0b, 0x60a5fa, 0xfbbf24, 0x38bdf8, 0xea580c],
     }
 }
 
@@ -1045,14 +1045,14 @@ fn draw_seasonal_outfit(
         Season::NewYear => {
             draw_party_hat(frame, p, s, t, a, hx, hy, stroke_main);
         }
-        Season::Easter | Season::Sakura => {
+        Season::Easter | Season::WomensDay => {
             draw_sakura_blossom(frame, p, s, t, a, hx, hy, stroke_thin);
         }
-        Season::Aurora => {
-            draw_scarf(frame, p, s, t, a, by, 0x0d9488, 0x0f766e, 0x99f6e4, stroke_main, stroke_thin);
-        }
-        Season::Starlight => {
+        Season::VictoryDay => {
             draw_bow_tie(frame, p, s, a, by, stroke_main);
+        }
+        Season::KnowledgeDay => {
+            draw_scarf(frame, p, s, t, a, by, 0x1d4ed8, 0x1e3a8a, 0xfde68a, stroke_main, stroke_thin);
         }
     }
 }

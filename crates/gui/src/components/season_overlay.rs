@@ -93,14 +93,14 @@ impl canvas::Program<Message> for SeasonOverlayCanvas {
         // Lightweight deterministic ambient particles
         let count: usize = match self.season {
             Season::Christmas | Season::Winter => 42,
-            Season::Spring | Season::Autumn | Season::NewYear | Season::Easter | Season::Sakura => 28,
-            Season::Valentine | Season::Summer | Season::Halloween | Season::Aurora | Season::Starlight => 24,
+            Season::Spring | Season::Autumn | Season::NewYear | Season::Easter | Season::WomensDay | Season::KnowledgeDay => 28,
+            Season::Valentine | Season::Summer | Season::Halloween | Season::VictoryDay => 24,
             Season::None => 0,
         };
 
         let is_rising = matches!(
             self.season,
-            Season::Valentine | Season::Summer | Season::Halloween | Season::Aurora | Season::Starlight
+            Season::Valentine | Season::Summer | Season::Halloween | Season::VictoryDay
         );
 
         for i in 0..count {
@@ -192,26 +192,26 @@ impl canvas::Program<Message> for SeasonOverlayCanvas {
                     let ang = t * (0.7 + hash01(i, 5)) + phase;
                     draw_petal(&mut frame, x, y, r, ang, col);
                 }
-                Season::Sakura => {
-                    let palette = [0xf472b6_u32, 0xf9a8d4, 0xc084fc, 0xfbcfe8];
+                Season::WomensDay => {
+                    let palette = [0xf472b6_u32, 0xfacc15, 0xf9a8d4, 0xfde047];
                     let col = faded(raw_rgb(palette[i % palette.len()]), alpha * 0.9);
-                    let r = 3.6 + depth * 2.8;
-                    let ang = t * (0.85 + hash01(i, 5)) + phase;
+                    let r = 3.5 + depth * 2.6;
+                    let ang = t * (0.8 + hash01(i, 5)) + phase;
                     draw_petal(&mut frame, x, y, r, ang, col);
                 }
-                Season::Aurora => {
-                    let pulse = 0.45 + 0.55 * (t * 2.0 + phase).sin();
-                    let palette = [0x2dd4bf_u32, 0x38bdf8, 0x818cf8, 0x34d399];
-                    let col = faded(raw_rgb(palette[i % palette.len()]), alpha * pulse * 0.9);
-                    let r = (1.6 + depth * 2.2) * (0.85 + pulse * 0.3);
+                Season::VictoryDay => {
+                    let pulse = 0.45 + 0.55 * (t * 2.6 + phase).sin();
+                    let palette = [0xf59e0b_u32, 0xfde68a, 0xef4444, 0xfb923c];
+                    let col = faded(raw_rgb(palette[i % palette.len()]), alpha * pulse * 0.95);
+                    let r = (1.6 + depth * 2.0) * (0.85 + pulse * 0.3);
                     frame.fill(&Path::circle(Point::new(x, y), r), col);
                 }
-                Season::Starlight => {
-                    let pulse = 0.4 + 0.6 * (t * 2.8 + phase).sin();
-                    let palette = [0x93c5fd_u32, 0xe0f2fe, 0xc4b5fd, 0x60a5fa];
-                    let col = faded(raw_rgb(palette[i % palette.len()]), alpha * pulse * 0.95);
-                    let r = 1.4 + depth * 1.8;
-                    frame.fill(&Path::circle(Point::new(x, y), r), col);
+                Season::KnowledgeDay => {
+                    let palette = [0xf59e0b_u32, 0xd97706, 0x60a5fa, 0xfbbf24];
+                    let col = faded(raw_rgb(palette[i % palette.len()]), alpha * 0.88);
+                    let r = 3.8 + depth * 3.0;
+                    let ang = t * (0.85 + hash01(i, 5)) + phase;
+                    draw_petal(&mut frame, x, y, r, ang, col);
                 }
                 Season::None => {}
             }
