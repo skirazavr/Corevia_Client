@@ -162,6 +162,8 @@ pub struct Settings {
     pub reset_page_on_switch: bool,
     pub idle_lock_minutes: u32,
     pub compact_mode: bool,
+    pub ui_scale: f32,
+    pub reduced_motion: bool,
     pub season_mode: corevia_core::season::SeasonMode,
     pub server_version: ServerVersionState,
     panel_anim: Animation<bool>,
@@ -234,6 +236,10 @@ impl Settings {
                 crate::theme::set_compact(c);
                 c
             },
+            ui_scale: corevia_core::settings::AppSettings::load_or_create()
+                .ui_scale
+                .clamp(0.85, 1.25),
+            reduced_motion: corevia_core::settings::AppSettings::load_or_create().reduced_motion,
             season_mode: {
                 let raw = corevia_core::settings::AppSettings::load_or_create().seasonal_theme;
                 let mode = corevia_core::season::SeasonMode::parse(&raw);
@@ -2414,76 +2420,9 @@ impl canvas::Program<Message> for SeasonSwatchCanvas {
     }
 }
 
-/// Renders a sleek macOS/iOS-style pill toggle switch (`42x22 px`).
+/// Renders a sleek animated pill toggle switch (`42x22 px`).
 fn pill_toggle_switch<'a>(enabled: bool, on_press: Message, alpha: f32) -> Element<'a, Message> {
-    let track_bg = if enabled {
-        rgb(0xd97757)
-    } else {
-        rgba(0xffffff22)
-    };
-    let thumb = container(space().width(16.0).height(16.0))
-        .width(16.0)
-        .height(16.0)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(faded(
-                Color::from_rgb8(0xf8, 0xf7, 0xf5),
-                alpha,
-            ))),
-            border: Border {
-                radius: 999.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
-
-    let inner = if enabled {
-        row![space().width(Length::Fill), thumb]
-            .align_y(Vertical::Center)
-            .width(Length::Fill)
-            .height(Length::Fill)
-    } else {
-        row![thumb, space().width(Length::Fill)]
-            .align_y(Vertical::Center)
-            .width(Length::Fill)
-            .height(Length::Fill)
-    };
-
-    button(inner)
-        .width(42.0)
-        .height(22.0)
-        .padding(3.0)
-        .on_press(on_press)
-        .style(move |_, status| {
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            let bg = if enabled {
-                if hovered {
-                    rgb(0xe48768)
-                } else {
-                    track_bg
-                }
-            } else if hovered {
-                rgba(0xffffff30)
-            } else {
-                track_bg
-            };
-            button::Style {
-                background: Some(Background::Color(faded(bg, alpha))),
-                border: Border {
-                    color: faded(
-                        if enabled {
-                            rgba(0xffffff22)
-                        } else {
-                            rgba(0xffffff18)
-                        },
-                        alpha,
-                    ),
-                    width: 1.0,
-                    radius: 999.0.into(),
-                },
-                ..button::Style::default()
-            }
-        })
-        .into()
+    crate::components::controls::animated_toggle(enabled, on_press, alpha)
 }
 
 /// Renders a compact right-aligned segmented pill button (used in macOS-style Settings rows).
@@ -2779,6 +2718,10 @@ pub fn settings_tab_matches(tab: SettingsTab, query: &str) -> bool {
             "settings.interface_language",
             "settings.density",
             "settings.density_desc",
+            "settings.ui_scale",
+            "settings.ui_scale_desc",
+            "settings.reduced_motion",
+            "settings.reduced_motion_desc",
             "settings.help_hints",
             "settings.reset_page_on_switch",
             "settings.reset_page_on_switch_desc",
@@ -3176,6 +3119,36 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
         c3_a,
     );
 
+    let scale_tray = compact_segment_tray(
+        vec![
+            compact_segment_btn(
+                "85%",
+                (s.ui_scale - 0.85).abs() < 0.03,
+                Message::SettingsSetUiScale(0.85),
+                c3_a,
+            ),
+            compact_segment_btn(
+                "100%",
+                (s.ui_scale - 1.0).abs() < 0.03,
+                Message::SettingsSetUiScale(1.0),
+                c3_a,
+            ),
+            compact_segment_btn(
+                "115%",
+                (s.ui_scale - 1.15).abs() < 0.03,
+                Message::SettingsSetUiScale(1.15),
+                c3_a,
+            ),
+            compact_segment_btn(
+                "125%",
+                (s.ui_scale - 1.25).abs() < 0.03,
+                Message::SettingsSetUiScale(1.25),
+                c3_a,
+            ),
+        ],
+        c3_a,
+    );
+
     let options_card = container(
         column![
             crate::components::controls::highlighted_text(
@@ -3201,6 +3174,26 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
                     Some(i18n::t("settings.density_desc")),
                     &query_lower,
                     density_tray,
+                    c3_a,
+                ),
+                settings_option_row(
+                    Some((MenuGlyphKind::ThemeLight, Color::from_rgb8(0x7f, 0xa8, 0xd1))),
+                    i18n::t("settings.ui_scale"),
+                    Some(i18n::t("settings.ui_scale_desc")),
+                    &query_lower,
+                    scale_tray,
+                    c3_a,
+                ),
+                settings_option_row(
+                    Some((MenuGlyphKind::ThemeDark, Color::from_rgb8(0x8f, 0xaf, 0x9a))),
+                    i18n::t("settings.reduced_motion"),
+                    Some(i18n::t("settings.reduced_motion_desc")),
+                    &query_lower,
+                    pill_toggle_switch(
+                        s.reduced_motion,
+                        Message::SettingsSetReducedMotion(!s.reduced_motion),
+                        c3_a,
+                    ),
                     c3_a,
                 ),
                 settings_option_row(

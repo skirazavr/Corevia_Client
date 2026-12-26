@@ -211,6 +211,8 @@ pub enum Message {
     SettingsSelectTab(settings::SettingsTab),
     SettingsSearchChanged(String),
     SettingsSetSoundEnabled(bool),
+    SettingsSetUiScale(f32),
+    SettingsSetReducedMotion(bool),
     SettingsTestSound,
     SettingsOpenUpdates,
     SettingsCloseUpdates,
@@ -8373,6 +8375,7 @@ impl App {
             Message::UiScaleDelta(delta) => {
                 let next = ((self.ui_scale + delta) * 20.0).round() / 20.0;
                 self.ui_scale = next.clamp(0.85, 1.25);
+                self.settings.ui_scale = self.ui_scale;
                 let mut cfg = corevia_core::settings::AppSettings::load_or_create();
                 cfg.ui_scale = self.ui_scale;
                 cfg.save();
@@ -8389,6 +8392,7 @@ impl App {
             }
             Message::UiScaleReset => {
                 self.ui_scale = 1.0;
+                self.settings.ui_scale = 1.0;
                 let mut cfg = corevia_core::settings::AppSettings::load_or_create();
                 cfg.ui_scale = 1.0;
                 cfg.save();
@@ -8401,6 +8405,29 @@ impl App {
                     String::new(),
                     now,
                 );
+            }
+            Message::SettingsSetUiScale(scale) => {
+                self.ui_scale = scale.clamp(0.85, 1.25);
+                self.settings.ui_scale = self.ui_scale;
+                let mut cfg = corevia_core::settings::AppSettings::load_or_create();
+                cfg.ui_scale = self.ui_scale;
+                cfg.save();
+                let pct = (self.ui_scale * 100.0).round() as i32;
+                self.shell.notifications.push_toast(
+                    None,
+                    i18n::tf("ui.zoom_level", &[&pct.to_string()]),
+                    views::notifications::ToastTone::Info,
+                    Some(Duration::from_secs(2)),
+                    None,
+                    String::new(),
+                    now,
+                );
+            }
+            Message::SettingsSetReducedMotion(enabled) => {
+                self.settings.reduced_motion = enabled;
+                let mut cfg = corevia_core::settings::AppSettings::load_or_create();
+                cfg.reduced_motion = enabled;
+                cfg.save();
             }
             Message::NotificationsToggleDnd => {
                 self.shell.notifications.dnd_enabled = !self.shell.notifications.dnd_enabled;
@@ -12247,7 +12274,8 @@ impl App {
         ];
 
         let time_s = now.saturating_duration_since(self.started_at).as_secs_f32();
-        if self.season_prev != active_season_now
+        if !self.settings.reduced_motion
+            && self.season_prev != active_season_now
             && self.season_prev != corevia_core::season::Season::None
             && season_blend < 0.995
         {
@@ -12266,7 +12294,10 @@ impl App {
                 .into(),
             );
         }
-        if active_season_now != corevia_core::season::Season::None && season_blend > 0.005 {
+        if !self.settings.reduced_motion
+            && active_season_now != corevia_core::season::Season::None
+            && season_blend > 0.005
+        {
             root_layers.push(
                 container(crate::components::season_overlay::view(
                     active_season_now,

@@ -2811,11 +2811,23 @@ pub fn person_avatar<'a, M: 'a>(
             .into(),
     };
 
+    let bg_fill = if has_photo {
+        Background::Color(faded(bg_col, alpha))
+    } else {
+        let top_col = crate::theme::mix(bg_col, fg_col, 0.16);
+        let bot_col = crate::theme::mix(bg_col, Color::from_rgb8(0x0d, 0x0f, 0x12), 0.22);
+        Background::Gradient(iced::Gradient::Linear(
+            iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_4))
+                .add_stop(0.0, faded(top_col, alpha))
+                .add_stop(1.0, faded(bot_col, alpha)),
+        ))
+    };
+
     container(inner)
         .width(size)
         .height(size)
         .style(move |_| container::Style {
-            background: Some(Background::Color(faded(bg_col, alpha))),
+            background: Some(bg_fill),
             border: Border {
                 color: faded(border_col, alpha),
                 width: 1.0,
@@ -2824,6 +2836,186 @@ pub fn person_avatar<'a, M: 'a>(
             ..container::Style::default()
         })
         .into()
+}
+
+/// Renders a smoothly animated pill toggle switch (`42x22 px`) with spring-like thumb glide,
+/// subtle horizontal squish, and interpolated accent track color.
+pub fn animated_toggle<'a, M: Clone + 'a>(
+    enabled: bool,
+    on_press: M,
+    alpha: f32,
+) -> Element<'a, M> {
+    Element::new(AnimatedToggle {
+        enabled,
+        on_press,
+        alpha,
+    })
+}
+
+struct AnimatedToggle<M> {
+    enabled: bool,
+    on_press: M,
+    alpha: f32,
+}
+
+#[derive(Debug, Clone)]
+struct AnimatedToggleState {
+    progress: f32,
+    last_tick: Instant,
+    hovered: bool,
+}
+
+impl<M: Clone> Widget<M, Theme, Renderer> for AnimatedToggle<M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<AnimatedToggleState>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(AnimatedToggleState {
+            progress: if self.enabled { 1.0 } else { 0.0 },
+            last_tick: Instant::now(),
+            hovered: false,
+        })
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(42.0), Length::Fixed(22.0))
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &Renderer,
+        _limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::Node::new(Size::new(42.0, 22.0))
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        _viewport: &Rectangle,
+    ) {
+        let st = tree.state.downcast_mut::<AnimatedToggleState>();
+        let bounds = layout.bounds();
+        let is_over = cursor.is_over(bounds);
+        if is_over != st.hovered {
+            st.hovered = is_over;
+            shell.request_redraw();
+        }
+        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event
+            && is_over
+        {
+            shell.publish(self.on_press.clone());
+            shell.capture_event();
+            shell.request_redraw();
+        }
+        if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
+            let dt = now
+                .saturating_duration_since(st.last_tick)
+                .as_secs_f32()
+                .min(0.05);
+            st.last_tick = *now;
+            let target = if self.enabled { 1.0 } else { 0.0 };
+            let diff = target - st.progress;
+            if diff.abs() > 0.002 {
+                let step = (dt / 0.16).min(1.0);
+                st.progress = (st.progress + diff.signum() * step.min(diff.abs())).clamp(0.0, 1.0);
+                shell.request_redraw();
+            } else {
+                st.progress = target;
+            }
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        _tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+        _renderer: &Renderer,
+    ) -> mouse::Interaction {
+        if cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Pointer
+        } else {
+            mouse::Interaction::default()
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let st = tree.state.downcast_ref::<AnimatedToggleState>();
+        let rect = layout.bounds();
+        let raw = st.progress.clamp(0.0, 1.0);
+        // Smooth EaseOutCubic glide
+        let eased = if self.enabled {
+            1.0 - (1.0 - raw).powi(3)
+        } else {
+            raw.powi(3)
+        };
+        let off_track = if st.hovered {
+            rgba(0xffffff30)
+        } else {
+            rgba(0xffffff22)
+        };
+        let on_track = if st.hovered {
+            rgb(0xe48768)
+        } else {
+            rgb(0xd97757)
+        };
+        let track_col = crate::theme::mix(off_track, on_track, eased);
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: rect,
+                border: Border {
+                    color: faded(rgba(0xffffff20), self.alpha),
+                    width: 1.0,
+                    radius: 999.0.into(),
+                },
+                ..renderer::Quad::default()
+            },
+            Background::Color(faded(track_col, self.alpha)),
+        );
+
+        // Mid-flight horizontal thumb squish
+        let squish = (raw * std::f32::consts::PI).sin() * 3.0;
+        let thumb_w = 16.0 + squish;
+        let thumb_h = 16.0;
+        let travel = (rect.width - 6.0 - thumb_w).max(0.0);
+        let thumb_x = rect.x + 3.0 + travel * eased;
+        let thumb_y = rect.y + (rect.height - thumb_h) * 0.5;
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: Rectangle::new(Point::new(thumb_x, thumb_y), Size::new(thumb_w, thumb_h)),
+                border: Border {
+                    radius: 999.0.into(),
+                    ..Border::default()
+                },
+                shadow: Shadow {
+                    color: faded(rgba(0x00000040), self.alpha),
+                    offset: Vector::new(0.0, 1.0),
+                    blur_radius: 3.0,
+                },
+                ..renderer::Quad::default()
+            },
+            Background::Color(faded(Color::from_rgb8(0xf8, 0xf7, 0xf5), self.alpha)),
+        );
+    }
 }
 
 /// Renders a `1.0 px` full-width horizontal rule tinted by `color` and scaled by `alpha`.
