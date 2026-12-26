@@ -351,7 +351,7 @@ impl<M> overlay::Overlay<M, Theme, Renderer> for AnimatedTipOverlay {
         let text_para = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
             iced::advanced::text::Text {
                 content: &self.spec.text,
-                bounds: Size::new(inner_max_w, f32::INFINITY),
+                bounds: Size::new(inner_max_w, 2000.0),
                 size: self.spec.font_size.into(),
                 line_height: LineHeight::Relative(1.38),
                 font: self.spec.font,
@@ -367,7 +367,7 @@ impl<M> overlay::Overlay<M, Theme, Renderer> for AnimatedTipOverlay {
             let bp = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
                 iced::advanced::text::Text {
                     content: btxt,
-                    bounds: Size::new(120.0, 24.0),
+                    bounds: Size::new(120.0, 40.0),
                     size: 9.5.into(),
                     line_height: LineHeight::Relative(1.0),
                     font: FONT_BOLD,
@@ -377,15 +377,15 @@ impl<M> overlay::Overlay<M, Theme, Renderer> for AnimatedTipOverlay {
                     wrapping: iced::widget::text::Wrapping::None,
                 },
             );
-            7.0 + bp.min_bounds().width + 12.0
+            7.0 + bp.min_bounds().width.ceil() + 14.0
         } else {
             0.0
         };
 
-        let card_w = (t_sz.width + badge_w + pad_x * 2.0)
+        let card_w = (t_sz.width.ceil() + badge_w + pad_x * 2.0 + 4.0)
             .min(self.spec.max_width)
             .min((bounds.width - 16.0).max(60.0));
-        let card_h = (t_sz.height + pad_y * 2.0).max(24.0);
+        let card_h = (t_sz.height.ceil() + pad_y * 2.0 + 2.0).max(26.0);
 
         let slide = (1.0 - eased) * 6.0;
         let (mut x, mut y) = match self.spec.position {
@@ -460,7 +460,7 @@ impl<M> overlay::Overlay<M, Theme, Renderer> for AnimatedTipOverlay {
             let text_para = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
                 iced::advanced::text::Text {
                     content: &self.spec.text,
-                    bounds: Size::new(inner_w, f32::INFINITY),
+                    bounds: Size::new(inner_w, 2000.0),
                     size: self.spec.font_size.into(),
                     line_height: LineHeight::Relative(1.38),
                     font: self.spec.font,
@@ -472,8 +472,18 @@ impl<M> overlay::Overlay<M, Theme, Renderer> for AnimatedTipOverlay {
             );
             let t_sz = text_para.min_bounds();
             let text_y = rect.y + (rect.height - t_sz.height) * 0.5;
-            renderer.fill_paragraph(
-                &text_para,
+            renderer.fill_text(
+                iced::advanced::text::Text {
+                    content: self.spec.text.clone(),
+                    bounds: Size::new(inner_w + 4.0, t_sz.height + 8.0),
+                    size: self.spec.font_size.into(),
+                    line_height: LineHeight::Relative(1.38),
+                    font: self.spec.font,
+                    align_x: iced::advanced::text::Alignment::Left,
+                    align_y: Vertical::Top,
+                    shaping: iced::widget::text::Shaping::Advanced,
+                    wrapping: iced::widget::text::Wrapping::Word,
+                },
                 Point::new(rect.x + self.spec.pad_x, text_y),
                 faded(rgb(0xf0ece8), a),
                 clip,
@@ -483,7 +493,7 @@ impl<M> overlay::Overlay<M, Theme, Renderer> for AnimatedTipOverlay {
                 let bp = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
                     iced::advanced::text::Text {
                         content: btxt,
-                        bounds: Size::new(120.0, 24.0),
+                        bounds: Size::new(120.0, 40.0),
                         size: 9.5.into(),
                         line_height: LineHeight::Relative(1.0),
                         font: FONT_BOLD,
@@ -494,9 +504,9 @@ impl<M> overlay::Overlay<M, Theme, Renderer> for AnimatedTipOverlay {
                     },
                 );
                 let b_sz = bp.min_bounds();
-                let pill_w = b_sz.width + 12.0;
-                let pill_h = (b_sz.height + 6.0).max(16.0);
-                let pill_x = rect.x + self.spec.pad_x + t_sz.width + 7.0;
+                let pill_w = b_sz.width.ceil() + 12.0;
+                let pill_h = (b_sz.height.ceil() + 6.0).max(16.0);
+                let pill_x = rect.x + self.spec.pad_x + t_sz.width.ceil() + 7.0;
                 let pill_y = rect.y + (rect.height - pill_h) * 0.5;
                 renderer.fill_quad(
                     renderer::Quad {
@@ -509,8 +519,18 @@ impl<M> overlay::Overlay<M, Theme, Renderer> for AnimatedTipOverlay {
                     },
                     Background::Color(faded(bg_col, a)),
                 );
-                renderer.fill_paragraph(
-                    &bp,
+                renderer.fill_text(
+                    iced::advanced::text::Text {
+                        content: btxt.clone(),
+                        bounds: Size::new(pill_w, pill_h),
+                        size: 9.5.into(),
+                        line_height: LineHeight::Relative(1.0),
+                        font: FONT_BOLD,
+                        align_x: iced::advanced::text::Alignment::Left,
+                        align_y: Vertical::Top,
+                        shaping: iced::widget::text::Shaping::Advanced,
+                        wrapping: iced::widget::text::Wrapping::None,
+                    },
                     Point::new(pill_x + 6.0, pill_y + (pill_h - b_sz.height) * 0.5),
                     faded(fg_col, a),
                     clip,
