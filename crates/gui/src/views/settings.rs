@@ -6358,3 +6358,130 @@ pub fn mail_modal_view<'a>(
         Message::Noop,
     )
 }
+
+/// Renders the 11-season visual artwork swatch grid used in Settings -> Appearance and Setup.
+pub fn season_swatch_grid<'a>(
+    current_mode: corevia_core::season::SeasonMode,
+    wide: bool,
+    alpha: f32,
+) -> Element<'a, Message> {
+    use corevia_core::season::{current_calendar_season, Season, SeasonMode};
+    let accent = crate::theme::seasonal_accent_color();
+    let tile = |season: Season| -> Element<'a, Message> {
+        let selected = current_mode == SeasonMode::Fixed(season)
+            || (current_mode == SeasonMode::Auto && current_calendar_season() == season);
+        let tile_h = 62.0_f32;
+        let swatch_bg: Element<'a, Message> = Canvas::new(SeasonSwatchCanvas {
+            season,
+            selected,
+            accent,
+            alpha,
+        })
+        .width(Length::Fill)
+        .height(tile_h)
+        .into();
+
+        let season_name = i18n::t(season.i18n_key());
+        let label_layer = container(
+            text(season_name)
+                .font(if selected { FONT_BOLD } else { FONT_SEMIBOLD })
+                .size(11.5)
+                .color(faded(Color::from_rgb8(0xfc, 0xfa, 0xf7), alpha)),
+        )
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: 13.0,
+            right: 42.0,
+        })
+        .width(Length::Fill)
+        .height(tile_h)
+        .align_y(Vertical::Center);
+
+        let selection_overlay: Element<'a, Message> = Canvas::new(SeasonSelectionOverlay {
+            selected,
+            accent,
+            alpha,
+        })
+        .width(Length::Fill)
+        .height(tile_h)
+        .into();
+
+        button(stack![swatch_bg, label_layer, selection_overlay])
+            .padding(0.0)
+            .width(Length::Fill)
+            .on_press(Message::SettingsSetSeasonMode(SeasonMode::Fixed(season)))
+            .style(move |_, status| {
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: if hovered && !selected {
+                        Some(Background::Color(faded(rgba(0xffffff14), alpha)))
+                    } else {
+                        None
+                    },
+                    border: Border {
+                        radius: 10.0.into(),
+                        ..Border::default()
+                    },
+                    ..button::Style::default()
+                }
+            })
+            .into()
+    };
+
+    if wide {
+        column![
+            row![
+                tile(Season::Christmas),
+                tile(Season::NewYear),
+                tile(Season::Winter),
+                tile(Season::Valentine),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill),
+            row![
+                tile(Season::WomensDay),
+                tile(Season::Spring),
+                tile(Season::Easter),
+                tile(Season::Summer),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill),
+            row![
+                tile(Season::KnowledgeDay),
+                tile(Season::Autumn),
+                tile(Season::Halloween),
+                space().width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill)
+        .into()
+    } else {
+        column![
+            row![tile(Season::Christmas), tile(Season::NewYear)]
+                .spacing(8.0)
+                .width(Length::Fill),
+            row![tile(Season::Winter), tile(Season::Valentine)]
+                .spacing(8.0)
+                .width(Length::Fill),
+            row![tile(Season::WomensDay), tile(Season::Spring)]
+                .spacing(8.0)
+                .width(Length::Fill),
+            row![tile(Season::Easter), tile(Season::Summer)]
+                .spacing(8.0)
+                .width(Length::Fill),
+            row![tile(Season::KnowledgeDay), tile(Season::Autumn)]
+                .spacing(8.0)
+                .width(Length::Fill),
+            row![tile(Season::Halloween), space().width(Length::Fill)]
+                .spacing(8.0)
+                .width(Length::Fill),
+        ]
+        .spacing(8.0)
+        .width(Length::Fill)
+        .into()
+    }
+}

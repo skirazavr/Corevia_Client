@@ -12399,7 +12399,7 @@ impl App {
         let content: Element<'_, Message> = responsive(move |size: Size| {
             let mut layers: Vec<Element<'_, Message>> = Vec::new();
 
-            if auth < 0.999 {
+            if auth < 0.999 && !self.setup.wizard_visible(now) {
                 let login_alpha = (1.0 - auth * 1.8).clamp(0.0, 1.0);
 
                 if login_alpha > 0.001 {

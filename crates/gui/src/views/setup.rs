@@ -16,10 +16,13 @@
 use crate::components::controls::{
     action_button, app_scroll, brand_wordmark, divider, form_field, ButtonKind,
 };
+use crate::components::styles::surface_card_style;
 use crate::i18n::text;
 use crate::theme::{
-    faded, label, rgb, rgba, ThemeMode, FONT_BOLD, FONT_ITALIC, FONT_MEDIUM, FONT_SEMIBOLD,
+    faded, label, rgb, rgba, seasonal_accent_color, ThemeMode, FONT_BOLD, FONT_ITALIC, FONT_MEDIUM,
+    FONT_SEMIBOLD,
 };
+use crate::views::settings::season_swatch_grid;
 use crate::Message;
 use corevia_core::i18n::Language;
 use corevia_core::scheduler::step_time_str;
@@ -640,13 +643,14 @@ fn wizard_view<'a>(
     current_lang: Language,
     current_season_mode: SeasonMode,
 ) -> Element<'a, Message> {
-    let card_w = (viewport.width - 64.0).clamp(420.0, 760.0);
+    let accent = seasonal_accent_color();
+    let content_w = (viewport.width - 72.0).clamp(520.0, 1140.0);
     let anim_stage = state.stage_anim.interpolate_with(|v| v, now);
     let content_t = t * state.stage_fade_anim.interpolate(0.0_f32, 1.0_f32, now);
     let picker_t = state.season_picker_anim.interpolate(0.0_f32, 1.0_f32, now);
 
     // Top bar: brand + special highlighted preview label + close
-    let mut header_row = row![brand_wordmark(22.0, t)]
+    let mut header_row = row![brand_wordmark(24.0, t)]
         .spacing(14)
         .align_y(Vertical::Center);
     if state.preview_mode {
@@ -654,7 +658,7 @@ fn wizard_view<'a>(
             text("setup.preview_badge")
                 .font(FONT_ITALIC)
                 .size(13)
-                .color(faded(rgb(0xd97757), t)),
+                .color(faded(accent, t)),
         );
     }
     header_row = header_row
@@ -673,64 +677,55 @@ fn wizard_view<'a>(
         anim_stage,
         state.preview_mode,
         state.admin_created,
+        accent,
         t,
     );
 
     // Stage body with smooth entrance fade
     let body: Element<'a, Message> = match state.stage {
         WizardStage::Welcome => stage_welcome(
-            state,
             current_theme,
             current_lang,
             current_season_mode,
+            content_w >= 640.0,
             picker_t,
+            accent,
             content_t,
         ),
         WizardStage::Administrator => stage_administrator(state, content_t),
-        WizardStage::Company => stage_company(state, content_t),
-        WizardStage::Schedules => stage_schedules(state, content_t),
-        WizardStage::Modules => stage_modules(state, content_t),
+        WizardStage::Company => stage_company(state, accent, content_t),
+        WizardStage::Schedules => stage_schedules(state, accent, content_t),
+        WizardStage::Modules => stage_modules(state, accent, content_t),
     };
 
-    let card = container(
-        column![header_row, stepper, divider(rgba(0xfff4f014), t), body]
-            .spacing(18)
-            .width(Length::Fill),
+    let stage_card = container(body)
+        .width(Length::Fill)
+        .padding(Padding::from([26, 30]))
+        .style(surface_card_style(t));
+
+    let page_col = container(
+        column![
+            header_row,
+            stepper,
+            divider(rgba(0xffffff14), t),
+            stage_card,
+        ]
+        .spacing(20)
+        .width(Length::Fixed(content_w)),
     )
-    .width(Length::Fixed(card_w))
-    .padding(Padding::from([26, 30]))
-    .style(move |_| container::Style {
-        background: Some(Background::Color(faded(rgb(0x1f1b22), t))),
-        border: Border {
-            color: faded(rgba(0xfff4f01c), t),
-            width: 1.0,
-            radius: 20.0.into(),
-        },
-        shadow: Shadow {
-            color: Color {
-                a: 0.32 * t,
-                ..Color::BLACK
-            },
-            offset: Vector::new(0.0, 12.0),
-            blur_radius: 32.0,
-        },
-        ..container::Style::default()
-    });
+    .width(Length::Fill)
+    .padding(Padding {
+        top: crate::components::title_bar::HEIGHT + 24.0,
+        bottom: 32.0,
+        left: 36.0,
+        right: 36.0,
+    })
+    .center_x(Length::Fill);
 
-    let centered = container(card)
+    // Transparent over the live Corevia seasonal aurora backdrop (Login is hidden while wizard is open)
+    container(app_scroll(page_col, 4.0, 6.0, 16.0, t))
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding(Padding::from([28, 32]))
-        .center_x(Length::Fill)
-        .center_y(Length::Fill);
-
-    container(app_scroll(centered, 4.0, 6.0, 16.0, t))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(faded(rgb(0x110f14), t))),
-            ..container::Style::default()
-        })
         .into()
 }
 
@@ -739,6 +734,7 @@ fn stepper_bar<'a>(
     anim_stage: f32,
     preview_mode: bool,
     admin_created: bool,
+    accent: Color,
     t: f32,
 ) -> Element<'a, Message> {
     let mut items = row![].spacing(6).align_y(Vertical::Center);
@@ -750,13 +746,12 @@ fn stepper_bar<'a>(
         let can_jump = preview_mode || is_done || (admin_created && idx >= 2);
 
         let badge_bg = if is_current {
-            faded(rgb(0xd97757), t)
+            faded(accent, t)
         } else if is_done {
-            faded(rgb(0x8faf9a), t)
+            faded(Color { a: 0.78, ..accent }, t)
         } else {
-            faded(rgb(0x524858), t)
+            faded(rgb(0x898d91), t * 0.45)
         };
-        // Dark digits inside all step circles (active, completed, and inactive)
         let badge_fg = faded(rgb(0x141112), t);
 
         let num_badge = container(
@@ -769,10 +764,10 @@ fn stepper_bar<'a>(
             .size(11)
             .color(badge_fg),
         )
-        .width(22)
-        .height(22)
-        .center_x(22)
-        .center_y(22)
+        .width(24)
+        .height(24)
+        .center_x(24)
+        .center_y(24)
         .style(move |_| container::Style {
             background: Some(Background::Color(badge_bg)),
             border: Border {
@@ -784,21 +779,21 @@ fn stepper_bar<'a>(
 
         let lbl = text(stage.label_key())
             .font(if is_current { FONT_SEMIBOLD } else { FONT_MEDIUM })
-            .size(11.5)
+            .size(12)
             .color(if is_current {
-                faded(rgb(0xf5f0ec), t)
+                faded(rgb(0xf5f2ee), t)
             } else if is_done {
-                faded(rgb(0xc8beb6), t)
+                faded(rgb(0xd5cec6), t)
             } else {
-                faded(rgb(0x7c726c), t)
+                faded(rgb(0x898d91), t)
             });
 
-        let mut step_btn = button(row![num_badge, lbl].spacing(6).align_y(Vertical::Center))
-            .padding([5, 8])
+        let mut step_btn = button(row![num_badge, lbl].spacing(8).align_y(Vertical::Center))
+            .padding([6, 10])
             .style(move |_, status| button::Style {
                 background: Some(Background::Color(
                     if matches!(status, button::Status::Hovered) && can_jump {
-                        faded(rgba(0xfff4f010), t)
+                        faded(rgba(0xffffff14), t)
                     } else {
                         Color::TRANSPARENT
                     },
@@ -825,7 +820,7 @@ fn stepper_bar<'a>(
                     container(space().height(2.0))
                         .width(Length::FillPortion(filled_portion))
                         .style(move |_| container::Style {
-                            background: Some(Background::Color(faded(rgb(0x8faf9a), t))),
+                            background: Some(Background::Color(faded(accent, t))),
                             border: Border {
                                 radius: 999.0.into(),
                                 ..Border::default()
@@ -839,7 +834,7 @@ fn stepper_bar<'a>(
                     container(space().height(2.0))
                         .width(Length::FillPortion(empty_portion))
                         .style(move |_| container::Style {
-                            background: Some(Background::Color(faded(rgba(0xfff4f018), t))),
+                            background: Some(Background::Color(faded(rgba(0xffffff18), t))),
                             border: Border {
                                 radius: 999.0.into(),
                                 ..Border::default()
@@ -858,6 +853,7 @@ fn stepper_bar<'a>(
 fn pill_choice<'a>(
     label_text: &'a str,
     selected: bool,
+    accent: Color,
     on_press: Message,
     t: f32,
 ) -> Element<'a, Message> {
@@ -872,22 +868,22 @@ fn pill_choice<'a>(
         let hovered = matches!(status, button::Status::Hovered);
         button::Style {
             background: Some(Background::Color(if selected {
-                faded(rgba(0xd9775738), t)
+                faded(Color { a: 0.22, ..accent }, t)
             } else if hovered {
-                faded(rgb(0x2d2731), t)
+                faded(rgba(0xffffff14), t)
             } else {
-                faded(rgb(0x18151a), t)
+                faded(rgba(0xffffff08), t)
             })),
             text_color: if selected {
-                faded(rgb(0xf5f0ec), t)
+                faded(rgb(0xf5f2ee), t)
             } else {
-                faded(rgb(0xb8ada5), t)
+                faded(rgb(0x898d91), t)
             },
             border: Border {
                 color: if selected {
-                    faded(rgb(0xd97757), t)
+                    faded(accent, t)
                 } else {
-                    faded(rgba(0xfff4f018), t)
+                    faded(rgba(0xffffff18), t)
                 },
                 width: 1.0,
                 radius: 999.0.into(),
@@ -898,29 +894,13 @@ fn pill_choice<'a>(
     .into()
 }
 
-fn season_label_key(s: Season) -> &'static str {
-    match s {
-        Season::None => "setup.season_off",
-        Season::Christmas => "settings.season_christmas",
-        Season::NewYear => "settings.season_new_year",
-        Season::Winter => "settings.season_winter",
-        Season::Valentine => "settings.season_valentine",
-        Season::WomensDay => "settings.season_womens_day",
-        Season::Spring => "settings.season_spring",
-        Season::Easter => "settings.season_easter",
-        Season::Summer => "settings.season_summer",
-        Season::KnowledgeDay => "settings.season_knowledge_day",
-        Season::Autumn => "settings.season_autumn",
-        Season::Halloween => "settings.season_halloween",
-    }
-}
-
 fn stage_welcome<'a>(
-    _state: &'a Setup,
     current_theme: ThemeMode,
     current_lang: Language,
     current_season_mode: SeasonMode,
+    wide: bool,
     picker_t: f32,
+    accent: Color,
     t: f32,
 ) -> Element<'a, Message> {
     let is_auto = matches!(current_season_mode, SeasonMode::Auto);
@@ -935,18 +915,21 @@ fn stage_welcome<'a>(
         pill_choice(
             "English",
             current_lang == Language::En,
+            accent,
             Message::SettingsSetLanguage(Language::En),
             t,
         ),
         pill_choice(
             "Русский",
             current_lang == Language::Ru,
+            accent,
             Message::SettingsSetLanguage(Language::Ru),
             t,
         ),
         pill_choice(
             "Беларуская",
             current_lang == Language::Be,
+            accent,
             Message::SettingsSetLanguage(Language::Be),
             t,
         ),
@@ -957,18 +940,21 @@ fn stage_welcome<'a>(
         pill_choice(
             "settings.theme_dark",
             current_theme == ThemeMode::Dark,
+            accent,
             Message::SettingsSetTheme(ThemeMode::Dark),
             t,
         ),
         pill_choice(
             "settings.theme_light",
             current_theme == ThemeMode::Light,
+            accent,
             Message::SettingsSetTheme(ThemeMode::Light),
             t,
         ),
         pill_choice(
             "settings.theme_system",
             current_theme == ThemeMode::System,
+            accent,
             Message::SettingsSetTheme(ThemeMode::System),
             t,
         ),
@@ -979,65 +965,33 @@ fn stage_welcome<'a>(
         pill_choice(
             "setup.season_auto",
             is_auto,
+            accent,
             Message::SettingsSetSeasonMode(SeasonMode::Auto),
             t,
         ),
         pill_choice(
             "setup.season_manual",
             is_manual,
+            accent,
             Message::SettingsSetSeasonMode(SeasonMode::Fixed(selected_fixed)),
             t,
         ),
         pill_choice(
             "setup.season_off",
             is_off,
+            accent,
             Message::SettingsSetSeasonMode(SeasonMode::Off),
             t,
         ),
     ]
     .spacing(8);
 
+    // Exact visual picture cards from Settings -> Appearance when Manual is active
     let manual_picker: Element<'a, Message> = if picker_t > 0.01 {
         let p_alpha = t * picker_t;
-        let mut r1 = row![].spacing(6);
-        for s in &Season::ALL[..4] {
-            r1 = r1.push(pill_choice(
-                season_label_key(*s),
-                current_season_mode == SeasonMode::Fixed(*s),
-                Message::SettingsSetSeasonMode(SeasonMode::Fixed(*s)),
-                p_alpha,
-            ));
-        }
-        let mut r2 = row![].spacing(6);
-        for s in &Season::ALL[4..8] {
-            r2 = r2.push(pill_choice(
-                season_label_key(*s),
-                current_season_mode == SeasonMode::Fixed(*s),
-                Message::SettingsSetSeasonMode(SeasonMode::Fixed(*s)),
-                p_alpha,
-            ));
-        }
-        let mut r3 = row![].spacing(6);
-        for s in &Season::ALL[8..] {
-            r3 = r3.push(pill_choice(
-                season_label_key(*s),
-                current_season_mode == SeasonMode::Fixed(*s),
-                Message::SettingsSetSeasonMode(SeasonMode::Fixed(*s)),
-                p_alpha,
-            ));
-        }
-        container(column![r1, r2, r3].spacing(6))
-            .padding(Padding::from([10, 12]))
+        container(season_swatch_grid(current_season_mode, wide, p_alpha))
+            .padding(Padding::from([12, 0]))
             .width(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0x18151a), p_alpha))),
-                border: Border {
-                    color: faded(rgba(0xfff4f014), p_alpha),
-                    width: 1.0,
-                    radius: 12.0.into(),
-                },
-                ..container::Style::default()
-            })
             .into()
     } else {
         space().height(0).into()
@@ -1046,27 +1000,32 @@ fn stage_welcome<'a>(
     column![
         text("setup.welcome_title")
             .font(FONT_BOLD)
-            .size(26)
-            .color(faded(rgb(0xf5f0ec), t)),
+            .size(28)
+            .color(faded(rgb(0xf5f2ee), t)),
         text("setup.welcome_sub")
             .size(13)
-            .color(faded(rgb(0x968a84), t)),
-        column![
-            label("setup.language_label", 11.5, faded(rgb(0xb0a49b), t)),
-            lang_row,
+            .color(faded(rgb(0x898d91), t)),
+        row![
+            column![
+                label("setup.language_label", 11.5, faded(rgb(0x898d91), t)),
+                lang_row,
+            ]
+            .spacing(8)
+            .width(Length::Fill),
+            column![
+                label("setup.theme_label", 11.5, faded(rgb(0x898d91), t)),
+                theme_row,
+            ]
+            .spacing(8)
+            .width(Length::Fill),
         ]
-        .spacing(8),
+        .spacing(24),
         column![
-            label("setup.theme_label", 11.5, faded(rgb(0xb0a49b), t)),
-            theme_row,
-        ]
-        .spacing(8),
-        column![
-            label("setup.season_label", 11.5, faded(rgb(0xb0a49b), t)),
+            label("setup.season_label", 11.5, faded(rgb(0x898d91), t)),
             season_row,
             manual_picker,
         ]
-        .spacing(8),
+        .spacing(10),
         row![
             space().width(Length::Fill),
             btn(
@@ -1078,7 +1037,7 @@ fn stage_welcome<'a>(
             ),
         ],
     ]
-    .spacing(16)
+    .spacing(18)
     .into()
 }
 
@@ -1235,29 +1194,33 @@ fn stage_administrator<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
     .into()
 }
 
-fn stage_company<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
+fn stage_company<'a>(state: &'a Setup, accent: Color, t: f32) -> Element<'a, Message> {
     let currencies = row![
         pill_choice(
             "BYN",
             state.company_form.base_currency == "BYN",
+            accent,
             Message::SetupSetCurrency("BYN"),
             t,
         ),
         pill_choice(
             "RUB",
             state.company_form.base_currency == "RUB",
+            accent,
             Message::SetupSetCurrency("RUB"),
             t,
         ),
         pill_choice(
             "EUR",
             state.company_form.base_currency == "EUR",
+            accent,
             Message::SetupSetCurrency("EUR"),
             t,
         ),
         pill_choice(
             "USD",
             state.company_form.base_currency == "USD",
+            accent,
             Message::SetupSetCurrency("USD"),
             t,
         ),
@@ -1268,18 +1231,21 @@ fn stage_company<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
         pill_choice(
             "NBRB",
             state.company_form.rate_source == "NBRB",
+            accent,
             Message::SetupSetRateSource("NBRB"),
             t,
         ),
         pill_choice(
             "CBR",
             state.company_form.rate_source == "CBR",
+            accent,
             Message::SetupSetRateSource("CBR"),
             t,
         ),
         pill_choice(
             "ECB",
             state.company_form.rate_source == "ECB",
+            accent,
             Message::SetupSetRateSource("ECB"),
             t,
         ),
@@ -1401,23 +1367,26 @@ fn schedule_row<'a>(
     .into()
 }
 
-fn stage_schedules<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
+fn stage_schedules<'a>(state: &'a Setup, accent: Color, t: f32) -> Element<'a, Message> {
     let presets = row![
         pill_choice(
             "setup.preset_office",
             state.active_schedule_preset == Some(SchedulePreset::Office),
+            accent,
             Message::SetupApplySchedulePreset(SchedulePreset::Office),
             t,
         ),
         pill_choice(
             "setup.preset_night",
             state.active_schedule_preset == Some(SchedulePreset::Night),
+            accent,
             Message::SetupApplySchedulePreset(SchedulePreset::Night),
             t,
         ),
         pill_choice(
             "setup.preset_fast",
             state.active_schedule_preset == Some(SchedulePreset::Fast),
+            accent,
             Message::SetupApplySchedulePreset(SchedulePreset::Fast),
             t,
         ),
@@ -1503,13 +1472,14 @@ fn stage_schedules<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
 fn module_toggle_tile<'a>(
     title_key: &'a str,
     enabled: bool,
+    accent: Color,
     on_press: Message,
     t: f32,
 ) -> Element<'a, Message> {
     let dot_col = if enabled {
-        faded(rgb(0x8faf9a), t)
+        faded(accent, t)
     } else {
-        faded(rgb(0x6d6360), t)
+        faded(rgb(0x898d91), t)
     };
     let dot = container(space().width(8).height(8)).style(move |_| container::Style {
         background: Some(Background::Color(dot_col)),
@@ -1527,9 +1497,9 @@ fn module_toggle_tile<'a>(
                 .font(FONT_MEDIUM)
                 .size(13)
                 .color(if enabled {
-                    faded(rgb(0xf5f0ec), t)
+                    faded(rgb(0xf5f2ee), t)
                 } else {
-                    faded(rgb(0x968a84), t)
+                    faded(rgb(0x898d91), t)
                 }),
             space().width(Length::Fill),
             text(if enabled {
@@ -1544,24 +1514,24 @@ fn module_toggle_tile<'a>(
         .spacing(10)
         .align_y(Vertical::Center),
     )
-    .padding([12, 14])
+    .padding([14, 16])
     .width(Length::Fill)
     .on_press(on_press)
     .style(move |_, status| {
         let hovered = matches!(status, button::Status::Hovered);
         button::Style {
             background: Some(Background::Color(if enabled {
-                faded(rgba(0x8faf9a1e), t)
+                faded(Color { a: 0.16, ..accent }, t)
             } else if hovered {
-                faded(rgb(0x2a252e), t)
+                faded(rgba(0xffffff14), t)
             } else {
-                faded(rgb(0x18151a), t)
+                faded(rgba(0xffffff08), t)
             })),
             border: Border {
                 color: if enabled {
-                    faded(rgba(0x8faf9a55), t)
+                    faded(Color { a: 0.45, ..accent }, t)
                 } else {
-                    faded(rgba(0xfff4f014), t)
+                    faded(rgba(0xffffff14), t)
                 },
                 width: 1.0,
                 radius: 12.0.into(),
@@ -1572,7 +1542,7 @@ fn module_toggle_tile<'a>(
     .into()
 }
 
-fn stage_modules<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
+fn stage_modules<'a>(state: &'a Setup, accent: Color, t: f32) -> Element<'a, Message> {
     let summary_text = format!(
         "{} · {} ({}) · {} / {}",
         if state.admin_form.username.is_empty() {
@@ -1591,20 +1561,20 @@ fn stage_modules<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
             text("setup.summary_title")
                 .font(FONT_SEMIBOLD)
                 .size(12.5)
-                .color(faded(rgb(0xd97757), t)),
+                .color(faded(accent, t)),
             text(summary_text)
                 .font(FONT_MEDIUM)
                 .size(13)
-                .color(faded(rgb(0xf5f0ec), t)),
+                .color(faded(rgb(0xf5f2ee), t)),
         ]
         .spacing(4),
     )
-    .padding([12, 16])
+    .padding([14, 18])
     .width(Length::Fill)
     .style(move |_| container::Style {
-        background: Some(Background::Color(faded(rgb(0x18151a), t))),
+        background: Some(Background::Color(faded(rgba(0xffffff08), t))),
         border: Border {
-            color: faded(rgba(0xfff4f018), t),
+            color: faded(rgba(0xffffff18), t),
             width: 1.0,
             radius: 12.0.into(),
         },
@@ -1623,41 +1593,45 @@ fn stage_modules<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
     column![
         text("setup.modules_title")
             .font(FONT_BOLD)
-            .size(24)
-            .color(faded(rgb(0xf5f0ec), t)),
+            .size(26)
+            .color(faded(rgb(0xf5f2ee), t)),
         text("setup.modules_sub")
             .size(13)
-            .color(faded(rgb(0x968a84), t)),
+            .color(faded(rgb(0x898d91), t)),
         row![
             module_toggle_tile(
                 "setup.mod_leads",
                 state.modules_form.leads,
+                accent,
                 Message::SetupToggleModule("leads"),
                 t,
             ),
             module_toggle_tile(
                 "setup.mod_quotes",
                 state.modules_form.quotes,
+                accent,
                 Message::SetupToggleModule("quotes"),
                 t,
             ),
         ]
-        .spacing(10),
+        .spacing(12),
         row![
             module_toggle_tile(
                 "setup.mod_ai",
                 state.modules_form.ai,
+                accent,
                 Message::SetupToggleModule("ai"),
                 t,
             ),
             module_toggle_tile(
                 "setup.mod_webhooks",
                 state.modules_form.webhooks,
+                accent,
                 Message::SetupToggleModule("webhooks"),
                 t,
             ),
         ]
-        .spacing(10),
+        .spacing(12),
         summary_card,
         err_el,
         row![
