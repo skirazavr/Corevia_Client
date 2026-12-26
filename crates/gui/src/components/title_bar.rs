@@ -446,6 +446,7 @@ fn sidebar_toggle_button(collapsed: bool) -> Element<'static, Message> {
 pub fn view<'a>(
     maximized: bool,
     authenticated: bool,
+    show_settings_button: bool,
     sidebar_collapsed: bool,
     unread_count: usize,
     notifications_open: bool,
@@ -486,7 +487,7 @@ pub fn view<'a>(
     if authenticated {
         items.push(bell_button(unread_count, notifications_open));
         items.push(avatar_button(avatar, initials, settings_open));
-    } else {
+    } else if show_settings_button {
         items.push(settings_button(settings_open));
     }
 

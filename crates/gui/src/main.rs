@@ -3197,7 +3197,7 @@ impl App {
                         }
                     }
                     corevia_core::notifications::WsRealtimeEvent::SecurityAlert(alert) => {
-                        if self.shell.session.can_manage_ai() {
+                        if self.authenticated && self.shell.session.can_manage_ai() {
                             desktop_notify::play_notification_sound();
                             let flags_str = alert
                                 .risk_flags
@@ -3249,8 +3249,20 @@ impl App {
                 self.shell.notifications.close_panel(now);
             }
             Message::SettingsTogglePanel => {
+                if !self.authenticated && self.setup.active(now) {
+                    return Task::none();
+                }
                 self.shell.notifications.close_panel(now);
                 self.settings.close_about(now);
+                if !self.authenticated && !self.settings.panel_open {
+                    self.settings.tab_opened_at = now;
+                    if matches!(
+                        self.settings.active_tab,
+                        settings::SettingsTab::Ai | settings::SettingsTab::Mail
+                    ) {
+                        self.settings.active_tab = settings::SettingsTab::Appearance;
+                    }
+                }
                 self.settings.toggle_panel(now);
             }
             Message::SettingsClosePanel => {
@@ -3463,10 +3475,10 @@ impl App {
                         settings::SettingsTab::Notifications,
                         settings::SettingsTab::Updates,
                     ];
-                    if self.shell.session.can_manage_ai() {
+                    if self.authenticated && self.shell.session.can_manage_ai() {
                         all_tabs.push(settings::SettingsTab::Ai);
                     }
-                    if self.shell.session.can_administer {
+                    if self.authenticated && self.shell.session.can_administer {
                         all_tabs.push(settings::SettingsTab::Mail);
                     }
                     all_tabs.push(settings::SettingsTab::About);
@@ -7385,6 +7397,7 @@ impl App {
                 }
                 match result {
                     Ok(SetupStatus::Required(step)) => {
+                        self.settings.close_panel(now);
                         self.setup.mark_required(step, now);
                     }
                     Ok(SetupStatus::Completed) => {
@@ -12395,12 +12408,19 @@ impl App {
         }
 
         let auth = self.auth_progress.interpolate(0.0, 1.0, now);
+        let setup_active = !self.authenticated && self.setup.active(now);
+        let prelogin_settings_p = if !self.authenticated && !setup_active {
+            self.settings.panel_progress(now)
+        } else {
+            0.0
+        };
 
         let content: Element<'_, Message> = responsive(move |size: Size| {
             let mut layers: Vec<Element<'_, Message>> = Vec::new();
 
             if auth < 0.999 && !self.setup.wizard_visible(now) {
-                let login_alpha = (1.0 - auth * 1.8).clamp(0.0, 1.0);
+                let login_alpha =
+                    (1.0 - auth * 1.8).clamp(0.0, 1.0) * (1.0 - prelogin_settings_p);
 
                 if login_alpha > 0.001 {
                     layers.push(
@@ -12560,10 +12580,13 @@ impl App {
                     })
                     .into(),
                 );
-            } else {
+            } else if !setup_active {
+                let base_url = self.api.base_url();
                 root_layers.push(
-                    responsive(move |size: Size| settings::panel_view(&self.settings, size, now))
-                        .into(),
+                    responsive(move |size: Size| {
+                        settings::panel_view(&self.settings, base_url, size, now)
+                    })
+                    .into(),
                 );
             }
         }
@@ -12770,6 +12793,7 @@ impl App {
             container(title_bar::view(
                 self.maximized,
                 self.authenticated,
+                !setup_active,
                 self.shell.sidebar_collapsed,
                 self.shell.notifications.unread_count,
                 self.shell.notifications.panel_open,

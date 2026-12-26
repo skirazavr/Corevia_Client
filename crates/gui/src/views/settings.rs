@@ -500,6 +500,11 @@ impl Settings {
         self.panel_open || self.panel_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
+    /// Returns the animated `0.0..=1.0` visibility progress of the settings panel/page.
+    pub fn panel_progress(&self, now: Instant) -> f32 {
+        self.panel_anim.interpolate(0.0, 1.0, now)
+    }
+
     /// Returns `true` if the About modal is open or still fading out.
     pub fn about_visible(&self, now: Instant) -> bool {
         self.about_open || self.about_anim.interpolate(0.0, 1.0, now) > 0.001
@@ -3276,6 +3281,22 @@ pub fn appearance_page_view<'a>(
     alpha: f32,
     now: Instant,
 ) -> Element<'a, Message> {
+    appearance_page_view_inner(s, base_url, can_manage_ai, false, wx, wy, ww, ph, alpha, now)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn appearance_page_view_inner<'a>(
+    s: &'a Settings,
+    base_url: &'a str,
+    can_manage_ai: bool,
+    back_to_login: bool,
+    wx: f32,
+    wy: f32,
+    ww: f32,
+    ph: f32,
+    alpha: f32,
+    now: Instant,
+) -> Element<'a, Message> {
     let sub_w = settings_sidebar_width(ww);
     let split_layout = sub_w > 0.0;
     let right_w = (ww - sub_w).max(260.0);
@@ -3394,7 +3415,19 @@ pub fn appearance_page_view<'a>(
     .height(Length::Fill);
 
     if !split_layout {
-        let mut mobile_tabs: Vec<Element<'a, Message>> = Vec::with_capacity(categories.len());
+        let mut mobile_tabs: Vec<Element<'a, Message>> = Vec::with_capacity(categories.len() + 1);
+        if back_to_login {
+            mobile_tabs.push(
+                action_button(
+                    "common.back",
+                    ButtonKind::Default,
+                    30.0,
+                    false,
+                    Message::SettingsClosePanel,
+                    alpha,
+                ),
+            );
+        }
         for (tab, label_key, _, _) in &categories {
             let active = s.active_tab == *tab;
             mobile_tabs.push(compact_segment_btn(
@@ -3583,20 +3616,34 @@ pub fn appearance_page_view<'a>(
         );
     }
 
-    let sub_sidebar_panel = container(
-        column![
-            text(i18n::t("common.settings"))
-                .font(FONT_BOLD)
-                .size(19.0)
-                .color(faded(rgb(0xf5f2ee), alpha)),
-            search_box,
-            column(nav_rows).spacing(4.0).width(Length::Fill),
-            space().height(Length::Fill),
-        ]
-        .spacing(12.0)
-        .width(Length::Fill)
-        .height(Length::Fill),
-    )
+    let mut sidebar_col = column![
+        text(i18n::t("common.settings"))
+            .font(FONT_BOLD)
+            .size(19.0)
+            .color(faded(rgb(0xf5f2ee), alpha)),
+        search_box,
+        column(nav_rows).spacing(4.0).width(Length::Fill),
+        space().height(Length::Fill),
+    ]
+    .spacing(12.0)
+    .width(Length::Fill)
+    .height(Length::Fill);
+
+    if back_to_login {
+        sidebar_col = sidebar_col.push(
+            container(action_button(
+                "common.back",
+                ButtonKind::Default,
+                34.0,
+                false,
+                Message::SettingsClosePanel,
+                alpha,
+            ))
+            .width(Length::Fill),
+        );
+    }
+
+    let sub_sidebar_panel = container(sidebar_col)
     .padding(Padding {
         top: tb + 22.0,
         bottom: 16.0,
@@ -5158,32 +5205,31 @@ fn settings_main_body<'a>(
     .into()
 }
 
-/// Renders the standalone pre-login settings popover anchored beneath the top title bar.
-pub fn panel_view(
-    s: &Settings,
+/// Renders the full-screen pre-login Settings page (identical to the main client Settings
+/// without the left app navigation bar, and excluding server-admin AI / Mail tabs).
+pub fn panel_view<'a>(
+    s: &'a Settings,
+    base_url: &'a str,
     size: Size,
     now: Instant,
-) -> Element<'_, Message> {
-    let progress = s.panel_anim.interpolate(0.0, 1.0, now);
-    let alpha = progress;
+) -> Element<'a, Message> {
+    let alpha = s.panel_anim.interpolate(0.0, 1.0, now);
     if alpha <= 0.001 {
         return space().into();
     }
 
-    let panel_w = (size.width - 24.0).clamp(260.0, 348.0);
-    let panel_x = (size.width - panel_w - 14.0).max(12.0);
-    let panel_y = title_bar::HEIGHT + 8.0 - (1.0 - progress) * 10.0;
-
-    popover_overlay(
-        settings_card_body(s, false, false, alpha, now),
-        panel_w,
-        panel_x,
-        panel_y,
-        progress,
+    iced::widget::opaque(appearance_page_view_inner(
+        s,
+        base_url,
+        false,
+        true,
+        0.0,
+        0.0,
+        size.width,
+        size.height,
         alpha,
-        Message::Noop,
-        Message::SettingsClosePanel,
-    )
+        now,
+    ))
 }
 
 /// Derives up to two uppercase avatar initials from `display_name`, falling back
