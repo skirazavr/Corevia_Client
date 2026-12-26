@@ -589,6 +589,38 @@ pub fn help_icon<'a, M: 'a>(help_key: &'static str, alpha: f32) -> Element<'a, M
     )
 }
 
+/// Wraps any interactive control with a smoothly animated hover tooltip explaining what it does.
+/// Honors the user's `help_hints_enabled` preference and uses a short hover delay (`220 ms`).
+pub fn hover_hint<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    tip_key: &'static str,
+    alpha: f32,
+) -> Element<'a, M> {
+    if !help_hints_enabled() {
+        return content.into();
+    }
+    let accent = crate::theme::seasonal_accent_color();
+    animated_tooltip(
+        content,
+        AnimatedTipSpec {
+            text: crate::i18n::t(tip_key).to_string(),
+            badge: None,
+            max_width: 310.0,
+            font: FONT,
+            font_size: 10.8,
+            border_color: Color { a: 0.48, ..accent },
+            bg_color: rgb(0x1f2226),
+            pad_x: 11.0,
+            pad_y: 8.0,
+            radius: 9.0,
+            gap: 6.0,
+            delay: Duration::from_millis(220),
+            position: AnimatedTipPosition::Bottom,
+            alpha,
+        },
+    )
+}
+
 /// Renders a page header title with a vertically centered `?` help badge directly beside the text.
 pub fn page_title_with_help<'a, M: 'a>(
     title_key: &'static str,

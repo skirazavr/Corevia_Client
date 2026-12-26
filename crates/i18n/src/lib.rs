@@ -1685,6 +1685,51 @@ define_i18n!(
         "lock.wrong_password" => ("Invalid password", "Неверный пароль", "Няправільны пароль"),
         "command_palette.act_lock" => ("Lock screen", "Блокировать экран", "Заблакіраваць экран"),
         "command_palette.act_focus_mode" => ("Toggle focus mode (F11)", "Режим фокуса (F11)", "Рэжым фокусу (F11)"),
+        "tip.ai_copilot" => (
+            "Automatically scans CRM deals, overdue orders, and debtors to highlight urgent risks and next actions.",
+            "Автоматически сканирует сделки, просрочки и долги в CRM, показывая срочные риски и рекомендации.",
+            "Аўтаматычна скануе здзелкі, пратэрміноўкі і даўгі ў CRM, паказваючы тэрміновыя рызыкі і рэкамендацыі."
+        ),
+        "tip.ai_oversight" => (
+            "Admin audit log of all team AI queries, risk flags, and security alerts.",
+            "Журнал запросов сотрудников к ИИ-ассистенту, флаги рисков и контроль безопасности.",
+            "Журнал запытаў супрацоўнікаў да ІІ-асістэнта, сцягі рызык і кантроль бяспекі."
+        ),
+        "tip.ai_rag" => (
+            "Includes semantic search over your uploaded company documents and knowledge base in AI answers.",
+            "Подключает поиск по загруженным документам и базе знаний компании при формировании ответа ИИ.",
+            "Падключае пошук па загружаных дакументах і базе ведаў кампаніі пры фарміраванні адказу ІІ."
+        ),
+        "tip.ai_effort" => (
+            "Controls AI reasoning depth: higher levels are more thorough for complex analytics, but take slightly longer.",
+            "Глубина рассуждений ИИ: выше — точнее для сложной аналитики, но ответ формируется чуть дольше.",
+            "Глыбіня разважанняў ІІ: вышэй — дакладней для складанай аналітыкі, але адказ фарміруецца крыху даўжэй."
+        ),
+        "tip.rmq_retry_outbox" => (
+            "Re-queues failed Outbox events so RabbitMQ attempts to deliver them again.",
+            "Повторно отправляет в RabbitMQ события из таблицы Outbox, которые завершились ошибкой.",
+            "Паўторна адпраўляе ў RabbitMQ падзеі з табліцы Outbox, якія завяршыліся памылкай."
+        ),
+        "tip.rmq_replay_dlq" => (
+            "Moves stuck messages from this Dead-Letter Queue back to the main queue for reprocessing.",
+            "Возвращает сообщения из очереди ошибок (DLQ) обратно в рабочую очередь на повторную обработку.",
+            "Вяртае паведамленні з чаргі памылак (DLQ) назад у працоўную чаргу на паўторную апрацоўку."
+        ),
+        "tip.rmq_purge_dlq" => (
+            "Permanently deletes all queued messages from this Dead-Letter Queue.",
+            "Безвозвратно удаляет все сообщения из выбранной очереди ошибок (DLQ).",
+            "Беззваротна выдаляе ўсе паведамленні з абранай чаргі памылак (DLQ)."
+        ),
+        "tip.sidebar_toggle" => (
+            "Collapse or expand the navigation sidebar (shortcut: F11 or Ctrl+Shift+F).",
+            "Свернуть или развернуть боковое меню (клавиши: F11 или Ctrl+Shift+F).",
+            "Згарнуць або разгарнуць бакавое меню (клавішы: F11 або Ctrl+Shift+F)."
+        ),
+        "tip.prelogin_settings" => (
+            "Configure theme, language, notifications, and app updates before signing in.",
+            "Настройки темы, языка, уведомлений и обновлений до входа в систему.",
+            "Налады тэмы, мовы, апавяшчэнняў і абнаўленняў да ўваходу ў сістэму."
+        ),
         "command_palette.act_shortcuts" => ("Keyboard shortcuts", "Горячие клавиши", "Гарачыя клавішы"),
         "settings.reset_page_on_switch" => ("Reopen pages from start", "Открывать страницы заново", "Адкрываць старонкі нанова"),
         "settings.reset_page_on_switch_desc" => ("Reset to page 1 and top scroll when switching views", "Сбрасывать на 1-ю страницу и вверх при переходе", "Скідваць на 1-ю старонку і ўверх пры пераходзе"),

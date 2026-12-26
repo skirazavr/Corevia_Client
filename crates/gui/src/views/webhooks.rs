@@ -670,15 +670,19 @@ pub fn view<'a>(
                 .size(11.0)
                 .color(faded(rgb(0xf0ece8), body_alpha))
                 .width(Length::Fill),
-                container(action_button(
-                    "rabbitmq.retry_outbox",
-                    ButtonKind::Default,
-                    30.0,
-                    w.busy || rmq.outbox.failed_count == 0,
-                    Message::RabbitMqRetryOutbox,
+                crate::components::controls::hover_hint(
+                    container(action_button(
+                        "rabbitmq.retry_outbox",
+                        ButtonKind::Default,
+                        30.0,
+                        w.busy || rmq.outbox.failed_count == 0,
+                        Message::RabbitMqRetryOutbox,
+                        body_alpha,
+                    ))
+                    .width(156.0),
+                    "tip.rmq_retry_outbox",
                     body_alpha,
-                ))
-                .width(156.0),
+                ),
             ]
             .spacing(10.0)
             .align_y(Vertical::Center)
@@ -732,7 +736,7 @@ pub fn view<'a>(
 
             if is_dlq {
                 r = r
-                    .push(
+                    .push(crate::components::controls::hover_hint(
                         container(action_button(
                             "rabbitmq.replay",
                             ButtonKind::Primary,
@@ -742,8 +746,10 @@ pub fn view<'a>(
                             body_alpha,
                         ))
                         .width(118.0),
-                    )
-                    .push(
+                        "tip.rmq_replay_dlq",
+                        body_alpha,
+                    ))
+                    .push(crate::components::controls::hover_hint(
                         container(action_button(
                             "rabbitmq.purge",
                             ButtonKind::Danger,
@@ -753,7 +759,9 @@ pub fn view<'a>(
                             body_alpha,
                         ))
                         .width(106.0),
-                    );
+                        "tip.rmq_purge_dlq",
+                        body_alpha,
+                    ));
             }
 
             rmq_items.push(

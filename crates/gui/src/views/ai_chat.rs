@@ -1577,7 +1577,7 @@ pub fn view<'a>(
         }
     }
     if a.status.configured {
-        header_actions.push(
+        header_actions.push(crate::components::controls::hover_hint(
             container(crate::components::controls::refresh_button_labeled(
                 "ai_chat.copilot_scan",
                 36.0,
@@ -1586,9 +1586,10 @@ pub fn view<'a>(
                 alpha,
                 now,
             ))
-            .width(152.0)
-            .into(),
-        );
+            .width(152.0),
+            "tip.ai_copilot",
+            alpha,
+        ));
         header_actions.push(
             container(action_button(
                 "ai_chat.history",
@@ -1615,7 +1616,7 @@ pub fn view<'a>(
         );
     }
     if a.status.can_configure {
-        header_actions.push(
+        header_actions.push(crate::components::controls::hover_hint(
             container(action_button(
                 "common.ai_oversight",
                 ButtonKind::Default,
@@ -1624,9 +1625,10 @@ pub fn view<'a>(
                 Message::AiOpenOversight,
                 alpha,
             ))
-            .width(126.0)
-            .into(),
-        );
+            .width(126.0),
+            "tip.ai_oversight",
+            alpha,
+        ));
     }
 
     let heading_text = column![
@@ -1979,16 +1981,20 @@ pub fn view<'a>(
 
     let mut composer_items: Vec<Element<'a, Message>> = Vec::with_capacity(3);
     if a.status.rag_available {
-        let rag_btn = container(action_button(
-            if a.use_rag { "ai_chat.rag_on" } else { "ai_chat.rag_off" },
-            if a.use_rag { ButtonKind::Primary } else { ButtonKind::Default },
-            48.0,
-            !can_chat,
-            Message::AiToggleUseRag,
+        let rag_btn = crate::components::controls::hover_hint(
+            container(action_button(
+                if a.use_rag { "ai_chat.rag_on" } else { "ai_chat.rag_off" },
+                if a.use_rag { ButtonKind::Primary } else { ButtonKind::Default },
+                48.0,
+                !can_chat,
+                Message::AiToggleUseRag,
+                alpha,
+            ))
+            .width(116.0),
+            "tip.ai_rag",
             alpha,
-        ))
-        .width(116.0);
-        composer_items.push(rag_btn.into());
+        );
+        composer_items.push(rag_btn);
     }
     composer_items.push(container(input_field).width(Length::Fill).height(48.0).into());
     composer_items.push(send_btn);
@@ -2068,11 +2074,14 @@ pub fn view<'a>(
 
         if !a.status.reasoning_efforts.is_empty() {
             let mut effort_items: Vec<Element<'a, Message>> = vec![
-                text("ai_chat.effort_label")
-                    .font(FONT_LIGHT)
-                    .size(9.5)
-                    .color(faded(rgb(0x898d91), alpha))
-                    .into(),
+                crate::components::controls::hover_hint(
+                    text("ai_chat.effort_label")
+                        .font(FONT_LIGHT)
+                        .size(9.5)
+                        .color(faded(rgb(0x898d91), alpha)),
+                    "tip.ai_effort",
+                    alpha,
+                ),
                 crate::components::controls::filter_pill(
                     "ai_chat.effort_auto",
                     a.reasoning_effort.is_none(),

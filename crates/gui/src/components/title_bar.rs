@@ -289,19 +289,22 @@ fn bell_button<'a>(unread: usize, open: bool) -> Element<'a, Message> {
 fn settings_button<'a>(open: bool) -> Element<'a, Message> {
     let icon_color = if open { rgb(0xd97757) } else { rgb(0xc8c4bf) };
 
-    button(
-        container(gear_icon(icon_color, 16.5))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(alignment::Horizontal::Center)
-            .align_y(alignment::Vertical::Center),
+    crate::components::controls::hover_hint(
+        button(
+            container(gear_icon(icon_color, 16.5))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(alignment::Horizontal::Center)
+                .align_y(alignment::Vertical::Center),
+        )
+        .width(46)
+        .height(HEIGHT)
+        .padding(0)
+        .on_press(Message::SettingsTogglePanel)
+        .style(bar_icon_button_style(open)),
+        "tip.prelogin_settings",
+        1.0,
     )
-    .width(46)
-    .height(HEIGHT)
-    .padding(0)
-    .on_press(Message::SettingsTogglePanel)
-    .style(bar_icon_button_style(open))
-    .into()
 }
 
 /// Renders the authenticated user's avatar trigger (with an accent ring while the account panel is open).
@@ -431,13 +434,16 @@ fn sidebar_toggle_button(collapsed: bool) -> Element<'static, Message> {
     .width(Length::Fill)
     .height(Length::Fill);
 
-    button(icon)
-        .width(38)
-        .height(HEIGHT)
-        .padding(0)
-        .on_press(Message::SidebarToggleCollapse)
-        .style(bar_icon_button_style(false))
-        .into()
+    crate::components::controls::hover_hint(
+        button(icon)
+            .width(38)
+            .height(HEIGHT)
+            .padding(0)
+            .on_press(Message::SidebarToggleCollapse)
+            .style(bar_icon_button_style(false)),
+        "tip.sidebar_toggle",
+        1.0,
+    )
 }
 
 /// Builds the full-width frameless window title bar with drag/double-click-to-maximize region,
