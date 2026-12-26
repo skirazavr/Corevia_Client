@@ -8113,10 +8113,10 @@ impl App {
                 }
             }
             Message::ChatContextMenu(msg_id) => {
-                self.shell.chats.context_menu_msg_id = msg_id;
+                self.shell.chats.set_context_menu(msg_id, now);
             }
             Message::ChatDismissContextMenu => {
-                self.shell.chats.context_menu_msg_id = None;
+                self.shell.chats.set_context_menu(None, now);
                 self.shell.tasks.dragging_task_id = None;
                 self.shell.tasks.drag_over_status = None;
                 self.shell.leads.dragging_lead_id = None;
@@ -8127,7 +8127,7 @@ impl App {
                 }
             }
             Message::ChatStartReply(msg_id) => {
-                self.shell.chats.context_menu_msg_id = None;
+                self.shell.chats.set_context_menu(None, now);
                 if let Some(msg) = self.shell.chats.find_message(&msg_id).cloned() {
                     let preview: String = msg.content.chars().take(72).collect();
                     self.shell.chats.reply_to = Some(views::chats::ReplyTarget {
@@ -8141,7 +8141,7 @@ impl App {
                 self.shell.chats.reply_to = None;
             }
             Message::ChatCopyMessage(content) => {
-                self.shell.chats.context_menu_msg_id = None;
+                self.shell.chats.set_context_menu(None, now);
                 return Task::batch([
                     iced::clipboard::write(content),
                     self.show_notice(
@@ -8270,7 +8270,7 @@ impl App {
                 self.shell.chats.in_chat_search = query;
             }
             Message::ChatStartEdit(msg_id) => {
-                self.shell.chats.context_menu_msg_id = None;
+                self.shell.chats.set_context_menu(None, now);
                 self.shell.chats.reply_to = None;
                 if let Some(msg) = self.shell.chats.find_message(&msg_id).cloned() {
                     self.shell.chats.editing_msg_id = Some(msg.id);
@@ -8306,7 +8306,7 @@ impl App {
                 }
             }
             Message::ChatToggleReaction(chat_id, msg_id, emoji) => {
-                self.shell.chats.context_menu_msg_id = None;
+                self.shell.chats.set_context_menu(None, now);
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -8318,7 +8318,7 @@ impl App {
                 );
             }
             Message::ChatPinMessage(chat_id, msg_id) => {
-                self.shell.chats.context_menu_msg_id = None;
+                self.shell.chats.set_context_menu(None, now);
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -8341,7 +8341,7 @@ impl App {
                 );
             }
             Message::ChatCreateTaskFromMessage(content) => {
-                self.shell.chats.context_menu_msg_id = None;
+                self.shell.chats.set_context_menu(None, now);
                 let title: String = content.trim().chars().take(90).collect();
                 self.shell.tasks.create_title = title;
                 self.shell.tasks.create_description = content;

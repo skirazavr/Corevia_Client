@@ -109,6 +109,7 @@ pub struct Chats {
     pub show_peers: bool,
     /// Message ID whose inline right-click context action bar is currently open.
     pub context_menu_msg_id: Option<String>,
+    context_menu_anim: Animation<bool>,
     /// Active reply target displayed above the composer.
     pub reply_to: Option<ReplyTarget>,
     /// Pending deletion confirmation target, if the delete modal is open.
@@ -156,6 +157,9 @@ impl Chats {
             search: String::new(),
             show_peers: false,
             context_menu_msg_id: None,
+            context_menu_anim: Animation::new(false)
+                .easing(iced::animation::Easing::EaseOutQuart)
+                .duration(std::time::Duration::from_millis(200)),
             reply_to: None,
             delete_target: None,
             delete_anim: modal_anim(),
@@ -415,11 +419,28 @@ impl Chats {
         }
     }
 
+    /// Opens or closes the inline message context menu with a smooth reveal animation.
+    pub fn set_context_menu(&mut self, msg_id: Option<String>, now: Instant) {
+        if self.context_menu_msg_id == msg_id {
+            return;
+        }
+        self.context_menu_msg_id = msg_id.clone();
+        if msg_id.is_some() {
+            self.context_menu_anim = Animation::new(false)
+                .easing(iced::animation::Easing::EaseOutQuart)
+                .duration(std::time::Duration::from_millis(200));
+            self.context_menu_anim.go_mut(true, now);
+        } else {
+            self.context_menu_anim.go_mut(false, now);
+        }
+    }
+
     /// Returns `true` while the view content or any modal animation is in progress.
     pub fn animating(&self, now: Instant) -> bool {
         any_animating(
             &[
                 &self.content_anim,
+                &self.context_menu_anim,
                 &self.delete_anim,
                 &self.forward_anim,
                 &self.group_anim,
@@ -576,16 +597,103 @@ fn context_action_btn(
     .into()
 }
 
+/// Converts a UTC/local Unix day count since 1970-01-01 into `(year, month, day)`.
+fn civil_from_days(z: i64) -> (i32, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = (y + if m <= 2 { 1 } else { 0 }) as i32;
+    (year, m as u32, d as u32)
+}
+
+/// Converts `(year, month, day)` into days since 1970-01-01.
+fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+    let y = y as i64 - if m <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m = m as u64;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + (d as u64) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + (doe as i64) - 719_468
+}
+
+/// Formats an ISO `YYYY-MM-DD` date divider into a human-friendly localized label:
+/// `"Today"`, `"Yesterday"`, `"26 декабря"` (current year), or `"25 декабря 2025"` (other years).
+fn format_chat_day_header(iso_day: &str) -> String {
+    let mut parts = iso_day.split('-');
+    let (Some(y), Some(m), Some(d)) = (
+        parts.next().and_then(|s| s.parse::<i32>().ok()),
+        parts.next().and_then(|s| s.parse::<u32>().ok()),
+        parts.next().and_then(|s| s.parse::<u32>().ok()),
+    ) else {
+        return iso_day.to_string();
+    };
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return iso_day.to_string();
+    }
+
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|dur| dur.as_secs() as i64)
+        .unwrap_or(0);
+    let today_days = now_secs.div_euclid(86_400);
+    let (today_y, _, _) = civil_from_days(today_days);
+    let msg_days = days_from_civil(y, m, d);
+
+    if msg_days == today_days {
+        return crate::i18n::t("chats.today").to_string();
+    }
+    if msg_days == today_days - 1 {
+        return crate::i18n::t("chats.yesterday").to_string();
+    }
+
+    let month_key = match m {
+        1 => "chats.month.1",
+        2 => "chats.month.2",
+        3 => "chats.month.3",
+        4 => "chats.month.4",
+        5 => "chats.month.5",
+        6 => "chats.month.6",
+        7 => "chats.month.7",
+        8 => "chats.month.8",
+        9 => "chats.month.9",
+        10 => "chats.month.10",
+        11 => "chats.month.11",
+        _ => "chats.month.12",
+    };
+    let month_name = crate::i18n::t(month_key);
+    let is_en = crate::i18n::current() == crate::i18n::Language::En;
+
+    if y == today_y {
+        if is_en {
+            format!("{month_name} {d}")
+        } else {
+            format!("{d} {month_name}")
+        }
+    } else if is_en {
+        format!("{month_name} {d}, {y}")
+    } else {
+        format!("{d} {month_name} {y}")
+    }
+}
+
 /// Renders a direct or group chat bubble with optional sender header (grouped),
 /// forwarded-from label, quoted reply block, downloadable attachment button,
 /// search highlighting, `(edited)` indicator, emoji reactions, read ticks, and
-/// right-click context actions.
+/// animated right-click context actions.
 #[allow(clippy::too_many_arguments)]
 fn chat_message_bubble<'a>(
     msg: &'a ChatMessage,
     is_group: bool,
     grouped_with_prev: bool,
     menu_open: bool,
+    menu_progress: f32,
     search_query: &str,
     alpha: f32,
 ) -> Element<'a, Message> {
@@ -819,7 +927,9 @@ fn chat_message_bubble<'a>(
         stack_col.push(row(react_pills).spacing(4.0).wrap().into());
     }
 
-    if menu_open && !msg.deleted {
+    if menu_open && !msg.deleted && menu_progress > 0.01 {
+        let m_alpha = alpha * menu_progress;
+        let m_slide = (1.0 - menu_progress) * 8.0;
         let quick_reacts: Vec<Element<'a, Message>> = ["👍", "✅", "🔥", "👀"]
             .into_iter()
             .map(|em| {
@@ -827,7 +937,7 @@ fn chat_message_bubble<'a>(
                     text(em)
                         .font(FONT)
                         .size(12.0)
-                        .color(faded(rgb(0xf0ece8), alpha)),
+                        .color(faded(rgb(0xf0ece8), m_alpha)),
                 )
                 .padding([3.0, 6.0])
                 .on_press(Message::ChatToggleReaction(
@@ -835,7 +945,7 @@ fn chat_message_bubble<'a>(
                     msg.id.clone(),
                     em.to_string(),
                 ))
-                .style(row_item_button_style(false, alpha))
+                .style(row_item_button_style(false, m_alpha))
                 .into()
             })
             .collect();
@@ -845,7 +955,7 @@ fn chat_message_bubble<'a>(
                 "chats.reply",
                 false,
                 Message::ChatStartReply(msg.id.clone()),
-                alpha,
+                m_alpha,
             ),
         ];
         if msg.own && !msg.content.is_empty() {
@@ -853,56 +963,62 @@ fn chat_message_bubble<'a>(
                 "chats.edit",
                 false,
                 Message::ChatStartEdit(msg.id.clone()),
-                alpha,
+                m_alpha,
             ));
         }
         action_btns.push(context_action_btn(
             "chats.pin",
             false,
             Message::ChatPinMessage(msg.chat_id.clone(), msg.id.clone()),
-            alpha,
+            m_alpha,
         ));
         if !msg.content.is_empty() {
             action_btns.push(context_action_btn(
                 "chats.to_task",
                 false,
                 Message::ChatCreateTaskFromMessage(msg.content.clone()),
-                alpha,
+                m_alpha,
             ));
         }
         action_btns.push(context_action_btn(
             "chats.forward",
             false,
             Message::ChatOpenForward(msg.id.clone()),
-            alpha,
+            m_alpha,
         ));
         action_btns.push(context_action_btn(
             "chats.copy",
             false,
             Message::ChatCopyMessage(msg.content.clone()),
-            alpha,
+            m_alpha,
         ));
         action_btns.push(context_action_btn(
             "common.delete",
             true,
             Message::ChatOpenDeleteConfirm(msg.id.clone()),
-            alpha,
+            m_alpha,
         ));
 
         let menu_bar = container(
-            column![
-                row(quick_reacts).spacing(4.0).align_y(Vertical::Center),
-                row(action_btns).spacing(5.0).align_y(Vertical::Center).wrap(),
-            ]
-            .spacing(4.0),
+            container(
+                column![
+                    row(quick_reacts).spacing(4.0).align_y(Vertical::Center),
+                    row(action_btns).spacing(5.0).align_y(Vertical::Center).wrap(),
+                ]
+                .spacing(4.0),
+            )
+            .padding(6.0)
+            .style(bordered_surface_style(
+                rgb(0x181b1f),
+                rgba(0xffffff24),
+                10.0,
+                m_alpha,
+            )),
         )
-        .padding(6.0)
-        .style(bordered_surface_style(
-            rgb(0x181b1f),
-            rgba(0xffffff24),
-            10.0,
-            alpha,
-        ));
+        .padding(Padding {
+            top: m_slide,
+            ..Padding::ZERO
+        });
 
         stack_col.push(menu_bar.into());
     }
@@ -1721,10 +1837,11 @@ pub fn view<'a>(
                 });
                 if day_changed && let Some(day) = last_day {
                     prev_sender = None;
+                    let day_label = format_chat_day_header(day);
                     msg_items.push(
                         container(
                             container(
-                                text(day)
+                                text(day_label)
                                     .font(FONT_MEDIUM)
                                     .size(9.5)
                                     .color(faded(rgb(0xa8a39e), body_alpha)),
@@ -1749,11 +1866,17 @@ pub fn view<'a>(
                 let grouped = prev_sender == Some(msg.sender_id);
                 prev_sender = Some(msg.sender_id);
                 let menu_open = c.context_menu_msg_id.as_deref() == Some(msg.id.as_str());
+                let menu_progress = if menu_open {
+                    c.context_menu_anim.interpolate(0.0, 1.0, now)
+                } else {
+                    0.0
+                };
                 msg_items.push(chat_message_bubble(
                     msg,
                     summary.is_group,
                     grouped,
                     menu_open,
+                    menu_progress,
                     &search_q,
                     body_alpha,
                 ));
