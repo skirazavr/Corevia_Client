@@ -16,6 +16,11 @@ use iced::mouse;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
 use iced::wgpu;
 use iced::{Element, Event, Length, Rectangle, Size};
+use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Maximum concurrent Kawase blur surfaces rendered in a single frame.
+const MAX_SLOTS: usize = 32;
 
 /// WGSL Dual Kawase Blur shader (fullscreen triangle + 5-tap downsample + 8-tap upsample/SDF composite).
 const KAWASE_WGSL: &str = r#"
@@ -25,7 +30,7 @@ struct Uniforms {
     scrim_alpha: f32,
     scrim_rgb: vec4<f32>,
     rect: vec4<f32>,       // (x, y, w, h) in physical pixels
-    sdf_params: vec4<f32>, // (radius_px, rounded_flag, opacity, 0.0)
+    sdf_params: vec4<f32>, // (radius_px, rounded_flag, opacity, blend_flag)
 };
 
 @group(0) @binding(0) var src_tex: texture_2d<f32>;
@@ -88,7 +93,8 @@ fn fs_upsample(in: VsOut) -> @location(0) vec4<f32> {
         return vec4<f32>(rgb, edge_a);
     }
 
-    return vec4<f32>(rgb, 1.0);
+    let out_a = select(1.0, u.sdf_params.z, u.sdf_params.w > 0.5);
+    return vec4<f32>(rgb, out_a);
 }
 "#;
 
@@ -138,10 +144,9 @@ pub struct KawasePipeline {
     down_pipeline: wgpu::RenderPipeline,
     up_pipeline: wgpu::RenderPipeline,
     up_blend_pipeline: wgpu::RenderPipeline,
-    u_down1: wgpu::Buffer,
-    u_down2: wgpu::Buffer,
-    u_up1: wgpu::Buffer,
-    u_up2: wgpu::Buffer,
+    uniform_buf: wgpu::Buffer,
+    uniform_stride: usize,
+    next_slot: usize,
     targets: Option<BlurTargets>,
 }
 
@@ -176,7 +181,6 @@ impl KawasePipeline {
         &self,
         device: &wgpu::Device,
         view: &wgpu::TextureView,
-        uniform_buf: &wgpu::Buffer,
         label: &str,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -193,7 +197,11 @@ impl KawasePipeline {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: uniform_buf.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &self.uniform_buf,
+                        offset: 0,
+                        size: NonZeroU64::new(std::mem::size_of::<KawaseUniforms>() as u64),
+                    }),
                 },
             ],
         })
@@ -237,10 +245,10 @@ impl KawasePipeline {
             "kawase_quarter",
         );
 
-        let bg_down1 = self.make_bg(device, &full_view, &self.u_down1, "kawase_bg_down1");
-        let bg_down2 = self.make_bg(device, &half_view, &self.u_down2, "kawase_bg_down2");
-        let bg_up1 = self.make_bg(device, &quarter_view, &self.u_up1, "kawase_bg_up1");
-        let bg_up2 = self.make_bg(device, &half_view, &self.u_up2, "kawase_bg_up2");
+        let bg_down1 = self.make_bg(device, &full_view, "kawase_bg_down1");
+        let bg_down2 = self.make_bg(device, &half_view, "kawase_bg_down2");
+        let bg_up1 = self.make_bg(device, &quarter_view, "kawase_bg_up1");
+        let bg_up2 = self.make_bg(device, &half_view, "kawase_bg_up2");
 
         self.targets = Some(BlurTargets {
             width,
@@ -266,6 +274,10 @@ impl Pipeline for KawasePipeline {
             source: wgpu::ShaderSource::Wgsl(KAWASE_WGSL.into()),
         });
 
+        let uniform_size = std::mem::size_of::<KawaseUniforms>();
+        let align = device.limits().min_uniform_buffer_offset_alignment.max(1) as usize;
+        let uniform_stride = uniform_size.div_ceil(align) * align;
+
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("kawase_bgl"),
             entries: &[
@@ -290,8 +302,8 @@ impl Pipeline for KawasePipeline {
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
+                        has_dynamic_offset: true,
+                        min_binding_size: NonZeroU64::new(uniform_size as u64),
                     },
                     count: None,
                 },
@@ -349,14 +361,12 @@ impl Pipeline for KawasePipeline {
             ..Default::default()
         });
 
-        let make_ubuf = |label: &str| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: std::mem::size_of::<KawaseUniforms>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
+        let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("kawase_uniform_ring"),
+            size: (MAX_SLOTS * 4 * uniform_stride) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
 
         Self {
             format,
@@ -365,20 +375,20 @@ impl Pipeline for KawasePipeline {
             down_pipeline,
             up_pipeline,
             up_blend_pipeline,
-            u_down1: make_ubuf("kawase_u_down1"),
-            u_down2: make_ubuf("kawase_u_down2"),
-            u_up1: make_ubuf("kawase_u_up1"),
-            u_up2: make_ubuf("kawase_u_up2"),
+            uniform_buf,
+            uniform_stride,
+            next_slot: 0,
             targets: None,
         }
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct KawaseBlurPrimitive {
     strength: f32,
     light: bool,
     rounded_radius: Option<f32>,
+    slot: AtomicUsize,
 }
 
 impl Primitive for KawaseBlurPrimitive {
@@ -395,17 +405,23 @@ impl Primitive for KawaseBlurPrimitive {
         let w = viewport.physical_width();
         let h = viewport.physical_height();
         if w < 4 || h < 4 || self.strength <= 0.002 {
+            self.slot.store(usize::MAX, Ordering::Relaxed);
             return;
         }
         pipeline.ensure_targets(device, w, h);
+
+        let slot_idx = pipeline.next_slot % MAX_SLOTS;
+        pipeline.next_slot = pipeline.next_slot.wrapping_add(1);
+        self.slot.store(slot_idx, Ordering::Relaxed);
 
         let hw = (w / 2).max(1) as f32;
         let hh = (h / 2).max(1) as f32;
         let qw = (w / 4).max(1) as f32;
         let qh = (h / 4).max(1) as f32;
         let scale = viewport.scale_factor();
+        let s = self.strength.clamp(0.0, 1.0);
 
-        let offset = 0.5 + self.strength.clamp(0.0, 1.0) * 1.9;
+        let offset = 0.5 + s * 1.9;
         let base_scrim = if self.light {
             [0.95_f32, 0.94, 0.92]
         } else {
@@ -429,8 +445,10 @@ impl Primitive for KawaseBlurPrimitive {
         };
         let scrim_alpha = if self.rounded_radius.is_some() {
             if self.light { 0.34 } else { 0.38 }
+        } else if self.light {
+            0.28
         } else {
-            self.strength.clamp(0.0, 1.0) * if self.light { 0.28 } else { 0.44 }
+            0.44
         };
 
         let zero_rect = [0.0; 4];
@@ -443,10 +461,10 @@ impl Primitive for KawaseBlurPrimitive {
                     bounds.width * scale,
                     bounds.height * scale,
                 ],
-                [rad * scale, 1.0, self.strength.clamp(0.0, 1.0), 0.0],
+                [rad * scale, 1.0, s, 0.0],
             )
         } else {
-            (zero_rect, zero_sdf)
+            (zero_rect, [0.0, 0.0, s, 1.0])
         };
 
         let d1 = KawaseUniforms {
@@ -482,10 +500,20 @@ impl Primitive for KawaseBlurPrimitive {
             sdf_params: final_sdf,
         };
 
-        queue.write_buffer(&pipeline.u_down1, 0, d1.as_bytes());
-        queue.write_buffer(&pipeline.u_down2, 0, d2.as_bytes());
-        queue.write_buffer(&pipeline.u_up1, 0, u1.as_bytes());
-        queue.write_buffer(&pipeline.u_up2, 0, u2.as_bytes());
+        let stride = pipeline.uniform_stride;
+        let base = slot_idx * 4 * stride;
+        queue.write_buffer(&pipeline.uniform_buf, base as u64, d1.as_bytes());
+        queue.write_buffer(&pipeline.uniform_buf, (base + stride) as u64, d2.as_bytes());
+        queue.write_buffer(
+            &pipeline.uniform_buf,
+            (base + 2 * stride) as u64,
+            u1.as_bytes(),
+        );
+        queue.write_buffer(
+            &pipeline.uniform_buf,
+            (base + 3 * stride) as u64,
+            u2.as_bytes(),
+        );
     }
 
     fn render(
@@ -495,7 +523,8 @@ impl Primitive for KawaseBlurPrimitive {
         target: &wgpu::TextureView,
         _clip_bounds: &Rectangle<u32>,
     ) {
-        if self.strength <= 0.002 {
+        let slot_idx = self.slot.load(Ordering::Relaxed);
+        if self.strength <= 0.002 || slot_idx >= MAX_SLOTS {
             return;
         }
         let Some(t) = pipeline.targets.as_ref() else {
@@ -521,6 +550,7 @@ impl Primitive for KawaseBlurPrimitive {
                         dst: &wgpu::TextureView,
                         pipe: &wgpu::RenderPipeline,
                         bg: &wgpu::BindGroup,
+                        dyn_offset: u32,
                         label: &str| {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
@@ -538,21 +568,46 @@ impl Primitive for KawaseBlurPrimitive {
                 occlusion_query_set: None,
             });
             pass.set_pipeline(pipe);
-            pass.set_bind_group(0, bg, &[]);
+            pass.set_bind_group(0, bg, &[dyn_offset]);
             pass.draw(0..3, 0..1);
         };
 
-        let _ = (&t.full_view, &t.half_tex, &t.quarter_tex);
-        run_pass(encoder, &t.half_view, &pipeline.down_pipeline, &t.bg_down1, "kawase_down1");
-        run_pass(encoder, &t.quarter_view, &pipeline.down_pipeline, &t.bg_down2, "kawase_down2");
-        run_pass(encoder, &t.half_view, &pipeline.up_pipeline, &t.bg_up1, "kawase_up1");
+        let stride = pipeline.uniform_stride as u32;
+        let base = (slot_idx * 4 * pipeline.uniform_stride) as u32;
 
-        let final_pipe = if self.rounded_radius.is_some() {
-            &pipeline.up_blend_pipeline
-        } else {
-            &pipeline.up_pipeline
-        };
-        run_pass(encoder, target, final_pipe, &t.bg_up2, "kawase_up2");
+        let _ = (&t.full_view, &t.half_tex, &t.quarter_tex);
+        run_pass(
+            encoder,
+            &t.half_view,
+            &pipeline.down_pipeline,
+            &t.bg_down1,
+            base,
+            "kawase_down1",
+        );
+        run_pass(
+            encoder,
+            &t.quarter_view,
+            &pipeline.down_pipeline,
+            &t.bg_down2,
+            base + stride,
+            "kawase_down2",
+        );
+        run_pass(
+            encoder,
+            &t.half_view,
+            &pipeline.up_pipeline,
+            &t.bg_up1,
+            base + 2 * stride,
+            "kawase_up1",
+        );
+        run_pass(
+            encoder,
+            target,
+            &pipeline.up_blend_pipeline,
+            &t.bg_up2,
+            base + 3 * stride,
+            "kawase_up2",
+        );
     }
 }
 
@@ -571,6 +626,7 @@ impl<M> shader::Program<M> for KawaseProgram {
             strength: self.strength,
             light: self.light,
             rounded_radius: self.rounded_radius,
+            slot: AtomicUsize::new(usize::MAX),
         }
     }
 }
