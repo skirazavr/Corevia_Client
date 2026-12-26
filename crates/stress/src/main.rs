@@ -168,6 +168,7 @@ fn app_window_icon() -> Option<window::Icon> {
 }
 
 fn main() -> iced::Result {
+    corevia_core::i18n::set(corevia_core::i18n::Language::Ru);
     iced::application(StressApp::new, StressApp::update, StressApp::view)
         .title("Corevia Stress Lab")
         .theme(|app: &StressApp| if app.light { Theme::Light } else { Theme::Dark })
