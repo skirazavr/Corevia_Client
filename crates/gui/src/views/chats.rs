@@ -1345,6 +1345,7 @@ pub fn view<'a>(
         }
     }
 
+    let left_w = (ww * 0.29).clamp(220.0, 310.0);
     let left_pane = container(
         column![
             search_input,
@@ -1362,7 +1363,7 @@ pub fn view<'a>(
         .height(Length::Fill),
     )
     .padding(12.0)
-    .width((ww * 0.29).clamp(220.0, 310.0))
+    .width(Length::Fill)
     .height(Length::Fill)
     .style(surface_card_style(alpha));
 
@@ -1614,8 +1615,12 @@ pub fn view<'a>(
             .width(Length::Fill),
         container(
             row![
-                crate::components::animation::stagger_block(left_pane, 1),
-                crate::components::animation::stagger_block(right_pane, 2),
+                container(crate::components::animation::stagger_block(left_pane, 1))
+                    .width(left_w)
+                    .height(Length::Fill),
+                container(crate::components::animation::stagger_block(right_pane, 2))
+                    .width(Length::Fill)
+                    .height(Length::Fill),
             ]
                 .spacing(14.0)
                 .width(Length::Fill)
