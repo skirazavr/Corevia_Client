@@ -79,32 +79,119 @@ pub fn default_base_url() -> String {
         .unwrap_or_else(|| "http://localhost:8080".to_string())
 }
 
+/// Maps a backend DTO field identifier (e.g. `"lastName"`) to a localized field label.
+fn localize_error_field(field: &str) -> String {
+    let key: Option<&'static str> = match field {
+        "username" => Some("err.field.username"),
+        "password" => Some("err.field.password"),
+        "confirmPassword" => Some("err.field.confirmPassword"),
+        "firstName" => Some("err.field.firstName"),
+        "lastName" => Some("err.field.lastName"),
+        "email" => Some("err.field.email"),
+        "phone" => Some("err.field.phone"),
+        "name" => Some("err.field.name"),
+        "title" => Some("err.field.title"),
+        "description" => Some("err.field.description"),
+        "amount" => Some("err.field.amount"),
+        "price" => Some("err.field.price"),
+        "defaultPrice" => Some("err.field.defaultPrice"),
+        "quantity" => Some("err.field.quantity"),
+        "sku" => Some("err.field.sku"),
+        "currency" => Some("err.field.currency"),
+        "dueDate" => Some("err.field.dueDate"),
+        "role" => Some("err.field.role"),
+        "issuerUri" => Some("err.field.issuerUri"),
+        "targetUrl" => Some("err.field.targetUrl"),
+        "url" => Some("err.field.url"),
+        "code" => Some("err.field.code"),
+        "displayName" => Some("err.field.displayName"),
+        "clientId" => Some("err.field.clientId"),
+        "vatId" => Some("err.field.vatId"),
+        "registrationNumber" => Some("err.field.registrationNumber"),
+        "address" => Some("err.field.address"),
+        "bankName" => Some("err.field.bankName"),
+        "bankAccount" => Some("err.field.bankAccount"),
+        "bic" => Some("err.field.bic"),
+        "category" => Some("err.field.category"),
+        "status" => Some("err.field.status"),
+        _ => None,
+    };
+
+    match key {
+        Some(k) => corevia_core::i18n::t(k).to_string(),
+        None => field.to_string(),
+    }
+}
+
+/// Maps a structured backend error code (`"code"` + optional `"field"`) into a localized message.
+fn localize_structured_error(code: &str, field: Option<&str>) -> Option<String> {
+    let validation_key = match code {
+        "VALIDATION_REQUIRED" => Some("err.validation.required"),
+        "VALIDATION_SIZE" => Some("err.validation.size"),
+        "VALIDATION_EMAIL" => Some("err.validation.email"),
+        "VALIDATION_PATTERN" => Some("err.validation.pattern"),
+        "VALIDATION_MIN" => Some("err.validation.min"),
+        "VALIDATION_MAX" => Some("err.validation.max"),
+        "VALIDATION_INVALID" => Some("err.validation.invalid"),
+        _ => None,
+    };
+
+    if let Some(key) = validation_key {
+        if let Some(raw_field) = field.filter(|f| !f.trim().is_empty()) {
+            let label = localize_error_field(raw_field.trim());
+            return Some(corevia_core::i18n::tf(key, &[&label]));
+        }
+        return Some(
+            corevia_core::i18n::t("client.invalid_request_please_check_your_input").to_string(),
+        );
+    }
+
+    match code {
+        "RATE_LIMITED" => Some(corevia_core::i18n::t("err.rate_limited").to_string()),
+        "ACCESS_DENIED" => Some(corevia_core::i18n::t("err.access_denied").to_string()),
+        "NOT_FOUND" => Some(corevia_core::i18n::t("err.not_found").to_string()),
+        "CONFLICT" => Some(corevia_core::i18n::t("err.conflict").to_string()),
+        _ => None,
+    }
+}
+
 /// Maps an HTTP error status code and response body into a localized `anyhow::Error`.
 ///
-/// Attempts to extract a non-empty `"detail"`, `"message"`, or `"error"` field
-/// from JSON `body`, translating known password error messages to i18n keys.
-/// Otherwise falls back to a localized message based on common HTTP status codes
-/// (`400`, `401`, `403`, `404`, `413`, `429`, or generic).
+/// Prefers structured backend error codes (`"code"` + optional `"field"`), then attempts to
+/// extract a non-empty `"detail"`, `"message"`, or `"error"` field from JSON `body`, translating
+/// known password error messages to i18n keys. Otherwise falls back to a localized message based
+/// on common HTTP status codes (`400`, `401`, `403`, `404`, `413`, `429`, or generic).
 pub(crate) fn describe_http_error(status: u16, body: &str) -> anyhow::Error {
-    let server_message = serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|json| {
-            ["detail", "message", "error"]
-                .iter()
-                .find_map(|key| json.get(*key).and_then(Value::as_str).map(str::to_string))
-        })
-        .filter(|message| !message.trim().is_empty());
-
-    if let Some(message) = server_message {
-        if message.contains("The new password must be different") {
-            return anyhow!("{}", corevia_core::i18n::t("common.new_password_must_differ_from_the_current_passwo"));
+    if let Ok(json) = serde_json::from_str::<Value>(body) {
+        if let Some(code) = json.get("code").and_then(Value::as_str) {
+            let field = json.get("field").and_then(Value::as_str);
+            if let Some(localized) = localize_structured_error(code, field) {
+                return anyhow!("{localized}");
+            }
         }
 
-        if message.contains("The current password is incorrect") {
-            return anyhow!("{}", corevia_core::i18n::t("client.current_password_is_incorrect"));
-        }
+        let server_message = ["detail", "message", "error"]
+            .iter()
+            .find_map(|key| json.get(*key).and_then(Value::as_str).map(str::to_string))
+            .filter(|message| !message.trim().is_empty());
 
-        return anyhow!("{message}");
+        if let Some(message) = server_message {
+            if message.contains("The new password must be different") {
+                return anyhow!(
+                    "{}",
+                    corevia_core::i18n::t("common.new_password_must_differ_from_the_current_passwo")
+                );
+            }
+
+            if message.contains("The current password is incorrect") {
+                return anyhow!(
+                    "{}",
+                    corevia_core::i18n::t("client.current_password_is_incorrect")
+                );
+            }
+
+            return anyhow!("{message}");
+        }
     }
 
     anyhow!(match status {
@@ -522,5 +609,30 @@ impl ApiClient {
         let body = serde_json::from_str(&text).unwrap_or(Value::Null);
 
         Ok((status, body))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::describe_http_error;
+
+    #[test]
+    fn localizes_structured_validation_and_rate_limit_errors() {
+        let validation_err = describe_http_error(
+            400,
+            r#"{"code":"VALIDATION_REQUIRED","field":"lastName","error":"lastName: VALIDATION_REQUIRED"}"#,
+        )
+        .to_string();
+        assert_eq!(validation_err, "Last name: this field is required");
+
+        let rate_err = describe_http_error(
+            429,
+            r#"{"code":"RATE_LIMITED","error":"RATE_LIMITED","message":"Too many requests"}"#,
+        )
+        .to_string();
+        assert_eq!(
+            rate_err,
+            "Too many requests. Please wait a minute and try again."
+        );
     }
 }
