@@ -660,46 +660,110 @@ fn number_control(
     .into()
 }
 
+fn parse_hhmm_frac(raw: &str) -> Option<f32> {
+    let mut parts = raw.trim().split(':');
+    let h: f32 = parts.next()?.parse().ok()?;
+    let m: f32 = parts.next()?.parse().ok()?;
+    Some(((h * 60.0 + m) / 1440.0).clamp(0.0, 1.0))
+}
+
+struct DayTimelineCanvas {
+    backup_time: String,
+    reminder_time: String,
+    escalation_time: String,
+    alpha: f32,
+}
+
+impl canvas::Program<Message> for DayTimelineCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let pad_x = 18.0;
+        let track_w = (w - pad_x * 2.0).max(40.0);
+        let track_y = 22.0;
+
+        // Base 24h track
+        let track = Path::rounded_rectangle(
+            Point::new(pad_x, track_y - 3.0),
+            Size::new(track_w, 6.0),
+            3.0.into(),
+        );
+        frame.fill(&track, faded(rgba(0xffffff14), self.alpha));
+
+        // Subtle hour ticks every 3h, labeled every 6h
+        for hour in (0..=24).step_by(3) {
+            let x = pad_x + (hour as f32 / 24.0) * track_w;
+            let major = hour % 6 == 0;
+            let th = if major { 10.0 } else { 5.0 };
+            frame.stroke(
+                &Path::line(Point::new(x, track_y + 6.0), Point::new(x, track_y + 6.0 + th)),
+                Stroke::default()
+                    .with_width(1.0)
+                    .with_color(faded(rgba(0xffffff22), self.alpha)),
+            );
+            if major {
+                frame.fill_text(canvas::Text {
+                    content: format!("{hour:02}:00"),
+                    position: Point::new(x - 14.0, track_y + 20.0),
+                    color: faded(rgb(0x898d91), self.alpha),
+                    size: 9.0.into(),
+                    font: FONT_LIGHT,
+                    ..canvas::Text::default()
+                });
+            }
+        }
+
+        // Colored pins for each daily job
+        let pins = [
+            (self.backup_time.as_str(), rgb(0x7fa8d1)),
+            (self.reminder_time.as_str(), rgb(0x8faf9a)),
+            (self.escalation_time.as_str(), rgb(0xe18b79)),
+        ];
+        for (raw, col) in pins {
+            if let Some(frac) = parse_hhmm_frac(raw) {
+                let px = pad_x + frac * track_w;
+                frame.fill(&Path::circle(Point::new(px, track_y), 9.0), faded(col, 0.22 * self.alpha));
+                frame.fill(&Path::circle(Point::new(px, track_y), 4.6), faded(col, self.alpha));
+                frame.fill_text(canvas::Text {
+                    content: raw.to_string(),
+                    position: Point::new((px - 14.0).clamp(pad_x, w - pad_x - 32.0), 2.0),
+                    color: faded(col, self.alpha),
+                    size: 9.5.into(),
+                    font: FONT_SEMIBOLD,
+                    ..canvas::Text::default()
+                });
+            }
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
 fn hint_box(hint: &str, alpha: f32) -> Element<'_, Message> {
-    container(
-        row![
-            container(
-                Canvas::new(InfoGlyph {
-                    color: faded(rgb(0xd9a857), alpha),
-                })
-                .width(16.0)
-                .height(16.0),
-            )
-            .width(18.0)
-            .height(18.0)
-            .align_x(Horizontal::Center)
-            .align_y(Vertical::Center),
-            text(hint)
-                .font(FONT)
-                .size(10.0)
-                .color(faded(rgb(0xb5b0aa), alpha))
-                .width(Length::Fill),
-        ]
-        .spacing(10.0)
-        .align_y(Vertical::Center)
-        .width(Length::Fill),
-    )
-    .padding(Padding {
-        top: 10.0,
-        bottom: 10.0,
-        left: 14.0,
-        right: 14.0,
-    })
+    row![
+        Canvas::new(InfoGlyph {
+            color: faded(rgb(0x898d91), alpha),
+        })
+        .width(13.0)
+        .height(13.0),
+        text(hint)
+            .font(FONT_LIGHT)
+            .size(9.5)
+            .color(faded(rgb(0x898d91), alpha))
+            .width(Length::Fill),
+    ]
+    .spacing(6.0)
+    .align_y(Vertical::Center)
     .width(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(faded(rgba(0xd9a85714), alpha))),
-        border: Border {
-            color: faded(rgba(0xd9a85738), alpha),
-            width: 1.0,
-            radius: 9.0.into(),
-        },
-        ..container::Style::default()
-    })
     .into()
 }
 
@@ -729,9 +793,9 @@ fn setting_card<'a>(
     accent: Color,
     title: &'a str,
     subtitle: &'a str,
-    _field_label: &'a str,
+    field_label: &'a str,
     _field_desc: &'a str,
-    _badge_value: String,
+    badge_value: String,
     control: Element<'a, Message>,
     hint: Option<&'a str>,
     card_padding: f32,
@@ -743,24 +807,64 @@ fn setting_card<'a>(
         column![
             text(title)
                 .font(FONT_BOLD)
-                .size(14.5)
+                .size(14.0)
                 .color(faded(rgb(0xf5f2ee), alpha))
                 .width(Length::Fill),
             text(subtitle)
                 .font(FONT_LIGHT)
-                .size(10.5)
+                .size(10.0)
                 .color(faded(rgb(0x898d91), alpha))
                 .width(Length::Fill),
         ]
-        .spacing(3.0)
+        .spacing(2.0)
         .width(Length::Fill),
-        control,
+        container(
+            iced::widget::text(badge_value)
+                .font(FONT_SEMIBOLD)
+                .size(10.5)
+                .color(faded(accent, alpha)),
+        )
+        .padding([4.0, 10.0])
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(accent, 0.14 * alpha))),
+            border: Border {
+                color: faded(accent, 0.35 * alpha),
+                width: 1.0,
+                radius: 999.0.into(),
+            },
+            ..container::Style::default()
+        }),
     ]
-    .spacing(14.0)
+    .spacing(12.0)
     .align_y(Vertical::Center)
     .width(Length::Fill);
 
-    let mut items: Vec<Element<'a, Message>> = vec![header.into()];
+    let control_tray = container(
+        row![
+            text(field_label)
+                .font(FONT_MEDIUM)
+                .size(10.5)
+                .color(faded(rgb(0xc8c4bf), alpha))
+                .width(Length::Fill),
+            control,
+        ]
+        .spacing(12.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .padding([8.0, 12.0])
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgba(0xffffff05), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff10), alpha),
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    let mut items: Vec<Element<'a, Message>> = vec![header.into(), control_tray.into()];
 
     if let Some(hint_text) = hint {
         items.push(hint_box(hint_text, alpha));
@@ -843,12 +947,52 @@ pub fn view<'a>(
     let header_bar: Element<'a, Message> = title_col.into();
 
     let accent = rgb(0xd97757);
+    let col_backup = rgb(0x7fa8d1);
+    let col_reminder = rgb(0x8faf9a);
+    let col_escalation = rgb(0xe18b79);
+
+    let timeline_card = container(
+        column![
+            row![
+                crate::components::controls::chip("scheduler.database_backup", col_backup, body_alpha),
+                crate::components::controls::chip("scheduler.payment_reminders", col_reminder, body_alpha),
+                crate::components::controls::chip("scheduler.payment_escalation", col_escalation, body_alpha),
+                space().width(Length::Fill),
+                crate::components::controls::chip(
+                    format!("Outbox · {}s", s.outbox_interval.trim()),
+                    accent,
+                    body_alpha,
+                ),
+            ]
+            .spacing(12.0)
+            .align_y(Vertical::Center)
+            .wrap(),
+            Canvas::new(DayTimelineCanvas {
+                backup_time: s.backup_time.clone(),
+                reminder_time: s.reminder_time.clone(),
+                escalation_time: s.escalation_time.clone(),
+                alpha: body_alpha,
+            })
+            .width(Length::Fill)
+            .height(54.0),
+        ]
+        .spacing(10.0)
+        .width(Length::Fill),
+    )
+    .padding(Padding {
+        top: 14.0,
+        bottom: 12.0,
+        left: card_padding,
+        right: card_padding,
+    })
+    .width(Length::Fill)
+    .style(crate::components::styles::surface_card_style(body_alpha));
 
     let backup_card = setting_card(
         s,
         0,
         CardIcon::Backup,
-        accent,
+        col_backup,
         "scheduler.database_backup",
         "scheduler.configure_automated_daily_backup_schedule",
         "scheduler.run_time",
@@ -871,7 +1015,7 @@ pub fn view<'a>(
         s,
         1,
         CardIcon::Reminder,
-        accent,
+        col_reminder,
         "scheduler.payment_reminders",
         "scheduler.configure_automated_payment_reminder_schedule",
         "scheduler.reminder_time",
@@ -894,7 +1038,7 @@ pub fn view<'a>(
         s,
         2,
         CardIcon::Escalation,
-        accent,
+        col_escalation,
         "scheduler.payment_escalation",
         "scheduler.configure_overdue_payment_escalation_schedule",
         "scheduler.escalation_time",
@@ -1132,7 +1276,8 @@ pub fn view<'a>(
         ));
         backups_items.push(empty_box.into());
     } else {
-        for entry in &s.backups {
+        for (idx, entry) in s.backups.iter().enumerate() {
+            let is_latest = idx == 0;
             let meta = format!(
                 "{}  ·  {}",
                 format_file_size(entry.size_bytes),
@@ -1150,11 +1295,23 @@ pub fn view<'a>(
                 Message::SchedulerBackupRequestRestore(entry.file.clone()),
                 body_alpha,
             );
+            let dot_col = if is_latest { col_reminder } else { rgb(0x6c7075) };
             let item_row = container(
                 row![
+                    container(space().width(8.0).height(8.0))
+                        .width(8.0)
+                        .height(8.0)
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(faded(dot_col, body_alpha))),
+                            border: Border {
+                                radius: 999.0.into(),
+                                ..Border::default()
+                            },
+                            ..container::Style::default()
+                        }),
                     column![
                         iced::widget::text(entry.file.as_str())
-                            .font(FONT_MEDIUM)
+                            .font(FONT_SEMIBOLD)
                             .size(12.0)
                             .color(faded(rgb(0xf5f2ee), body_alpha)),
                         iced::widget::text(meta)
@@ -1171,18 +1328,27 @@ pub fn view<'a>(
                 .width(Length::Fill),
             )
             .padding(Padding {
-                top: 9.0,
-                bottom: 9.0,
-                left: 13.0,
-                right: 13.0,
+                top: 10.0,
+                bottom: 10.0,
+                left: 14.0,
+                right: 14.0,
             })
             .width(Length::Fill)
-            .style(crate::components::styles::bordered_surface_style(
-                rgb(0x1a1d21),
-                rgba(0xffffff14),
-                9.0,
-                body_alpha,
-            ));
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(
+                    if is_latest { rgba(0xffffff08) } else { rgba(0xffffff04) },
+                    body_alpha,
+                ))),
+                border: Border {
+                    color: faded(
+                        if is_latest { rgba(0x8faf9a44) } else { rgba(0xffffff10) },
+                        body_alpha,
+                    ),
+                    width: 1.0,
+                    radius: 10.0.into(),
+                },
+                ..container::Style::default()
+            });
             backups_items.push(item_row.into());
         }
     }
@@ -1196,7 +1362,11 @@ pub fn view<'a>(
         column(backups_items).spacing(12.0).width(Length::Fill).into(),
     );
 
-    let scroll_items: Vec<Element<'a, Message>> = vec![schedule_grid, backups_mgmt_card];
+    let scroll_items: Vec<Element<'a, Message>> = vec![
+        crate::components::styles::with_spotlight(timeline_card, body_alpha),
+        schedule_grid,
+        backups_mgmt_card,
+    ];
 
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(
