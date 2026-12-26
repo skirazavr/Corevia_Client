@@ -14,17 +14,18 @@
 //!    Quotes, AI Assistant, Webhooks) and final configuration summary.
 
 use crate::components::controls::{
-    action_button, app_scroll, brand_wordmark, chip, divider, form_field, ButtonKind,
+    action_button, app_scroll, brand_wordmark, divider, form_field, ButtonKind,
 };
 use crate::i18n::text;
 use crate::theme::{
-    faded, label, rgb, rgba, ThemeMode, FONT_BOLD, FONT_MEDIUM, FONT_SEMIBOLD,
+    faded, label, rgb, rgba, ThemeMode, FONT_BOLD, FONT_ITALIC, FONT_MEDIUM, FONT_SEMIBOLD,
 };
 use crate::Message;
 use corevia_core::i18n::Language;
 use corevia_core::scheduler::step_time_str;
+use corevia_core::season::SeasonMode;
 use corevia_core::setup::{SetupAdminInput, SetupScheduleInput, SetupStep};
-use iced::alignment::{Horizontal, Vertical};
+use iced::alignment::Vertical;
 use iced::widget::{button, column, container, row, space};
 use iced::{Animation, Background, Border, Color, Element, Length, Padding, Shadow, Size, Vector};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -495,7 +496,9 @@ fn btn<'a>(
     on_press: Message,
     t: f32,
 ) -> Element<'a, Message> {
-    action_button(caption, kind, 38.0, disabled, on_press, t)
+    container(action_button(caption, kind, 38.0, disabled, on_press, t))
+        .width(Length::Shrink)
+        .into()
 }
 
 fn notice_modal<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
@@ -584,10 +587,17 @@ fn wizard_view<'a>(
 ) -> Element<'a, Message> {
     let card_w = (viewport.width - 64.0).clamp(420.0, 760.0);
 
-    // Top bar: brand + optional preview badge + close/back
-    let mut header_row = row![brand_wordmark(20.0, t)].spacing(12).align_y(Vertical::Center);
+    // Top bar: brand + special highlighted preview label + close
+    let mut header_row = row![brand_wordmark(22.0, t)]
+        .spacing(14)
+        .align_y(Vertical::Center);
     if state.preview_mode {
-        header_row = header_row.push(chip("setup.preview_badge", rgb(0xd97757), t));
+        header_row = header_row.push(
+            text("setup.preview_badge")
+                .font(FONT_ITALIC)
+                .size(13)
+                .color(faded(rgb(0xd97757), t)),
+        );
     }
     header_row = header_row
         .push(space().width(Length::Fill))
@@ -636,24 +646,18 @@ fn wizard_view<'a>(
         ..container::Style::default()
     });
 
-    let centered = container(
-        column![space().height(20), card, space().height(28)]
-            .align_x(Horizontal::Center)
-            .width(Length::Fill),
-    )
-    .width(Length::Fill)
-    .center_x(Length::Fill);
+    let centered = container(card)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding::from([28, 32]))
+        .center_x(Length::Fill)
+        .center_y(Length::Fill);
 
     container(app_scroll(centered, 4.0, 6.0, 16.0, t))
         .width(Length::Fill)
         .height(Length::Fill)
         .style(move |_| container::Style {
-            background: Some(Background::Color(Color {
-                r: 0.06,
-                g: 0.05,
-                b: 0.06,
-                a: 0.88 * t,
-            })),
+            background: Some(Background::Color(faded(rgb(0x110f14), t))),
             ..container::Style::default()
         })
         .into()
@@ -809,11 +813,13 @@ fn pill_choice<'a>(
 }
 
 fn stage_welcome<'a>(
-    state: &'a Setup,
+    _state: &'a Setup,
     current_theme: ThemeMode,
     current_lang: Language,
     t: f32,
 ) -> Element<'a, Message> {
+    let season_auto = corevia_core::season::active_season() != corevia_core::season::Season::None;
+
     let lang_row = row![
         pill_choice(
             "English",
@@ -858,10 +864,26 @@ fn stage_welcome<'a>(
     ]
     .spacing(8);
 
+    let season_row = row![
+        pill_choice(
+            "setup.season_auto",
+            season_auto,
+            Message::SettingsSetSeasonMode(SeasonMode::Auto),
+            t,
+        ),
+        pill_choice(
+            "setup.season_off",
+            !season_auto,
+            Message::SettingsSetSeasonMode(SeasonMode::Off),
+            t,
+        ),
+    ]
+    .spacing(8);
+
     column![
         text("setup.welcome_title")
             .font(FONT_BOLD)
-            .size(24)
+            .size(26)
             .color(faded(rgb(0xf5f0ec), t)),
         text("setup.welcome_sub")
             .size(13)
@@ -876,14 +898,11 @@ fn stage_welcome<'a>(
             theme_row,
         ]
         .spacing(8),
-        form_field(
-            "setup.server_label",
-            "http://localhost:8080",
-            &state.server_url_input,
-            false,
-            Message::SetupServerUrlChanged,
-            t,
-        ),
+        column![
+            label("setup.season_label", 11.5, faded(rgb(0xb0a49b), t)),
+            season_row,
+        ]
+        .spacing(8),
         row![
             space().width(Length::Fill),
             btn(
