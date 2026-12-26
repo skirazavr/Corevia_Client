@@ -23,7 +23,7 @@ corevia-core = { path = "../core", default-features = false }
 cryoglyph = "0.1.0"
 iced = { version = "0.14", default-features = false, features = ["wgpu", "crisp", "web-colors", "tokio", "image-without-codecs", "canvas", "advanced", "qr_code"] }
 image.workspace = true
-mimalloc = "0.1"
+mimalloc = "3.7"
 rfd = "0.18"
 serde_json.workspace = true
 
