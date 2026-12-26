@@ -221,7 +221,7 @@ fn bar_icon_button_style(
 
 /// Renders the notification bell trigger with an overlaid unread-count pill when `unread > 0`.
 fn bell_button<'a>(unread: usize, open: bool) -> Element<'a, Message> {
-    let icon_color = if open || unread > 0 {
+    let icon_color = if open {
         rgb(0xd97757)
     } else {
         rgb(0xc8c4bf)

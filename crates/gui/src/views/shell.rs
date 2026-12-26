@@ -637,13 +637,17 @@ impl Shell {
     /// returns the resulting `ScrollStep` command, clearing the glide when done.
     pub fn tick_scroll_glide(&mut self, now: Instant) -> Option<ScrollStep> {
         if let Some((page_idx, delta_y)) = crate::components::controls::take_pending_wheel()
-            && page_idx == self.current_page.index()
+            && (page_idx == self.current_page.index() || page_idx == Page::Appearance.index())
         {
             let overflow = get_page_scroll_overflow(page_idx);
             if overflow > 1.0 {
                 self.scroll_glide = None;
                 self.bottom_glide = None;
-                let page = self.current_page;
+                let page = if page_idx == Page::Appearance.index() {
+                    Page::Appearance
+                } else {
+                    self.current_page
+                };
                 match self.wheel_glide.as_mut() {
                     Some(g) if g.page == page => {
                         g.target_y = (g.target_y + delta_y).clamp(0.0, overflow);

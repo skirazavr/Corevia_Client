@@ -3605,19 +3605,10 @@ fn about_page_body<'a>(
                 a1,
             )),
             column![
-                row![
-                    text("Corevia")
-                        .font(FONT_BOLD)
-                        .size(18.0)
-                        .color(faded(rgb(0xf5f2ee), a1)),
-                    chip(
-                        format!("v{}", env!("CARGO_PKG_VERSION")),
-                        rgb(0xd97757),
-                        a1,
-                    ),
-                ]
-                .spacing(8.0)
-                .align_y(Vertical::Center),
+                text("Corevia")
+                    .font(FONT_BOLD)
+                    .size(18.0)
+                    .color(faded(rgb(0xf5f2ee), a1)),
                 text(i18n::t("settings.desktop_client_crm"))
                     .font(FONT_LIGHT)
                     .size(11.0)
