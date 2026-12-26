@@ -10,7 +10,7 @@ use crate::components::controls::{
     action_button, chip, divider, page_scroll, search_box, ButtonKind,
 };
 use crate::components::list_view::pagination_bar;
-use crate::components::styles::{bordered_surface_style, surface_card_style};
+use crate::components::styles::surface_card_style;
 use crate::theme::{
     at, faded, label, rgb, rgba, FONT, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD,
 };
@@ -49,8 +49,6 @@ pub struct Audit {
     pub total_pages: usize,
     /// Whether an audit refresh request is currently in flight.
     pub loading: bool,
-    /// Non-empty when the last audit fetch failed.
-    pub error: String,
     /// Active entity-type filter code (`""` means all entities).
     pub entity_filter: String,
     /// Current case-insensitive search substring across actor, action, entity, and diffs.
@@ -67,7 +65,6 @@ impl Audit {
             total_elements: 0,
             total_pages: 1,
             loading: false,
-            error: String::new(),
             entity_filter: String::new(),
             search_text: String::new(),
             content_anim: content_anim(),
@@ -86,13 +83,11 @@ impl Audit {
         self.page = page.zero_based_page();
         self.items = page.content;
         self.loading = false;
-        self.error.clear();
     }
 
-    /// Records a fetch error and clears the loading indicator.
-    pub fn apply_error(&mut self, error: String) {
+    /// Clears the loading indicator on fetch error.
+    pub fn apply_error(&mut self) {
         self.loading = false;
-        self.error = error;
     }
 
     /// Returns `true` while the view's entrance animation is still transitioning.
@@ -321,25 +316,7 @@ pub fn view<'a>(
     .width(Length::Fill);
 
     let mut feed: Vec<Element<'a, Message>> = Vec::new();
-    if !a.error.is_empty() {
-        feed.push(
-            container(
-                text(a.error.as_str())
-                    .font(FONT_MEDIUM)
-                    .size(11.0)
-                    .color(faded(rgb(0xe18b79), body_alpha)),
-            )
-            .padding(14.0)
-            .width(Length::Fill)
-            .style(bordered_surface_style(
-                rgb(0x241c1b),
-                rgb(0x654039),
-                10.0,
-                body_alpha,
-            ))
-            .into(),
-        );
-    } else if a.loading && a.items.is_empty() {
+    if a.loading && a.items.is_empty() {
         feed.push(
             container(
                 text("audit.loading_audit_events")

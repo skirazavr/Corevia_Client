@@ -166,8 +166,6 @@ pub struct Customization {
     pub loading: bool,
     /// `true` while a create/delete/restore mutation is in flight.
     pub busy: bool,
-    /// Last user-visible error message, if any.
-    pub error: String,
     /// Draft tag name input.
     pub new_tag_name: String,
     /// Selected tag hex color preset.
@@ -241,7 +239,6 @@ impl Customization {
             new_role_perms: Vec::new(),
             loading: false,
             busy: false,
-            error: String::new(),
             new_tag_name: String::new(),
             new_tag_color: "#22b8a6".to_string(),
             new_field_entity: "CLIENT".to_string(),
@@ -356,24 +353,6 @@ pub fn view(
     .width(Length::Fill);
 
     let mut tab_body = column![].spacing(16.0).width(Length::Fill);
-
-    if !c.error.is_empty() {
-        let err_banner = container(
-            text(&c.error)
-                .size(11.0)
-                .font(FONT_MEDIUM)
-                .color(faded(rgb(0xe18b79), body_alpha)),
-        )
-        .padding([10, 14])
-        .width(Length::Fill)
-        .style(bordered_surface_style(
-            rgb(0x292322),
-            rgb(0x75443d),
-            10.0,
-            body_alpha,
-        ));
-        tab_body = tab_body.push(err_banner);
-    }
 
     match c.tab {
         CustomizationTab::Tags => tab_body = tab_body.push(tags_section(c, body_alpha)),

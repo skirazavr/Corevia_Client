@@ -74,8 +74,6 @@ pub struct Clients {
     pub items: Vec<ClientEntry>,
     /// Whether the clients directory is currently loading.
     pub loading: bool,
-    /// Error message from the most recent failed load.
-    pub error_message: String,
     /// Current search query string.
     pub search_text: String,
     /// Target field for `Self::search_text`.
@@ -209,7 +207,6 @@ impl Clients {
         Self {
             items: Vec::new(),
             loading: false,
-            error_message: String::new(),
             search_text: String::new(),
             search_field: ClientSearchField::All,
             sort: ClientSort::NameAsc,
@@ -924,13 +921,6 @@ pub fn view<'a>(
             .style(bordered_surface_style(rgb(0x28211f), rgb(0xd97757), 10.0, alpha))
             .into(),
         );
-    }
-
-    if !c.error_message.is_empty() {
-        scroll_items.push(crate::components::list_view::error_line(
-            c.error_message.as_str(),
-            alpha,
-        ));
     }
 
     if c.loading && c.items.is_empty() {

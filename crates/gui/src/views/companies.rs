@@ -50,8 +50,6 @@ pub struct Companies {
     pub items: Vec<CompanyEntry>,
     /// Whether the companies directory is currently refreshing.
     pub loading: bool,
-    /// Error message from the last failed directory fetch.
-    pub error_message: String,
     /// Current search query text.
     pub search_text: String,
     /// Field targeted by `Self::search_text`.
@@ -109,7 +107,6 @@ impl Companies {
         Self {
             items: Vec::new(),
             loading: false,
-            error_message: String::new(),
             search_text: String::new(),
             search_field: CompanySearchField::All,
             sort: CompanySort::NameAsc,
@@ -444,13 +441,6 @@ pub fn view<'a>(
     );
 
     let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
-
-    if !c.error_message.is_empty() {
-        scroll_items.push(crate::components::list_view::error_line(
-            c.error_message.as_str(),
-            alpha,
-        ));
-    }
 
     if c.loading && c.items.is_empty() {
         scroll_items.push(

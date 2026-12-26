@@ -84,14 +84,6 @@ impl<M> canvas::Program<M> for EmptyInboxGlyph {
     }
 }
 
-/// Renders a fixed-height inline error message line in muted crimson.
-pub fn error_line<'a, M: 'a>(message: &'a str, alpha: f32) -> Element<'a, M> {
-    container(label(message, 10.0, faded(rgb(0xe18b79), alpha)).font(FONT_MEDIUM))
-        .width(Length::Fill)
-        .height(24.0)
-        .into()
-}
-
 struct ShimmerListRowCanvas {
     w1: f32,
     w2: f32,

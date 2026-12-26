@@ -1586,7 +1586,6 @@ impl App {
 
     fn load_audit_task(&mut self) -> Task<Message> {
         self.shell.audit.loading = true;
-        self.shell.audit.error.clear();
         let api = self.api.clone();
         let entity = self.shell.audit.entity_filter.clone();
         let search = self.shell.audit.search_text.clone();
@@ -1605,7 +1604,6 @@ impl App {
 
     fn load_leads_task(&mut self) -> Task<Message> {
         self.shell.leads.loading = true;
-        self.shell.leads.error.clear();
         let api = self.api.clone();
         let stage = self.shell.leads.stage_filter;
         let search = self.shell.leads.search.clone();
@@ -1626,7 +1624,6 @@ impl App {
 
     fn load_quotes_task(&mut self) -> Task<Message> {
         self.shell.quotes.loading = true;
-        self.shell.quotes.error.clear();
         let api = self.api.clone();
         let status = self.shell.quotes.status_filter;
         let page = self.shell.quotes.page + 1;
@@ -1642,7 +1639,6 @@ impl App {
 
     fn load_webhooks_task(&mut self) -> Task<Message> {
         self.shell.webhooks.loading = true;
-        self.shell.webhooks.error.clear();
         let api = self.api.clone();
         let deliveries_page = self.shell.webhooks.deliveries_page + 1;
         Task::perform(
@@ -1663,7 +1659,6 @@ impl App {
 
     fn load_customization_task(&mut self) -> Task<Message> {
         self.shell.customization.loading = true;
-        self.shell.customization.error.clear();
         let api = self.api.clone();
         let api_inv = self.api.clone();
         let api_cur = self.api.clone();
@@ -1711,8 +1706,6 @@ impl App {
 
     fn load_users_task(&mut self) -> Task<Message> {
         self.shell.users.loading = true;
-        self.shell.users.error_message.clear();
-        self.shell.users.success_message.clear();
         let api = self.api.clone();
         let q = self.shell.users.search_text.clone();
         let field = match self.shell.users.search_field {
@@ -1742,7 +1735,6 @@ impl App {
 
     fn load_tasks_task(&mut self) -> Task<Message> {
         self.shell.tasks.loading = true;
-        self.shell.tasks.error_message.clear();
         let api = self.api.clone();
 
         Task::perform(
@@ -3937,7 +3929,14 @@ impl App {
                         self.sync_current_user_name(&page_res.content);
                         self.shell.users.set_users_page(page_res);
                     }
-                    Err(error) => self.shell.users.error_message = error,
+                    Err(error) => {
+                        return self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
                 }
             }
             Message::UsersSearchChanged(value) => {
@@ -3976,19 +3975,41 @@ impl App {
             Message::UsersCategoriesInput(v) => self.shell.users.categories_input = v,
             Message::UsersSubmitModal => {
                 let mode = self.shell.users.modal_mode;
-                self.shell.users.close_modal(now);
-                self.shell.users.loading = true;
-                self.shell.users.error_message.clear();
-                self.shell.users.success_message.clear();
                 let api = self.api.clone();
 
                 match mode {
                     UsersModalMode::Create => {
-                        let username = self.shell.users.username_input.clone();
+                        let username = self.shell.users.username_input.trim().to_string();
                         let password = self.shell.users.password_input.clone();
                         let role = self.shell.users.role_input.clone();
                         let custom_role_ids: Vec<i64> =
                             self.shell.users.selected_custom_role_id.into_iter().collect();
+
+                        if !(3..=100).contains(&username.chars().count()) {
+                            return self.show_notice(
+                                i18n::t("common.username_must_be_between_3_and_100_characters"),
+                                NoticeKind::Error,
+                                Some(Duration::from_secs(6)),
+                                now,
+                            );
+                        }
+                        if !(8..=255).contains(&password.chars().count()) {
+                            return self.show_notice(
+                                i18n::t("users.password_must_be_between_8_and_255_characters"),
+                                NoticeKind::Error,
+                                Some(Duration::from_secs(6)),
+                                now,
+                            );
+                        }
+
+                        self.shell.users.close_modal(now);
+                        self.shell.users.loading = true;
+                        self.shell.notifications.start_live_toast(
+                            "users",
+                            i18n::t("users.create_user"),
+                            username.clone(),
+                            now,
+                        );
 
                         return Task::perform(
                             async move {
@@ -4004,9 +4025,19 @@ impl App {
                     }
                     UsersModalMode::Edit => {
                         let id = self.shell.users.selected_id.clone();
+                        let uname = self.shell.users.selected_username.clone();
                         let first = self.shell.users.first_name_input.clone();
                         let last = self.shell.users.last_name_input.clone();
                         let cats = parse_categories(&self.shell.users.categories_input);
+
+                        self.shell.users.close_modal(now);
+                        self.shell.users.loading = true;
+                        self.shell.notifications.start_live_toast(
+                            "users",
+                            i18n::t("users.edit_user"),
+                            uname,
+                            now,
+                        );
 
                         return Task::perform(
                             async move {
@@ -4028,10 +4059,15 @@ impl App {
             }
             Message::UsersConfirmDelete => {
                 let id = self.shell.users.selected_id.clone();
+                let uname = self.shell.users.selected_username.clone();
                 self.shell.users.close_modal(now);
                 self.shell.users.loading = true;
-                self.shell.users.error_message.clear();
-                self.shell.users.success_message.clear();
+                self.shell.notifications.start_live_toast(
+                    "users",
+                    i18n::t("users.delete_account"),
+                    uname,
+                    now,
+                );
                 let api = self.api.clone();
 
                 return Task::perform(
@@ -4053,9 +4089,25 @@ impl App {
                     Ok(users) => {
                         self.sync_current_user_name(&users);
                         self.shell.users.set_users(users);
-                        self.shell.users.success_message = success_text.to_string();
+                        self.shell.notifications.finish_live_toast(
+                            "users",
+                            i18n::t("common.ready"),
+                            i18n::t(success_text),
+                            ToastTone::Success,
+                            Duration::from_secs(4),
+                            now,
+                        );
                     }
-                    Err(error) => self.shell.users.error_message = error,
+                    Err(error) => {
+                        self.shell.notifications.finish_live_toast(
+                            "users",
+                            i18n::t("notifications.error"),
+                            error,
+                            ToastTone::Error,
+                            Duration::from_secs(6),
+                            now,
+                        );
+                    }
                 }
             }
 
@@ -4071,7 +4123,14 @@ impl App {
                 }
                 match result {
                     Ok(board) => self.shell.tasks.apply_board(board),
-                    Err(error) => self.shell.tasks.error_message = error,
+                    Err(error) => {
+                        return self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
                 }
             }
             Message::TasksSearchChanged(value) => self.shell.tasks.search_text = value,
@@ -4111,7 +4170,14 @@ impl App {
                             self.load_people_task(),
                         ]);
                     }
-                    Err(error) => self.shell.tasks.error_message = error,
+                    Err(error) => {
+                        return self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
                 }
             }
             Message::TaskCommentsLoaded(task_id, result) => {
@@ -4453,7 +4519,15 @@ impl App {
                 }
                 match result {
                     Ok(data) => self.shell.reports.apply_loaded(data, now),
-                    Err(error) => self.shell.reports.apply_error(error, now),
+                    Err(error) => {
+                        self.shell.reports.apply_error(now);
+                        return self.show_notice(
+                            error,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
                 }
             }
             Message::ReportsGenerate => {
@@ -4877,7 +4951,7 @@ impl App {
                 match result {
                     Ok(page) => self.shell.documents.apply_page(page, now),
                     Err(error) => {
-                        self.shell.documents.apply_error(error.clone());
+                        self.shell.documents.apply_error();
                         return self.show_notice(
                             format!("{}: {error}", i18n::t("app.failed_to_load_documents")),
                             NoticeKind::Error,
@@ -5052,7 +5126,7 @@ impl App {
                             }
                     }
                     Err(error) => {
-                        self.shell.payments.apply_error(error.clone());
+                        self.shell.payments.apply_error();
                         return self.show_notice(
                             format!("{}: {error}", i18n::t("app.failed_to_load_receivables")),
                             NoticeKind::Error,
@@ -5510,7 +5584,7 @@ impl App {
                 match result {
                     Ok(page) => self.shell.products.apply_page(page, now),
                     Err(error) => {
-                        self.shell.products.apply_error(error.clone());
+                        self.shell.products.apply_error();
                         return self.show_notice(
                             format!("{}: {error}", i18n::t("app.failed_to_load_products")),
                             NoticeKind::Error,
@@ -5823,7 +5897,7 @@ impl App {
                 match result {
                     Ok(page) => self.shell.companies.apply_page(page, now),
                     Err(error) => {
-                        self.shell.companies.apply_error(error.clone());
+                        self.shell.companies.apply_error();
                         return self.show_notice(
                             format!("{}: {error}", i18n::t("common.failed_to_load_companies")),
                             NoticeKind::Error,
@@ -6085,7 +6159,7 @@ impl App {
                 match result {
                     Ok(page) => self.shell.clients.apply_page(page, now),
                     Err(error) => {
-                        self.shell.clients.apply_error(error.clone());
+                        self.shell.clients.apply_error();
                         return self.show_notice(
                             format!("{}: {error}", i18n::t("app.failed_to_load_clients")),
                             NoticeKind::Error,
@@ -6559,7 +6633,7 @@ impl App {
                 match result {
                     Ok(page) => self.shell.orders.apply_page(page, now),
                     Err(error) => {
-                        self.shell.orders.apply_error(error.clone());
+                        self.shell.orders.apply_error();
                         return self.show_notice(
                             format!("{}: {error}", i18n::t("app.failed_to_load_deals")),
                             NoticeKind::Error,
@@ -7572,7 +7646,12 @@ impl App {
                 Ok(list) => self.shell.chats.apply_list(list),
                 Err(err) => {
                     self.shell.chats.loading_list = false;
-                    self.shell.chats.error = err;
+                    return self.show_notice(
+                        err,
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(6)),
+                        now,
+                    );
                 }
             },
             Message::ChatPeersLoaded(result) => {
@@ -7610,7 +7689,12 @@ impl App {
                 }
                 Err(err) => {
                     self.shell.chats.loading_messages = false;
-                    self.shell.chats.error = err;
+                    return self.show_notice(
+                        err,
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(6)),
+                        now,
+                    );
                 }
             },
             Message::ChatSend => {
@@ -8122,7 +8206,15 @@ impl App {
             },
             Message::AuditLoaded(result) => match result {
                 Ok(page) => self.shell.audit.apply_page(page),
-                Err(error) => self.shell.audit.apply_error(error),
+                Err(error) => {
+                    self.shell.audit.apply_error();
+                    return self.show_notice(
+                        error,
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(6)),
+                        now,
+                    );
+                }
             },
             Message::AuditFilterChanged(filter) => {
                 if self.shell.audit.entity_filter != filter {
@@ -9086,7 +9178,14 @@ impl App {
                         self.shell.leads.items = page.content;
                         self.shell.leads.pipeline = pipe;
                     }
-                    Err(e) => self.shell.leads.error = e,
+                    Err(e) => {
+                        return self.show_notice(
+                            e,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
                 }
             }
             Message::LeadFilterStage(stage) => {
@@ -9249,7 +9348,14 @@ impl App {
                         self.shell.quotes.page = page.zero_based_page();
                         self.shell.quotes.items = page.content;
                     }
-                    Err(e) => self.shell.quotes.error = e,
+                    Err(e) => {
+                        return self.show_notice(
+                            e,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
                 }
             }
             Message::QuoteFilterStatus(st) => {
@@ -9521,7 +9627,14 @@ impl App {
                         self.shell.webhooks.rabbitmq = rabbitmq;
                         self.shell.webhooks.event_catalog = catalog;
                     }
-                    Err(e) => self.shell.webhooks.error = e,
+                    Err(e) => {
+                        return self.show_notice(
+                            e,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
                 }
             }
             Message::WebhookDeliveriesPageSelected(page) => {
@@ -9794,7 +9907,14 @@ impl App {
                         self.shell.customization.oidc_providers = oidc;
                         self.shell.customization.rag_status = rag;
                     }
-                    Err(e) => self.shell.customization.error = e,
+                    Err(e) => {
+                        return self.show_notice(
+                            e,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
                 }
             }
             Message::FeaturesLoaded(res) => {
@@ -9804,7 +9924,6 @@ impl App {
             }
             Message::CustomToggleModule(module_key, enabled) => {
                 self.shell.customization.busy = true;
-                self.shell.customization.error.clear();
                 let api = self.api.clone();
                 return Task::perform(
                     async move { api.set_module_flag(&module_key, enabled).await },
@@ -9834,7 +9953,14 @@ impl App {
                             now,
                         );
                     }
-                    Err(e) => self.shell.customization.error = e,
+                    Err(e) => {
+                        return self.show_notice(
+                            e,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(6)),
+                            now,
+                        );
+                    }
                 }
             }
             Message::CustomRoleCodeChanged(v) => self.shell.customization.new_role_code = v,
@@ -9860,7 +9986,6 @@ impl App {
                 let perms = self.shell.customization.new_role_perms.clone();
                 if !code.is_empty() && !name.is_empty() {
                     self.shell.customization.busy = true;
-                    self.shell.customization.error.clear();
                     let api = self.api.clone();
                     return Task::perform(
                         async move {
@@ -9874,7 +9999,6 @@ impl App {
             }
             Message::CustomDeleteRole(id) => {
                 self.shell.customization.busy = true;
-                self.shell.customization.error.clear();
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -9887,7 +10011,6 @@ impl App {
             }
             Message::CustomResetTemplateBinary(code) => {
                 self.shell.customization.busy = true;
-                self.shell.customization.error.clear();
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -11168,7 +11291,6 @@ impl App {
                 let action = self.shell.customization.new_auto_action.clone();
                 if !name.is_empty() && !trigger.is_empty() {
                     self.shell.customization.busy = true;
-                    self.shell.customization.error.clear();
                     let api = self.api.clone();
                     return Task::perform(
                         async move {
@@ -11187,7 +11309,6 @@ impl App {
             }
             Message::CustomToggleAutoRule(id, enabled) => {
                 self.shell.customization.busy = true;
-                self.shell.customization.error.clear();
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -11200,7 +11321,6 @@ impl App {
             }
             Message::CustomTestAutoRule(id) => {
                 self.shell.customization.busy = true;
-                self.shell.customization.error.clear();
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -11213,7 +11333,6 @@ impl App {
             }
             Message::CustomDeleteAutoRule(id) => {
                 self.shell.customization.busy = true;
-                self.shell.customization.error.clear();
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -11235,7 +11354,6 @@ impl App {
                 let cid = self.shell.customization.new_oidc_client_id.trim().to_string();
                 if !code.is_empty() && !name.is_empty() && !issuer.is_empty() && !cid.is_empty() {
                     self.shell.customization.busy = true;
-                    self.shell.customization.error.clear();
                     let api = self.api.clone();
                     return Task::perform(
                         async move {
@@ -11249,7 +11367,6 @@ impl App {
             }
             Message::CustomDeleteOidcProvider(id) => {
                 self.shell.customization.busy = true;
-                self.shell.customization.error.clear();
                 let api = self.api.clone();
                 return Task::perform(
                     async move {

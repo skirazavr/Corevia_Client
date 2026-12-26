@@ -19,7 +19,6 @@ macro_rules! impl_crud_list_lifecycle {
 
             pub fn begin_load(&mut self, now: std::time::Instant) {
                 self.loading = true;
-                self.error_message.clear();
                 self.content_anim.go_mut(true, now);
             }
 
@@ -29,7 +28,6 @@ macro_rules! impl_crud_list_lifecycle {
                 now: std::time::Instant,
             ) {
                 self.loading = false;
-                self.error_message.clear();
                 self.total_elements = page.total_elements;
                 self.total_pages = page.total_pages.max(1);
                 self.page = page.zero_based_page();
@@ -42,9 +40,8 @@ macro_rules! impl_crud_list_lifecycle {
                 );
             }
 
-            pub fn apply_error(&mut self, message: String) {
+            pub fn apply_error(&mut self) {
                 self.loading = false;
-                self.error_message = message;
             }
         }
     };

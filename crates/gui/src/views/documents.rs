@@ -45,8 +45,6 @@ pub struct Documents {
     pub field_dropdown_open: bool,
     /// Whether the document list is currently loading.
     pub loading: bool,
-    /// Error message from the last failed load, if any.
-    pub error_message: String,
     /// Keys of documents currently being downloaded so their buttons stay disabled.
     pub downloading: HashSet<String>,
     pub(crate) content_anim: Animation<bool>,
@@ -95,7 +93,6 @@ impl Documents {
             search_field: DocumentSearchField::All,
             field_dropdown_open: false,
             loading: false,
-            error_message: String::new(),
             downloading: HashSet::new(),
             content_anim: Animation::new(true)
                 .easing(Easing::EaseOutQuart)
@@ -113,7 +110,6 @@ impl Documents {
     /// Marks the view as loading and clears any prior error message.
     pub fn begin_load(&mut self, now: Instant) {
         self.loading = true;
-        self.error_message.clear();
         self.content_anim.go_mut(true, now);
     }
 
@@ -124,7 +120,6 @@ impl Documents {
         now: Instant,
     ) {
         self.loading = false;
-        self.error_message.clear();
         self.total_elements = page.total_elements;
         self.total_pages = page.total_pages.max(1);
         self.page = page.zero_based_page();
@@ -134,9 +129,8 @@ impl Documents {
     }
 
     /// Clears the loading flag and stores the load error string.
-    pub fn apply_error(&mut self, message: String) {
+    pub fn apply_error(&mut self) {
         self.loading = false;
-        self.error_message = message;
     }
 
     /// Closes the search-field dropdown on `Escape`, returning `true` if it was open.
@@ -836,12 +830,6 @@ pub fn view<'a>(
     };
 
     let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
-
-    if !d.error_message.is_empty() {
-        scroll_items.push(
-            crate::components::list_view::error_line(d.error_message.as_str(), alpha),
-        );
-    }
 
     if d.loading && d.raw.is_empty() {
         scroll_items.push(

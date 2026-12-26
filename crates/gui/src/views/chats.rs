@@ -90,8 +90,6 @@ pub struct Chats {
     pub search: String,
     /// When `true`, the left sidebar lists teammates to start a new direct chat.
     pub show_peers: bool,
-    /// Error message from the most recent failed chat operation.
-    pub error: String,
     /// Message ID whose inline right-click context action bar is currently open.
     pub context_menu_msg_id: Option<String>,
     /// Active reply target displayed above the composer.
@@ -136,7 +134,6 @@ impl Chats {
             input: String::new(),
             search: String::new(),
             show_peers: false,
-            error: String::new(),
             context_menu_msg_id: None,
             reply_to: None,
             delete_target: None,
@@ -282,11 +279,10 @@ impl Chats {
         false
     }
 
-    /// Replaces the conversation summary list and clears loading/error flags.
+    /// Replaces the conversation summary list and clears loading state.
     pub fn apply_list(&mut self, list: Vec<ChatSummary>) {
         self.list = list;
         self.loading_list = false;
-        self.error.clear();
     }
 
     /// Updates the available teammate directory used for direct chats and group creation.

@@ -10,7 +10,7 @@
 
 use crate::components::animation::{content_anim, restart_content_anim};
 use crate::components::controls::{
-    action_button, chip, divider, help_icon, inline_error, page_scroll, paged_header_layout,
+    action_button, chip, divider, help_icon, page_scroll, paged_header_layout,
     ButtonKind,
 };
 use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
@@ -39,7 +39,6 @@ pub struct Webhooks {
     pub event_catalog: Option<WebhookEventCatalog>,
     pub loading: bool,
     pub busy: bool,
-    pub error: String,
     pub new_key_name: String,
     pub revealed_secret: Option<String>,
     pub new_sub_name: String,
@@ -62,7 +61,6 @@ impl Webhooks {
             event_catalog: None,
             loading: false,
             busy: false,
-            error: String::new(),
             new_key_name: String::new(),
             revealed_secret: None,
             new_sub_name: String::new(),
@@ -139,10 +137,6 @@ pub fn view<'a>(
             .style(surface_card_style(body_alpha))
             .into()
     };
-
-    if !w.error.is_empty() {
-        sections.push(inline_error(&w.error, body_alpha));
-    }
 
     if let Some(secret) = &w.revealed_secret {
         sections.push(

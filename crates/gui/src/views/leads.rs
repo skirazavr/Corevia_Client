@@ -7,7 +7,7 @@
 
 use crate::components::animation::{content_anim, modal_anim, restart_content_anim};
 use crate::components::controls::{
-    action_button, chip, filter_pill, inline_error, modal_dialog, page_scroll,
+    action_button, chip, filter_pill, modal_dialog, page_scroll,
     paged_header_layout, ButtonKind,
 };
 use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
@@ -38,8 +38,6 @@ pub struct Leads {
     pub loading: bool,
     /// Whether a mutation (create, advance stage, convert, delete) is in flight.
     pub busy: bool,
-    /// Error message from the most recent failed load or mutation.
-    pub error: String,
     /// Optional stage filter (`None` shows all stages).
     pub stage_filter: Option<&'static str>,
     /// Free-text search query matching title, company, contact, or email.
@@ -92,7 +90,6 @@ impl Leads {
             pipeline: PipelineSummary::default(),
             loading: false,
             busy: false,
-            error: String::new(),
             stage_filter: None,
             search: String::new(),
             kanban_view: false,
@@ -395,10 +392,6 @@ pub fn view<'a>(
         row(stage_pills).spacing(6.0).wrap().into(),
         search_bar.into(),
     ];
-
-    if !l.error.is_empty() {
-        rows.push(inline_error(&l.error, body_alpha));
-    }
 
     if !l.selected_ids.is_empty() {
         let count = l.selected_ids.len();

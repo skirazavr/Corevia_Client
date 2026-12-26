@@ -1232,15 +1232,6 @@ pub fn paged_header_layout<'a, M: 'a>(
     .into()
 }
 
-/// Renders an inline `11.0 px` rose-tinted error message.
-pub fn inline_error<'a, M: 'a>(error: &'a str, alpha: f32) -> Element<'a, M> {
-    text(error)
-        .font(FONT_MEDIUM)
-        .size(11.0)
-        .color(faded(rgb(0xe18b79), alpha))
-        .into()
-}
-
 /// Renders a rounded status/stage filter pill button used in list toolbars.
 pub fn filter_pill<'a, M: Clone + 'a>(
     label_str: &'a str,

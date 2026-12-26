@@ -59,8 +59,6 @@ pub struct Reports {
     pub loading: bool,
     pub generating: bool,
 
-    pub error_text: String,
-
     pub confirm_open: bool,
     pub confirm_message: String,
     confirm_anim: Animation<bool>,
@@ -93,8 +91,6 @@ impl Reports {
             derived: ReportViewData::default(),
             loading: false,
             generating: false,
-
-            error_text: String::new(),
 
             confirm_open: false,
             confirm_message: String::new(),
@@ -137,7 +133,6 @@ impl Reports {
         let had_data = self.data.is_present();
         self.loading = false;
         self.data = data;
-        self.error_text.clear();
         self.rebuild_derived();
         self.content_anim.go_mut(true, now);
         if !had_data {
@@ -148,12 +143,10 @@ impl Reports {
         self.chart_reveal.go_mut(true, now);
     }
 
-    /// Clears report data on fetch error, stores the error message, and reveals
-    /// the empty/error view state.
-    pub fn apply_error(&mut self, message: String, now: Instant) {
+    /// Clears report data on fetch error and reveals the empty view state.
+    pub fn apply_error(&mut self, now: Instant) {
         self.loading = false;
         self.data = AnnualReportData::default();
-        self.error_text = message;
         self.rebuild_derived();
         self.content_anim.go_mut(true, now);
     }
@@ -1487,48 +1480,7 @@ pub fn view<'a>(
         .into()
     };
 
-    let mut top_rows: Vec<Element<'a, Message>> = vec![header_block, space().height(14.0).into()];
-
-    if !r.error_text.is_empty() {
-        let status_color = rgb(0xe18b79);
-        top_rows.push(
-            container(
-                row![
-                    container(filled(4.0, faded(status_color, alpha), None))
-                        .width(8.0)
-                        .height(8.0),
-                    container(
-                        label(r.error_text.as_str(), 10.0, faded(rgb(0xe8e4df), alpha)).font(FONT)
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fill),
-                ]
-                .spacing(10.0)
-                .align_y(Vertical::Center)
-                .width(Length::Fill)
-                .height(Length::Fill),
-            )
-            .padding(Padding {
-                top: 0.0,
-                bottom: 0.0,
-                left: 14.0,
-                right: 14.0,
-            })
-            .width(Length::Fill)
-            .height(40.0)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0x1b1d20), alpha))),
-                border: Border {
-                    color: faded(status_color, 0.5 * alpha),
-                    width: 1.0,
-                    radius: 10.0.into(),
-                },
-                ..container::Style::default()
-            })
-            .into(),
-        );
-        top_rows.push(space().height(12.0).into());
-    }
+    let top_rows: Vec<Element<'a, Message>> = vec![header_block, space().height(14.0).into()];
 
     let base = container(
         column![

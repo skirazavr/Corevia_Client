@@ -11,7 +11,7 @@ use crate::components::controls::{
     dropdown_option, dropdown_trigger, field_caption, form_field, highlighted_owned,
     highlighted_text, item_card_surface, modal_dialog, search_box, ButtonKind,
 };
-use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::theme::{at, faded, label, rgb, rgba, spaced, FONT_LIGHT, FONT_SEMIBOLD};
 use crate::Message;
 use corevia_core::pagination::PageResult;
 use corevia_core::session::User;
@@ -45,8 +45,6 @@ pub struct Users {
     pub search_text: String,
     pub search_field: UserSearchField,
     pub field_dropdown_open: bool,
-    pub error_message: String,
-    pub success_message: String,
 
     pub modal_mode: UsersModalMode,
     pub modal_open: bool,
@@ -80,8 +78,6 @@ impl Users {
             search_text: String::new(),
             search_field: UserSearchField::All,
             field_dropdown_open: false,
-            error_message: String::new(),
-            success_message: String::new(),
 
             modal_mode: UsersModalMode::Create,
             modal_open: false,
@@ -114,8 +110,6 @@ impl Users {
         self.search_text.clear();
         self.search_field = UserSearchField::All;
         self.field_dropdown_open = false;
-        self.error_message.clear();
-        self.success_message.clear();
         self.modal_open = false;
         self.role_expanded = false;
         self.selected_custom_role_id = None;
@@ -585,7 +579,7 @@ pub fn view<'a>(
         alpha,
     );
 
-    let mut page_rows: Vec<Element<'a, Message>> = vec![
+    let page_rows: Vec<Element<'a, Message>> = vec![
         container(
             column![
                 container(crate::components::controls::page_title_with_help(
@@ -620,26 +614,6 @@ pub fn view<'a>(
             .height(Length::Fill)
             .into(),
     ];
-
-    if !u.error_message.is_empty() {
-        page_rows.push(
-            container(label(u.error_message.as_str(), 9.0, faded(rgb(0xe18b79), alpha)).font(FONT_MEDIUM))
-                .width(content_w)
-                .height(30.0)
-                .into(),
-        );
-    }
-
-    if !u.success_message.is_empty() {
-        page_rows.push(
-            container(
-                label(u.success_message.as_str(), 9.0, faded(rgb(0xa4c7a6), alpha)).font(FONT_MEDIUM),
-            )
-            .width(content_w)
-            .height(30.0)
-            .into(),
-        );
-    }
 
     let body = container(column(page_rows).width(Length::Fill).height(content_h))
         .padding(Padding {

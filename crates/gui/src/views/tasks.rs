@@ -65,7 +65,6 @@ pub enum TaskPickerId {
 pub struct Tasks {
     pub board: TaskBoard,
     pub loading: bool,
-    pub error_message: String,
     pub search_text: String,
     pub search_field: TaskSearchField,
     pub field_dropdown_open: bool,
@@ -160,7 +159,6 @@ impl Tasks {
         Self {
             board: TaskBoard::default(),
             loading: false,
-            error_message: String::new(),
             search_text: String::new(),
             search_field: TaskSearchField::All,
             field_dropdown_open: false,
@@ -1118,12 +1116,6 @@ pub fn view<'a>(
                 .align_y(Vertical::Center)
                 .wrap()
                 .into(),
-        );
-    }
-
-    if !t.error_message.is_empty() {
-        scroll_items.push(
-            crate::components::list_view::error_line(t.error_message.as_str(), alpha),
         );
     }
 

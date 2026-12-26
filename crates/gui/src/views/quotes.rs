@@ -8,7 +8,7 @@
 
 use crate::components::animation::{content_anim, modal_anim, restart_content_anim};
 use crate::components::controls::{
-    action_button, chip, filter_pill, inline_error, modal_dialog, page_scroll,
+    action_button, chip, filter_pill, modal_dialog, page_scroll,
     paged_header_layout, ButtonKind,
 };
 use crate::components::styles::{bordered_surface_style, form_input_style, surface_card_style};
@@ -34,7 +34,6 @@ pub struct Quotes {
     pub total_pages: usize,
     pub loading: bool,
     pub busy: bool,
-    pub error: String,
     pub status_filter: Option<&'static str>,
     pub create_open: bool,
     pub create_anim: Animation<bool>,
@@ -60,7 +59,6 @@ impl Quotes {
             total_pages: 1,
             loading: false,
             busy: false,
-            error: String::new(),
             status_filter: None,
             create_open: false,
             create_anim: modal_anim(),
@@ -189,10 +187,6 @@ pub fn view<'a>(
     }
 
     let mut rows: Vec<Element<'a, Message>> = vec![row(pills).spacing(6.0).into()];
-
-    if !q.error.is_empty() {
-        rows.push(inline_error(&q.error, body_alpha));
-    }
 
     let filtered: Vec<&QuoteEntry> = q
         .items

@@ -58,7 +58,6 @@ pub struct Payments {
     pub total_elements: usize,
     pub total_pages: usize,
     pub loading: bool,
-    pub error_message: String,
     pub search_text: String,
     pub search_field: PaymentSearchField,
     pub field_dropdown_open: bool,
@@ -146,7 +145,6 @@ impl Payments {
             total_elements: 0,
             total_pages: 1,
             loading: false,
-            error_message: String::new(),
             search_text: String::new(),
             search_field: PaymentSearchField::All,
             field_dropdown_open: false,
@@ -207,7 +205,6 @@ impl Payments {
     /// content fade-in animation.
     pub fn begin_load(&mut self, now: Instant) {
         self.loading = true;
-        self.error_message.clear();
         self.content_anim.go_mut(true, now);
     }
 
@@ -215,7 +212,6 @@ impl Payments {
     /// `PaymentsFilterCache`, and restarts the content reveal animation.
     pub fn apply_loaded(&mut self, page_res: PageResult<DebtorEntry>, now: Instant) {
         self.loading = false;
-        self.error_message.clear();
         self.page = page_res.zero_based_page();
         self.total_elements = page_res.total_elements;
         self.total_pages = page_res.total_pages.max(1);
@@ -225,9 +221,8 @@ impl Payments {
     }
 
     /// Clears the loading flag and records a page-level error banner message.
-    pub fn apply_error(&mut self, message: String) {
+    pub fn apply_error(&mut self) {
         self.loading = false;
-        self.error_message = message;
     }
 
     /// Opens the invoice detail modal for `debtor`, seeding the due-date input
@@ -852,12 +847,6 @@ pub fn view<'a>(
     };
 
     let mut scroll_items: Vec<Element<'a, Message>> = vec![summary_row];
-
-    if !p.error_message.is_empty() {
-        scroll_items.push(
-            crate::components::list_view::error_line(p.error_message.as_str(), alpha),
-        );
-    }
 
     if p.loading && p.debtors.is_empty() {
         scroll_items.push(

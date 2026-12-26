@@ -84,8 +84,6 @@ pub struct Orders {
     pub products: Vec<ProductEntry>,
     /// Whether the deals list is currently loading.
     pub loading: bool,
-    /// Error message from the most recent failed deals fetch.
-    pub error_message: String,
 
     /// Current search query text.
     pub search_text: String,
@@ -210,7 +208,6 @@ impl Orders {
             items: Vec::new(),
             products: Vec::new(),
             loading: false,
-            error_message: String::new(),
 
             search_text: String::new(),
             search_field: OrderSearchField::All,
@@ -287,14 +284,12 @@ impl Orders {
     /// Marks the deals list as loading and clears any prior error message.
     pub fn begin_load(&mut self, now: Instant) {
         self.loading = true;
-        self.error_message.clear();
         self.content_anim.go_mut(true, now);
     }
 
     /// Replaces `Self::items` with the server-paginated slice in `page`.
     pub fn apply_page(&mut self, page: PageResult<OrderEntry>, now: Instant) {
         self.loading = false;
-        self.error_message.clear();
         self.total_elements = page.total_elements;
         self.total_pages = page.total_pages.max(1);
         self.page = page.zero_based_page();
@@ -313,9 +308,8 @@ impl Orders {
     }
 
     /// Clears the loading indicator and stores a fetch error string.
-    pub fn apply_error(&mut self, message: String) {
+    pub fn apply_error(&mut self) {
         self.loading = false;
-        self.error_message = message;
     }
 
     /// Closes all toolbar dropdown menus in the deals list subview.
@@ -1000,13 +994,6 @@ fn list_view<'a>(
             .style(bordered_surface_style(rgb(0x28211f), rgb(0xd97757), 10.0, alpha))
             .into(),
         );
-    }
-
-    if !o.error_message.is_empty() {
-        scroll_items.push(crate::components::list_view::error_line(
-            o.error_message.as_str(),
-            alpha,
-        ));
     }
 
     if o.loading && o.items.is_empty() {

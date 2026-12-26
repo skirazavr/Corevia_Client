@@ -42,7 +42,6 @@ use crate::components::animation::modal_anim;
 pub struct Products {
     pub items: Vec<ProductEntry>,
     pub loading: bool,
-    pub error_message: String,
     pub search_text: String,
     pub search_field: ProductSearchField,
     pub sort: ProductSort,
@@ -109,7 +108,6 @@ impl Products {
         Self {
             items: Vec::new(),
             loading: false,
-            error_message: String::new(),
             search_text: String::new(),
             search_field: ProductSearchField::All,
             sort: ProductSort::NameAsc,
@@ -514,13 +512,6 @@ pub fn view<'a>(
     );
 
     let mut scroll_items: Vec<Element<'a, Message>> = Vec::new();
-
-    if !p.error_message.is_empty() {
-        scroll_items.push(crate::components::list_view::error_line(
-            p.error_message.as_str(),
-            alpha,
-        ));
-    }
 
     if p.loading && p.items.is_empty() {
         scroll_items.push(
