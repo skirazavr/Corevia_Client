@@ -40,7 +40,7 @@ fn dpapi_entropy() -> Vec<u8> {
 /// Encrypts `plain` bytes via Windows `CryptProtectData` (`CRYPTPROTECT_UI_FORBIDDEN`) and frees
 /// the system-allocated output buffer before returning.
 #[cfg(windows)]
-fn protect_bytes(plain: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn protect_bytes(plain: &[u8]) -> Option<Vec<u8>> {
     use std::ffi::c_void;
 
     #[repr(C)]
@@ -109,7 +109,7 @@ fn protect_bytes(plain: &[u8]) -> Option<Vec<u8>> {
 
 /// Decrypts DPAPI-protected `cipher` bytes via `CryptUnprotectData` using `dpapi_entropy`.
 #[cfg(windows)]
-fn unprotect_bytes(cipher: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn unprotect_bytes(cipher: &[u8]) -> Option<Vec<u8>> {
     use std::ffi::c_void;
 
     #[repr(C)]

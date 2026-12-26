@@ -1565,6 +1565,8 @@ impl App {
             self.login.password = saved.password;
             self.login.remember_me = true;
         } else {
+            // SAFETY: string is cleared immediately after volatile zeroization.
+            corevia_core::security::zeroize_bytes(unsafe { self.login.password.as_bytes_mut() });
             self.login.username.clear();
             self.login.password.clear();
             self.login.remember_me = false;
@@ -9819,7 +9821,23 @@ impl App {
                 );
             }
             Message::WebhookCopySecret(secret) => {
-                return iced::clipboard::write(secret);
+                self.clipboard_secret_seq = self.clipboard_secret_seq.wrapping_add(1);
+                let seq = self.clipboard_secret_seq;
+                let copy = iced::clipboard::write(secret);
+                let clear_later = Task::perform(
+                    async move {
+                        corevia_api::sleep_ms(45_000).await;
+                        seq
+                    },
+                    Message::ClearClipboardIfUnchanged,
+                );
+                let notice = self.show_notice(
+                    i18n::t("security.secret_copied_autoclear").to_string(),
+                    NoticeKind::Success,
+                    Some(Duration::from_secs(4)),
+                    now,
+                );
+                return Task::batch([copy, clear_later, notice]);
             }
             Message::WebhookMutated(res) => {
                 self.shell.webhooks.busy = false;

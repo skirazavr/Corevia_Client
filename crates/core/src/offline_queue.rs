@@ -38,19 +38,30 @@ impl OfflineQueue {
         Some(base.join("Corevia").join("offline_queue.json"))
     }
 
-    /// Loads the persisted offline queue from disk, returning an empty queue if absent.
+    /// Loads the persisted offline queue from disk (decrypting OS-protected `CRVQ` payloads),
+    /// returning an empty queue if absent.
     pub fn load() -> Self {
+        const MAGIC: &[u8; 4] = b"CRVQ";
         let Some(path) = Self::storage_path() else {
             return Self::default();
         };
-        let Ok(raw) = std::fs::read_to_string(path) else {
+        let Ok(raw) = std::fs::read(path) else {
             return Self::default();
         };
-        serde_json::from_str(&raw).unwrap_or_default()
+        let bytes = if raw.starts_with(MAGIC) {
+            let Some(plain) = crate::credentials::unprotect_bytes(&raw[MAGIC.len()..]) else {
+                return Self::default();
+            };
+            plain
+        } else {
+            raw
+        };
+        serde_json::from_slice(&bytes).unwrap_or_default()
     }
 
-    /// Atomically persists the current queue to disk.
+    /// Atomically persists the current queue to disk encrypted with OS-native protection.
     pub fn save(&self) -> std::io::Result<()> {
+        const MAGIC: &[u8; 4] = b"CRVQ";
         let Some(path) = Self::storage_path() else {
             return Ok(());
         };
@@ -58,8 +69,16 @@ impl OfflineQueue {
             std::fs::create_dir_all(parent)?;
         }
         let tmp = path.with_extension("json.tmp");
-        let json = serde_json::to_string_pretty(self).unwrap_or_else(|_| "{\"items\":[]}".into());
-        std::fs::write(&tmp, json)?;
+        let plain = serde_json::to_vec(self).unwrap_or_else(|_| b"{\"items\":[]}".to_vec());
+        let payload = if let Some(cipher) = crate::credentials::protect_bytes(&plain) {
+            let mut out = Vec::with_capacity(MAGIC.len() + cipher.len());
+            out.extend_from_slice(MAGIC);
+            out.extend_from_slice(&cipher);
+            out
+        } else {
+            plain
+        };
+        std::fs::write(&tmp, payload)?;
         std::fs::rename(tmp, path)
     }
 

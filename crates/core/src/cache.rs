@@ -11,8 +11,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const MAX_CACHE_TTL_SECS: u64 = 7 * 24 * 3600;
 /// Maximum number of JSON snapshot files kept in the local cache directory.
 const MAX_CACHE_FILES: usize = 64;
-/// Maximum total disk footprint (`16 MiB`) across all persisted JSON cache files.
+/// Maximum total disk footprint (`16 MiB`) across all persisted cache files.
 const MAX_CACHE_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
+/// Binary magic prefix for OS-encrypted local cache snapshots.
+const ENCRYPTED_CACHE_MAGIC: &[u8; 4] = b"CRVC";
 
 #[derive(Serialize, Deserialize)]
 struct CacheEnvelope<T> {
@@ -97,8 +99,16 @@ pub fn save_json<T: Serialize>(key: &str, value: &T) {
     let Ok(bytes) = serde_json::to_vec(&envelope) else {
         return;
     };
+    let payload = if let Some(cipher) = crate::credentials::protect_bytes(&bytes) {
+        let mut out = Vec::with_capacity(ENCRYPTED_CACHE_MAGIC.len() + cipher.len());
+        out.extend_from_slice(ENCRYPTED_CACHE_MAGIC);
+        out.extend_from_slice(&cipher);
+        out
+    } else {
+        bytes
+    };
     let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, bytes).is_ok() {
+    if std::fs::write(&tmp, payload).is_ok() {
         let _ = std::fs::rename(&tmp, &path);
         if let Some(parent) = path.parent() {
             prune_disk_cache(parent);
@@ -106,11 +116,16 @@ pub fn save_json<T: Serialize>(key: &str, value: &T) {
     }
 }
 
-/// Loads a previously persisted JSON snapshot if present, valid, and within `MAX_CACHE_TTL_SECS`.
-/// Falls back to legacy un-enveloped JSON snapshots for seamless upgrades.
+/// Loads a previously persisted snapshot if present, valid, and within `MAX_CACHE_TTL_SECS`.
+/// Transparently decrypts OS-protected `CRVC` snapshots and falls back to legacy plaintext JSON.
 pub fn load_json<T: DeserializeOwned>(key: &str) -> Option<T> {
     let path = cache_path(key)?;
-    let bytes = std::fs::read(&path).ok()?;
+    let raw = std::fs::read(&path).ok()?;
+    let bytes = if raw.starts_with(ENCRYPTED_CACHE_MAGIC) {
+        crate::credentials::unprotect_bytes(&raw[ENCRYPTED_CACHE_MAGIC.len()..])?
+    } else {
+        raw
+    };
     if let Ok(env) = serde_json::from_slice::<CacheEnvelope<T>>(&bytes) {
         let now = unix_now_secs();
         if now.saturating_sub(env.saved_at_secs) > MAX_CACHE_TTL_SECS {

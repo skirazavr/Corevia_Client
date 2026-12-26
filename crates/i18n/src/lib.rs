@@ -1715,6 +1715,7 @@ define_i18n!(
         "custom.currency_deviation_warn" => ("Rate differs by more than 25% from the current value — double-check for typos", "Курс отличается от текущего более чем на 25% — проверьте на опечатку", "Курс адрозніваецца ад бягучага больш чым на 25% — праверце на памылку"),
         "users.chars_remaining" => ("{0} more chars", "ещё {0} симв.", "яшчэ {0} сімв."),
         "users.field_valid" => ("Looks good", "Подходит", "Падыходзіць"),
+        "security.secret_copied_autoclear" => ("Secret copied — clipboard clears in 45s", "Секрет скопирован — буфер очистится через 45 с", "Сакрэт скапіяваны — буфер ачысціцца праз 45 с"),
         "ai.prompt_order_followup" => (
             "Draft a concise, polite client follow-up email for deal #{0} (client: {1}, amount: {2} EUR, status: {3}).",
             "Напиши краткое вежливое письмо клиенту по сделке #{0} (клиент: {1}, сумма: {2} EUR, статус: {3}).",
