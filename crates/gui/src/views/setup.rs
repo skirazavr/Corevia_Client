@@ -23,12 +23,13 @@ use crate::theme::{
 use crate::Message;
 use corevia_core::i18n::Language;
 use corevia_core::scheduler::step_time_str;
-use corevia_core::season::SeasonMode;
+use corevia_core::season::{Season, SeasonMode};
 use corevia_core::setup::{SetupAdminInput, SetupScheduleInput, SetupStep};
 use iced::alignment::Vertical;
+use iced::animation::Easing;
 use iced::widget::{button, column, container, row, space};
 use iced::{Animation, Background, Border, Color, Element, Length, Padding, Shadow, Size, Vector};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Five visual stages of the redesigned setup wizard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +160,11 @@ pub struct Setup {
     pub wizard_open: bool,
     wizard_anim: Animation<bool>,
 
+    stage_anim: Animation<f32>,
+    stage_fade_anim: Animation<bool>,
+    season_picker_anim: Animation<bool>,
+    pub active_schedule_preset: Option<SchedulePreset>,
+
     pub server_url_input: String,
 
     pub admin_form: SetupAdminInput,
@@ -192,6 +198,15 @@ impl Setup {
             wizard_open: false,
             wizard_anim: anim(280),
 
+            stage_anim: Animation::new(0.0_f32)
+                .easing(Easing::EaseInOutCubic)
+                .duration(Duration::from_millis(280)),
+            stage_fade_anim: Animation::new(true)
+                .easing(Easing::EaseOutCubic)
+                .duration(Duration::from_millis(220)),
+            season_picker_anim: anim(240),
+            active_schedule_preset: Some(SchedulePreset::Office),
+
             server_url_input: "http://localhost:8080".to_string(),
 
             admin_form: SetupAdminInput::default(),
@@ -211,6 +226,24 @@ impl Setup {
         }
     }
 
+    /// Switches to `stage` with smooth progress-line and content fade-in animations.
+    pub fn go_to_stage(&mut self, stage: WizardStage, now: Instant) {
+        if self.stage == stage {
+            return;
+        }
+        self.stage = stage;
+        self.stage_anim.go_mut(stage.index() as f32, now);
+        self.stage_fade_anim = Animation::new(false)
+            .easing(Easing::EaseOutCubic)
+            .duration(Duration::from_millis(220));
+        self.stage_fade_anim.go_mut(true, now);
+    }
+
+    /// Animates the manual seasonal theme picker dropdown open or closed.
+    pub fn sync_season_picker(&mut self, manual_open: bool, now: Instant) {
+        self.season_picker_anim.go_mut(manual_open, now);
+    }
+
     /// Launches the 5-step setup wizard in non-destructive preview mode (`--preview-setup`).
     pub fn open_preview(&mut self, server_url: String, now: Instant) {
         self.preview_mode = true;
@@ -218,6 +251,12 @@ impl Setup {
         self.checking = false;
         self.server_url_input = server_url;
         self.stage = WizardStage::Welcome;
+        self.stage_anim = Animation::new(0.0_f32)
+            .easing(Easing::EaseInOutCubic)
+            .duration(Duration::from_millis(280));
+        self.stage_fade_anim = Animation::new(true)
+            .easing(Easing::EaseOutCubic)
+            .duration(Duration::from_millis(220));
         self.notice_open = false;
         self.notice_anim.go_mut(false, now);
         self.wizard_open = true;
@@ -291,10 +330,10 @@ impl Setup {
         self.wizard_anim.go_mut(false, now);
     }
 
-    pub fn advance_to_schedules(&mut self) {
+    pub fn advance_to_schedules(&mut self, now: Instant) {
         self.step = SetupStep::Schedules;
         self.admin_created = true;
-        self.stage = WizardStage::Company;
+        self.go_to_stage(WizardStage::Company, now);
         self.admin_busy = false;
         self.admin_error.clear();
         self.admin_form.password.clear();
@@ -364,6 +403,7 @@ impl Setup {
     }
 
     pub fn apply_schedule_preset(&mut self, preset: SchedulePreset) {
+        self.active_schedule_preset = Some(preset);
         let (b, r, e, o) = match preset {
             SchedulePreset::Office => ("03:00", "09:00", "11:00", "1"),
             SchedulePreset::Night => ("02:00", "10:00", "14:00", "5"),
@@ -439,7 +479,11 @@ impl Setup {
     }
 
     pub fn animating(&self, now: Instant) -> bool {
-        self.notice_anim.is_animating(now) || self.wizard_anim.is_animating(now)
+        self.notice_anim.is_animating(now)
+            || self.wizard_anim.is_animating(now)
+            || self.stage_anim.is_animating(now)
+            || self.stage_fade_anim.is_animating(now)
+            || self.season_picker_anim.is_animating(now)
     }
 }
 
@@ -475,10 +519,19 @@ pub fn overlay_view<'a>(
     now: Instant,
     current_theme: ThemeMode,
     current_lang: Language,
+    current_season_mode: SeasonMode,
 ) -> Element<'a, Message> {
     let wizard_t = state.wizard_anim.interpolate(0.0_f32, 1.0_f32, now);
     if wizard_t > 0.001 {
-        return wizard_view(state, viewport, wizard_t, current_theme, current_lang);
+        return wizard_view(
+            state,
+            viewport,
+            now,
+            wizard_t,
+            current_theme,
+            current_lang,
+            current_season_mode,
+        );
     }
 
     let notice_t = state.notice_anim.interpolate(0.0_f32, 1.0_f32, now);
@@ -581,11 +634,16 @@ fn notice_modal<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
 fn wizard_view<'a>(
     state: &'a Setup,
     viewport: Size,
+    now: Instant,
     t: f32,
     current_theme: ThemeMode,
     current_lang: Language,
+    current_season_mode: SeasonMode,
 ) -> Element<'a, Message> {
     let card_w = (viewport.width - 64.0).clamp(420.0, 760.0);
+    let anim_stage = state.stage_anim.interpolate_with(|v| v, now);
+    let content_t = t * state.stage_fade_anim.interpolate(0.0_f32, 1.0_f32, now);
+    let picker_t = state.season_picker_anim.interpolate(0.0_f32, 1.0_f32, now);
 
     // Top bar: brand + special highlighted preview label + close
     let mut header_row = row![brand_wordmark(22.0, t)]
@@ -609,16 +667,29 @@ fn wizard_view<'a>(
             t,
         ));
 
-    // Horizontal 5-step stepper
-    let stepper = stepper_bar(state.stage, state.preview_mode, state.admin_created, t);
+    // Horizontal animated 5-step stepper
+    let stepper = stepper_bar(
+        state.stage,
+        anim_stage,
+        state.preview_mode,
+        state.admin_created,
+        t,
+    );
 
-    // Stage body
+    // Stage body with smooth entrance fade
     let body: Element<'a, Message> = match state.stage {
-        WizardStage::Welcome => stage_welcome(state, current_theme, current_lang, t),
-        WizardStage::Administrator => stage_administrator(state, t),
-        WizardStage::Company => stage_company(state, t),
-        WizardStage::Schedules => stage_schedules(state, t),
-        WizardStage::Modules => stage_modules(state, t),
+        WizardStage::Welcome => stage_welcome(
+            state,
+            current_theme,
+            current_lang,
+            current_season_mode,
+            picker_t,
+            content_t,
+        ),
+        WizardStage::Administrator => stage_administrator(state, content_t),
+        WizardStage::Company => stage_company(state, content_t),
+        WizardStage::Schedules => stage_schedules(state, content_t),
+        WizardStage::Modules => stage_modules(state, content_t),
     };
 
     let card = container(
@@ -665,6 +736,7 @@ fn wizard_view<'a>(
 
 fn stepper_bar<'a>(
     active: WizardStage,
+    anim_stage: f32,
     preview_mode: bool,
     admin_created: bool,
     t: f32,
@@ -682,13 +754,10 @@ fn stepper_bar<'a>(
         } else if is_done {
             faded(rgb(0x8faf9a), t)
         } else {
-            faded(rgb(0x2a252e), t)
+            faded(rgb(0x524858), t)
         };
-        let badge_fg = if is_current || is_done {
-            faded(rgb(0x141112), t)
-        } else {
-            faded(rgb(0x968a84), t)
-        };
+        // Dark digits inside all step circles (active, completed, and inactive)
+        let badge_fg = faded(rgb(0x141112), t);
 
         let num_badge = container(
             text(if is_done {
@@ -746,23 +815,40 @@ fn stepper_bar<'a>(
 
         items = items.push(step_btn);
         if idx + 1 < WizardStage::ALL.len() {
-            let line_col = if idx < active_idx {
-                faded(rgb(0x8faf9a), t)
-            } else {
-                faded(rgba(0xfff4f018), t)
-            };
-            items = items.push(
-                container(space().height(2.0))
-                    .width(Length::Fill)
-                    .style(move |_| container::Style {
-                        background: Some(Background::Color(line_col)),
-                        border: Border {
-                            radius: 999.0.into(),
-                            ..Border::default()
-                        },
-                        ..container::Style::default()
-                    }),
-            );
+            let fill_frac = (anim_stage - idx as f32).clamp(0.0, 1.0);
+            let filled_portion = (fill_frac * 100.0).round() as u16;
+            let empty_portion = 100u16.saturating_sub(filled_portion);
+
+            let mut line_row = row![].width(Length::Fill).height(2.0);
+            if filled_portion > 0 {
+                line_row = line_row.push(
+                    container(space().height(2.0))
+                        .width(Length::FillPortion(filled_portion))
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(faded(rgb(0x8faf9a), t))),
+                            border: Border {
+                                radius: 999.0.into(),
+                                ..Border::default()
+                            },
+                            ..container::Style::default()
+                        }),
+                );
+            }
+            if empty_portion > 0 {
+                line_row = line_row.push(
+                    container(space().height(2.0))
+                        .width(Length::FillPortion(empty_portion))
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(faded(rgba(0xfff4f018), t))),
+                            border: Border {
+                                radius: 999.0.into(),
+                                ..Border::default()
+                            },
+                            ..container::Style::default()
+                        }),
+                );
+            }
+            items = items.push(line_row);
         }
     }
 
@@ -812,13 +898,38 @@ fn pill_choice<'a>(
     .into()
 }
 
+fn season_label_key(s: Season) -> &'static str {
+    match s {
+        Season::None => "setup.season_off",
+        Season::Christmas => "settings.season_christmas",
+        Season::NewYear => "settings.season_new_year",
+        Season::Winter => "settings.season_winter",
+        Season::Valentine => "settings.season_valentine",
+        Season::WomensDay => "settings.season_womens_day",
+        Season::Spring => "settings.season_spring",
+        Season::Easter => "settings.season_easter",
+        Season::Summer => "settings.season_summer",
+        Season::KnowledgeDay => "settings.season_knowledge_day",
+        Season::Autumn => "settings.season_autumn",
+        Season::Halloween => "settings.season_halloween",
+    }
+}
+
 fn stage_welcome<'a>(
     _state: &'a Setup,
     current_theme: ThemeMode,
     current_lang: Language,
+    current_season_mode: SeasonMode,
+    picker_t: f32,
     t: f32,
 ) -> Element<'a, Message> {
-    let season_auto = corevia_core::season::active_season() != corevia_core::season::Season::None;
+    let is_auto = matches!(current_season_mode, SeasonMode::Auto);
+    let is_off = matches!(current_season_mode, SeasonMode::Off);
+    let is_manual = matches!(current_season_mode, SeasonMode::Fixed(_));
+    let selected_fixed = match current_season_mode {
+        SeasonMode::Fixed(s) => s,
+        _ => Season::Winter,
+    };
 
     let lang_row = row![
         pill_choice(
@@ -867,18 +978,70 @@ fn stage_welcome<'a>(
     let season_row = row![
         pill_choice(
             "setup.season_auto",
-            season_auto,
+            is_auto,
             Message::SettingsSetSeasonMode(SeasonMode::Auto),
             t,
         ),
         pill_choice(
+            "setup.season_manual",
+            is_manual,
+            Message::SettingsSetSeasonMode(SeasonMode::Fixed(selected_fixed)),
+            t,
+        ),
+        pill_choice(
             "setup.season_off",
-            !season_auto,
+            is_off,
             Message::SettingsSetSeasonMode(SeasonMode::Off),
             t,
         ),
     ]
     .spacing(8);
+
+    let manual_picker: Element<'a, Message> = if picker_t > 0.01 {
+        let p_alpha = t * picker_t;
+        let mut r1 = row![].spacing(6);
+        for s in &Season::ALL[..4] {
+            r1 = r1.push(pill_choice(
+                season_label_key(*s),
+                current_season_mode == SeasonMode::Fixed(*s),
+                Message::SettingsSetSeasonMode(SeasonMode::Fixed(*s)),
+                p_alpha,
+            ));
+        }
+        let mut r2 = row![].spacing(6);
+        for s in &Season::ALL[4..8] {
+            r2 = r2.push(pill_choice(
+                season_label_key(*s),
+                current_season_mode == SeasonMode::Fixed(*s),
+                Message::SettingsSetSeasonMode(SeasonMode::Fixed(*s)),
+                p_alpha,
+            ));
+        }
+        let mut r3 = row![].spacing(6);
+        for s in &Season::ALL[8..] {
+            r3 = r3.push(pill_choice(
+                season_label_key(*s),
+                current_season_mode == SeasonMode::Fixed(*s),
+                Message::SettingsSetSeasonMode(SeasonMode::Fixed(*s)),
+                p_alpha,
+            ));
+        }
+        container(column![r1, r2, r3].spacing(6))
+            .padding(Padding::from([10, 12]))
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x18151a), p_alpha))),
+                border: Border {
+                    color: faded(rgba(0xfff4f014), p_alpha),
+                    width: 1.0,
+                    radius: 12.0.into(),
+                },
+                ..container::Style::default()
+            })
+            .into()
+    } else {
+        space().height(0).into()
+    };
 
     column![
         text("setup.welcome_title")
@@ -901,6 +1064,7 @@ fn stage_welcome<'a>(
         column![
             label("setup.season_label", 11.5, faded(rgb(0xb0a49b), t)),
             season_row,
+            manual_picker,
         ]
         .spacing(8),
         row![
@@ -1213,22 +1377,26 @@ fn schedule_row<'a>(
             move |v| Message::SetupScheduleFieldChanged(field, v),
             t,
         ),
-        btn(
+        container(action_button(
             "−",
             ButtonKind::Default,
+            46.0,
             false,
             Message::SetupScheduleStep(field, -step_delta),
             t,
-        ),
-        btn(
+        ))
+        .width(Length::Fixed(42.0)),
+        container(action_button(
             "+",
             ButtonKind::Default,
+            46.0,
             false,
             Message::SetupScheduleStep(field, step_delta),
             t,
-        ),
+        ))
+        .width(Length::Fixed(42.0)),
     ]
-    .spacing(8)
+    .spacing(6)
     .align_y(Vertical::Bottom)
     .into()
 }
@@ -1237,19 +1405,19 @@ fn stage_schedules<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
     let presets = row![
         pill_choice(
             "setup.preset_office",
-            false,
+            state.active_schedule_preset == Some(SchedulePreset::Office),
             Message::SetupApplySchedulePreset(SchedulePreset::Office),
             t,
         ),
         pill_choice(
             "setup.preset_night",
-            false,
+            state.active_schedule_preset == Some(SchedulePreset::Night),
             Message::SetupApplySchedulePreset(SchedulePreset::Night),
             t,
         ),
         pill_choice(
             "setup.preset_fast",
-            false,
+            state.active_schedule_preset == Some(SchedulePreset::Fast),
             Message::SetupApplySchedulePreset(SchedulePreset::Fast),
             t,
         ),

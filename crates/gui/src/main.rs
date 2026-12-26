@@ -3297,6 +3297,10 @@ impl App {
                 stored.save();
             }
             Message::SettingsSetSeasonMode(mode) => {
+                self.setup.sync_season_picker(
+                    matches!(mode, corevia_core::season::SeasonMode::Fixed(_)),
+                    now,
+                );
                 self.settings.season_mode = mode;
                 let prev = corevia_core::season::active_season();
                 let next = mode.resolve();
@@ -7424,7 +7428,7 @@ impl App {
                 }
             }
             Message::SetupGoToStage(stage) => {
-                self.setup.stage = stage;
+                self.setup.go_to_stage(stage, now);
             }
             Message::SetupServerUrlChanged(url) => {
                 self.setup.server_url_input = url;
@@ -7466,11 +7470,11 @@ impl App {
                         self.setup.admin_error = msg;
                         return Task::none();
                     }
-                    self.setup.advance_to_schedules();
+                    self.setup.advance_to_schedules(now);
                     return Task::none();
                 }
                 if self.setup.admin_created {
-                    self.setup.stage = WizardStage::Company;
+                    self.setup.go_to_stage(WizardStage::Company, now);
                     return Task::none();
                 }
                 let input = self.setup.admin_form.clone();
@@ -7490,7 +7494,7 @@ impl App {
                 }
                 match result {
                     Ok(username) => {
-                        self.setup.advance_to_schedules();
+                        self.setup.advance_to_schedules(now);
                         return self.show_notice(
                             format!("{}: {username}", i18n::t("app.superuser_created")),
                             NoticeKind::Success,
@@ -7500,7 +7504,7 @@ impl App {
                     }
                     Err(err) => {
                         if err.code == "ADMINISTRATOR_ALREADY_CREATED" {
-                            self.setup.advance_to_schedules();
+                            self.setup.advance_to_schedules(now);
                             return self.show_notice(
                                 err.message,
                                 NoticeKind::Warning,
@@ -12512,9 +12516,17 @@ impl App {
         if !self.authenticated && self.setup.active(now) {
             let current_theme = self.settings.theme_mode;
             let current_lang = i18n::current();
+            let current_season_mode = self.settings.season_mode;
             root_layers.push(
                 responsive(move |size: Size| {
-                    setup::overlay_view(&self.setup, size, now, current_theme, current_lang)
+                    setup::overlay_view(
+                        &self.setup,
+                        size,
+                        now,
+                        current_theme,
+                        current_lang,
+                        current_season_mode,
+                    )
                 })
                 .into(),
             );
