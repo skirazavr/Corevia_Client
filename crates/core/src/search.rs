@@ -16,6 +16,18 @@
 /// back to valid UTF-8 byte boundaries in `text`. Returns `(text, "", "")` if
 /// either string is empty or no match is found.
 pub fn split_highlight<'a>(text: &'a str, query_lower: &str) -> (&'a str, &'a str, &'a str) {
+    let direct = split_highlight_exact(text, query_lower);
+    if !direct.1.is_empty() || query_lower.is_empty() || text.is_empty() {
+        return direct;
+    }
+    let swapped = swap_keyboard_layout(query_lower);
+    if swapped != query_lower {
+        return split_highlight_exact(text, &swapped);
+    }
+    (text, "", "")
+}
+
+fn split_highlight_exact<'a>(text: &'a str, query_lower: &str) -> (&'a str, &'a str, &'a str) {
     if query_lower.is_empty() || text.is_empty() {
         return (text, "", "");
     }

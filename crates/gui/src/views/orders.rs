@@ -653,57 +653,103 @@ fn order_card<'a>(
     .align_y(Vertical::Center)
     .width(Length::Fill);
 
+    let meta_block = container(
+        column![
+            kv_line(
+                "orders.buyer_4",
+                &order.client_name,
+                "common.not_specified",
+                query_lower,
+                is_hl(OrderSearchField::Client),
+                alpha,
+            ),
+            kv_line(
+                "orders.seller_2",
+                &order.company_name,
+                "common.not_specified",
+                query_lower,
+                is_hl(OrderSearchField::Company),
+                alpha,
+            ),
+            kv_line(
+                "orders.manager",
+                &order.assigned_to_name,
+                "common.unassigned",
+                query_lower,
+                field == OrderSearchField::All,
+                alpha,
+            ),
+            kv_line(
+                "orders.created",
+                &order.created_display,
+                "—",
+                query_lower,
+                is_hl(OrderSearchField::CreatedAt),
+                alpha,
+            ),
+        ]
+        .spacing(4.5)
+        .width(Length::Fill),
+    )
+    .padding([8.0, 10.0])
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgba(0xffffff05), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff0f), alpha),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    let accent = crate::theme::seasonal_accent_color();
+    let price_str = format_eur(order.total_amount);
+    let price_el: Element<'a, Message> = if !query_lower.is_empty() && field == OrderSearchField::All {
+        crate::components::controls::highlighted_owned(
+            price_str,
+            query_lower,
+            true,
+            14.5,
+            accent,
+            alpha,
+        )
+    } else {
+        text(price_str)
+            .font(FONT_BOLD)
+            .size(14.5)
+            .color(faded(accent, alpha))
+            .into()
+    };
+
     let body = column![
         title_row,
-        kv_line(
-            "orders.buyer_4",
-            &order.client_name,
-            "common.not_specified",
-            query_lower,
-            is_hl(OrderSearchField::Client),
-            alpha,
-        ),
-        kv_line(
-            "orders.seller_2",
-            &order.company_name,
-            "common.not_specified",
-            query_lower,
-            is_hl(OrderSearchField::Company),
-            alpha,
-        ),
-        kv_line(
-            "orders.manager",
-            &order.assigned_to_name,
-            "common.unassigned",
-            "",
-            false,
-            alpha,
-        ),
-        kv_line(
-            "orders.created",
-            &order.created_display,
-            "—",
-            query_lower,
-            is_hl(OrderSearchField::CreatedAt),
-            alpha,
-        ),
-        divider(rgba(0xffffff14), alpha),
+        meta_block,
         row![
-            text(items_count_label(order.items.len()))
-                .font(FONT_LIGHT)
-                .size(10.0)
-                .color(faded(rgb(0x898d91), alpha))
-                .width(Length::Fill),
-            text(format_eur(order.total_amount))
-                .font(FONT_LIGHT)
-                .size(13.0)
-                .color(faded(rgb(0xe8c4b5), alpha)),
+            container(
+                text(items_count_label(order.items.len()))
+                    .font(FONT_MEDIUM)
+                    .size(9.5)
+                    .color(faded(rgb(0xa8a39e), alpha)),
+            )
+            .padding([3.0, 8.0])
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgba(0xffffff08), alpha))),
+                border: Border {
+                    color: faded(rgba(0xffffff14), alpha),
+                    width: 1.0,
+                    radius: 7.0.into(),
+                },
+                ..container::Style::default()
+            }),
+            space().width(Length::Fill),
+            price_el,
         ]
         .spacing(8.0)
         .align_y(Vertical::Center)
         .width(Length::Fill),
     ]
-    .spacing(6.0)
+    .spacing(8.0)
     .width(Length::Fill);
 
     interactive_card(

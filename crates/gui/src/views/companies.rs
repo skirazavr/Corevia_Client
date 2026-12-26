@@ -19,7 +19,7 @@ use corevia_core::companies::{
 use iced::alignment::Vertical;
 use crate::i18n::text;
 use iced::widget::{column, container, row, space};
-use iced::{Animation, Element, Length, Padding, Size};
+use iced::{Animation, Background, Border, Element, Length, Padding, Size};
 use std::time::Instant;
 
 const PAGE_SIZE: usize = 12;
@@ -229,18 +229,29 @@ fn company_card<'a>(
         company.name.as_str()
     };
 
-    let mut top_row: Vec<Element<'a, Message>> = vec![container(highlighted_text(
-        name_display,
-        query_lower,
-        is_hl(CompanySearchField::Name) && !company.name.trim().is_empty(),
-        12.5,
-        rgb(0xf5f2ee),
-        alpha,
-    ))
-    .width(Length::Fill)
-    .height(22.0)
-    .align_y(Vertical::Center)
-    .into()];
+    let initials: String = company
+        .name
+        .split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase();
+
+    let mut top_row: Vec<Element<'a, Message>> = vec![
+        crate::components::controls::person_avatar(28.0, None, &initials, alpha),
+        container(highlighted_text(
+            name_display,
+            query_lower,
+            is_hl(CompanySearchField::Name) && !company.name.trim().is_empty(),
+            13.0,
+            rgb(0xf5f2ee),
+            alpha,
+        ))
+        .width(Length::Fill)
+        .height(28.0)
+        .align_y(Vertical::Center)
+        .into(),
+    ];
 
     if !company.country.trim().is_empty() {
         top_row.push(highlighted_chip(
@@ -252,78 +263,115 @@ fn company_card<'a>(
         ));
     }
 
+    let legal_block = container(
+        column![
+            kv_line(
+                "common.reg_no",
+                &company.registration_number,
+                query_lower,
+                is_hl(CompanySearchField::RegistrationNumber),
+                alpha,
+            ),
+            kv_line(
+                "common.vat_id_2",
+                &company.vat_id,
+                query_lower,
+                is_hl(CompanySearchField::VatId),
+                alpha,
+            ),
+            kv_line(
+                "common.address_2",
+                &company.registration_address,
+                query_lower,
+                is_hl(CompanySearchField::RegistrationAddress),
+                alpha,
+            ),
+            kv_line(
+                "common.phone_2",
+                &company.phone,
+                query_lower,
+                is_hl(CompanySearchField::Phone),
+                alpha,
+            ),
+            kv_line(
+                "E-mail:",
+                &company.email,
+                query_lower,
+                is_hl(CompanySearchField::Email),
+                alpha,
+            ),
+        ]
+        .spacing(4.5)
+        .width(Length::Fill),
+    )
+    .padding([8.0, 10.0])
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgba(0xffffff05), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff0f), alpha),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    let bank_block = container(
+        column![
+            kv_line(
+                "companies.bank",
+                &company.bank_name,
+                query_lower,
+                is_hl(CompanySearchField::BankName),
+                alpha,
+            ),
+            kv_line(
+                "companies.account",
+                &company.bank_account,
+                query_lower,
+                is_hl(CompanySearchField::BankAccount),
+                alpha,
+            ),
+            kv_line(
+                "companies.bank_address_2",
+                &company.bank_address,
+                query_lower,
+                is_hl(CompanySearchField::BankAddress),
+                alpha,
+            ),
+            kv_line(
+                "BIC/SWIFT:",
+                &company.bic,
+                query_lower,
+                is_hl(CompanySearchField::Bic),
+                alpha,
+            ),
+        ]
+        .spacing(4.5)
+        .width(Length::Fill),
+    )
+    .padding([8.0, 10.0])
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgba(0xffffff04), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff0d), alpha),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    });
+
     let body = column![
         row(top_row)
             .spacing(8.0)
-            .height(22.0)
+            .height(28.0)
             .align_y(Vertical::Center)
             .width(Length::Fill),
-        kv_line(
-            "common.reg_no",
-            &company.registration_number,
-            query_lower,
-            is_hl(CompanySearchField::RegistrationNumber),
-            alpha,
-        ),
-        kv_line(
-            "common.vat_id_2",
-            &company.vat_id,
-            query_lower,
-            is_hl(CompanySearchField::VatId),
-            alpha,
-        ),
-        kv_line(
-            "common.address_2",
-            &company.registration_address,
-            query_lower,
-            is_hl(CompanySearchField::RegistrationAddress),
-            alpha,
-        ),
-        kv_line(
-            "common.phone_2",
-            &company.phone,
-            query_lower,
-            is_hl(CompanySearchField::Phone),
-            alpha,
-        ),
-        kv_line(
-            "E-mail:",
-            &company.email,
-            query_lower,
-            is_hl(CompanySearchField::Email),
-            alpha,
-        ),
-        divider(rgba(0xffffff14), alpha),
-        kv_line(
-            "companies.bank",
-            &company.bank_name,
-            query_lower,
-            is_hl(CompanySearchField::BankName),
-            alpha,
-        ),
-        kv_line(
-            "companies.account",
-            &company.bank_account,
-            query_lower,
-            is_hl(CompanySearchField::BankAccount),
-            alpha,
-        ),
-        kv_line(
-            "companies.bank_address_2",
-            &company.bank_address,
-            query_lower,
-            is_hl(CompanySearchField::BankAddress),
-            alpha,
-        ),
-        kv_line(
-            "BIC/SWIFT:",
-            &company.bic,
-            query_lower,
-            is_hl(CompanySearchField::Bic),
-            alpha,
-        ),
+        legal_block,
+        bank_block,
     ]
-    .spacing(6.0)
+    .spacing(8.0)
     .width(Length::Fill);
 
     interactive_card(

@@ -1874,24 +1874,31 @@ fn build_highlighted<'a, M: 'a, S: AsRef<str> + text::IntoFragment<'a>>(
         }
     };
     push_plain(&mut parts, prefix);
+    let accent = crate::theme::seasonal_accent_color();
+    let match_fg = if is_light() {
+        crate::theme::mix(accent, Color::BLACK, 0.28)
+    } else {
+        crate::theme::mix(accent, Color::WHITE, 0.36)
+    };
     parts.push(
         container(
             text(matched)
-                .font(FONT_SEMIBOLD)
+                .font(FONT_BOLD)
                 .size(size)
-                .color(faded(rgb(0xf7b79f), alpha)),
+                .color(faded(match_fg, alpha)),
         )
         .padding(Padding {
             top: 0.0,
             bottom: 0.0,
-            left: 2.0,
-            right: 2.0,
+            left: 3.0,
+            right: 3.0,
         })
         .style(move |_| container::Style {
-            background: Some(Background::Color(faded(rgba(0xd9775740), alpha))),
+            background: Some(Background::Color(faded(accent, 0.26 * alpha))),
             border: Border {
-                radius: 3.0.into(),
-                ..Border::default()
+                color: faded(accent, 0.45 * alpha),
+                width: 0.8,
+                radius: 4.0.into(),
             },
             ..container::Style::default()
         })

@@ -17,7 +17,7 @@ use crate::components::controls::{
     dropdown_trigger, form_field, highlighted_chip, highlighted_owned, highlighted_text,
     interactive_card, modal_dialog, search_box, ButtonKind,
 };
-use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_LIGHT};
+use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_LIGHT, FONT_MEDIUM};
 use crate::Message;
 use corevia_core::products::{
     format_product_price, unique_categories, ProductEntry, ProductFormInput, ProductSearchField,
@@ -309,17 +309,27 @@ fn product_card<'a>(
         ));
     }
 
-    let sku_line = row![
-        text("SKU")
-            .font(FONT_LIGHT)
-            .size(9.5)
-            .color(faded(rgb(0x7d8286), alpha)),
-        highlighted_text(sku_display, query_lower, hl_sku, 10.0, rgb(0xd97757), alpha),
-    ]
-    .spacing(6.0)
-    .height(18.0)
-    .align_y(Vertical::Center)
-    .width(Length::Fill);
+    let sku_line = container(
+        row![
+            text("SKU")
+                .font(FONT_LIGHT)
+                .size(9.0)
+                .color(faded(rgb(0x7d8286), alpha)),
+            highlighted_text(sku_display, query_lower, hl_sku, 10.0, rgb(0xd97757), alpha),
+        ]
+        .spacing(6.0)
+        .align_y(Vertical::Center),
+    )
+    .padding([3.0, 8.0])
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgba(0xffffff06), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff12), alpha),
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        ..container::Style::default()
+    });
 
     let desc_preview = if product.description.trim().is_empty() {
         crate::i18n::t("common.no_description").to_string()
@@ -354,29 +364,56 @@ fn product_card<'a>(
         product.currency.as_str()
     };
 
-    let footer_row = row![
-        container(
-            text(format_product_price(
-                product.default_price,
-                &product.currency,
-            ))
-            .font(FONT)
-            .size(12.0)
-            .color(faded(rgb(0xf5f2ee), alpha)),
-        )
-        .width(Length::Fill)
-        .height(20.0)
-        .align_y(Vertical::Center),
-        text(format!("{unit_text} · {currency_text}"))
-            .font(FONT_LIGHT)
-            .size(10.0)
-            .color(faded(rgb(0x898d91), alpha))
-            .height(20.0)
-            .align_y(Vertical::Center),
-    ]
-    .spacing(8.0)
-    .height(20.0)
-    .width(Length::Fill);
+    let accent = crate::theme::seasonal_accent_color();
+    let price_str = format_product_price(product.default_price, &product.currency);
+    let price_el: Element<'a, Message> = if !query_lower.is_empty() && active_field == ProductSearchField::All {
+        highlighted_owned(price_str, query_lower, true, 14.0, accent, alpha)
+    } else {
+        text(price_str)
+            .font(FONT_BOLD)
+            .size(14.0)
+            .color(faded(accent, alpha))
+            .into()
+    };
+
+    let footer_row = container(
+        row![
+            container(price_el)
+                .width(Length::Fill)
+                .height(22.0)
+                .align_y(Vertical::Center),
+            container(
+                text(format!("{unit_text} · {currency_text}"))
+                    .font(FONT_MEDIUM)
+                    .size(9.5)
+                    .color(faded(rgb(0xa8a39e), alpha)),
+            )
+            .padding([3.0, 8.0])
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgba(0xffffff08), alpha))),
+                border: Border {
+                    color: faded(rgba(0xffffff14), alpha),
+                    width: 1.0,
+                    radius: 6.0.into(),
+                },
+                ..container::Style::default()
+            }),
+        ]
+        .spacing(8.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .padding([7.0, 10.0])
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgba(0xffffff05), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff0f), alpha),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    });
 
     let body = column![
         row(top_row)

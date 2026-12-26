@@ -702,56 +702,94 @@ fn client_card<'a>(
     });
     top_row.push(qv_btn.into());
 
+    let contact_block = container(
+        column![
+            kv_line(
+                "common.vat_id_2",
+                &client.vat_id,
+                query_lower,
+                is_hl(ClientSearchField::VatId),
+                alpha,
+            ),
+            kv_line(
+                "common.reg_no",
+                &client.registration_number,
+                query_lower,
+                is_hl(ClientSearchField::RegistrationNumber),
+                alpha,
+            ),
+            kv_line(
+                "E-mail:",
+                &client.email,
+                query_lower,
+                is_hl(ClientSearchField::Email),
+                alpha,
+            ),
+            kv_line(
+                "common.phone_2",
+                &client.phone,
+                query_lower,
+                is_hl(ClientSearchField::Phone),
+                alpha,
+            ),
+        ]
+        .spacing(4.5)
+        .width(Length::Fill),
+    )
+    .padding([8.0, 10.0])
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgba(0xffffff05), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff0f), alpha),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    let address_block = container(
+        column![
+            kv_line(
+                "clients.signatory",
+                &client.signatory,
+                query_lower,
+                is_hl(ClientSearchField::Signatory),
+                alpha,
+            ),
+            kv_line(
+                "common.address_2",
+                &client.address,
+                query_lower,
+                is_hl(ClientSearchField::Address),
+                alpha,
+            ),
+        ]
+        .spacing(4.5)
+        .width(Length::Fill),
+    )
+    .padding([7.0, 10.0])
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgba(0xffffff04), alpha))),
+        border: Border {
+            color: faded(rgba(0xffffff0d), alpha),
+            width: 1.0,
+            radius: 9.0.into(),
+        },
+        ..container::Style::default()
+    });
+
     let body = column![
         row(top_row)
             .spacing(8.0)
             .height(26.0)
             .align_y(Vertical::Center)
             .width(Length::Fill),
-        kv_line(
-            "common.vat_id_2",
-            &client.vat_id,
-            query_lower,
-            is_hl(ClientSearchField::VatId),
-            alpha,
-        ),
-        kv_line(
-            "common.reg_no",
-            &client.registration_number,
-            query_lower,
-            is_hl(ClientSearchField::RegistrationNumber),
-            alpha,
-        ),
-        kv_line(
-            "E-mail:",
-            &client.email,
-            query_lower,
-            is_hl(ClientSearchField::Email),
-            alpha,
-        ),
-        kv_line(
-            "common.phone_2",
-            &client.phone,
-            query_lower,
-            is_hl(ClientSearchField::Phone),
-            alpha,
-        ),
-        kv_line(
-            "clients.signatory",
-            &client.signatory,
-            query_lower,
-            is_hl(ClientSearchField::Signatory),
-            alpha,
-        ),
-        kv_line(
-            "common.address_2",
-            &client.address,
-            query_lower,
-            is_hl(ClientSearchField::Address),
-            alpha,
-        ),
+        contact_block,
+        address_block,
     ]
-    .spacing(6.0)
+    .spacing(8.0)
     .width(Length::Fill);
 
     interactive_card(
