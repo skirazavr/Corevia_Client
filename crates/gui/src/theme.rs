@@ -49,8 +49,7 @@ fn season_from_u8(v: u8) -> corevia_core::season::Season {
         8 => Season::Halloween,
         9 => Season::Easter,
         10 => Season::WomensDay,
-        11 => Season::VictoryDay,
-        12 => Season::KnowledgeDay,
+        11 => Season::KnowledgeDay,
         _ => Season::None,
     }
 }
@@ -96,7 +95,6 @@ fn seasonal_heading_for(season: corevia_core::season::Season, light: bool) -> Co
         Season::Halloween => raw_rgb(if light { 0x4c1d95 } else { 0xf3e8ff }),
         Season::Easter => raw_rgb(if light { 0x5b21b6 } else { 0xf5f3ff }),
         Season::WomensDay => raw_rgb(if light { 0x9d174d } else { 0xfdf2f8 }),
-        Season::VictoryDay => raw_rgb(if light { 0x991b1b } else { 0xfef3c7 }),
         Season::KnowledgeDay => raw_rgb(if light { 0x1e3a8a } else { 0xfef3c7 }),
     }
 }
@@ -115,7 +113,6 @@ fn seasonal_accent_for(season: corevia_core::season::Season, light: bool) -> Col
         Season::Halloween => raw_rgb(if light { 0x7c3aed } else { 0xb374f7 }),
         Season::Easter => raw_rgb(if light { 0x7c3aed } else { 0xb794f4 }),
         Season::WomensDay => raw_rgb(if light { 0xdb2777 } else { 0xf472b6 }),
-        Season::VictoryDay => raw_rgb(if light { 0xb91c1c } else { 0xf59e0b }),
         Season::KnowledgeDay => raw_rgb(if light { 0x1d4ed8 } else { 0xea9836 }),
     }
 }
@@ -240,9 +237,6 @@ fn seasonal_gradient_stops_for(
         }
         Season::WomensDay => {
             if light { (0x9d174d, 0xdb2777, 0xca8a04) } else { (0xfdf2f8, 0xf9a8d4, 0xfde047) }
-        }
-        Season::VictoryDay => {
-            if light { (0x991b1b, 0xb45309, 0xdc2626) } else { (0xfef3c7, 0xf59e0b, 0xf87171) }
         }
         Season::KnowledgeDay => {
             if light { (0x1e3a8a, 0xb45309, 0x2563eb) } else { (0xfef3c7, 0xfdba74, 0x93c5fd) }

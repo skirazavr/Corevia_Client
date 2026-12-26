@@ -1913,7 +1913,6 @@ define_i18n!(
         "season.halloween" => ("Halloween", "Хэллоуин", "Хэлоўін"),
         "season.easter" => ("Easter", "Пасха", "Вялікдзень"),
         "season.womens_day" => ("March 8", "8 марта", "8 сакавіка"),
-        "season.victory_day" => ("May 9", "9 мая", "9 траўня"),
         "season.knowledge_day" => ("September 1", "1 сентября", "1 верасня"),
         "custom.entity.order" => ("Deal", "Сделка", "Здзелка"),
         "custom.entity.product" => ("Product", "Товар", "Тавар"),

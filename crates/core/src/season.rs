@@ -23,13 +23,12 @@ pub enum Season {
     Halloween = 8,
     Easter = 9,
     WomensDay = 10,
-    VictoryDay = 11,
-    KnowledgeDay = 12,
+    KnowledgeDay = 11,
 }
 
 impl Season {
-    /// All 12 calendar-bound seasonal and holiday subthemes in chronological display order.
-    pub const ALL: [Season; 12] = [
+    /// All 11 calendar-bound seasonal and holiday subthemes in chronological display order.
+    pub const ALL: [Season; 11] = [
         Season::Christmas,
         Season::NewYear,
         Season::Winter,
@@ -37,7 +36,6 @@ impl Season {
         Season::WomensDay,
         Season::Spring,
         Season::Easter,
-        Season::VictoryDay,
         Season::Summer,
         Season::KnowledgeDay,
         Season::Autumn,
@@ -55,7 +53,6 @@ impl Season {
             Season::WomensDay => "womens_day",
             Season::Spring => "spring",
             Season::Easter => "easter",
-            Season::VictoryDay => "victory_day",
             Season::Summer => "summer",
             Season::KnowledgeDay => "knowledge_day",
             Season::Autumn => "autumn",
@@ -74,7 +71,6 @@ impl Season {
             Season::WomensDay => "season.womens_day",
             Season::Spring => "season.spring",
             Season::Easter => "season.easter",
-            Season::VictoryDay => "season.victory_day",
             Season::Summer => "season.summer",
             Season::KnowledgeDay => "season.knowledge_day",
             Season::Autumn => "season.autumn",
@@ -93,7 +89,6 @@ impl Season {
             Season::WomensDay => 0xf472b6,
             Season::Spring => 0x34d399,
             Season::Easter => 0xa78bfa,
-            Season::VictoryDay => 0xf59e0b,
             Season::Summer => 0xf59e0b,
             Season::KnowledgeDay => 0xd97706,
             Season::Autumn => 0xea580c,
@@ -112,7 +107,6 @@ impl Season {
             Season::WomensDay => Some(0xfde047),
             Season::Spring => Some(0xfbcfe8),
             Season::Easter => Some(0xddd6fe),
-            Season::VictoryDay => Some(0xfca5a5),
             Season::Summer => Some(0xfde047),
             Season::KnowledgeDay => Some(0x93c5fd),
             Season::Autumn => Some(0xfdba74),
@@ -131,7 +125,6 @@ impl Season {
             Season::WomensDay => Some((0xf472b6, 0xfacc15)),
             Season::Spring => Some((0xf472b6, 0x34d399)),
             Season::Easter => Some((0xa78bfa, 0x34d399)),
-            Season::VictoryDay => Some((0xdc2626, 0xf59e0b)),
             Season::Summer => Some((0xf59e0b, 0x14b8a6)),
             Season::KnowledgeDay => Some((0x2563eb, 0xd97706)),
             Season::Autumn => Some((0xd97706, 0xb91c1c)),
@@ -150,7 +143,6 @@ impl Season {
             "womens_day" | "march8" => Some(Season::WomensDay),
             "spring" => Some(Season::Spring),
             "easter" => Some(Season::Easter),
-            "victory_day" | "may9" => Some(Season::VictoryDay),
             "summer" => Some(Season::Summer),
             "knowledge_day" | "sept1" => Some(Season::KnowledgeDay),
             "autumn" | "fall" => Some(Season::Autumn),
@@ -171,8 +163,7 @@ impl Season {
             8 => Season::Halloween,
             9 => Season::Easter,
             10 => Season::WomensDay,
-            11 => Season::VictoryDay,
-            12 => Season::KnowledgeDay,
+            11 => Season::KnowledgeDay,
             _ => Season::None,
         }
     }
@@ -267,9 +258,6 @@ pub fn detect_calendar_season_for_date_in_year(year: i32, month: u32, day: u32) 
     if (to_doy(month, day) - to_doy(em, ed)).abs() <= 2 {
         return Season::Easter;
     }
-    if month == 5 && (7..=10).contains(&day) {
-        return Season::VictoryDay;
-    }
     if (month == 8 && day >= 30) || (month == 9 && day <= 3) {
         return Season::KnowledgeDay;
     }
@@ -344,7 +332,6 @@ mod tests {
         assert_eq!(detect_calendar_season_for_date(3, 8), Season::WomensDay);
         assert_eq!(detect_calendar_season_for_date(4, 12), Season::Easter);
         assert_eq!(detect_calendar_season_for_date(4, 20), Season::Spring);
-        assert_eq!(detect_calendar_season_for_date(5, 9), Season::VictoryDay);
         assert_eq!(detect_calendar_season_for_date(7, 20), Season::Summer);
         assert_eq!(detect_calendar_season_for_date(9, 1), Season::KnowledgeDay);
         assert_eq!(detect_calendar_season_for_date(9, 15), Season::Autumn);

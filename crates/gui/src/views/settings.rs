@@ -1131,9 +1131,19 @@ fn seasonal_selector_card<'a>(
             pair_row(Season::Christmas, Season::NewYear),
             pair_row(Season::Winter, Season::Valentine),
             pair_row(Season::WomensDay, Season::Spring),
-            pair_row(Season::Easter, Season::VictoryDay),
-            pair_row(Season::Summer, Season::KnowledgeDay),
-            pair_row(Season::Autumn, Season::Halloween),
+            pair_row(Season::Easter, Season::Summer),
+            pair_row(Season::KnowledgeDay, Season::Autumn),
+            row![
+                seasonal_chip(
+                    i18n::t(Season::Halloween.i18n_key()),
+                    SeasonMode::Fixed(Season::Halloween),
+                    mode == SeasonMode::Fixed(Season::Halloween),
+                    alpha
+                ),
+                space().width(Length::Fill),
+            ]
+            .spacing(4.0)
+            .width(Length::Fill),
         ]
         .spacing(4.0)
         .width(Length::Fill),
@@ -1949,13 +1959,6 @@ impl canvas::Program<Message> for SeasonSwatchCanvas {
                 Color::from_rgba8(0xfd, 0xe0, 0x47, 0.28),
                 Color::from_rgba8(0xff, 0xd6, 0xe6, 0.92),
             ),
-            Season::VictoryDay => (
-                Color::from_rgb8(0x1e, 0x16, 0x16),
-                Color::from_rgb8(0x52, 0x1b, 0x1b),
-                Color::from_rgb8(0x94, 0x52, 0x1a),
-                Color::from_rgba8(0xf5, 0x9e, 0x0b, 0.30),
-                Color::from_rgba8(0xfd, 0xe6, 0x8a, 0.94),
-            ),
             Season::KnowledgeDay => (
                 Color::from_rgb8(0x13, 0x20, 0x3b),
                 Color::from_rgb8(0x21, 0x39, 0x5e),
@@ -2358,23 +2361,6 @@ impl canvas::Program<Message> for SeasonSwatchCanvas {
                 for (dx, dy, r) in [(-15.0, -7.0, 2.6), (-19.0, -2.0, 2.4), (-14.0, 2.0, 2.5), (-18.0, 7.0, 2.2)] {
                     frame.fill(&Path::circle(Point::new(mx + dx, my + dy), r), mimosa);
                 }
-            }
-            Season::VictoryDay => {
-                // Radiant 5-pointed star + celebratory salute sparks
-                let star5 = Path::new(|b| {
-                    for i in 0..10 {
-                        let a = (i as f32) * (PI / 5.0) - PI * 0.5;
-                        let rad = if i % 2 == 0 { 13.5 } else { 5.4 };
-                        let (sa, ca) = a.sin_cos();
-                        let pt = Point::new(mx + ca * rad, my + sa * rad);
-                        if i == 0 { b.move_to(pt); } else { b.line_to(pt); }
-                    }
-                    b.close();
-                });
-                frame.fill(&star5, Color::from_rgba8(0xe6, 0x48, 0x48, 0.48 * self.alpha));
-                frame.stroke(&star5, stroke);
-                draw_4pt_star(&mut frame, mx - 20.0, my - 9.0, 4.0, faded(motif_col, 0.85 * self.alpha));
-                draw_4pt_star(&mut frame, mx - 16.0, my + 10.0, 3.0, faded(motif_col, 0.65 * self.alpha));
             }
             Season::KnowledgeDay => {
                 // School bell silhouette + autumn maple accent
@@ -2788,7 +2774,6 @@ pub fn settings_tab_matches(tab: SettingsTab, query: &str) -> bool {
             "season.halloween",
             "season.easter",
             "season.womens_day",
-            "season.victory_day",
             "season.knowledge_day",
             "settings.additional_options",
             "settings.interface_language",
@@ -3043,15 +3028,15 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
                 season_tile(Season::WomensDay),
                 season_tile(Season::Spring),
                 season_tile(Season::Easter),
-                season_tile(Season::VictoryDay),
+                season_tile(Season::Summer),
             ]
             .spacing(10.0)
             .width(Length::Fill),
             row![
-                season_tile(Season::Summer),
                 season_tile(Season::KnowledgeDay),
                 season_tile(Season::Autumn),
                 season_tile(Season::Halloween),
+                space().width(Length::Fill),
             ]
             .spacing(10.0)
             .width(Length::Fill),
@@ -3070,13 +3055,13 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
             row![season_tile(Season::WomensDay), season_tile(Season::Spring)]
                 .spacing(8.0)
                 .width(Length::Fill),
-            row![season_tile(Season::Easter), season_tile(Season::VictoryDay)]
+            row![season_tile(Season::Easter), season_tile(Season::Summer)]
                 .spacing(8.0)
                 .width(Length::Fill),
-            row![season_tile(Season::Summer), season_tile(Season::KnowledgeDay)]
+            row![season_tile(Season::KnowledgeDay), season_tile(Season::Autumn)]
                 .spacing(8.0)
                 .width(Length::Fill),
-            row![season_tile(Season::Autumn), season_tile(Season::Halloween)]
+            row![season_tile(Season::Halloween), space().width(Length::Fill)]
                 .spacing(8.0)
                 .width(Length::Fill),
         ]

@@ -94,13 +94,13 @@ impl canvas::Program<Message> for SeasonOverlayCanvas {
         let count: usize = match self.season {
             Season::Christmas | Season::Winter => 42,
             Season::Spring | Season::Autumn | Season::NewYear | Season::Easter | Season::WomensDay | Season::KnowledgeDay => 28,
-            Season::Valentine | Season::Summer | Season::Halloween | Season::VictoryDay => 24,
+            Season::Valentine | Season::Summer | Season::Halloween => 24,
             Season::None => 0,
         };
 
         let is_rising = matches!(
             self.season,
-            Season::Valentine | Season::Summer | Season::Halloween | Season::VictoryDay
+            Season::Valentine | Season::Summer | Season::Halloween
         );
 
         for i in 0..count {
@@ -198,13 +198,6 @@ impl canvas::Program<Message> for SeasonOverlayCanvas {
                     let r = 3.5 + depth * 2.6;
                     let ang = t * (0.8 + hash01(i, 5)) + phase;
                     draw_petal(&mut frame, x, y, r, ang, col);
-                }
-                Season::VictoryDay => {
-                    let pulse = 0.45 + 0.55 * (t * 2.6 + phase).sin();
-                    let palette = [0xf59e0b_u32, 0xfde68a, 0xef4444, 0xfb923c];
-                    let col = faded(raw_rgb(palette[i % palette.len()]), alpha * pulse * 0.95);
-                    let r = (1.6 + depth * 2.0) * (0.85 + pulse * 0.3);
-                    frame.fill(&Path::circle(Point::new(x, y), r), col);
                 }
                 Season::KnowledgeDay => {
                     let palette = [0xf59e0b_u32, 0xd97706, 0x60a5fa, 0xfbbf24];

@@ -998,7 +998,6 @@ fn seasonal_aurora_hexes(season: Season) -> [u32; 7] {
         Season::Halloween => [0x7c3aed, 0xf97316, 0xa855f7, 0x6d28d9, 0xea580c, 0xc084fc, 0xfb923c],
         Season::Easter => [0xa78bfa, 0x6ee7b7, 0xfde68a, 0xf9a8d4, 0xc4b5fd, 0x34d399, 0xfbbf24],
         Season::WomensDay => [0xf472b6, 0xfacc15, 0xf9a8d4, 0x34d399, 0xfde047, 0xec4899, 0xfbcfe8],
-        Season::VictoryDay => [0xdc2626, 0xf59e0b, 0xfbbf24, 0xb91c1c, 0xfb923c, 0xfde68a, 0xef4444],
         Season::KnowledgeDay => [0x2563eb, 0xd97706, 0xf59e0b, 0x60a5fa, 0xfbbf24, 0x38bdf8, 0xea580c],
     }
 }
@@ -1045,14 +1044,14 @@ fn draw_seasonal_outfit(
         Season::NewYear => {
             draw_party_hat(frame, p, s, t, a, hx, hy, stroke_main);
         }
-        Season::Easter | Season::WomensDay => {
-            draw_sakura_blossom(frame, p, s, t, a, hx, hy, stroke_thin);
+        Season::WomensDay => {
+            draw_tulip_bouquet(frame, p, s, t, a, by, stroke_main, stroke_thin);
         }
-        Season::VictoryDay => {
-            draw_bow_tie(frame, p, s, a, by, stroke_main);
+        Season::Easter => {
+            draw_easter_basket(frame, p, s, a, by, stroke_main, stroke_thin);
         }
         Season::KnowledgeDay => {
-            draw_scarf(frame, p, s, t, a, by, 0x1d4ed8, 0x1e3a8a, 0xfde68a, stroke_main, stroke_thin);
+            draw_student_outfit(frame, p, s, t, a, by, hx, hy, stroke_main, stroke_thin);
         }
     }
 }
@@ -1409,4 +1408,300 @@ fn draw_party_hat(
     let pom = Path::circle(p(162.0 + hx, 30.0 + hy), 6.2 * pulse * s);
     frame.fill(&pom, faded(raw_rgb(0xfbbf24), a));
     frame.stroke(&pom, stroke_main);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_tulip_bouquet(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    s: f32,
+    t: f32,
+    a: f32,
+    by: f32,
+    stroke_main: Stroke<'_>,
+    stroke_thin: Stroke<'_>,
+) {
+    let sway = (t * 2.1).sin() * 1.8;
+    let bx = 224.0;
+    let base_y = 240.0 + by;
+
+    // Green stems & leaves emerging from the paper wrap
+    let leaf_stroke = Stroke::default()
+        .with_width((2.6 * s).max(1.4))
+        .with_color(faded(raw_rgb(0x2f9e66), a))
+        .with_line_cap(LineCap::Round);
+    for (tx, ty) in [(-14.0_f32, -46.0_f32), (0.0, -52.0), (14.0, -45.0)] {
+        let stem = Path::new(|b| {
+            b.move_to(p(bx, base_y - 10.0));
+            b.quadratic_curve_to(
+                p(bx + tx * 0.45 + sway * 0.4, base_y - 28.0),
+                p(bx + tx + sway, base_y + ty),
+            );
+        });
+        frame.stroke(&stem, leaf_stroke);
+    }
+
+    // Lush side leaves
+    let leaf_l = Path::new(|b| {
+        b.move_to(p(bx - 6.0, base_y - 22.0));
+        b.quadratic_curve_to(p(bx - 24.0 + sway * 0.6, base_y - 34.0), p(bx - 20.0 + sway, base_y - 46.0));
+        b.quadratic_curve_to(p(bx - 10.0 + sway * 0.4, base_y - 36.0), p(bx - 4.0, base_y - 22.0));
+        b.close();
+    });
+    let leaf_r = Path::new(|b| {
+        b.move_to(p(bx + 6.0, base_y - 22.0));
+        b.quadratic_curve_to(p(bx + 24.0 + sway * 0.6, base_y - 34.0), p(bx + 21.0 + sway, base_y - 44.0));
+        b.quadratic_curve_to(p(bx + 11.0 + sway * 0.4, base_y - 35.0), p(bx + 4.0, base_y - 22.0));
+        b.close();
+    });
+    frame.fill(&leaf_l, faded(raw_rgb(0x34b375), a));
+    frame.stroke(&leaf_l, stroke_thin);
+    frame.fill(&leaf_r, faded(raw_rgb(0x2f9e66), a));
+    frame.stroke(&leaf_r, stroke_thin);
+
+    // Three tulip heads (rose, coral pink, soft blush)
+    let tulips = [
+        (bx - 14.0 + sway, base_y - 46.0, 0xf472b6_u32),
+        (bx + 14.0 + sway, base_y - 45.0, 0xfb7185_u32),
+        (bx + sway, base_y - 53.0, 0xec4899_u32),
+    ];
+    for (fx, fy, hex) in tulips {
+        let head = Path::new(|b| {
+            b.move_to(p(fx, fy + 7.0));
+            b.bezier_curve_to(p(fx - 9.0, fy + 4.0), p(fx - 8.5, fy - 7.0), p(fx - 3.5, fy - 6.0));
+            b.line_to(p(fx, fy - 10.0));
+            b.line_to(p(fx + 3.5, fy - 6.0));
+            b.bezier_curve_to(p(fx + 8.5, fy - 7.0), p(fx + 9.0, fy + 4.0), p(fx, fy + 7.0));
+            b.close();
+        });
+        frame.fill(&head, faded(raw_rgb(hex), a));
+        frame.stroke(&head, stroke_thin);
+    }
+
+    // Golden mimosa dots peeking between tulips
+    for (mx, my, rad) in [
+        (bx - 7.0 + sway, base_y - 41.0, 2.5_f32),
+        (bx + 8.0 + sway, base_y - 39.0, 2.5),
+        (bx - 2.0 + sway, base_y - 42.0, 2.1),
+        (bx + 18.0 + sway, base_y - 36.0, 2.2),
+    ] {
+        frame.fill(&Path::circle(p(mx, my), rad * s), faded(raw_rgb(0xfde047), a));
+    }
+
+    // Kraft-cream paper bouquet cone
+    let cone = Path::new(|b| {
+        b.move_to(p(bx - 18.0, base_y - 26.0));
+        b.quadratic_curve_to(p(bx, base_y - 21.0), p(bx + 18.0, base_y - 26.0));
+        b.line_to(p(bx + 5.0, base_y + 2.0));
+        b.quadratic_curve_to(p(bx, base_y + 4.0), p(bx - 5.0, base_y + 2.0));
+        b.close();
+    });
+    frame.fill(&cone, faded(raw_rgb(0xf5e6d3), a));
+    frame.stroke(&cone, stroke_main);
+
+    // Pink satin ribbon tie + bow loops
+    let ribbon = Path::new(|b| {
+        b.move_to(p(bx - 9.0, base_y - 10.0));
+        b.quadratic_curve_to(p(bx, base_y - 7.0), p(bx + 9.0, base_y - 10.0));
+        b.line_to(p(bx + 8.0, base_y - 5.0));
+        b.quadratic_curve_to(p(bx, base_y - 2.0), p(bx - 8.0, base_y - 5.0));
+        b.close();
+    });
+    frame.fill(&ribbon, faded(raw_rgb(0xf472b6), a));
+    frame.stroke(&ribbon, stroke_thin);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_easter_basket(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    s: f32,
+    a: f32,
+    by: f32,
+    stroke_main: Stroke<'_>,
+    stroke_thin: Stroke<'_>,
+) {
+    let bx = 228.0;
+    let base_y = 244.0 + by;
+
+    // Arched wicker basket handle
+    let handle = Path::new(|b| {
+        b.move_to(p(bx - 21.0, base_y - 24.0));
+        b.bezier_curve_to(
+            p(bx - 22.0, base_y - 54.0),
+            p(bx + 22.0, base_y - 54.0),
+            p(bx + 21.0, base_y - 24.0),
+        );
+    });
+    frame.stroke(
+        &handle,
+        Stroke::default()
+            .with_width((4.2 * s).max(2.2))
+            .with_color(faded(raw_rgb(0xb07d48), a))
+            .with_line_cap(LineCap::Round),
+    );
+    frame.stroke(&handle, stroke_thin);
+
+    // Three painted Easter eggs nestled inside the basket
+    let eggs = [
+        (bx - 12.0, base_y - 28.0, 0xc4b5fd_u32, 0xfde68a_u32),
+        (bx + 12.0, base_y - 28.0, 0x6ee7b7_u32, 0xf472b6_u32),
+        (bx, base_y - 31.0, 0xf9a8d4_u32, 0xfef08a_u32),
+    ];
+    for (ex, ey, fill_hex, stripe_hex) in eggs {
+        let egg = Path::new(|b| {
+            b.move_to(p(ex, ey - 11.0));
+            b.bezier_curve_to(p(ex + 8.5, ey - 9.0), p(ex + 9.5, ey + 9.0), p(ex, ey + 10.5));
+            b.bezier_curve_to(p(ex - 9.5, ey + 9.0), p(ex - 8.5, ey - 9.0), p(ex, ey - 11.0));
+            b.close();
+        });
+        frame.fill(&egg, faded(raw_rgb(fill_hex), a));
+        frame.stroke(
+            &Path::line(p(ex - 6.5, ey - 1.0), p(ex + 6.5, ey - 1.0)),
+            Stroke::default()
+                .with_width((2.0 * s).max(1.1))
+                .with_color(faded(raw_rgb(stripe_hex), a))
+                .with_line_cap(LineCap::Round),
+        );
+        frame.fill(&Path::circle(p(ex, ey - 5.5), 1.6 * s), faded(raw_rgb(stripe_hex), a));
+        frame.stroke(&egg, stroke_thin);
+    }
+
+    // Woven wicker basket body
+    let body = Path::new(|b| {
+        b.move_to(p(bx - 24.0, base_y - 24.0));
+        b.line_to(p(bx + 24.0, base_y - 24.0));
+        b.bezier_curve_to(p(bx + 22.0, base_y - 4.0), p(bx + 16.0, base_y + 2.0), p(bx, base_y + 2.0));
+        b.bezier_curve_to(p(bx - 16.0, base_y + 2.0), p(bx - 22.0, base_y - 4.0), p(bx - 24.0, base_y - 24.0));
+        b.close();
+    });
+    frame.fill(&body, faded(raw_rgb(0xc89558), a));
+
+    let weave = Stroke::default()
+        .with_width((1.4 * s).max(0.8))
+        .with_color(faded(raw_rgb(0x8c5e2f), a * 0.7))
+        .with_line_cap(LineCap::Round);
+    frame.stroke(&Path::line(p(bx - 22.0, base_y - 16.0), p(bx + 22.0, base_y - 16.0)), weave);
+    frame.stroke(&Path::line(p(bx - 19.0, base_y - 8.0), p(bx + 19.0, base_y - 8.0)), weave);
+    for wx in [-12.0_f32, 0.0, 12.0] {
+        frame.stroke(&Path::line(p(bx + wx, base_y - 23.0), p(bx + wx * 0.75, base_y + 1.0)), weave);
+    }
+    frame.stroke(&body, stroke_main);
+
+    // Braided rim along the top of the basket
+    let rim = Path::rounded_rectangle(
+        p(bx - 26.0, base_y - 27.0),
+        Size::new(52.0 * s, 6.0 * s),
+        (3.0 * s).into(),
+    );
+    frame.fill(&rim, faded(raw_rgb(0xdba769), a));
+    frame.stroke(&rim, stroke_thin);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_student_outfit(
+    frame: &mut Frame,
+    p: &impl Fn(f32, f32) -> Point,
+    s: f32,
+    t: f32,
+    a: f32,
+    by: f32,
+    hx: f32,
+    hy: f32,
+    stroke_main: Stroke<'_>,
+    stroke_thin: Stroke<'_>,
+) {
+    // 1. Crisp white school collar + crimson tie at the neck
+    let collar_l = Path::new(|b| {
+        b.move_to(p(132.0, 174.0 + by));
+        b.line_to(p(158.0, 182.0 + by));
+        b.line_to(p(144.0, 193.0 + by));
+        b.close();
+    });
+    let collar_r = Path::new(|b| {
+        b.move_to(p(188.0, 174.0 + by));
+        b.line_to(p(162.0, 182.0 + by));
+        b.line_to(p(176.0, 193.0 + by));
+        b.close();
+    });
+    frame.fill(&collar_l, faded(raw_rgb(0xf8fafc), a));
+    frame.stroke(&collar_l, stroke_thin);
+    frame.fill(&collar_r, faded(raw_rgb(0xf8fafc), a));
+    frame.stroke(&collar_r, stroke_thin);
+
+    let tie = Path::new(|b| {
+        b.move_to(p(156.0, 182.0 + by));
+        b.line_to(p(164.0, 182.0 + by));
+        b.line_to(p(166.5, 208.0 + by));
+        b.line_to(p(160.0, 215.0 + by));
+        b.line_to(p(153.5, 208.0 + by));
+        b.close();
+    });
+    frame.fill(&tie, faded(raw_rgb(0xb91c1c), a));
+    frame.stroke(&tie, stroke_thin);
+    frame.stroke(
+        &Path::line(p(155.5, 198.0 + by), p(165.0, 195.0 + by)),
+        Stroke::default()
+            .with_width((1.8 * s).max(1.0))
+            .with_color(faded(raw_rgb(0xfde68a), a)),
+    );
+
+    // 2. Round scholar glasses in warm gold frame
+    let frame_stroke = Stroke::default()
+        .with_width((2.2 * s).max(1.2))
+        .with_color(faded(raw_rgb(0xd4a24c), a))
+        .with_line_cap(LineCap::Round);
+    let lens_fill = Color::from_rgba8(0x93, 0xc5, 0xfd, 0.16 * a);
+    let l_center = p(138.0 + hx, 122.0 + hy);
+    let r_center = p(182.0 + hx, 122.0 + hy);
+    let lens_r = 13.5 * s;
+    frame.fill(&Path::circle(l_center, lens_r), lens_fill);
+    frame.fill(&Path::circle(r_center, lens_r), lens_fill);
+    frame.stroke(&Path::circle(l_center, lens_r), frame_stroke);
+    frame.stroke(&Path::circle(r_center, lens_r), frame_stroke);
+    frame.stroke(
+        &Path::line(p(151.5 + hx, 121.0 + hy), p(168.5 + hx, 121.0 + hy)),
+        frame_stroke,
+    );
+
+    // 3. Navy academic scholar cap + swaying golden tassel
+    let cap_base = Path::new(|b| {
+        b.move_to(p(137.0 + hx, 78.0 + hy));
+        b.line_to(p(141.0 + hx, 64.0 + hy));
+        b.line_to(p(179.0 + hx, 64.0 + hy));
+        b.line_to(p(183.0 + hx, 78.0 + hy));
+        b.quadratic_curve_to(p(160.0 + hx, 73.0 + hy), p(137.0 + hx, 78.0 + hy));
+        b.close();
+    });
+    frame.fill(&cap_base, faded(raw_rgb(0x1e293b), a));
+    frame.stroke(&cap_base, stroke_main);
+
+    let board = Path::new(|b| {
+        b.move_to(p(160.0 + hx, 50.0 + hy));
+        b.line_to(p(198.0 + hx, 62.0 + hy));
+        b.line_to(p(160.0 + hx, 72.0 + hy));
+        b.line_to(p(122.0 + hx, 62.0 + hy));
+        b.close();
+    });
+    frame.fill(&board, faded(raw_rgb(0x1e3a5f), a));
+    frame.stroke(&board, stroke_main);
+
+    let sway = (t * 2.5).sin() * 2.2;
+    let tassel_stroke = Stroke::default()
+        .with_width((2.0 * s).max(1.1))
+        .with_color(faded(raw_rgb(0xfbbf24), a))
+        .with_line_cap(LineCap::Round);
+    let cord = Path::new(|b| {
+        b.move_to(p(160.0 + hx, 61.0 + hy));
+        b.quadratic_curve_to(
+            p(186.0 + hx, 61.0 + hy),
+            p(195.0 + hx + sway * 0.7, 79.0 + hy),
+        );
+    });
+    frame.stroke(&cord, tassel_stroke);
+    frame.fill(&Path::circle(p(160.0 + hx, 61.0 + hy), 2.5 * s), faded(raw_rgb(0xfbbf24), a));
+    frame.fill(
+        &Path::circle(p(195.0 + hx + sway * 0.8, 82.0 + hy), 3.4 * s),
+        faded(raw_rgb(0xfbbf24), a),
+    );
 }
