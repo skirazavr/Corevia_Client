@@ -393,7 +393,7 @@ pub struct Shell {
     pub sidebar_groups: [bool; 4],
     sidebar_group_anims: [Animation<bool>; 4],
     pub sidebar_collapsed: bool,
-    sidebar_collapse_anim: Animation<bool>,
+    pub(crate) sidebar_collapse_anim: Animation<bool>,
     pub enabled_features: std::collections::HashMap<String, bool>,
     /// User-ordered dashboard widgets persisted in native OS storage.
     pub dashboard_order: Vec<corevia_core::dashboard_layout::DashboardWidget>,

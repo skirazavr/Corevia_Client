@@ -67,8 +67,17 @@ pub struct ForwardTarget {
     pub content: String,
 }
 
+/// Filter tab for the team chat conversation sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChatFilterTab {
+    #[default]
+    All,
+    Unread,
+    Groups,
+}
+
 /// State for the team messaging view, active conversation, real-time typing
-/// indicator, and delete/forward/group-creation modals.
+/// indicator, drafts, in-chat search, editing, and delete/forward/group-creation modals.
 pub struct Chats {
     /// Conversation summaries ordered with most recently active chats first.
     pub list: Vec<ChatSummary>,
@@ -86,6 +95,14 @@ pub struct Chats {
     pub sending: bool,
     /// Current text inside the message composer.
     pub input: String,
+    /// Per-chat unsent draft messages keyed by conversation ID.
+    pub drafts: std::collections::HashMap<String, String>,
+    /// Active sidebar filter tab (`All`, `Unread`, `Groups`).
+    pub filter_tab: ChatFilterTab,
+    /// Search query filtering messages inside the currently open conversation.
+    pub in_chat_search: String,
+    /// Message ID currently being edited (`Some` switches composer into edit mode).
+    pub editing_msg_id: Option<String>,
     /// Sidebar search query filtering chats or teammates.
     pub search: String,
     /// When `true`, the left sidebar lists teammates to start a new direct chat.
@@ -132,6 +149,10 @@ impl Chats {
             loading_messages: false,
             sending: false,
             input: String::new(),
+            drafts: std::collections::HashMap::new(),
+            filter_tab: ChatFilterTab::All,
+            in_chat_search: String::new(),
+            editing_msg_id: None,
             search: String::new(),
             show_peers: false,
             context_menu_msg_id: None,
@@ -410,7 +431,12 @@ impl Chats {
 
 /// Renders a conversation summary button in the left sidebar with group badge,
 /// last-message preview, timestamp, and unread counter pill.
-fn chat_row_item<'a>(chat: &'a ChatSummary, active: bool, alpha: f32) -> Element<'a, Message> {
+fn chat_row_item<'a>(
+    chat: &'a ChatSummary,
+    active: bool,
+    draft: Option<&'a str>,
+    alpha: f32,
+) -> Element<'a, Message> {
     let time_str = format_notification_date(&chat.last_message_at);
     let mut top: Vec<Element<'a, Message>> = vec![text(chat.display_title())
         .font(FONT_SEMIBOLD)
@@ -431,7 +457,9 @@ fn chat_row_item<'a>(chat: &'a ChatSummary, active: bool, alpha: f32) -> Element
         );
     }
 
-    let preview = if chat.last_message_preview.is_empty() {
+    let preview = if let Some(d) = draft {
+        format!("{}: {}", crate::i18n::t("chats.draft_prefix"), d.trim())
+    } else if chat.last_message_preview.is_empty() {
         if chat.is_group {
             format!("{} {}", chat.member_count, crate::i18n::t("chats.members"))
         } else {
@@ -548,13 +576,17 @@ fn context_action_btn(
     .into()
 }
 
-/// Renders a direct or group chat bubble with optional sender header, forwarded-from
-/// label, quoted reply block, downloadable attachment button, read ticks, and
-/// right-click context actions (`reply`, `forward`, `copy`, `delete`).
+/// Renders a direct or group chat bubble with optional sender header (grouped),
+/// forwarded-from label, quoted reply block, downloadable attachment button,
+/// search highlighting, `(edited)` indicator, emoji reactions, read ticks, and
+/// right-click context actions.
+#[allow(clippy::too_many_arguments)]
 fn chat_message_bubble<'a>(
     msg: &'a ChatMessage,
     is_group: bool,
+    grouped_with_prev: bool,
     menu_open: bool,
+    search_query: &str,
     alpha: f32,
 ) -> Element<'a, Message> {
     let time = format_notification_date(&msg.created_at);
@@ -569,10 +601,15 @@ fn chat_message_bubble<'a>(
     } else {
         ""
     };
+    let edited_suffix = if !msg.deleted && msg.edited_at.is_some() {
+        format!(" {}", crate::i18n::t("chats.edited_tag"))
+    } else {
+        String::new()
+    };
 
     let mut content_col: Vec<Element<'a, Message>> = Vec::new();
 
-    if is_group && !msg.own && !msg.deleted {
+    if is_group && !msg.own && !msg.deleted && !grouped_with_prev {
         content_col.push(
             text(format!(
                 "{} (@{})",
@@ -674,26 +711,37 @@ fn chat_message_bubble<'a>(
     }
 
     if msg.deleted || !msg.content.is_empty() {
-        content_col.push(
-            text(body_text)
-                .font(if msg.deleted { FONT_LIGHT } else { FONT })
-                .size(11.5)
-                .line_height(LineHeight::Relative(1.45))
-                .color(faded(
-                    if msg.deleted {
-                        rgb(0x898d91)
-                    } else {
-                        rgb(0xf0ece8)
-                    },
-                    alpha,
-                ))
-                .into(),
-        );
+        if !msg.deleted && !search_query.is_empty() {
+            content_col.push(crate::components::controls::highlighted_text(
+                body_text,
+                search_query,
+                false,
+                11.5,
+                rgb(0xf0ece8),
+                alpha,
+            ));
+        } else {
+            content_col.push(
+                text(body_text)
+                    .font(if msg.deleted { FONT_LIGHT } else { FONT })
+                    .size(11.5)
+                    .line_height(LineHeight::Relative(1.45))
+                    .color(faded(
+                        if msg.deleted {
+                            rgb(0x898d91)
+                        } else {
+                            rgb(0xf0ece8)
+                        },
+                        alpha,
+                    ))
+                    .into(),
+            );
+        }
     }
 
     content_col.push(
         container(
-            text(format!("{time}{status_ticks}"))
+            text(format!("{time}{edited_suffix}{status_ticks}"))
                 .font(FONT_LIGHT)
                 .size(9.0)
                 .color(faded(
@@ -747,38 +795,108 @@ fn chat_message_bubble<'a>(
 
     let mut stack_col: Vec<Element<'a, Message>> = vec![clickable];
 
+    if !msg.deleted && !msg.reactions.is_empty() {
+        let mut react_pills: Vec<Element<'a, Message>> = Vec::new();
+        for (emoji, users) in &msg.reactions {
+            let label = format!("{emoji} {}", users.len());
+            react_pills.push(
+                button(
+                    text(label)
+                        .font(FONT_MEDIUM)
+                        .size(10.0)
+                        .color(faded(rgb(0xf0ece8), alpha)),
+                )
+                .padding([3.0, 8.0])
+                .on_press(Message::ChatToggleReaction(
+                    msg.chat_id.clone(),
+                    msg.id.clone(),
+                    emoji.clone(),
+                ))
+                .style(row_item_button_style(true, alpha))
+                .into(),
+            );
+        }
+        stack_col.push(row(react_pills).spacing(4.0).wrap().into());
+    }
+
     if menu_open && !msg.deleted {
+        let quick_reacts: Vec<Element<'a, Message>> = ["👍", "✅", "🔥", "👀"]
+            .into_iter()
+            .map(|em| {
+                button(
+                    text(em)
+                        .font(FONT)
+                        .size(12.0)
+                        .color(faded(rgb(0xf0ece8), alpha)),
+                )
+                .padding([3.0, 6.0])
+                .on_press(Message::ChatToggleReaction(
+                    msg.chat_id.clone(),
+                    msg.id.clone(),
+                    em.to_string(),
+                ))
+                .style(row_item_button_style(false, alpha))
+                .into()
+            })
+            .collect();
+
+        let mut action_btns: Vec<Element<'a, Message>> = vec![
+            context_action_btn(
+                "chats.reply",
+                false,
+                Message::ChatStartReply(msg.id.clone()),
+                alpha,
+            ),
+        ];
+        if msg.own && !msg.content.is_empty() {
+            action_btns.push(context_action_btn(
+                "chats.edit",
+                false,
+                Message::ChatStartEdit(msg.id.clone()),
+                alpha,
+            ));
+        }
+        action_btns.push(context_action_btn(
+            "chats.pin",
+            false,
+            Message::ChatPinMessage(msg.chat_id.clone(), msg.id.clone()),
+            alpha,
+        ));
+        if !msg.content.is_empty() {
+            action_btns.push(context_action_btn(
+                "chats.to_task",
+                false,
+                Message::ChatCreateTaskFromMessage(msg.content.clone()),
+                alpha,
+            ));
+        }
+        action_btns.push(context_action_btn(
+            "chats.forward",
+            false,
+            Message::ChatOpenForward(msg.id.clone()),
+            alpha,
+        ));
+        action_btns.push(context_action_btn(
+            "chats.copy",
+            false,
+            Message::ChatCopyMessage(msg.content.clone()),
+            alpha,
+        ));
+        action_btns.push(context_action_btn(
+            "common.delete",
+            true,
+            Message::ChatOpenDeleteConfirm(msg.id.clone()),
+            alpha,
+        ));
+
         let menu_bar = container(
-            row![
-                context_action_btn(
-                    "chats.reply",
-                    false,
-                    Message::ChatStartReply(msg.id.clone()),
-                    alpha,
-                ),
-                context_action_btn(
-                    "chats.forward",
-                    false,
-                    Message::ChatOpenForward(msg.id.clone()),
-                    alpha,
-                ),
-                context_action_btn(
-                    "chats.copy",
-                    false,
-                    Message::ChatCopyMessage(msg.content.clone()),
-                    alpha,
-                ),
-                context_action_btn(
-                    "common.delete",
-                    true,
-                    Message::ChatOpenDeleteConfirm(msg.id.clone()),
-                    alpha,
-                ),
+            column![
+                row(quick_reacts).spacing(4.0).align_y(Vertical::Center),
+                row(action_btns).spacing(5.0).align_y(Vertical::Center).wrap(),
             ]
-            .spacing(6.0)
-            .align_y(Vertical::Center),
+            .spacing(4.0),
         )
-        .padding(4.0)
+        .padding(6.0)
         .style(bordered_surface_style(
             rgb(0x181b1f),
             rgba(0xffffff24),
@@ -1191,7 +1309,7 @@ pub fn modal_view<'a>(
             shell_alpha,
             "chats.new_group_chat",
             Some(crate::i18n::t("chats.shared_encrypted_channel_for_a_team_or_departmen").to_string()),
-            Some(chip("AES-256-GCM", rgb(0x8faf9a), alpha)),
+            None,
             column(items).spacing(8.0).width(Length::Fill).into(),
             None,
             footer,
@@ -1221,16 +1339,10 @@ pub fn view<'a>(
     let title_size = crate::theme::page_title_size(ww);
     let body_alpha = crate::components::animation::subtab_alpha(alpha, &c.content_anim, now);
 
-    let subtitle_text = if is_protected_admin {
-        "chats.encrypted_messaging_aes_256_gcm_right_click_a_me"
-    } else {
-        "chats.direct_team_messaging_right_click_a_message_for"
-    };
+    let subtitle_text = "chats.direct_team_messaging_right_click_a_message_for";
+    let _ = is_protected_admin;
 
     let mut header_right: Vec<Element<'a, Message>> = Vec::new();
-    if is_protected_admin {
-        header_right.push(chip("AES-256-GCM", rgb(0x8faf9a), alpha));
-    }
     header_right.push(
         container(action_button(
             "chats.group",
@@ -1333,6 +1445,12 @@ pub fn view<'a>(
         );
     } else {
         for chat in &c.list {
+            match c.filter_tab {
+                ChatFilterTab::All => {}
+                ChatFilterTab::Unread if chat.unread_count == 0 => continue,
+                ChatFilterTab::Groups if !chat.is_group => continue,
+                _ => {}
+            }
             if !q.is_empty()
                 && !chat.peer.username.to_lowercase().contains(&q)
                 && !chat.peer.display_name.to_lowercase().contains(&q)
@@ -1341,14 +1459,46 @@ pub fn view<'a>(
                 continue;
             }
             let active = c.active_chat_id.as_deref() == Some(chat.id.as_str());
-            left_items.push(chat_row_item(chat, active, alpha));
+            let draft = if !active {
+                c.drafts
+                    .get(&chat.id)
+                    .map(String::as_str)
+                    .filter(|d| !d.trim().is_empty())
+            } else {
+                None
+            };
+            left_items.push(chat_row_item(chat, active, draft, alpha));
         }
     }
+
+    let filter_pills = row![
+        crate::components::controls::filter_pill(
+            "chats.filter_all",
+            c.filter_tab == ChatFilterTab::All,
+            Message::ChatSetFilterTab(ChatFilterTab::All),
+            alpha,
+        ),
+        crate::components::controls::filter_pill(
+            "chats.filter_unread",
+            c.filter_tab == ChatFilterTab::Unread,
+            Message::ChatSetFilterTab(ChatFilterTab::Unread),
+            alpha,
+        ),
+        crate::components::controls::filter_pill(
+            "chats.filter_groups",
+            c.filter_tab == ChatFilterTab::Groups,
+            Message::ChatSetFilterTab(ChatFilterTab::Groups),
+            alpha,
+        ),
+    ]
+    .spacing(6.0)
+    .wrap();
 
     let left_w = (ww * 0.29).clamp(220.0, 310.0);
     let left_pane = container(
         column![
             search_input,
+            filter_pills,
             divider(rgba(0xffffff12), alpha),
             app_scroll(
                 column(left_items).spacing(6.0).width(Length::Fill),
@@ -1403,32 +1553,124 @@ pub fn view<'a>(
             format!("@{} · {}", summary.peer.username, status_text)
         };
 
-        let mut peer_header_items: Vec<Element<'a, Message>> = vec![column![
-            text(summary.display_title())
-                .font(FONT_BOLD)
-                .size(14.0)
-                .color(faded(rgb(0xf0ece8), alpha)),
-            text(header_sub)
-                .font(if is_typing || peer_online || summary.is_group {
-                    FONT_MEDIUM
-                } else {
-                    FONT_LIGHT
-                })
-                .size(9.5)
-                .color(faded(status_color, alpha)),
-        ]
-        .spacing(2.0)
-        .width(Length::Fill)
-        .into()];
+        let in_chat_search_input = text_input(
+            crate::i18n::t("chats.search_in_chat"),
+            &c.in_chat_search,
+        )
+        .font(FONT)
+        .size(10.5)
+        .padding([6.0, 10.0])
+        .width(175.0)
+        .on_input(Message::ChatInChatSearchChanged)
+        .style(form_input_style(alpha));
 
-        if is_protected_admin {
-            peer_header_items.push(chip("chats.e2e_isolated", rgb(0x8faf9a), alpha));
+        let peer_avatar_badge: Element<'a, Message> = {
+            let initials = crate::views::settings::user_initials(
+                summary.display_title(),
+                &summary.peer.username,
+            );
+            let av = crate::components::controls::person_avatar(28.0, None, &initials, alpha);
+            if peer_online {
+                corevia_ui::widgets::presence_halo(
+                    av,
+                    rgb(0x8faf9a),
+                    crate::theme::frame_time_s() * 2.4,
+                )
+            } else {
+                av
+            }
+        };
+
+        let mut peer_header_items: Vec<Element<'a, Message>> = vec![
+            peer_avatar_badge,
+            column![
+                text(summary.display_title())
+                    .font(FONT_BOLD)
+                    .size(14.0)
+                    .color(faded(rgb(0xf0ece8), alpha)),
+                text(header_sub)
+                    .font(if is_typing || peer_online || summary.is_group {
+                        FONT_MEDIUM
+                    } else {
+                        FONT_LIGHT
+                    })
+                    .size(9.5)
+                    .color(faded(status_color, alpha)),
+            ]
+            .spacing(2.0)
+            .width(Length::Fill)
+            .into(),
+            in_chat_search_input.into(),
+        ];
+
+        if !c.messages.is_empty() {
+            peer_header_items.push(crate::components::controls::hover_hint(
+                container(action_button(
+                    "chats.ai_summary",
+                    ButtonKind::Default,
+                    30.0,
+                    false,
+                    Message::ChatSummarizeWithAi,
+                    alpha,
+                ))
+                .width(108.0),
+                "chats.ai_summary_tip",
+                alpha,
+            ));
         }
 
-        let peer_header = row(peer_header_items)
-            .spacing(10.0)
-            .align_y(Vertical::Center)
-            .width(Length::Fill);
+        let mut peer_header_col: Vec<Element<'a, Message>> = vec![
+            row(peer_header_items)
+                .spacing(10.0)
+                .align_y(Vertical::Center)
+                .width(Length::Fill)
+                .into(),
+        ];
+
+        if summary.pinned_message_id.is_some() && !summary.pinned_message_preview.is_empty() {
+            peer_header_col.push(
+                container(
+                    row![
+                        container(space())
+                            .width(2.5)
+                            .height(22.0)
+                            .style(accent_bar_style(alpha)),
+                        column![
+                            text("chats.pinned")
+                                .font(FONT_SEMIBOLD)
+                                .size(9.5)
+                                .color(faded(crate::theme::seasonal_accent_color(), alpha)),
+                            text(&summary.pinned_message_preview)
+                                .font(FONT_LIGHT)
+                                .size(10.5)
+                                .color(faded(rgb(0xd8d4cf), alpha)),
+                        ]
+                        .spacing(1.0)
+                        .width(Length::Fill),
+                        context_action_btn(
+                            "chats.unpin",
+                            false,
+                            Message::ChatUnpinMessage(summary.id.clone()),
+                            alpha,
+                        ),
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center)
+                    .width(Length::Fill),
+                )
+                .padding([6.0, 10.0])
+                .width(Length::Fill)
+                .style(bordered_surface_style(
+                    rgba(0xffffff07),
+                    rgba(0xffffff16),
+                    9.0,
+                    alpha,
+                ))
+                .into(),
+            );
+        }
+
+        let peer_header = column(peer_header_col).spacing(8.0).width(Length::Fill);
 
         let mut msg_items: Vec<Element<'a, Message>> = Vec::new();
         if c.loading_messages && c.messages.is_empty() {
@@ -1459,12 +1701,26 @@ pub fn view<'a>(
                 .into(),
             );
         } else {
+            let search_q = c.in_chat_search.trim().to_lowercase();
             let mut last_day: Option<&str> = None;
+            let mut prev_sender: Option<i64> = None;
             for msg in &c.messages {
-                if let Some(day) = msg.created_at.get(..10)
-                    && last_day != Some(day)
+                if !search_q.is_empty()
+                    && !msg.content.to_lowercase().contains(&search_q)
+                    && !msg.attachment_name.to_lowercase().contains(&search_q)
                 {
-                    last_day = Some(day);
+                    continue;
+                }
+                let day_changed = msg.created_at.get(..10).is_some_and(|day| {
+                    if last_day != Some(day) {
+                        last_day = Some(day);
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if day_changed && let Some(day) = last_day {
+                    prev_sender = None;
                     msg_items.push(
                         container(
                             container(
@@ -1490,11 +1746,15 @@ pub fn view<'a>(
                         .into(),
                     );
                 }
+                let grouped = prev_sender == Some(msg.sender_id);
+                prev_sender = Some(msg.sender_id);
                 let menu_open = c.context_menu_msg_id.as_deref() == Some(msg.id.as_str());
                 msg_items.push(chat_message_bubble(
                     msg,
                     summary.is_group,
+                    grouped,
                     menu_open,
+                    &search_q,
                     body_alpha,
                 ));
             }
@@ -1545,6 +1805,37 @@ pub fn view<'a>(
         );
 
         let mut composer_col: Vec<Element<'a, Message>> = Vec::new();
+
+        if c.editing_msg_id.is_some() {
+            composer_col.push(
+                container(
+                    row![
+                        container(space())
+                            .width(2.5)
+                            .height(22.0)
+                            .style(accent_bar_style(alpha)),
+                        text("chats.editing")
+                            .font(FONT_SEMIBOLD)
+                            .size(10.5)
+                            .color(faded(crate::theme::seasonal_accent_color(), alpha))
+                            .width(Length::Fill),
+                        context_action_btn("common.cancel", false, Message::ChatCancelEdit, alpha),
+                    ]
+                    .spacing(8.0)
+                    .align_y(Vertical::Center)
+                    .width(Length::Fill),
+                )
+                .padding([6.0, 10.0])
+                .width(Length::Fill)
+                .style(bordered_surface_style(
+                    rgba(0xffffff07),
+                    rgba(0xffffff18),
+                    9.0,
+                    alpha,
+                ))
+                .into(),
+            );
+        }
 
         if let Some(reply) = &c.reply_to {
             composer_col.push(

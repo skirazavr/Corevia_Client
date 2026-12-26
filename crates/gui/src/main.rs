@@ -688,6 +688,17 @@ pub enum Message {
     ChatConfirmDelete,
     ChatCloseDeleteConfirm,
     ChatMessageDeleted(Result<(), String>),
+    ChatSetFilterTab(views::chats::ChatFilterTab),
+    ChatInChatSearchChanged(String),
+    ChatStartEdit(String),
+    ChatCancelEdit,
+    ChatMessageEdited(Result<corevia_core::chat::ChatMessage, String>),
+    ChatToggleReaction(String, String, String),
+    ChatPinMessage(String, String),
+    ChatUnpinMessage(String),
+    ChatCreateTaskFromMessage(String),
+    ChatSummarizeWithAi,
+    ChatActionDone(Result<(), String>),
 
     SettingsOpenAi,
     SettingsAiProviderSelected(corevia_core::ai::AiProvider),
@@ -3182,14 +3193,37 @@ impl App {
                         }
                     }
                     corevia_core::notifications::WsRealtimeEvent::ChatEvent(ev) => {
-                        let need_reload = ev.kind == "GROUP_CREATED";
+                        let need_list_reload = matches!(
+                            ev.kind.as_str(),
+                            "GROUP_CREATED" | "PINNED" | "EDITED"
+                        );
+                        let need_msgs_reload = matches!(
+                            ev.kind.as_str(),
+                            "EDITED" | "REACTION" | "PINNED"
+                        ) && self.shell.chats.active_chat_id.as_deref()
+                            == Some(ev.chat_id.as_str());
                         self.shell.chats.apply_chat_event(&ev);
-                        if need_reload {
+                        let mut tasks = Vec::new();
+                        if need_list_reload {
                             let api = self.api.clone();
-                            return Task::perform(
+                            tasks.push(Task::perform(
                                 async move { api.chat_list().await.map_err(|e| e.to_string()) },
                                 Message::ChatListLoaded,
-                            );
+                            ));
+                        }
+                        if need_msgs_reload {
+                            let api = self.api.clone();
+                            let cid = ev.chat_id.clone();
+                            tasks.push(Task::perform(
+                                async move {
+                                    let res = api.chat_messages(&cid).await.map_err(|e| e.to_string());
+                                    (cid, res)
+                                },
+                                |(id, res)| Message::ChatMessagesLoaded(id, res),
+                            ));
+                        }
+                        if !tasks.is_empty() {
+                            return Task::batch(tasks);
                         }
                     }
                     corevia_core::notifications::WsRealtimeEvent::SecurityAlert(alert) => {
@@ -7921,13 +7955,33 @@ impl App {
             }
             Message::ChatSelect(chat_id) => {
                 let changed = self.shell.chats.active_chat_id.as_deref() != Some(chat_id.as_str());
-                self.shell.chats.active_chat_id = Some(chat_id.clone());
                 if changed {
+                    if let Some(prev_id) = self.shell.chats.active_chat_id.clone()
+                        && self.shell.chats.editing_msg_id.is_none()
+                    {
+                        let draft = self.shell.chats.input.clone();
+                        if draft.trim().is_empty() {
+                            self.shell.chats.drafts.remove(&prev_id);
+                        } else {
+                            self.shell.chats.drafts.insert(prev_id, draft);
+                        }
+                    }
+                    self.shell.chats.editing_msg_id = None;
+                    self.shell.chats.reply_to = None;
+                    self.shell.chats.in_chat_search.clear();
+                    self.shell.chats.input = self
+                        .shell
+                        .chats
+                        .drafts
+                        .get(&chat_id)
+                        .cloned()
+                        .unwrap_or_default();
                     crate::components::animation::trigger_subtab_anim(
                         &mut self.shell.chats.content_anim,
                         now,
                     );
                 }
+                self.shell.chats.active_chat_id = Some(chat_id.clone());
                 self.shell.chats.loading_messages = true;
                 let api = self.api.clone();
                 return Task::perform(
@@ -7963,6 +8017,20 @@ impl App {
                 {
                     let content = self.shell.chats.input.trim().to_string();
                     if !content.is_empty() {
+                        if let Some(edit_id) = self.shell.chats.editing_msg_id.take() {
+                            self.shell.chats.input.clear();
+                            self.shell.chats.sending = true;
+                            let api = self.api.clone();
+                            return Task::perform(
+                                async move {
+                                    api.chat_edit_message(&cid, &edit_id, &content)
+                                        .await
+                                        .map_err(|e| e.to_string())
+                                },
+                                Message::ChatMessageEdited,
+                            );
+                        }
+                        self.shell.chats.drafts.remove(&cid);
                         let reply_id = self
                             .shell
                             .chats
@@ -8152,6 +8220,130 @@ impl App {
                 self.shell.chats.close_delete_confirm(now);
             }
             Message::ChatMessageDeleted(_) => {}
+            Message::ChatSetFilterTab(tab) => {
+                self.shell.chats.filter_tab = tab;
+            }
+            Message::ChatInChatSearchChanged(query) => {
+                self.shell.chats.in_chat_search = query;
+            }
+            Message::ChatStartEdit(msg_id) => {
+                self.shell.chats.context_menu_msg_id = None;
+                self.shell.chats.reply_to = None;
+                if let Some(msg) = self.shell.chats.find_message(&msg_id).cloned() {
+                    self.shell.chats.editing_msg_id = Some(msg.id);
+                    self.shell.chats.input = msg.content;
+                }
+            }
+            Message::ChatCancelEdit => {
+                self.shell.chats.editing_msg_id = None;
+                self.shell.chats.input.clear();
+            }
+            Message::ChatMessageEdited(res) => {
+                self.shell.chats.sending = false;
+                match res {
+                    Ok(updated) => {
+                        if let Some(slot) = self
+                            .shell
+                            .chats
+                            .messages
+                            .iter_mut()
+                            .find(|m| m.id == updated.id)
+                        {
+                            *slot = updated;
+                        }
+                    }
+                    Err(err) => {
+                        return self.show_notice(
+                            err,
+                            NoticeKind::Error,
+                            Some(Duration::from_secs(5)),
+                            now,
+                        );
+                    }
+                }
+            }
+            Message::ChatToggleReaction(chat_id, msg_id, emoji) => {
+                self.shell.chats.context_menu_msg_id = None;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.chat_toggle_reaction(&chat_id, &msg_id, &emoji)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::ChatActionDone,
+                );
+            }
+            Message::ChatPinMessage(chat_id, msg_id) => {
+                self.shell.chats.context_menu_msg_id = None;
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.chat_pin_message(&chat_id, &msg_id)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::ChatActionDone,
+                );
+            }
+            Message::ChatUnpinMessage(chat_id) => {
+                let api = self.api.clone();
+                return Task::perform(
+                    async move {
+                        api.chat_unpin_message(&chat_id)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::ChatActionDone,
+                );
+            }
+            Message::ChatCreateTaskFromMessage(content) => {
+                self.shell.chats.context_menu_msg_id = None;
+                let title: String = content.trim().chars().take(90).collect();
+                self.shell.tasks.create_title = title;
+                self.shell.tasks.create_description = content;
+                self.shell.tasks.open_create(now);
+                return self.update(Message::Navigate(Page::Tasks));
+            }
+            Message::ChatSummarizeWithAi => {
+                let mut transcript = String::from(
+                    "Summarize the key decisions, open questions, and action items from this team chat:\n\n",
+                );
+                let recent = self.shell.chats.messages.iter().rev().take(25).rev();
+                for m in recent {
+                    if !m.deleted && !m.content.trim().is_empty() {
+                        transcript.push_str(&format!("{}: {}\n", m.sender_display_name, m.content.trim()));
+                    }
+                }
+                self.shell.ai.input = transcript;
+                return self.update(Message::Navigate(Page::Assistant));
+            }
+            Message::ChatActionDone(res) => {
+                if let Err(err) = res {
+                    return self.show_notice(
+                        err,
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(5)),
+                        now,
+                    );
+                }
+                let api = self.api.clone();
+                let mut tasks = vec![Task::perform(
+                    async move { api.chat_list().await.map_err(|e| e.to_string()) },
+                    Message::ChatListLoaded,
+                )];
+                if let Some(cid) = self.shell.chats.active_chat_id.clone() {
+                    let api2 = self.api.clone();
+                    tasks.push(Task::perform(
+                        async move {
+                            let r = api2.chat_messages(&cid).await.map_err(|e| e.to_string());
+                            (cid, r)
+                        },
+                        |(id, r)| Message::ChatMessagesLoaded(id, r),
+                    ));
+                }
+                return Task::batch(tasks);
+            }
             Message::AiSend => {
                 if !self.shell.ai.busy && self.shell.ai.status.configured {
                     let prompt = self.shell.ai.input.trim().to_string();
@@ -12499,12 +12691,14 @@ impl App {
             }
         }
 
-        if self.authenticated
-            && self.shell.sidebar_collapsed
-            && !self.settings.reduced_motion
-        {
+        let vignette_t = if self.authenticated && !self.settings.reduced_motion {
+            self.shell.sidebar_collapse_anim.interpolate(0.0, 1.0, now)
+        } else {
+            0.0
+        };
+        if vignette_t > 0.005 {
             root_layers.push(
-                container(corevia_ui::shaders::focus_vignette(0.38))
+                container(corevia_ui::shaders::focus_vignette(0.38 * vignette_t))
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .into(),

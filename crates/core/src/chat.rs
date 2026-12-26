@@ -6,6 +6,7 @@
 
 use crate::json_util::json_text;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// Colleague profile visible in the internal team chat directory and 1:1 headers.
 #[derive(Debug, Clone)]
@@ -45,6 +46,10 @@ pub struct ChatSummary {
     pub unread_count: u64,
     /// Last thread activity timestamp used for sorting.
     pub updated_at: String,
+    /// Optional pinned message UUID in the conversation header.
+    pub pinned_message_id: Option<String>,
+    /// Short decrypted preview of the pinned message, if any.
+    pub pinned_message_preview: String,
 }
 
 impl ChatSummary {
@@ -95,6 +100,10 @@ pub struct ChatMessage {
     pub deleted: bool,
     /// ISO-8601 creation timestamp string.
     pub created_at: String,
+    /// ISO-8601 edit timestamp string if the message was edited.
+    pub edited_at: Option<String>,
+    /// Map of emoji -> list of user IDs who reacted.
+    pub reactions: BTreeMap<String, Vec<i64>>,
 }
 
 /// Real-time chat event received over the backend WebSocket connection.
@@ -170,6 +179,12 @@ pub fn parse_chat_summary(value: &Value) -> ChatSummary {
             .and_then(Value::as_u64)
             .unwrap_or(0),
         updated_at: json_text(value, "updatedAt"),
+        pinned_message_id: value
+            .get("pinnedMessageId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        pinned_message_preview: json_text(value, "pinnedMessagePreview"),
     }
 }
 
@@ -213,6 +228,31 @@ pub fn parse_chat_message(value: &Value) -> ChatMessage {
             .and_then(Value::as_bool)
             .unwrap_or(false),
         created_at: json_text(value, "createdAt"),
+        edited_at: value
+            .get("editedAt")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        reactions: value
+            .get("reactions")
+            .and_then(Value::as_object)
+            .map(|obj| {
+                obj.iter()
+                    .filter_map(|(k, v)| {
+                        let ids: Vec<i64> = v
+                            .as_array()?
+                            .iter()
+                            .filter_map(Value::as_i64)
+                            .collect();
+                        if ids.is_empty() {
+                            None
+                        } else {
+                            Some((k.clone(), ids))
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 

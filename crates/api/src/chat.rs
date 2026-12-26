@@ -113,6 +113,52 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Edits an existing message owned by the current user via
+    /// `PATCH /api/chats/{chat_id}/messages/{message_id}`.
+    pub async fn chat_edit_message(
+        &self,
+        chat_id: &str,
+        message_id: &str,
+        content: &str,
+    ) -> Result<ChatMessage> {
+        let path = format!("/api/chats/{chat_id}/messages/{message_id}");
+        let body = json!({ "content": content });
+        let value = self
+            .send_authenticated(Method::PATCH, &path, Some(body))
+            .await?;
+        Ok(parse_chat_message(&value))
+    }
+
+    /// Toggles an emoji reaction on a message via
+    /// `POST /api/chats/{chat_id}/messages/{message_id}/reactions`.
+    pub async fn chat_toggle_reaction(
+        &self,
+        chat_id: &str,
+        message_id: &str,
+        emoji: &str,
+    ) -> Result<()> {
+        let path = format!("/api/chats/{chat_id}/messages/{message_id}/reactions");
+        let body = json!({ "emoji": emoji });
+        let _ = self
+            .send_authenticated(Method::POST, &path, Some(body))
+            .await?;
+        Ok(())
+    }
+
+    /// Pins a message in the conversation header via `POST /api/chats/{chat_id}/pin/{message_id}`.
+    pub async fn chat_pin_message(&self, chat_id: &str, message_id: &str) -> Result<()> {
+        let path = format!("/api/chats/{chat_id}/pin/{message_id}");
+        let _ = self.send_authenticated(Method::POST, &path, None).await?;
+        Ok(())
+    }
+
+    /// Unpins the current pinned message in `chat_id` via `DELETE /api/chats/{chat_id}/pin`.
+    pub async fn chat_unpin_message(&self, chat_id: &str) -> Result<()> {
+        let path = format!("/api/chats/{chat_id}/pin");
+        let _ = self.send_authenticated(Method::DELETE, &path, None).await?;
+        Ok(())
+    }
+
     /// Uploads a file attachment to `chat_id` via
     /// `POST /api/chats/{chat_id}/attachments`.
     ///

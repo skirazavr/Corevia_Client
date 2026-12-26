@@ -1755,7 +1755,7 @@ pub fn view<'a>(
 
         let prompt_card = |title_key: &'static str, prompt_key: &'static str| -> Element<'a, Message> {
             let accent = crate::theme::seasonal_accent_color();
-            button(
+            let card_btn = button(
                 column![
                     text(title_key)
                         .font(FONT_SEMIBOLD)
@@ -1777,7 +1777,7 @@ pub fn view<'a>(
                 let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
                     background: Some(Background::Color(faded(
-                        if hovered { rgba(0xffffff0f) } else { rgba(0xffffff07) },
+                        if hovered { rgba(0xffffff12) } else { rgba(0xffffff06) },
                         body_alpha,
                     ))),
                     border: Border {
@@ -1785,7 +1785,7 @@ pub fn view<'a>(
                             if hovered {
                                 Color { a: 0.55, ..accent }
                             } else {
-                                rgba(0xffffff16)
+                                rgba(0xffffff1a)
                             },
                             body_alpha,
                         ),
@@ -1794,8 +1794,8 @@ pub fn view<'a>(
                     },
                     ..button::Style::default()
                 }
-            })
-            .into()
+            });
+            crate::components::kawase_blur::frosted_glass(card_btn, body_alpha, 14.0)
         };
 
         let mut hero_items: Vec<Element<'a, Message>> = vec![
@@ -2106,65 +2106,6 @@ pub fn view<'a>(
                     .into(),
             );
         }
-
-        let mut tpl_items: Vec<Element<'a, Message>> = vec![
-            text("ai_chat.prompt_templates")
-                .font(FONT_LIGHT)
-                .size(9.5)
-                .color(faded(rgb(0x898d91), alpha))
-                .into(),
-            crate::components::controls::filter_pill(
-                "ai_chat.tpl_weekly",
-                false,
-                Message::AiQuickPrompt(crate::i18n::t("ai_chat.tpl_weekly_prompt").to_string()),
-                alpha,
-            ),
-            crate::components::controls::filter_pill(
-                "ai_chat.tpl_debtors",
-                false,
-                Message::AiQuickPrompt(crate::i18n::t("ai_chat.tpl_debtors_prompt").to_string()),
-                alpha,
-            ),
-            crate::components::controls::filter_pill(
-                "ai_chat.tpl_followup",
-                false,
-                Message::AiQuickPrompt(crate::i18n::t("ai_chat.tpl_followup_prompt").to_string()),
-                alpha,
-            ),
-        ];
-        for (idx, (lbl, prompt)) in a.saved_prompts.iter().enumerate() {
-            tpl_items.push(
-                row![
-                    crate::components::controls::filter_pill(
-                        lbl.as_str(),
-                        false,
-                        Message::AiQuickPrompt(prompt.clone()),
-                        alpha,
-                    ),
-                    button(
-                        text("×")
-                            .font(FONT_BOLD)
-                            .size(9.5)
-                            .color(faded(rgb(0x898d91), alpha)),
-                    )
-                    .padding([2, 5])
-                    .on_press(Message::AiRemovePromptTemplate(idx))
-                    .style(crate::components::controls::row_item_button_style(false, alpha)),
-                ]
-                .spacing(2.0)
-                .align_y(Vertical::Center)
-                .into(),
-            );
-        }
-        if !a.input.trim().is_empty() {
-            tpl_items.push(crate::components::controls::filter_pill(
-                "ai_chat.save_prompt",
-                false,
-                Message::AiSavePromptTemplate,
-                alpha,
-            ));
-        }
-        bottom_items.push(row(tpl_items).spacing(6.0).align_y(Vertical::Center).wrap().into());
     }
 
     bottom_items.push(composer.into());
