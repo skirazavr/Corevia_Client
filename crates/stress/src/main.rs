@@ -16,7 +16,7 @@ mod generator;
 mod metrics;
 mod runner;
 
-use iced::alignment::{Horizontal, Vertical};
+use iced::alignment::Vertical;
 use iced::font::Weight;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
 use iced::widget::{
@@ -30,11 +30,22 @@ use iced::{
 use metrics::{MetricsCollector, OperationReport, StressReport};
 use runner::{execute_stress_run, LoadProfile, StressConfig, StressEvent};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 const APP_LOGO_PNG: &[u8] = include_bytes!("../assets/stress_icon.png");
+
+static APP_LOGO_RGBA: LazyLock<Option<(u32, u32, Vec<u8>)>> = LazyLock::new(|| {
+    let img = image::load_from_memory(APP_LOGO_PNG).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    Some((w, h, img.into_raw()))
+});
+
+static APP_LOGO_HANDLE: LazyLock<iced_image::Handle> = LazyLock::new(|| match &*APP_LOGO_RGBA {
+    Some((w, h, rgba)) => iced_image::Handle::from_rgba(*w, *h, rgba.clone()),
+    None => iced_image::Handle::from_bytes(APP_LOGO_PNG),
+});
 
 // ── Corevia Typography (Merriweather UI + Consolas Telemetry) ───────────────
 const UI_FONT_NAME: &str = "Merriweather";
@@ -162,9 +173,8 @@ fn palette(light: bool) -> Palette {
 }
 
 fn app_window_icon() -> Option<window::Icon> {
-    let img = image::load_from_memory(APP_LOGO_PNG).ok()?.to_rgba8();
-    let (w, h) = img.dimensions();
-    window::icon::from_rgba(img.into_raw(), w, h).ok()
+    let (w, h, rgba) = APP_LOGO_RGBA.as_ref()?;
+    window::icon::from_rgba(rgba.clone(), *w, *h).ok()
 }
 
 fn main() -> iced::Result {
@@ -714,7 +724,7 @@ impl StressApp {
     }
 
     fn view_title_bar(&self, p: Palette) -> Element<'_, Message> {
-        let logo = iced_image(iced_image::Handle::from_bytes(APP_LOGO_PNG))
+        let logo = iced_image(APP_LOGO_HANDLE.clone())
             .width(22)
             .height(22);
 
@@ -824,10 +834,10 @@ impl StressApp {
         let width = if self.sidebar_collapsed { 62.0 } else { 228.0 };
 
         let nav_items = column![
-            nav_btn(p, "Обзор и запуск", "●", NavPage::Overview, self.page, self.sidebar_collapsed),
-            nav_btn(p, "Настройка", "⚙", NavPage::Config, self.page, self.sidebar_collapsed),
-            nav_btn(p, "Проверки и метрики", "✓", NavPage::Operations, self.page, self.sidebar_collapsed),
-            nav_btn(p, "Консоль", ">_", NavPage::Console, self.page, self.sidebar_collapsed),
+            nav_btn(p, "Обзор и запуск", NavPage::Overview, self.page, self.sidebar_collapsed),
+            nav_btn(p, "Настройка", NavPage::Config, self.page, self.sidebar_collapsed),
+            nav_btn(p, "Проверки и метрики", NavPage::Operations, self.page, self.sidebar_collapsed),
+            nav_btn(p, "Консоль", NavPage::Console, self.page, self.sidebar_collapsed),
         ]
         .spacing(4);
 
@@ -1586,26 +1596,27 @@ fn kpi_card<'a>(
 fn nav_btn<'a>(
     p: Palette,
     label: &'a str,
-    icon: &'a str,
     target: NavPage,
     active: NavPage,
     collapsed: bool,
 ) -> Element<'a, Message> {
     let is_active = target == active;
+    let icon_color = if is_active { p.accent } else { p.text_muted };
+    let glyph = Canvas::new(NavIcon {
+        page: target,
+        color: icon_color,
+    })
+    .width(16)
+    .height(16);
+
     let content: Element<'a, Message> = if collapsed {
-        text(icon)
-            .font(MONO_BOLD)
-            .size(14)
-            .align_x(Horizontal::Center)
+        container(glyph)
             .width(Length::Fill)
+            .center_x(Length::Fill)
             .into()
     } else {
         row![
-            text(icon)
-                .font(MONO_BOLD)
-                .size(13)
-                .color(if is_active { p.accent } else { p.text_muted })
-                .width(Length::Fixed(20.0)),
+            glyph,
             text(label)
                 .font(if is_active { SANS_SEMIBOLD } else { SANS })
                 .size(13)
@@ -1615,7 +1626,7 @@ fn nav_btn<'a>(
                     p.text_secondary
                 }),
         ]
-        .spacing(8)
+        .spacing(10)
         .align_y(Vertical::Center)
         .into()
     };
@@ -2038,6 +2049,103 @@ impl canvas::Program<Message> for WindowControlGlyph {
                 );
             }
         }
+        vec![frame.into_geometry()]
+    }
+}
+
+struct NavIcon {
+    page: NavPage,
+    color: Color,
+}
+
+impl canvas::Program<Message> for NavIcon {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let h = bounds.height;
+        let stroke = Stroke::default().with_color(self.color).with_width(1.4);
+
+        match self.page {
+            NavPage::Overview => {
+                // 4-tile Corevia dashboard bento grid
+                let gap = 2.0;
+                let cell = (w.min(h) - 4.0 - gap) * 0.5;
+                let x0 = 2.0;
+                let y0 = 2.0;
+                for (dx, dy) in [
+                    (0.0, 0.0),
+                    (cell + gap, 0.0),
+                    (0.0, cell + gap),
+                    (cell + gap, cell + gap),
+                ] {
+                    frame.stroke(
+                        &Path::rounded_rectangle(
+                            Point::new(x0 + dx, y0 + dy),
+                            Size::new(cell, cell),
+                            2.0.into(),
+                        ),
+                        stroke,
+                    );
+                }
+            }
+            NavPage::Config => {
+                // 3 horizontal sliders with circular knobs
+                for (y_frac, knob_x) in [(0.24, 0.36), (0.50, 0.68), (0.76, 0.44)] {
+                    let y = h * y_frac;
+                    frame.stroke(
+                        &Path::line(Point::new(1.5, y), Point::new(w - 1.5, y)),
+                        stroke,
+                    );
+                    frame.fill(&Path::circle(Point::new(w * knob_x, y), 2.1), self.color);
+                }
+            }
+            NavPage::Operations => {
+                // Telemetry pulse / heartbeat wave
+                let pulse = Path::new(|b| {
+                    b.move_to(Point::new(1.5, h * 0.55));
+                    b.line_to(Point::new(w * 0.30, h * 0.55));
+                    b.line_to(Point::new(w * 0.43, h * 0.22));
+                    b.line_to(Point::new(w * 0.58, h * 0.80));
+                    b.line_to(Point::new(w * 0.72, h * 0.45));
+                    b.line_to(Point::new(w - 1.5, h * 0.45));
+                });
+                frame.stroke(&pulse, stroke);
+            }
+            NavPage::Console => {
+                // Rounded terminal window with >_ prompt
+                frame.stroke(
+                    &Path::rounded_rectangle(
+                        Point::new(1.5, 2.0),
+                        Size::new(w - 3.0, h - 4.0),
+                        2.5.into(),
+                    ),
+                    stroke,
+                );
+                let chevron = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.30, h * 0.38));
+                    b.line_to(Point::new(w * 0.46, h * 0.52));
+                    b.line_to(Point::new(w * 0.30, h * 0.66));
+                });
+                frame.stroke(&chevron, stroke);
+                frame.stroke(
+                    &Path::line(
+                        Point::new(w * 0.54, h * 0.66),
+                        Point::new(w * 0.74, h * 0.66),
+                    ),
+                    stroke,
+                );
+            }
+        }
+
         vec![frame.into_geometry()]
     }
 }
