@@ -1288,6 +1288,22 @@ fn muted_count_badge<'a>(count: usize, alpha: f32) -> Element<'a, Message> {
     .into()
 }
 
+fn open_deals_count(s: &Shell) -> usize {
+    let page_open = s
+        .orders
+        .items
+        .iter()
+        .filter(|o| !o.closed && !o.is_cancelled())
+        .count();
+    if s.orders.status_filter == corevia_core::orders::OrderStatusFilter::Active
+        && s.orders.search_text.trim().is_empty()
+    {
+        s.orders.total_elements.max(page_open)
+    } else {
+        page_open
+    }
+}
+
 fn nav_button(
     s: &Shell,
     page: Page,
@@ -1316,18 +1332,15 @@ fn nav_button(
     .height(if compact { 16.0 } else { 15.0 });
 
     if compact {
-        let has_badge = match page {
-            Page::Chats => s.chats.total_unread() > 0,
-            Page::Tasks => !s.tasks.board.active.is_empty() || !s.tasks.board.overdue.is_empty(),
-            Page::Deals => s.orders.items.iter().any(|o| !o.closed && !o.is_cancelled()),
-            _ => false,
+        let badge_count: usize = match page {
+            Page::Chats => s.chats.total_unread(),
+            Page::Tasks => s.tasks.board.active.len() + s.tasks.board.overdue.len(),
+            Page::Deals => open_deals_count(s),
+            _ => 0,
         };
+        let has_badge = badge_count > 0;
         let icon_el: Element<'_, Message> = if has_badge {
-            let dot_color = if page == Page::Chats {
-                rgb(0xd97757)
-            } else {
-                rgb(0xa8a39e)
-            };
+            let dot_color = rgb(0xd97757);
             stack![
                 container(icon)
                     .width(Length::Fill)
@@ -1385,18 +1398,6 @@ fn nav_button(
             .on_enter(Message::NavHover(page, true))
             .on_exit(Message::NavHover(page, false))
             .interaction(mouse::Interaction::Pointer);
-
-        let badge_count: usize = match page {
-            Page::Chats => s.chats.total_unread(),
-            Page::Tasks => s.tasks.board.active.len() + s.tasks.board.overdue.len(),
-            Page::Deals => s
-                .orders
-                .items
-                .iter()
-                .filter(|o| !o.closed && !o.is_cancelled())
-                .count(),
-            _ => 0,
-        };
 
         let mut tip_row: Vec<Element<'_, Message>> = vec![text(page.label())
             .font(FONT_MEDIUM)
@@ -1473,12 +1474,7 @@ fn nav_button(
             }
         }
         Page::Deals => {
-            let open_deals = s
-                .orders
-                .items
-                .iter()
-                .filter(|o| !o.closed && !o.is_cancelled())
-                .count();
+            let open_deals = open_deals_count(s);
             if open_deals > 0 {
                 nav_row.push(muted_count_badge(open_deals, alpha));
             }
@@ -2702,6 +2698,7 @@ fn dashboard_layer<'a>(
     let upcoming_tasks = s.tasks.board.upcoming.len();
     let overdue_tasks = s.tasks.board.overdue.len();
 
+    let open_orders_total = open_deals_count(s);
     let open_orders: Vec<_> = s
         .orders
         .items
@@ -2798,8 +2795,8 @@ fn dashboard_layer<'a>(
     let kpi_deals = stagger_wrap(
         brief_kpi_card(
             "shell.open_deals",
-            open_orders.len().to_string(),
-            if open_orders.is_empty() {
+            open_orders_total.to_string(),
+            if open_orders_total == 0 {
                 crate::i18n::t("shell.no_open_deals").to_string()
             } else {
                 format!("{}: {}", crate::i18n::t("common.amount"), format_price(open_orders_sum, "EUR"))
@@ -2996,7 +2993,7 @@ fn dashboard_layer<'a>(
         brief_section_card(
             "shell.active_deals",
             "shell.latest_open_deals_in_progress",
-            (!open_orders.is_empty()).then_some(open_orders.len()),
+            (open_orders_total > 0).then_some(open_orders_total),
             "shell.all_deals",
             Message::Navigate(Page::Deals),
             column(deal_rows).spacing(8.0).width(Length::Fill).into(),
@@ -3072,7 +3069,7 @@ fn dashboard_layer<'a>(
     let pulse_summary = format!(
         "{}: {} ({})  ·  {}: {}  ·  {}: {}  ·  {}: {}",
         crate::i18n::t("shell.open_deals"),
-        open_orders.len(),
+        open_orders_total,
         format_price(open_orders_sum, "EUR"),
         crate::i18n::t("common.overdue"),
         overdue_tasks,
