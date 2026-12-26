@@ -1,65 +1,155 @@
-//! Initial CRM first-run setup notice and two-step onboarding wizard.
+//! Redesigned 5-step first-run onboarding wizard and setup notice for Corevia Client.
 //!
-//! When the backend reports that initial setup is incomplete, `Setup` drives
-//! two overlays rendered via `overlay_view`:
-//! 1. **Notice modal** (`notice_modal`) — informs the user which setup steps
-//!    remain (superuser creation and/or background task schedules) and lets them
-//!    re-check status or launch the wizard.
-//! 2. **Setup wizard** (`wizard_view`) — full-screen step-by-step form for
-//!    creating the initial administrator account (`SetupStep::Administrator`)
-//!    and configuring daily maintenance schedules (`SetupStep::Schedules`).
+//! Supports both live server initialization and zero-touch `--preview-setup` preview mode
+//! (so the full wizard can be inspected without wiping PostgreSQL):
+//! 1. **Workspace** (`WizardStage::Welcome`) — language (EN/RU/BE), theme (Dark/Light/Auto),
+//!    and server URL.
+//! 2. **Administrator** (`WizardStage::Administrator`) — superuser credentials with a live
+//!    4-level password strength meter and strong password generator.
+//! 3. **Company & Currency** (`WizardStage::Company`) — optional primary company details,
+//!    base currency (`BYN`/`RUB`/`EUR`/`USD`), and exchange rate source (`NBRB`/`CBR`/`ECB`).
+//! 4. **Schedules** (`WizardStage::Schedules`) — one-click presets (Office 9–18, Night, Fast)
+//!    plus fine-grained time steppers for backup, reminders, escalation, and outbox polling.
+//! 5. **Modules & Launch** (`WizardStage::Modules`) — optional CRM module toggles (Leads,
+//!    Quotes, AI Assistant, Webhooks) and final configuration summary.
 
 use crate::components::controls::{
-    action_button, app_scroll, brand_wordmark, chip, divider, form_field, modal_dialog,
-    ButtonKind,
+    action_button, app_scroll, brand_wordmark, chip, divider, form_field, ButtonKind,
 };
-use crate::theme::{at, faded, label, rgb, rgba, FONT, FONT_BOLD, FONT_DISPLAY, FONT_LIGHT, FONT_MEDIUM, FONT_SEMIBOLD};
+use crate::i18n::text;
+use crate::theme::{
+    faded, label, rgb, rgba, ThemeMode, FONT_BOLD, FONT_MEDIUM, FONT_SEMIBOLD,
+};
 use crate::Message;
+use corevia_core::i18n::Language;
 use corevia_core::scheduler::step_time_str;
 use corevia_core::setup::{SetupAdminInput, SetupScheduleInput, SetupStep};
 use iced::alignment::{Horizontal, Vertical};
-use crate::i18n::text;
-use iced::widget::{column, container, row, space};
-use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
-use std::time::Instant;
+use iced::widget::{button, column, container, row, space};
+use iced::{Animation, Background, Border, Color, Element, Length, Padding, Shadow, Size, Vector};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-/// Identifies editable inputs on Step 1 (Administrator creation) of the setup wizard.
+/// Five visual stages of the redesigned setup wizard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WizardStage {
+    Welcome = 0,
+    Administrator = 1,
+    Company = 2,
+    Schedules = 3,
+    Modules = 4,
+}
+
+impl WizardStage {
+    pub const ALL: [WizardStage; 5] = [
+        WizardStage::Welcome,
+        WizardStage::Administrator,
+        WizardStage::Company,
+        WizardStage::Schedules,
+        WizardStage::Modules,
+    ];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    fn label_key(self) -> &'static str {
+        match self {
+            WizardStage::Welcome => "setup.step_welcome",
+            WizardStage::Administrator => "setup.step_admin",
+            WizardStage::Company => "setup.step_company",
+            WizardStage::Schedules => "setup.step_schedules",
+            WizardStage::Modules => "setup.step_modules",
+        }
+    }
+}
+
+/// Identifies editable inputs on Step 2 (Administrator creation) of the setup wizard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupAdminField {
-    /// Initial superuser login handle (max 100 chars).
     Username,
-    /// Optional first name (max 100 chars).
     FirstName,
-    /// Optional last name (max 100 chars).
     LastName,
-    /// Superuser password (max 128 chars).
     Password,
-    /// Password confirmation (max 128 chars).
     ConfirmPassword,
 }
 
-/// Identifies editable inputs on Step 2 (Task schedules) of the setup wizard.
+/// Identifies editable inputs on Step 3 (Company & Currency).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupCompanyField {
+    Name,
+    VatId,
+    Country,
+}
+
+/// Identifies editable inputs on Step 4 (Task schedules) of the setup wizard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupScheduleField {
-    /// Daily automated database backup time (`HH:MM`).
     BackupTime,
-    /// Daily upcoming-payment reminder time (`HH:MM`).
     PaymentReminderTime,
-    /// Daily overdue-payment escalation time (`HH:MM`).
     PaymentEscalationTime,
-    /// Integration outbox polling interval in seconds (`1..=3600`).
     OutboxIntervalSeconds,
 }
 
-/// Creates a standard fade-out/ease-out animation with `ms` duration.
+/// One-click schedule presets for Step 4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchedulePreset {
+    Office,
+    Night,
+    Fast,
+}
+
+/// Optional workspace company + currency preferences collected on Step 3.
+#[derive(Debug, Clone)]
+pub struct SetupCompanyInput {
+    pub name: String,
+    pub vat_id: String,
+    pub country: String,
+    pub base_currency: String,
+    pub rate_source: String,
+}
+
+impl Default for SetupCompanyInput {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            vat_id: String::new(),
+            country: String::new(),
+            base_currency: "BYN".to_string(),
+            rate_source: "NBRB".to_string(),
+        }
+    }
+}
+
+/// Optional CRM module toggles collected on Step 5.
+#[derive(Debug, Clone)]
+pub struct SetupModulesInput {
+    pub leads: bool,
+    pub quotes: bool,
+    pub ai: bool,
+    pub webhooks: bool,
+}
+
+impl Default for SetupModulesInput {
+    fn default() -> Self {
+        Self {
+            leads: true,
+            quotes: true,
+            ai: true,
+            webhooks: true,
+        }
+    }
+}
+
 fn anim(ms: u64) -> Animation<bool> {
     crate::components::animation::anim_out(false, ms)
 }
 
-/// State container for the initial setup notice modal and two-step wizard.
+/// State container for the initial setup notice modal and redesigned 5-step wizard.
 pub struct Setup {
     pub required: bool,
+    pub preview_mode: bool,
     pub step: SetupStep,
+    pub stage: WizardStage,
     pub checking: bool,
 
     pub notice_open: bool,
@@ -68,23 +158,31 @@ pub struct Setup {
     pub wizard_open: bool,
     wizard_anim: Animation<bool>,
 
+    pub server_url_input: String,
+
     pub admin_form: SetupAdminInput,
     pub show_passwords: bool,
     pub admin_busy: bool,
     pub admin_error: String,
+    pub admin_created: bool,
+
+    pub company_form: SetupCompanyInput,
 
     pub schedule_form: SetupScheduleInput,
     pub schedule_busy: bool,
     pub schedule_error: String,
     pub session_expired: bool,
+
+    pub modules_form: SetupModulesInput,
 }
 
 impl Setup {
-    /// Creates a new `Setup` state with setup unrequired and overlays closed.
     pub fn new() -> Self {
         Self {
             required: false,
+            preview_mode: false,
             step: SetupStep::Administrator,
+            stage: WizardStage::Welcome,
             checking: false,
 
             notice_open: false,
@@ -93,35 +191,61 @@ impl Setup {
             wizard_open: false,
             wizard_anim: anim(280),
 
+            server_url_input: "http://localhost:8080".to_string(),
+
             admin_form: SetupAdminInput::default(),
             show_passwords: false,
             admin_busy: false,
             admin_error: String::new(),
+            admin_created: false,
+
+            company_form: SetupCompanyInput::default(),
 
             schedule_form: SetupScheduleInput::default(),
             schedule_busy: false,
             schedule_error: String::new(),
             session_expired: false,
+
+            modules_form: SetupModulesInput::default(),
         }
     }
 
-    /// Marks initial setup as required at `step`, opening the notice modal unless
-    /// the user is already inside the full-screen wizard.
+    /// Launches the 5-step setup wizard in non-destructive preview mode (`--preview-setup`).
+    pub fn open_preview(&mut self, server_url: String, now: Instant) {
+        self.preview_mode = true;
+        self.required = true;
+        self.checking = false;
+        self.server_url_input = server_url;
+        self.stage = WizardStage::Welcome;
+        self.notice_open = false;
+        self.notice_anim.go_mut(false, now);
+        self.wizard_open = true;
+        self.wizard_anim.go_mut(true, now);
+    }
+
     pub fn mark_required(&mut self, step: SetupStep, now: Instant) {
+        if self.preview_mode {
+            return;
+        }
         self.checking = false;
         self.required = true;
         self.step = step;
+        if step == SetupStep::Schedules {
+            self.admin_created = true;
+            if matches!(self.stage, WizardStage::Welcome | WizardStage::Administrator) {
+                self.stage = WizardStage::Company;
+            }
+        }
         if !self.wizard_open {
             self.notice_open = true;
             self.notice_anim.go_mut(true, now);
         }
     }
 
-    /// Marks setup complete, closes both overlays, and clears sensitive admin
-    /// credentials and error banners.
     pub fn mark_completed(&mut self, now: Instant) {
         self.checking = false;
         self.required = false;
+        self.preview_mode = false;
         self.notice_open = false;
         self.wizard_open = false;
         self.notice_anim.go_mut(false, now);
@@ -132,39 +256,44 @@ impl Setup {
         self.session_expired = false;
     }
 
-    /// Transitions from the notice modal into the full-screen setup wizard.
     pub fn enter_wizard(&mut self, now: Instant) {
         self.notice_open = false;
         self.notice_anim.go_mut(false, now);
         self.wizard_open = true;
         self.wizard_anim.go_mut(true, now);
+        self.stage = match self.step {
+            SetupStep::Administrator => WizardStage::Welcome,
+            SetupStep::Schedules => WizardStage::Company,
+        };
         self.admin_error.clear();
         self.schedule_error.clear();
         self.session_expired = false;
     }
 
-    /// Exits the setup wizard back to the notice modal if setup is still required.
     pub fn exit_wizard_to_notice(&mut self, now: Instant) {
         self.wizard_open = false;
         self.wizard_anim.go_mut(false, now);
-        if self.required {
+        if self.required && !self.preview_mode {
             self.notice_open = true;
             self.notice_anim.go_mut(true, now);
+        } else {
+            self.preview_mode = false;
+            self.required = false;
         }
     }
 
-    /// Dismisses both setup overlays so the user can return to the login screen.
     pub fn dismiss_to_login(&mut self, now: Instant) {
         self.notice_open = false;
         self.wizard_open = false;
+        self.preview_mode = false;
         self.notice_anim.go_mut(false, now);
         self.wizard_anim.go_mut(false, now);
     }
 
-    /// Advances from Step 1 to Step 2 (`SetupStep::Schedules`), wiping the
-    /// entered administrator passwords from memory.
     pub fn advance_to_schedules(&mut self) {
         self.step = SetupStep::Schedules;
+        self.admin_created = true;
+        self.stage = WizardStage::Company;
         self.admin_busy = false;
         self.admin_error.clear();
         self.admin_form.password.clear();
@@ -173,8 +302,6 @@ impl Setup {
         self.session_expired = false;
     }
 
-    /// Updates an administrator setup field, enforcing per-field character limits
-    /// and clearing `admin_error`.
     pub fn set_admin_field(&mut self, field: SetupAdminField, value: String) {
         let take = |n: usize| value.chars().take(n).collect::<String>();
         match field {
@@ -187,8 +314,67 @@ impl Setup {
         self.admin_error.clear();
     }
 
-    /// Updates a schedule setup field, clamping `HH:MM` strings to 5 characters
-    /// and filtering `OutboxIntervalSeconds` to up to 4 ASCII digits.
+    pub fn generate_strong_password(&mut self) {
+        const UPPER: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
+        const LOWER: &[u8] = b"abcdefghijkmnopqrstuvwxyz";
+        const DIGITS: &[u8] = b"23456789";
+        const SYMBOLS: &[u8] = b"!@#$%^&*-_+=";
+        const ALL: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*-_+=";
+
+        let mut seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9e37_79b9_7f4a_7c15);
+        let mut next = || -> usize {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed as usize
+        };
+
+        let mut chars = Vec::with_capacity(16);
+        chars.push(UPPER[next() % UPPER.len()] as char);
+        chars.push(LOWER[next() % LOWER.len()] as char);
+        chars.push(DIGITS[next() % DIGITS.len()] as char);
+        chars.push(SYMBOLS[next() % SYMBOLS.len()] as char);
+        for _ in 0..12 {
+            chars.push(ALL[next() % ALL.len()] as char);
+        }
+        // Fisher-Yates shuffle
+        for i in (1..chars.len()).rev() {
+            let j = next() % (i + 1);
+            chars.swap(i, j);
+        }
+
+        let pw: String = chars.into_iter().collect();
+        self.admin_form.password = pw.clone();
+        self.admin_form.confirm_password = pw;
+        self.show_passwords = true;
+        self.admin_error.clear();
+    }
+
+    pub fn set_company_field(&mut self, field: SetupCompanyField, value: String) {
+        let take = |n: usize| value.chars().take(n).collect::<String>();
+        match field {
+            SetupCompanyField::Name => self.company_form.name = take(120),
+            SetupCompanyField::VatId => self.company_form.vat_id = take(60),
+            SetupCompanyField::Country => self.company_form.country = take(80),
+        }
+    }
+
+    pub fn apply_schedule_preset(&mut self, preset: SchedulePreset) {
+        let (b, r, e, o) = match preset {
+            SchedulePreset::Office => ("03:00", "09:00", "11:00", "1"),
+            SchedulePreset::Night => ("02:00", "10:00", "14:00", "5"),
+            SchedulePreset::Fast => ("04:00", "08:30", "10:30", "1"),
+        };
+        self.schedule_form.backup_time = b.to_string();
+        self.schedule_form.payment_reminder_time = r.to_string();
+        self.schedule_form.payment_escalation_time = e.to_string();
+        self.schedule_form.outbox_interval_seconds = o.to_string();
+        self.schedule_error.clear();
+    }
+
     pub fn set_schedule_field(&mut self, field: SetupScheduleField, value: String) {
         match field {
             SetupScheduleField::BackupTime => {
@@ -211,8 +397,6 @@ impl Setup {
         self.schedule_error.clear();
     }
 
-    /// Steps a schedule time field by `delta_minutes` (or `outbox_interval_seconds`
-    /// clamped to `1..=3600`) and clears `schedule_error`.
     pub fn step_schedule_time(&mut self, field: SetupScheduleField, delta_minutes: i32) {
         match field {
             SetupScheduleField::BackupTime => {
@@ -241,657 +425,1076 @@ impl Setup {
         self.schedule_error.clear();
     }
 
-    /// Returns `true` if the setup notice modal is open or still fading out.
     pub fn notice_visible(&self, now: Instant) -> bool {
         self.notice_open || self.notice_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
-    /// Returns `true` if the full-screen setup wizard is open or still fading out.
     pub fn wizard_visible(&self, now: Instant) -> bool {
         self.wizard_open || self.wizard_anim.interpolate(0.0, 1.0, now) > 0.001
     }
 
-    /// Returns `true` if either setup overlay is currently visible.
     pub fn active(&self, now: Instant) -> bool {
         self.notice_visible(now) || self.wizard_visible(now)
     }
 
-    /// Returns `true` while either setup overlay animation is running.
     pub fn animating(&self, now: Instant) -> bool {
         self.notice_anim.is_animating(now) || self.wizard_anim.is_animating(now)
     }
 }
 
-fn step_row<'a>(
-    number: &'a str,
-    title: &'a str,
-    status: &'a str,
-    done: bool,
-    alpha: f32,
-) -> Element<'a, Message> {
-    let badge_color = if done { rgb(0x8faf9a) } else { rgb(0xd97757) };
+/// Computes a 0..=4 password strength score.
+fn password_strength(pw: &str) -> u8 {
+    if pw.is_empty() {
+        return 0;
+    }
+    let mut score = 0u8;
+    if pw.chars().count() >= 8 {
+        score += 1;
+    }
+    if pw.chars().count() >= 12 {
+        score += 1;
+    }
+    let has_upper = pw.chars().any(|c| c.is_uppercase());
+    let has_lower = pw.chars().any(|c| c.is_lowercase());
+    let has_digit = pw.chars().any(|c| c.is_ascii_digit());
+    let has_sym = pw.chars().any(|c| !c.is_alphanumeric());
+    if (has_upper && has_lower) || has_digit {
+        score += 1;
+    }
+    if has_digit && (has_sym || (has_upper && has_lower && pw.chars().count() >= 10)) {
+        score += 1;
+    }
+    score.min(4)
+}
 
-    container(
-        row![
-            container(
-                label(number, 11.0, faded(badge_color, alpha))
+/// Renders either the full-screen 5-step setup wizard or the initial setup notice modal.
+pub fn overlay_view<'a>(
+    state: &'a Setup,
+    viewport: Size,
+    now: Instant,
+    current_theme: ThemeMode,
+    current_lang: Language,
+) -> Element<'a, Message> {
+    let wizard_t = state.wizard_anim.interpolate(0.0_f32, 1.0_f32, now);
+    if wizard_t > 0.001 {
+        return wizard_view(state, viewport, wizard_t, current_theme, current_lang);
+    }
+
+    let notice_t = state.notice_anim.interpolate(0.0_f32, 1.0_f32, now);
+    if notice_t > 0.001 {
+        return notice_modal(state, notice_t);
+    }
+
+    space().into()
+}
+
+fn btn<'a>(
+    caption: &'a str,
+    kind: ButtonKind,
+    disabled: bool,
+    on_press: Message,
+    t: f32,
+) -> Element<'a, Message> {
+    action_button(caption, kind, 38.0, disabled, on_press, t)
+}
+
+fn notice_modal<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
+    let subtitle = match state.step {
+        SetupStep::Administrator => "setup.create_initial_superuser_and_configure_schedules",
+        SetupStep::Schedules => "setup.superuser_created_configure_background_schedules",
+    };
+
+    let card = container(
+        column![
+            row![
+                text("setup.initial_setup_required")
                     .font(FONT_BOLD)
-                    .align_x(Horizontal::Center),
-            )
-            .width(26.0)
-            .height(26.0)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(badge_color, 0.16 * alpha))),
-                border: Border {
-                    color: faded(badge_color, 0.45 * alpha),
-                    width: 1.0,
-                    radius: 13.0.into(),
-                },
-                ..container::Style::default()
-            }),
-            text(title)
-                .font(FONT_SEMIBOLD)
-                .size(11.0)
-                .color(faded(rgb(0xf0ece8), alpha))
-                .width(Length::Fill),
-            chip(status, badge_color, alpha),
-        ]
-        .spacing(10.0)
-        .align_y(Vertical::Center)
-        .width(Length::Fill),
-    )
-    .padding(12.0)
-    .width(Length::Fill)
-    .style(crate::components::styles::inset_card_style(alpha))
-    .into()
-}
-
-/// Renders the modal dialog notifying the user that CRM initialization is
-/// required and listing completion status for both setup steps.
-pub fn notice_modal(s: &Setup, size: Size, now: Instant) -> Element<'_, Message> {
-    let progress = s.notice_anim.interpolate(0.0, 1.0, now);
-    if progress <= 0.001 {
-        return space().into();
-    }
-
-    let admin_done = s.step == SetupStep::Schedules;
-    let description = if admin_done {
-        "setup.a_superuser_already_exists_but_background_task_s"
-    } else {
-        "setup.initial_setup_has_not_been_completed_yet_create"
-    };
-
-    let body = column![
-        text(description)
-            .font(FONT)
-            .size(11.0)
-            .color(faded(rgb(0xb5b0aa), progress))
-            .width(Length::Fill),
-        space().height(4.0),
-        step_row(
-            "1",
-            "setup.create_superuser",
-            if admin_done { "common.completed" } else { "setup.required" },
-            admin_done,
-            progress,
-        ),
-        step_row(
-            "2",
-            "setup.task_schedule_settings",
-            "setup.required",
-            false,
-            progress,
-        ),
-    ]
-    .spacing(10.0)
-    .width(Length::Fill)
-    .into();
-
-    let footer = row![
-        container(action_button(
-            if s.checking {
-                "common.checking"
-            } else {
-                "setup.check_again"
-            },
-            ButtonKind::Default,
-            44.0,
-            s.checking,
-            Message::SetupCheckStatus,
-            progress,
-        ))
-        .width(Length::FillPortion(1)),
-        container(action_button(
-            if admin_done {
-                "setup.continue_setup"
-            } else {
-                "setup.set_up_crm"
-            },
-            ButtonKind::Primary,
-            44.0,
-            s.checking,
-            Message::SetupStartWizard,
-            progress,
-        ))
-        .width(Length::FillPortion(1)),
-    ]
-    .spacing(10.0)
-    .height(44.0)
-    .width(Length::Fill)
-    .into();
-
-    let badge = chip(
-        if admin_done {
-            "setup.step_2_of_2"
-        } else {
-            "setup.step_1_of_2"
-        },
-        rgb(0xd97757),
-        progress,
-    );
-
-    modal_dialog(
-        size,
-        520.0,
-        520.0,
-        progress,
-        1.0,
-        "setup.crm_not_configured",
-        Some(crate::i18n::t("setup.initial_corevia_setup_is_required").to_string()),
-        Some(badge),
-        body,
-        None,
-        footer,
-        Message::Noop,
-        Message::Noop,
-    )
-}
-
-fn time_stepper_field<'a>(
-    caption: &'static str,
-    value: &'a str,
-    field: SetupScheduleField,
-    busy: bool,
-    alpha: f32,
-) -> Element<'a, Message> {
-    row![
-        container(form_field(
-            caption,
-            "09:00",
-            value,
-            false,
-            move |v| Message::SetupScheduleFieldChanged(field, v),
-            alpha,
-        ))
-        .width(Length::Fill),
-        container(action_button(
-            "setup.15m_2",
-            ButtonKind::Default,
-            54.0,
-            busy,
-            Message::SetupScheduleStep(field, -15),
-            alpha,
-        ))
-        .width(64.0)
-        .height(78.0)
-        .align_y(Vertical::Bottom),
-        container(action_button(
-            "setup.15m",
-            ButtonKind::Default,
-            54.0,
-            busy,
-            Message::SetupScheduleStep(field, 15),
-            alpha,
-        ))
-        .width(64.0)
-        .height(78.0)
-        .align_y(Vertical::Bottom),
-    ]
-    .spacing(8.0)
-    .width(Length::Fill)
-    .into()
-}
-
-/// Renders the full-screen setup wizard for Step 1 (superuser registration) and
-/// Step 2 (daily schedule and outbox configuration).
-pub fn wizard_view<'a>(s: &'a Setup, size: Size, now: Instant) -> Element<'a, Message> {
-    let progress = s.wizard_anim.interpolate(0.0, 1.0, now);
-    if progress <= 0.001 {
-        return space().into();
-    }
-
-    let (w, h) = (size.width, size.height);
-    let pad = (w * 0.03).clamp(16.0, 36.0);
-    let card_w = (w - pad * 2.0).clamp(280.0, 560.0);
-
-    let (step_label, fill_portion, empty_portion, heading, description) = match s.step {
-        SetupStep::Administrator => (
-            "setup.step_1_of_2",
-            1u16,
-            1u16,
-            "common.welcome",
-            "setup.create_the_corevia_superuser_first",
-        ),
-        SetupStep::Schedules => (
-            "setup.step_2_of_2",
-            2u16,
-            0u16,
-            "setup.task_schedules",
-            "setup.choose_when_corevia_runs_background_maintenance",
-        ),
-    };
-
-    let progress_bar: Element<'a, Message> = {
-        let mut segments: Vec<Element<'a, Message>> = vec![container(space())
-            .width(Length::FillPortion(fill_portion))
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0xd97757), progress))),
-                border: Border {
-                    radius: 3.0.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
-            .into()];
-        if empty_portion > 0 {
-            segments.push(
-                space()
-                    .width(Length::FillPortion(empty_portion))
-                    .height(Length::Fill)
-                    .into(),
-            );
-        }
-        container(row(segments).width(Length::Fill).height(Length::Fill))
-            .width(120.0)
-            .height(6.0)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgba(0xffffff16), progress))),
-                border: Border {
-                    radius: 3.0.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
-            .into()
-    };
-
-    let topbar = row![
-        brand_wordmark(18.0, progress),
-        space().width(Length::Fill),
-        row![
-            text(step_label)
-                .font(FONT_MEDIUM)
-                .size(10.5)
-                .color(faded(rgb(0xa8a39e), progress)),
-            progress_bar,
-        ]
-        .spacing(10.0)
-        .align_y(Vertical::Center),
-        space().width(Length::Fill),
-        text(crate::version_text())
-            .font(FONT_LIGHT)
-            .size(10.0)
-            .color(faded(rgb(0x777b80), progress)),
-    ]
-    .align_y(Vertical::Center)
-    .width(Length::Fill);
-
-    let form_content: Element<'a, Message> = match s.step {
-        SetupStep::Administrator => {
-            let mut items: Vec<Element<'a, Message>> = vec![
-                form_field(
-                    "setup.superuser_username",
-                    "setup.e_g_nikita",
-                    &s.admin_form.username,
-                    false,
-                    |v| Message::SetupAdminFieldChanged(SetupAdminField::Username, v),
-                    progress,
+                    .size(20)
+                    .color(faded(rgb(0xf5f0ec), t)),
+                space().width(Length::Fill),
+                btn("common.close", ButtonKind::Default, false, Message::SetupGoToLogin, t),
+            ]
+            .align_y(Vertical::Center),
+            text(subtitle).size(13).color(faded(rgb(0xa3978e), t)),
+            row![
+                btn(
+                    "setup.check_again",
+                    ButtonKind::Default,
+                    state.checking,
+                    Message::SetupCheckStatus,
+                    t,
                 ),
-                row![
-                    container(form_field(
-                        "common.first_name",
-                        "setup.optional",
-                        &s.admin_form.first_name,
-                        false,
-                        |v| Message::SetupAdminFieldChanged(SetupAdminField::FirstName, v),
-                        progress,
-                    ))
-                    .width(Length::FillPortion(1)),
-                    container(form_field(
-                        "common.last_name",
-                        "setup.optional",
-                        &s.admin_form.last_name,
-                        false,
-                        |v| Message::SetupAdminFieldChanged(SetupAdminField::LastName, v),
-                        progress,
-                    ))
-                    .width(Length::FillPortion(1)),
-                ]
-                .spacing(10.0)
-                .width(Length::Fill)
-                .into(),
-                form_field(
-                    "common.password",
-                    "setup.at_least_8_characters",
-                    &s.admin_form.password,
-                    !s.show_passwords,
-                    |v| Message::SetupAdminFieldChanged(SetupAdminField::Password, v),
-                    progress,
-                ),
-                form_field(
-                    "setup.confirm_password",
-                    "setup.confirm_password_2",
-                    &s.admin_form.confirm_password,
-                    !s.show_passwords,
-                    |v| Message::SetupAdminFieldChanged(SetupAdminField::ConfirmPassword, v),
-                    progress,
-                ),
-                row![
-                    text("setup.this_username_and_password_will_be_used_to_sign")
-                        .font(FONT_LIGHT)
-                        .size(10.0)
-                        .color(faded(rgb(0x898d91), progress))
-                        .width(Length::Fill),
-                    container(action_button(
-                        if s.show_passwords {
-                            "setup.hide_passwords"
-                        } else {
-                            "setup.show_passwords"
-                        },
-                        ButtonKind::Default,
-                        32.0,
-                        false,
-                        Message::SetupToggleShowPasswords,
-                        progress,
-                    ))
-                    .width(134.0),
-                ]
-                .spacing(10.0)
-                .align_y(Vertical::Center)
-                .width(Length::Fill)
-                .into(),
-            ];
-
-            if !s.admin_error.is_empty() {
-                items.push(
-                    container(
-                        text(s.admin_error.as_str())
-                            .font(FONT_MEDIUM)
-                            .size(10.5)
-                            .color(faded(rgb(0xe18b79), progress))
-                            .width(Length::Fill),
-                    )
-                    .padding(12.0)
-                    .width(Length::Fill)
-                    .style(crate::components::styles::bordered_surface_style(rgb(0x241c1b), rgb(0x654039), 9.0, progress))
-                    .into(),
-                );
-            }
-
-            items.push(divider(rgba(0xffffff16), progress));
-            items.push(
-                row![
-                    container(action_button(
-                        "common.back",
-                        ButtonKind::Default,
-                        44.0,
-                        s.admin_busy,
-                        Message::SetupBackToNotice,
-                        progress,
-                    ))
-                    .width(120.0),
-                    container(action_button(
-                        if s.admin_busy {
-                            "common.creating"
-                        } else {
-                            "setup.continue"
-                        },
-                        ButtonKind::Primary,
-                        44.0,
-                        s.admin_busy,
-                        Message::SetupSubmitAdministrator,
-                        progress,
-                    ))
-                    .width(Length::Fill),
-                ]
-                .spacing(10.0)
-                .height(44.0)
-                .width(Length::Fill)
-                .into(),
-            );
-
-            column(items).spacing(12.0).width(Length::Fill).into()
-        }
-        SetupStep::Schedules => {
-            let mut items: Vec<Element<'a, Message>> = vec![
-                time_stepper_field(
-                    "setup.database_backup",
-                    &s.schedule_form.backup_time,
-                    SetupScheduleField::BackupTime,
-                    s.schedule_busy,
-                    progress,
-                ),
-                time_stepper_field(
-                    "setup.payment_reminders",
-                    &s.schedule_form.payment_reminder_time,
-                    SetupScheduleField::PaymentReminderTime,
-                    s.schedule_busy,
-                    progress,
-                ),
-                time_stepper_field(
-                    "setup.overdue_escalation",
-                    &s.schedule_form.payment_escalation_time,
-                    SetupScheduleField::PaymentEscalationTime,
-                    s.schedule_busy,
-                    progress,
-                ),
-                row![
-                    container(form_field(
-                        "setup.integration_queue_polling_sec",
-                        "1",
-                        &s.schedule_form.outbox_interval_seconds,
-                        false,
-                        |v| Message::SetupScheduleFieldChanged(
-                            SetupScheduleField::OutboxIntervalSeconds,
-                            v,
-                        ),
-                        progress,
-                    ))
-                    .width(Length::Fill),
-                    container(action_button(
-                        "−",
-                        ButtonKind::Default,
-                        54.0,
-                        s.schedule_busy,
-                        Message::SetupScheduleStep(SetupScheduleField::OutboxIntervalSeconds, -1),
-                        progress,
-                    ))
-                    .width(54.0)
-                    .height(78.0)
-                    .align_y(Vertical::Bottom),
-                    container(action_button(
-                        "+",
-                        ButtonKind::Default,
-                        54.0,
-                        s.schedule_busy,
-                        Message::SetupScheduleStep(SetupScheduleField::OutboxIntervalSeconds, 1),
-                        progress,
-                    ))
-                    .width(54.0)
-                    .height(78.0)
-                    .align_y(Vertical::Bottom),
-                ]
-                .spacing(8.0)
-                .width(Length::Fill)
-                .into(),
-                text("setup.interval_in_seconds_1_3600_schedules_take_effect")
-                    .font(FONT_LIGHT)
-                    .size(10.0)
-                    .color(faded(rgb(0x898d91), progress))
-                    .width(Length::Fill)
-                    .into(),
-            ];
-
-            if !s.schedule_error.is_empty() {
-                items.push(
-                    container(
-                        text(s.schedule_error.as_str())
-                            .font(FONT_MEDIUM)
-                            .size(10.5)
-                            .color(faded(rgb(0xe18b79), progress))
-                            .width(Length::Fill),
-                    )
-                    .padding(12.0)
-                    .width(Length::Fill)
-                    .style(crate::components::styles::bordered_surface_style(rgb(0x241c1b), rgb(0x654039), 9.0, progress))
-                    .into(),
-                );
-            }
-
-            items.push(divider(rgba(0xffffff16), progress));
-
-            let mut footer_buttons: Vec<Element<'a, Message>> = Vec::new();
-            if s.session_expired {
-                footer_buttons.push(
-                    container(action_button(
-                        "setup.go_to_sign_in",
-                        ButtonKind::Default,
-                        44.0,
-                        s.schedule_busy,
-                        Message::SetupGoToLogin,
-                        progress,
-                    ))
-                    .width(164.0)
-                    .into(),
-                );
-            }
-            footer_buttons.push(
-                container(action_button(
-                    if s.schedule_busy {
-                        "setup.completing"
-                    } else {
-                        "setup.finish_setup"
-                    },
+                space().width(Length::Fill),
+                btn(
+                    "setup.start_setup",
                     ButtonKind::Primary,
-                    44.0,
-                    s.schedule_busy,
-                    Message::SetupSubmitSchedules,
-                    progress,
-                ))
-                .width(Length::Fill)
-                .into(),
-            );
+                    false,
+                    Message::SetupStartWizard,
+                    t,
+                ),
+            ]
+            .spacing(10)
+            .align_y(Vertical::Center),
+        ]
+        .spacing(16),
+    )
+    .width(Length::Fixed(480.0))
+    .padding(Padding::from([24, 28]))
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x1f1b22), t))),
+        border: Border {
+            color: faded(rgba(0xfff4f01c), t),
+            width: 1.0,
+            radius: 20.0.into(),
+        },
+        shadow: Shadow {
+            color: Color {
+                a: 0.35 * t,
+                ..Color::BLACK
+            },
+            offset: Vector::new(0.0, 12.0),
+            blur_radius: 32.0,
+        },
+        ..container::Style::default()
+    });
 
-            items.push(
-                row(footer_buttons)
-                    .spacing(10.0)
-                    .height(44.0)
-                    .width(Length::Fill)
-                    .into(),
-            );
+    container(card)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .center_x(Length::Fill)
+        .center_y(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(Color {
+                r: 0.05,
+                g: 0.04,
+                b: 0.05,
+                a: 0.72 * t,
+            })),
+            ..container::Style::default()
+        })
+        .into()
+}
 
-            column(items).spacing(12.0).width(Length::Fill).into()
-        }
+fn wizard_view<'a>(
+    state: &'a Setup,
+    viewport: Size,
+    t: f32,
+    current_theme: ThemeMode,
+    current_lang: Language,
+) -> Element<'a, Message> {
+    let card_w = (viewport.width - 64.0).clamp(420.0, 760.0);
+
+    // Top bar: brand + optional preview badge + close/back
+    let mut header_row = row![brand_wordmark(20.0, t)].spacing(12).align_y(Vertical::Center);
+    if state.preview_mode {
+        header_row = header_row.push(chip("setup.preview_badge", rgb(0xd97757), t));
+    }
+    header_row = header_row
+        .push(space().width(Length::Fill))
+        .push(btn(
+            "common.close",
+            ButtonKind::Default,
+            false,
+            Message::SetupBackToNotice,
+            t,
+        ));
+
+    // Horizontal 5-step stepper
+    let stepper = stepper_bar(state.stage, state.preview_mode, state.admin_created, t);
+
+    // Stage body
+    let body: Element<'a, Message> = match state.stage {
+        WizardStage::Welcome => stage_welcome(state, current_theme, current_lang, t),
+        WizardStage::Administrator => stage_administrator(state, t),
+        WizardStage::Company => stage_company(state, t),
+        WizardStage::Schedules => stage_schedules(state, t),
+        WizardStage::Modules => stage_modules(state, t),
     };
 
-    let card = container(form_content)
-        .padding(24.0)
-        .width(card_w)
+    let card = container(
+        column![header_row, stepper, divider(rgba(0xfff4f014), t), body]
+            .spacing(18)
+            .width(Length::Fill),
+    )
+    .width(Length::Fixed(card_w))
+    .padding(Padding::from([26, 30]))
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x1f1b22), t))),
+        border: Border {
+            color: faded(rgba(0xfff4f01c), t),
+            width: 1.0,
+            radius: 20.0.into(),
+        },
+        shadow: Shadow {
+            color: Color {
+                a: 0.32 * t,
+                ..Color::BLACK
+            },
+            offset: Vector::new(0.0, 12.0),
+            blur_radius: 32.0,
+        },
+        ..container::Style::default()
+    });
+
+    let centered = container(
+        column![space().height(20), card, space().height(28)]
+            .align_x(Horizontal::Center)
+            .width(Length::Fill),
+    )
+    .width(Length::Fill)
+    .center_x(Length::Fill);
+
+    container(app_scroll(centered, 4.0, 6.0, 16.0, t))
+        .width(Length::Fill)
+        .height(Length::Fill)
         .style(move |_| container::Style {
-            background: Some(Background::Color(faded(rgb(0x1b1d20), progress))),
+            background: Some(Background::Color(Color {
+                r: 0.06,
+                g: 0.05,
+                b: 0.06,
+                a: 0.88 * t,
+            })),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+fn stepper_bar<'a>(
+    active: WizardStage,
+    preview_mode: bool,
+    admin_created: bool,
+    t: f32,
+) -> Element<'a, Message> {
+    let mut items = row![].spacing(6).align_y(Vertical::Center);
+    let active_idx = active.index();
+
+    for (idx, stage) in WizardStage::ALL.iter().enumerate() {
+        let is_done = idx < active_idx;
+        let is_current = idx == active_idx;
+        let can_jump = preview_mode || is_done || (admin_created && idx >= 2);
+
+        let badge_bg = if is_current {
+            faded(rgb(0xd97757), t)
+        } else if is_done {
+            faded(rgb(0x8faf9a), t)
+        } else {
+            faded(rgb(0x2a252e), t)
+        };
+        let badge_fg = if is_current || is_done {
+            faded(rgb(0x141112), t)
+        } else {
+            faded(rgb(0x968a84), t)
+        };
+
+        let num_badge = container(
+            text(if is_done {
+                "✓".to_string()
+            } else {
+                format!("{}", idx + 1)
+            })
+            .font(FONT_BOLD)
+            .size(11)
+            .color(badge_fg),
+        )
+        .width(22)
+        .height(22)
+        .center_x(22)
+        .center_y(22)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(badge_bg)),
             border: Border {
-                color: faded(rgba(0xffffff22), progress),
-                width: 1.0,
-                radius: 14.0.into(),
+                radius: 999.0.into(),
+                ..Border::default()
             },
             ..container::Style::default()
         });
 
-    let hero = column![
-        text(heading)
-            .font(FONT_DISPLAY)
-            .size(26.0)
-            .color(faded(rgb(0xf0ece8), progress))
-            .width(Length::Fill)
-            .align_x(Horizontal::Center),
-        text(description)
-            .font(FONT_LIGHT)
+        let lbl = text(stage.label_key())
+            .font(if is_current { FONT_SEMIBOLD } else { FONT_MEDIUM })
             .size(11.5)
-            .color(faded(rgb(0x9a9ea2), progress))
-            .width(Length::Fill)
-            .align_x(Horizontal::Center),
-    ]
-    .spacing(6.0)
-    .width(card_w);
+            .color(if is_current {
+                faded(rgb(0xf5f0ec), t)
+            } else if is_done {
+                faded(rgb(0xc8beb6), t)
+            } else {
+                faded(rgb(0x7c726c), t)
+            });
 
-    let scroll_body = app_scroll(
-        container(
-            column![hero, card]
-                .spacing(18.0)
-                .align_x(Horizontal::Center)
-                .width(Length::Fill),
-        )
-        .padding(Padding {
-            top: 12.0 + (1.0 - progress) * 18.0,
-            bottom: 24.0,
-            left: 0.0,
-            right: 0.0,
-        })
-        .width(Length::Fill)
-        .align_x(Horizontal::Center),
-        4.0,
-        8.0,
-        8.0,
-        progress,
-    );
+        let mut step_btn = button(row![num_badge, lbl].spacing(6).align_y(Vertical::Center))
+            .padding([5, 8])
+            .style(move |_, status| button::Style {
+                background: Some(Background::Color(
+                    if matches!(status, button::Status::Hovered) && can_jump {
+                        faded(rgba(0xfff4f010), t)
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                )),
+                border: Border {
+                    radius: 999.0.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            });
+        if can_jump && !is_current {
+            step_btn = step_btn.on_press(Message::SetupGoToStage(*stage));
+        }
 
-    let backdrop = container(
-        column![
-            space().height(crate::components::title_bar::HEIGHT),
-            container(topbar)
-                .padding(Padding {
-                    top: 12.0,
-                    bottom: 12.0,
-                    left: pad,
-                    right: pad,
-                })
-                .width(Length::Fill),
-            divider(rgba(0xffffff16), progress),
-            container(scroll_body)
-                .width(Length::Fill)
-                .height(Length::Fill),
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill),
+        items = items.push(step_btn);
+        if idx + 1 < WizardStage::ALL.len() {
+            let line_col = if idx < active_idx {
+                faded(rgb(0x8faf9a), t)
+            } else {
+                faded(rgba(0xfff4f018), t)
+            };
+            items = items.push(
+                container(space().height(2.0))
+                    .width(Length::Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(line_col)),
+                        border: Border {
+                            radius: 999.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }),
+            );
+        }
+    }
+
+    items.width(Length::Fill).into()
+}
+
+fn pill_choice<'a>(
+    label_text: &'a str,
+    selected: bool,
+    on_press: Message,
+    t: f32,
+) -> Element<'a, Message> {
+    button(
+        text(label_text)
+            .font(if selected { FONT_SEMIBOLD } else { FONT_MEDIUM })
+            .size(12),
     )
-    .width(w)
-    .height(h)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(Color {
-            r: 0.067,
-            g: 0.075,
-            b: 0.082,
-            a: progress,
-        })),
+    .padding([8, 16])
+    .on_press(on_press)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered);
+        button::Style {
+            background: Some(Background::Color(if selected {
+                faded(rgba(0xd9775738), t)
+            } else if hovered {
+                faded(rgb(0x2d2731), t)
+            } else {
+                faded(rgb(0x18151a), t)
+            })),
+            text_color: if selected {
+                faded(rgb(0xf5f0ec), t)
+            } else {
+                faded(rgb(0xb8ada5), t)
+            },
+            border: Border {
+                color: if selected {
+                    faded(rgb(0xd97757), t)
+                } else {
+                    faded(rgba(0xfff4f018), t)
+                },
+                width: 1.0,
+                radius: 999.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+fn stage_welcome<'a>(
+    state: &'a Setup,
+    current_theme: ThemeMode,
+    current_lang: Language,
+    t: f32,
+) -> Element<'a, Message> {
+    let lang_row = row![
+        pill_choice(
+            "English",
+            current_lang == Language::En,
+            Message::SettingsSetLanguage(Language::En),
+            t,
+        ),
+        pill_choice(
+            "Русский",
+            current_lang == Language::Ru,
+            Message::SettingsSetLanguage(Language::Ru),
+            t,
+        ),
+        pill_choice(
+            "Беларуская",
+            current_lang == Language::Be,
+            Message::SettingsSetLanguage(Language::Be),
+            t,
+        ),
+    ]
+    .spacing(8);
+
+    let theme_row = row![
+        pill_choice(
+            "settings.theme_dark",
+            current_theme == ThemeMode::Dark,
+            Message::SettingsSetTheme(ThemeMode::Dark),
+            t,
+        ),
+        pill_choice(
+            "settings.theme_light",
+            current_theme == ThemeMode::Light,
+            Message::SettingsSetTheme(ThemeMode::Light),
+            t,
+        ),
+        pill_choice(
+            "settings.theme_system",
+            current_theme == ThemeMode::System,
+            Message::SettingsSetTheme(ThemeMode::System),
+            t,
+        ),
+    ]
+    .spacing(8);
+
+    column![
+        text("setup.welcome_title")
+            .font(FONT_BOLD)
+            .size(24)
+            .color(faded(rgb(0xf5f0ec), t)),
+        text("setup.welcome_sub")
+            .size(13)
+            .color(faded(rgb(0x968a84), t)),
+        column![
+            label("setup.language_label", 11.5, faded(rgb(0xb0a49b), t)),
+            lang_row,
+        ]
+        .spacing(8),
+        column![
+            label("setup.theme_label", 11.5, faded(rgb(0xb0a49b), t)),
+            theme_row,
+        ]
+        .spacing(8),
+        form_field(
+            "setup.server_label",
+            "http://localhost:8080",
+            &state.server_url_input,
+            false,
+            Message::SetupServerUrlChanged,
+            t,
+        ),
+        row![
+            space().width(Length::Fill),
+            btn(
+                "setup.continue_btn",
+                ButtonKind::Primary,
+                false,
+                Message::SetupGoToStage(WizardStage::Administrator),
+                t,
+            ),
+        ],
+    ]
+    .spacing(16)
+    .into()
+}
+
+fn stage_administrator<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
+    let score = password_strength(&state.admin_form.password);
+    let (strength_key, strength_col) = match score {
+        0..=1 => ("setup.pw_strength_weak", rgb(0xe18b79)),
+        2 => ("setup.pw_strength_fair", rgb(0xfbbf24)),
+        3 => ("setup.pw_strength_good", rgb(0x7eb8da)),
+        _ => ("setup.pw_strength_strong", rgb(0x8faf9a)),
+    };
+
+    let mut meter_bars = row![].spacing(6).width(Length::Fill);
+    for i in 1..=4u8 {
+        let bar_col = if i <= score {
+            faded(strength_col, t)
+        } else {
+            faded(rgb(0x2a252e), t)
+        };
+        meter_bars = meter_bars.push(
+            container(space().height(5.0))
+                .width(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(bar_col)),
+                    border: Border {
+                        radius: 999.0.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+        );
+    }
+
+    let strength_block: Element<'a, Message> = if state.admin_form.password.is_empty() {
+        space().height(0).into()
+    } else {
+        column![
+            meter_bars,
+            text(strength_key)
+                .font(FONT_MEDIUM)
+                .size(11.5)
+                .color(faded(strength_col, t)),
+        ]
+        .spacing(5)
+        .into()
+    };
+
+    let err_el: Element<'a, Message> = if state.admin_error.is_empty() {
+        space().height(0).into()
+    } else {
+        text(&state.admin_error)
+            .size(12.5)
+            .color(faded(rgb(0xe18b79), t))
+            .into()
+    };
+
+    column![
+        text("setup.step_1_create_administrator")
+            .font(FONT_BOLD)
+            .size(24)
+            .color(faded(rgb(0xf5f0ec), t)),
+        form_field(
+            "common.username",
+            "admin",
+            &state.admin_form.username,
+            false,
+            |v| Message::SetupAdminFieldChanged(SetupAdminField::Username, v),
+            t,
+        ),
+        row![
+            form_field(
+                "common.first_name",
+                "users.enter_first_name",
+                &state.admin_form.first_name,
+                false,
+                |v| Message::SetupAdminFieldChanged(SetupAdminField::FirstName, v),
+                t,
+            ),
+            form_field(
+                "common.last_name",
+                "users.enter_last_name",
+                &state.admin_form.last_name,
+                false,
+                |v| Message::SetupAdminFieldChanged(SetupAdminField::LastName, v),
+                t,
+            ),
+        ]
+        .spacing(12),
+        row![
+            form_field(
+                "common.password",
+                "setup.min_8_characters",
+                &state.admin_form.password,
+                !state.show_passwords,
+                |v| Message::SetupAdminFieldChanged(SetupAdminField::Password, v),
+                t,
+            ),
+            form_field(
+                "setup.confirm_password",
+                "setup.repeat_password",
+                &state.admin_form.confirm_password,
+                !state.show_passwords,
+                |v| Message::SetupAdminFieldChanged(SetupAdminField::ConfirmPassword, v),
+                t,
+            ),
+        ]
+        .spacing(12),
+        strength_block,
+        row![
+            btn(
+                "setup.generate_password",
+                ButtonKind::Default,
+                false,
+                Message::SetupGeneratePassword,
+                t,
+            ),
+            btn(
+                if state.show_passwords {
+                    "setup.hide_passwords"
+                } else {
+                    "setup.show_passwords"
+                },
+                ButtonKind::Default,
+                false,
+                Message::SetupToggleShowPasswords,
+                t,
+            ),
+        ]
+        .spacing(10),
+        err_el,
+        row![
+            btn(
+                "setup.back_btn",
+                ButtonKind::Default,
+                false,
+                Message::SetupGoToStage(WizardStage::Welcome),
+                t,
+            ),
+            space().width(Length::Fill),
+            btn(
+                if state.admin_busy {
+                    "common.saving"
+                } else {
+                    "setup.continue_btn"
+                },
+                ButtonKind::Primary,
+                state.admin_busy,
+                Message::SetupSubmitAdministrator,
+                t,
+            ),
+        ],
+    ]
+    .spacing(14)
+    .into()
+}
+
+fn stage_company<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
+    let currencies = row![
+        pill_choice(
+            "BYN",
+            state.company_form.base_currency == "BYN",
+            Message::SetupSetCurrency("BYN"),
+            t,
+        ),
+        pill_choice(
+            "RUB",
+            state.company_form.base_currency == "RUB",
+            Message::SetupSetCurrency("RUB"),
+            t,
+        ),
+        pill_choice(
+            "EUR",
+            state.company_form.base_currency == "EUR",
+            Message::SetupSetCurrency("EUR"),
+            t,
+        ),
+        pill_choice(
+            "USD",
+            state.company_form.base_currency == "USD",
+            Message::SetupSetCurrency("USD"),
+            t,
+        ),
+    ]
+    .spacing(8);
+
+    let sources = row![
+        pill_choice(
+            "NBRB",
+            state.company_form.rate_source == "NBRB",
+            Message::SetupSetRateSource("NBRB"),
+            t,
+        ),
+        pill_choice(
+            "CBR",
+            state.company_form.rate_source == "CBR",
+            Message::SetupSetRateSource("CBR"),
+            t,
+        ),
+        pill_choice(
+            "ECB",
+            state.company_form.rate_source == "ECB",
+            Message::SetupSetRateSource("ECB"),
+            t,
+        ),
+    ]
+    .spacing(8);
+
+    column![
+        text("setup.company_title")
+            .font(FONT_BOLD)
+            .size(24)
+            .color(faded(rgb(0xf5f0ec), t)),
+        text("setup.company_sub")
+            .size(13)
+            .color(faded(rgb(0x968a84), t)),
+        form_field(
+            "setup.company_name_label",
+            "setup.company_name_ph",
+            &state.company_form.name,
+            false,
+            |v| Message::SetupCompanyFieldChanged(SetupCompanyField::Name, v),
+            t,
+        ),
+        row![
+            form_field(
+                "setup.company_vat_label",
+                "123456789",
+                &state.company_form.vat_id,
+                false,
+                |v| Message::SetupCompanyFieldChanged(SetupCompanyField::VatId, v),
+                t,
+            ),
+            form_field(
+                "setup.company_country_label",
+                "Belarus",
+                &state.company_form.country,
+                false,
+                |v| Message::SetupCompanyFieldChanged(SetupCompanyField::Country, v),
+                t,
+            ),
+        ]
+        .spacing(12),
+        column![
+            label("setup.currency_label", 11.5, faded(rgb(0xb0a49b), t)),
+            currencies,
+        ]
+        .spacing(8),
+        column![
+            label("setup.rate_source_label", 11.5, faded(rgb(0xb0a49b), t)),
+            sources,
+        ]
+        .spacing(8),
+        row![
+            btn(
+                "setup.back_btn",
+                ButtonKind::Default,
+                false,
+                Message::SetupGoToStage(WizardStage::Administrator),
+                t,
+            ),
+            space().width(Length::Fill),
+            btn(
+                "setup.skip_btn",
+                ButtonKind::Default,
+                false,
+                Message::SetupGoToStage(WizardStage::Schedules),
+                t,
+            ),
+            btn(
+                "setup.continue_btn",
+                ButtonKind::Primary,
+                false,
+                Message::SetupGoToStage(WizardStage::Schedules),
+                t,
+            ),
+        ]
+        .spacing(10),
+    ]
+    .spacing(14)
+    .into()
+}
+
+fn schedule_row<'a>(
+    label_key: &'a str,
+    value: &'a str,
+    field: SetupScheduleField,
+    step_delta: i32,
+    t: f32,
+) -> Element<'a, Message> {
+    row![
+        form_field(
+            label_key,
+            "00:00",
+            value,
+            false,
+            move |v| Message::SetupScheduleFieldChanged(field, v),
+            t,
+        ),
+        btn(
+            "−",
+            ButtonKind::Default,
+            false,
+            Message::SetupScheduleStep(field, -step_delta),
+            t,
+        ),
+        btn(
+            "+",
+            ButtonKind::Default,
+            false,
+            Message::SetupScheduleStep(field, step_delta),
+            t,
+        ),
+    ]
+    .spacing(8)
+    .align_y(Vertical::Bottom)
+    .into()
+}
+
+fn stage_schedules<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
+    let presets = row![
+        pill_choice(
+            "setup.preset_office",
+            false,
+            Message::SetupApplySchedulePreset(SchedulePreset::Office),
+            t,
+        ),
+        pill_choice(
+            "setup.preset_night",
+            false,
+            Message::SetupApplySchedulePreset(SchedulePreset::Night),
+            t,
+        ),
+        pill_choice(
+            "setup.preset_fast",
+            false,
+            Message::SetupApplySchedulePreset(SchedulePreset::Fast),
+            t,
+        ),
+    ]
+    .spacing(8);
+
+    let err_el: Element<'a, Message> = if state.schedule_error.is_empty() {
+        space().height(0).into()
+    } else {
+        text(&state.schedule_error)
+            .size(12.5)
+            .color(faded(rgb(0xe18b79), t))
+            .into()
+    };
+
+    column![
+        text("setup.step_2_configure_schedules")
+            .font(FONT_BOLD)
+            .size(24)
+            .color(faded(rgb(0xf5f0ec), t)),
+        column![
+            label("setup.preset_label", 11.5, faded(rgb(0xb0a49b), t)),
+            presets,
+        ]
+        .spacing(8),
+        row![
+            schedule_row(
+                "scheduler.database_backup",
+                &state.schedule_form.backup_time,
+                SetupScheduleField::BackupTime,
+                30,
+                t,
+            ),
+            schedule_row(
+                "scheduler.payment_reminders",
+                &state.schedule_form.payment_reminder_time,
+                SetupScheduleField::PaymentReminderTime,
+                30,
+                t,
+            ),
+        ]
+        .spacing(14),
+        row![
+            schedule_row(
+                "scheduler.overdue_escalation",
+                &state.schedule_form.payment_escalation_time,
+                SetupScheduleField::PaymentEscalationTime,
+                30,
+                t,
+            ),
+            schedule_row(
+                "scheduler.outbox_interval_seconds",
+                &state.schedule_form.outbox_interval_seconds,
+                SetupScheduleField::OutboxIntervalSeconds,
+                1,
+                t,
+            ),
+        ]
+        .spacing(14),
+        err_el,
+        row![
+            btn(
+                "setup.back_btn",
+                ButtonKind::Default,
+                false,
+                Message::SetupGoToStage(WizardStage::Company),
+                t,
+            ),
+            space().width(Length::Fill),
+            btn(
+                "setup.continue_btn",
+                ButtonKind::Primary,
+                false,
+                Message::SetupGoToStage(WizardStage::Modules),
+                t,
+            ),
+        ],
+    ]
+    .spacing(14)
+    .into()
+}
+
+fn module_toggle_tile<'a>(
+    title_key: &'a str,
+    enabled: bool,
+    on_press: Message,
+    t: f32,
+) -> Element<'a, Message> {
+    let dot_col = if enabled {
+        faded(rgb(0x8faf9a), t)
+    } else {
+        faded(rgb(0x6d6360), t)
+    };
+    let dot = container(space().width(8).height(8)).style(move |_| container::Style {
+        background: Some(Background::Color(dot_col)),
+        border: Border {
+            radius: 999.0.into(),
+            ..Border::default()
+        },
         ..container::Style::default()
     });
 
-    at(0.0, 0.0, w, h, backdrop)
+    button(
+        row![
+            dot,
+            text(title_key)
+                .font(FONT_MEDIUM)
+                .size(13)
+                .color(if enabled {
+                    faded(rgb(0xf5f0ec), t)
+                } else {
+                    faded(rgb(0x968a84), t)
+                }),
+            space().width(Length::Fill),
+            text(if enabled {
+                "custom.module_enabled"
+            } else {
+                "custom.module_disabled"
+            })
+            .font(FONT_SEMIBOLD)
+            .size(11)
+            .color(dot_col),
+        ]
+        .spacing(10)
+        .align_y(Vertical::Center),
+    )
+    .padding([12, 14])
+    .width(Length::Fill)
+    .on_press(on_press)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered);
+        button::Style {
+            background: Some(Background::Color(if enabled {
+                faded(rgba(0x8faf9a1e), t)
+            } else if hovered {
+                faded(rgb(0x2a252e), t)
+            } else {
+                faded(rgb(0x18151a), t)
+            })),
+            border: Border {
+                color: if enabled {
+                    faded(rgba(0x8faf9a55), t)
+                } else {
+                    faded(rgba(0xfff4f014), t)
+                },
+                width: 1.0,
+                radius: 12.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
 }
 
-/// Renders whichever setup overlay(s) (`wizard_view`, `notice_modal`) are
-/// currently visible or animating out.
-pub fn overlay_view<'a>(s: &'a Setup, size: Size, now: Instant) -> Element<'a, Message> {
-    let mut layers: Vec<Element<'a, Message>> = Vec::new();
+fn stage_modules<'a>(state: &'a Setup, t: f32) -> Element<'a, Message> {
+    let summary_text = format!(
+        "{} · {} ({}) · {} / {}",
+        if state.admin_form.username.is_empty() {
+            "admin"
+        } else {
+            &state.admin_form.username
+        },
+        state.company_form.base_currency,
+        state.company_form.rate_source,
+        state.schedule_form.backup_time,
+        state.schedule_form.payment_reminder_time,
+    );
 
-    if s.wizard_visible(now) {
-        layers.push(wizard_view(s, size, now));
-    }
+    let summary_card = container(
+        column![
+            text("setup.summary_title")
+                .font(FONT_SEMIBOLD)
+                .size(12.5)
+                .color(faded(rgb(0xd97757), t)),
+            text(summary_text)
+                .font(FONT_MEDIUM)
+                .size(13)
+                .color(faded(rgb(0xf5f0ec), t)),
+        ]
+        .spacing(4),
+    )
+    .padding([12, 16])
+    .width(Length::Fill)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(faded(rgb(0x18151a), t))),
+        border: Border {
+            color: faded(rgba(0xfff4f018), t),
+            width: 1.0,
+            radius: 12.0.into(),
+        },
+        ..container::Style::default()
+    });
 
-    if s.notice_visible(now) {
-        layers.push(notice_modal(s, size, now));
-    }
+    let err_el: Element<'a, Message> = if state.schedule_error.is_empty() {
+        space().height(0).into()
+    } else {
+        text(&state.schedule_error)
+            .size(12.5)
+            .color(faded(rgb(0xe18b79), t))
+            .into()
+    };
 
-    crate::components::crud_modal::modal_layers(layers)
+    column![
+        text("setup.modules_title")
+            .font(FONT_BOLD)
+            .size(24)
+            .color(faded(rgb(0xf5f0ec), t)),
+        text("setup.modules_sub")
+            .size(13)
+            .color(faded(rgb(0x968a84), t)),
+        row![
+            module_toggle_tile(
+                "setup.mod_leads",
+                state.modules_form.leads,
+                Message::SetupToggleModule("leads"),
+                t,
+            ),
+            module_toggle_tile(
+                "setup.mod_quotes",
+                state.modules_form.quotes,
+                Message::SetupToggleModule("quotes"),
+                t,
+            ),
+        ]
+        .spacing(10),
+        row![
+            module_toggle_tile(
+                "setup.mod_ai",
+                state.modules_form.ai,
+                Message::SetupToggleModule("ai"),
+                t,
+            ),
+            module_toggle_tile(
+                "setup.mod_webhooks",
+                state.modules_form.webhooks,
+                Message::SetupToggleModule("webhooks"),
+                t,
+            ),
+        ]
+        .spacing(10),
+        summary_card,
+        err_el,
+        row![
+            btn(
+                "setup.back_btn",
+                ButtonKind::Default,
+                false,
+                Message::SetupGoToStage(WizardStage::Schedules),
+                t,
+            ),
+            space().width(Length::Fill),
+            btn(
+                if state.schedule_busy {
+                    "common.saving"
+                } else {
+                    "setup.finish_btn"
+                },
+                ButtonKind::Primary,
+                state.schedule_busy,
+                Message::SetupSubmitSchedules,
+                t,
+            ),
+        ],
+    ]
+    .spacing(14)
+    .into()
 }

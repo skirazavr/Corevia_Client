@@ -77,7 +77,10 @@ use views::profile::{self, ProfileButton, ProfileCardId};
 use views::notifications::ToastTone;
 use views::scheduler::{PendingBackupRestore, SchedulerStatusKind, SchedulerTimeField};
 use views::settings::{self, ServerVersionState, Settings};
-use views::setup::{self, Setup, SetupAdminField, SetupScheduleField};
+use views::setup::{
+    self, SchedulePreset, Setup, SetupAdminField, SetupCompanyField, SetupScheduleField,
+    WizardStage,
+};
 use views::shell::{self, NoticeKind, Page, Shell};
 use views::splash::{self, Splash};
 use views::tasks::TaskPickerId;
@@ -588,12 +591,20 @@ pub enum Message {
     SetupStartWizard,
     SetupBackToNotice,
     SetupGoToLogin,
+    SetupGoToStage(WizardStage),
+    SetupServerUrlChanged(String),
     SetupToggleShowPasswords,
+    SetupGeneratePassword,
     SetupAdminFieldChanged(SetupAdminField, String),
     SetupSubmitAdministrator,
     SetupAdministratorCreated(Result<String, SetupApiError>),
+    SetupCompanyFieldChanged(SetupCompanyField, String),
+    SetupSetCurrency(&'static str),
+    SetupSetRateSource(&'static str),
+    SetupApplySchedulePreset(SchedulePreset),
     SetupScheduleFieldChanged(SetupScheduleField, String),
     SetupScheduleStep(SetupScheduleField, i32),
+    SetupToggleModule(&'static str),
     SetupSubmitSchedules,
     SetupSchedulesCompleted(Result<Session, SetupApiError>),
 
@@ -1248,6 +1259,15 @@ impl App {
         shell.notifications.dnd_enabled = app_settings.dnd_enabled;
         let ui_scale = app_settings.ui_scale.clamp(0.85, 1.25);
 
+        let mut setup = Setup::new();
+        let preview_setup = std::env::args().any(|a| a == "--preview-setup")
+            || std::env::var("COREVIA_PREVIEW_SETUP").as_deref() == Ok("1");
+        let init_now = Instant::now();
+        setup.server_url_input = app_settings.resolved_server_url();
+        if preview_setup {
+            setup.open_preview(app_settings.resolved_server_url(), init_now);
+        }
+
         let app = Self {
             api,
             splash_window: Some(splash_id),
@@ -1264,7 +1284,7 @@ impl App {
             main_frames: 0,
             maximized: true,
             login: Login::new(),
-            setup: Setup::new(),
+            setup,
             settings: Settings::new(theme_mode),
             authenticated: false,
             ws_session_epoch: 0,
@@ -7403,14 +7423,54 @@ impl App {
                     return operation::focus(login::USERNAME_ID);
                 }
             }
+            Message::SetupGoToStage(stage) => {
+                self.setup.stage = stage;
+            }
+            Message::SetupServerUrlChanged(url) => {
+                self.setup.server_url_input = url;
+            }
             Message::SetupToggleShowPasswords => {
                 self.setup.show_passwords = !self.setup.show_passwords;
+            }
+            Message::SetupGeneratePassword => {
+                self.setup.generate_strong_password();
             }
             Message::SetupAdminFieldChanged(field, value) => {
                 self.setup.set_admin_field(field, value);
             }
+            Message::SetupCompanyFieldChanged(field, value) => {
+                self.setup.set_company_field(field, value);
+            }
+            Message::SetupSetCurrency(code) => {
+                self.setup.company_form.base_currency = code.to_string();
+            }
+            Message::SetupSetRateSource(src) => {
+                self.setup.company_form.rate_source = src.to_string();
+            }
+            Message::SetupApplySchedulePreset(preset) => {
+                self.setup.apply_schedule_preset(preset);
+            }
+            Message::SetupToggleModule(key) => match key {
+                "leads" => self.setup.modules_form.leads = !self.setup.modules_form.leads,
+                "quotes" => self.setup.modules_form.quotes = !self.setup.modules_form.quotes,
+                "ai" => self.setup.modules_form.ai = !self.setup.modules_form.ai,
+                "webhooks" => self.setup.modules_form.webhooks = !self.setup.modules_form.webhooks,
+                _ => {}
+            },
             Message::SetupSubmitAdministrator => {
                 if self.authenticated || self.setup.admin_busy {
+                    return Task::none();
+                }
+                if self.setup.preview_mode {
+                    if let Err(msg) = corevia_core::setup::build_setup_admin_payload(&self.setup.admin_form) {
+                        self.setup.admin_error = msg;
+                        return Task::none();
+                    }
+                    self.setup.advance_to_schedules();
+                    return Task::none();
+                }
+                if self.setup.admin_created {
+                    self.setup.stage = WizardStage::Company;
                     return Task::none();
                 }
                 let input = self.setup.admin_form.clone();
@@ -7471,14 +7531,37 @@ impl App {
                 if self.authenticated || self.setup.schedule_busy {
                     return Task::none();
                 }
+                if self.setup.preview_mode {
+                    if let Err(msg) = corevia_core::setup::build_setup_schedule_payload(&self.setup.schedule_form) {
+                        self.setup.schedule_error = msg;
+                        return Task::none();
+                    }
+                    self.setup.mark_completed(now);
+                    return self.show_notice(
+                        "setup.preview_done",
+                        NoticeKind::Success,
+                        Some(Duration::from_secs(5)),
+                        now,
+                    );
+                }
                 let input = self.setup.schedule_form.clone();
+                let base_currency = self.setup.company_form.base_currency.clone();
+                let rate_source = self.setup.company_form.rate_source.clone();
                 self.setup.schedule_busy = true;
                 self.setup.schedule_error.clear();
                 self.setup.session_expired = false;
                 let api = self.api.clone();
 
                 return Task::perform(
-                    async move { api.setup_complete_schedules(&input).await },
+                    async move {
+                        let res = api.setup_complete_schedules(&input).await;
+                        if res.is_ok() {
+                            let _ = api
+                                .update_currency_settings(&base_currency, &rate_source, true)
+                                .await;
+                        }
+                        res
+                    },
                     Message::SetupSchedulesCompleted,
                 );
             }
@@ -12427,8 +12510,13 @@ impl App {
         }
 
         if !self.authenticated && self.setup.active(now) {
+            let current_theme = self.settings.theme_mode;
+            let current_lang = i18n::current();
             root_layers.push(
-                responsive(move |size: Size| setup::overlay_view(&self.setup, size, now)).into(),
+                responsive(move |size: Size| {
+                    setup::overlay_view(&self.setup, size, now, current_theme, current_lang)
+                })
+                .into(),
             );
         }
 
