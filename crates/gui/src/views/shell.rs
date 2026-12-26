@@ -2213,7 +2213,14 @@ impl canvas::Program<Message> for KpiSparkline {
             }
             b.close();
         });
-        frame.fill(&area, faded(self.accent, 0.14 * self.alpha));
+        let grad = canvas::gradient::Linear::new(
+            Point::new(0.0, pad_y),
+            Point::new(0.0, h - 2.0),
+        )
+        .add_stop(0.0, faded(self.accent, 0.28 * self.alpha))
+        .add_stop(0.7, faded(self.accent, 0.08 * self.alpha))
+        .add_stop(1.0, faded(self.accent, 0.0));
+        frame.fill(&area, grad);
 
         let line = Path::new(|b| {
             b.move_to(coords[0]);

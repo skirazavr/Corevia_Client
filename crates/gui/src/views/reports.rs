@@ -509,17 +509,70 @@ impl<'a> canvas::Program<Message> for LinePlotCanvas<'a> {
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
-        if self.reveal >= 0.999 && self.alpha >= 0.999 {
-            let geom = self.cache.draw(renderer, bounds.size(), |frame| {
+        let base_geom = if self.reveal >= 0.999 && self.alpha >= 0.999 {
+            self.cache.draw(renderer, bounds.size(), |frame| {
                 self.render_into(frame, bounds);
-            });
-            return vec![geom];
+            })
+        } else {
+            let mut frame = Frame::new(renderer, bounds.size());
+            self.render_into(&mut frame, bounds);
+            frame.into_geometry()
+        };
+
+        let Some(pos) = cursor.position_in(bounds) else {
+            return vec![base_geom];
+        };
+
+        let plot_w = (bounds.width - self.pad_left - self.pad_right).max(10.0);
+        if pos.x < self.pad_left - 8.0
+            || pos.x > self.pad_left + plot_w + 8.0
+            || pos.y < self.pad_top - 8.0
+            || pos.y > self.pad_top + self.plot_h + 8.0
+        {
+            return vec![base_geom];
         }
-        let mut frame = Frame::new(renderer, bounds.size());
-        self.render_into(&mut frame, bounds);
-        vec![frame.into_geometry()]
+
+        let mut overlay = Frame::new(renderer, bounds.size());
+        let norm_x = ((pos.x - self.pad_left) / plot_w).clamp(0.0, 1.0);
+        let mut best_x: Option<f32> = None;
+        let mut best_dist = f32::INFINITY;
+        for s in self.series.iter().filter(|s| s.visible) {
+            for pt in &s.points {
+                let d = (pt.x - norm_x).abs();
+                if d < best_dist {
+                    best_dist = d;
+                    best_x = Some(pt.x);
+                }
+            }
+        }
+        if let Some(snap_norm_x) = best_x {
+            let sx = self.pad_left + snap_norm_x * plot_w;
+            overlay.stroke(
+                &Path::line(
+                    Point::new(sx, self.pad_top),
+                    Point::new(sx, self.pad_top + self.plot_h),
+                ),
+                Stroke::default()
+                    .with_width(1.2)
+                    .with_color(faded(crate::theme::seasonal_accent_color(), 0.45 * self.alpha)),
+            );
+            for s in self.series.iter().filter(|s| s.visible) {
+                if let Some(pt) = s
+                    .points
+                    .iter()
+                    .min_by(|a, b| (a.x - snap_norm_x).abs().total_cmp(&(b.x - snap_norm_x).abs()))
+                {
+                    let px = self.pad_left + pt.x * plot_w;
+                    let py = self.pad_top + pt.y * self.plot_h;
+                    let col = series_color(s.color);
+                    overlay.fill(&Path::circle(Point::new(px, py), 7.5), faded(col, 0.22 * self.alpha));
+                    overlay.fill(&Path::circle(Point::new(px, py), 4.2), faded(col, self.alpha));
+                }
+            }
+        }
+        vec![base_geom, overlay.into_geometry()]
     }
 }
 
@@ -1081,30 +1134,56 @@ fn table_row<'a>(cells: &[&'a str], head: bool, zebra: bool, alpha: f32) -> Elem
         }
     }
 
-    container(row(parts).spacing(6.0).width(Length::Fill).height(h))
-        .padding(Padding {
-            top: 0.0,
-            bottom: 0.0,
-            left: 12.0,
-            right: 10.0,
-        })
-        .width(Length::Fill)
-        .height(h)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(if head {
-                faded(rgba(0xffffff0f), alpha)
-            } else if zebra {
-                faded(rgba(0xffffff05), alpha)
-            } else {
-                Color::TRANSPARENT
-            })),
-            border: Border {
-                radius: 8.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .into()
+    let row_el = row(parts).spacing(6.0).width(Length::Fill).height(h);
+    if head {
+        container(row_el)
+            .padding(Padding {
+                top: 0.0,
+                bottom: 0.0,
+                left: 12.0,
+                right: 10.0,
+            })
+            .width(Length::Fill)
+            .height(h)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgba(0xffffff0f), alpha))),
+                border: Border {
+                    radius: 8.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            })
+            .into()
+    } else {
+        button(row_el)
+            .padding(Padding {
+                top: 0.0,
+                bottom: 0.0,
+                left: 12.0,
+                right: 10.0,
+            })
+            .width(Length::Fill)
+            .height(h)
+            .on_press(Message::Navigate(crate::views::shell::Page::Deals))
+            .style(move |_, status| {
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(Background::Color(if hovered {
+                        faded(rgba(0xffffff10), alpha)
+                    } else if zebra {
+                        faded(rgba(0xffffff05), alpha)
+                    } else {
+                        Color::TRANSPARENT
+                    })),
+                    border: Border {
+                        radius: 8.0.into(),
+                        ..Border::default()
+                    },
+                    ..button::Style::default()
+                }
+            })
+            .into()
+    }
 }
 
 fn month_card<'a>(cells: &'a [String; 11], alpha: f32) -> Element<'a, Message> {
@@ -1133,7 +1212,7 @@ fn month_card<'a>(cells: &'a [String; 11], alpha: f32) -> Element<'a, Message> {
         );
     }
 
-    container(
+    button(
         column![
             container(label(cells[0].as_str(), 12.0, faded(rgb(0xf0ece8), alpha)).font(FONT))
                 .width(Length::Fill)
@@ -1145,14 +1224,24 @@ fn month_card<'a>(cells: &'a [String; 11], alpha: f32) -> Element<'a, Message> {
     )
     .padding(12.0)
     .width(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(faded(rgba(0xffffff08), alpha))),
-        border: Border {
-            color: faded(rgba(0xffffff14), alpha),
-            width: 1.0,
-            radius: 10.0.into(),
-        },
-        ..container::Style::default()
+    .on_press(Message::Navigate(crate::views::shell::Page::Deals))
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(faded(
+                if hovered { rgba(0xffffff12) } else { rgba(0xffffff08) },
+                alpha,
+            ))),
+            border: Border {
+                color: faded(
+                    if hovered { rgba(0xffffff24) } else { rgba(0xffffff14) },
+                    alpha,
+                ),
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..button::Style::default()
+        }
     })
     .into()
 }
