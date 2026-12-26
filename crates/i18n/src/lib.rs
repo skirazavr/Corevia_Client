@@ -1684,6 +1684,7 @@ define_i18n!(
         "lock.password_placeholder" => ("Password", "Пароль", "Пароль"),
         "lock.wrong_password" => ("Invalid password", "Неверный пароль", "Няправільны пароль"),
         "command_palette.act_lock" => ("Lock screen", "Блокировать экран", "Заблакіраваць экран"),
+        "command_palette.act_focus_mode" => ("Toggle focus mode (F11)", "Режим фокуса (F11)", "Рэжым фокусу (F11)"),
         "command_palette.act_shortcuts" => ("Keyboard shortcuts", "Горячие клавиши", "Гарачыя клавішы"),
         "settings.reset_page_on_switch" => ("Reopen pages from start", "Открывать страницы заново", "Адкрываць старонкі нанова"),
         "settings.reset_page_on_switch_desc" => ("Reset to page 1 and top scroll when switching views", "Сбрасывать на 1-ю страницу и вверх при переходе", "Скідваць на 1-ю старонку і ўверх пры пераходзе"),

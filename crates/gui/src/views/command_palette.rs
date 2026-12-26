@@ -52,6 +52,7 @@ const QUICK_ACTIONS: &[(&str, &str, &str)] = &[
     ("SWITCH_LANG", "command_palette.act_switch_lang", "language lang язык мова ru en be"),
     ("SHORTCUTS", "command_palette.act_shortcuts", "shortcuts hotkeys клавиши шорткаты"),
     ("LOCK_SCREEN", "command_palette.act_lock", "lock screen блокировка замок"),
+    ("FOCUS_MODE", "command_palette.act_focus_mode", "focus zen sidebar фокус дзен боковая"),
     ("TOGGLE_THEME", "command_palette.act_toggle_theme", "theme dark light тема тэма"),
 ];
 

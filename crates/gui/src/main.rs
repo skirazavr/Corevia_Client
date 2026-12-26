@@ -11617,6 +11617,9 @@ impl App {
                     "LOCK_SCREEN" => {
                         return Task::done(Message::ScreenLock);
                     }
+                    "FOCUS_MODE" => {
+                        return Task::done(Message::SidebarToggleCollapse);
+                    }
                     "TOGGLE_THEME" => {
                         let next_mode = if theme::is_light() {
                             ThemeMode::Dark
@@ -12781,19 +12784,20 @@ impl App {
         if !self.main_minimized
             && (splash_active
                 || waiting_main
-                || login_mascot_live
-                || seasonal_live
-                || theme::is_ripple_active()
-                || self.login.animating(now)
-                || self.setup.animating(now)
-                || self.settings.animating(now)
-                || self.auth_progress.is_animating(now)
-                || self.theme_anim.is_animating(now)
-                || self.season_anim.is_animating(now)
-                || self
-                    .celebrate_since
-                    .is_some_and(|s| now.saturating_duration_since(s).as_secs_f32() < 1.35)
-                || self.shell.animating(now))
+                || (self.main_focused
+                    && (login_mascot_live
+                        || seasonal_live
+                        || theme::is_ripple_active()
+                        || self.login.animating(now)
+                        || self.setup.animating(now)
+                        || self.settings.animating(now)
+                        || self.auth_progress.is_animating(now)
+                        || self.theme_anim.is_animating(now)
+                        || self.season_anim.is_animating(now)
+                        || self
+                            .celebrate_since
+                            .is_some_and(|s| now.saturating_duration_since(s).as_secs_f32() < 1.35)
+                        || self.shell.animating(now))))
         {
             subscriptions.push(window::frames().map(Message::Tick));
         }
@@ -12941,6 +12945,17 @@ fn on_event(event: iced::Event, status: event::Status, _window: window::Id) -> O
             ..
         }) if modifiers.command() && matches!(ch.as_str(), "/" | "?" | ".") => {
             Some(Message::ShortcutsToggle)
+        }
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::F11),
+            ..
+        }) => Some(Message::SidebarToggleCollapse),
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Character(ref ch),
+            modifiers,
+            ..
+        }) if modifiers.command() && modifiers.shift() && matches!(ch.as_str(), "f" | "F") => {
+            Some(Message::SidebarToggleCollapse)
         }
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Character(ref ch),

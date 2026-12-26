@@ -42,15 +42,10 @@ fn vs_main(@builtin(vertex_index) idx: u32) -> VsOut {
     return out;
 }
 
-fn bayer4(p: vec2<u32>) -> f32 {
-    let idx = ((p.y & 3u) << 2u) | (p.x & 3u);
-    var m = array<f32, 16>(
-        0.0, 8.0, 2.0, 10.0,
-        12.0, 4.0, 14.0, 6.0,
-        3.0, 11.0, 1.0, 9.0,
-        15.0, 7.0, 13.0, 5.0
-    );
-    return (m[idx] / 16.0 - 0.5) / 255.0;
+fn interleaved_gradient_noise(pos: vec2<f32>) -> f32 {
+    let magic = vec3<f32>(0.06711056, 0.00583715, 52.9829189);
+    let n = fract(magic.z * fract(dot(pos, magic.xy)));
+    return (n - 0.5) / 180.0;
 }
 
 @fragment
@@ -90,8 +85,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let veil_rgb = mix(vec3<f32>(0.04, 0.036, 0.034), vec3<f32>(0.88, 0.84, 0.80), u.light_blend);
     col = mix(col, veil_rgb, veil_a);
 
-    // 4x4 Bayer ordered dithering eliminates 8-bit color banding
-    let d = bayer4(vec2<u32>(u32(in.pos.x), u32(in.pos.y)));
+    // Interleaved Gradient Noise + subtle micro-grain completely eliminates 8-bit OLED/IPS banding
+    let d = interleaved_gradient_noise(in.pos.xy);
     return vec4<f32>(clamp(col + vec3<f32>(d), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 "#;

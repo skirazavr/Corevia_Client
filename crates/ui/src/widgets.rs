@@ -528,7 +528,39 @@ pub fn status_dot<'a, M: 'a>(color: Color) -> Element<'a, M> {
         .into()
 }
 
-/// Dual-series live telemetry area & line chart with a breathing endpoint halo.
+/// Theme-reactive shimmer loading skeleton (`G5`) driven by a normalized `phase` in `0.0..=1.0`.
+pub fn shimmer_skeleton<'a, M: 'a>(
+    p: Palette,
+    width: impl Into<Length>,
+    height: f32,
+    radius: f32,
+    phase: f32,
+) -> Element<'a, M> {
+    let wave = ((phase * std::f32::consts::TAU).sin() * 0.5 + 0.5).clamp(0.0, 1.0);
+    let mix = 0.06 + wave * 0.12;
+    let bg = Color {
+        r: p.bg_elevated.r + (p.accent.r - p.bg_elevated.r) * mix,
+        g: p.bg_elevated.g + (p.accent.g - p.bg_elevated.g) * mix,
+        b: p.bg_elevated.b + (p.accent.b - p.bg_elevated.b) * mix,
+        a: 0.72 + wave * 0.22,
+    };
+    container(space().width(Length::Fill).height(Length::Fixed(height)))
+        .width(width)
+        .height(Length::Fixed(height))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(bg)),
+            border: Border {
+                color: p.border_subtle,
+                width: 1.0,
+                radius: radius.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// Dual-series live telemetry area & line chart with a breathing endpoint halo
+/// and interactive hover crosshair + value tooltip (`X2`).
 pub struct TelemetryChart<'a> {
     pub primary: &'a [f64],
     pub secondary: &'a [f64],
@@ -545,7 +577,7 @@ impl<M> canvas::Program<M> for TelemetryChart<'_> {
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let w = bounds.width;
@@ -567,6 +599,70 @@ impl<M> canvas::Program<M> for TelemetryChart<'_> {
 
         draw_series(&mut frame, w, h, self.primary, self.p.accent_hover, self.pulse);
         draw_series(&mut frame, w, h, self.secondary, self.p.amber, self.pulse);
+
+        // Interactive hover crosshair & floating value pill (`X2`)
+        if let Some(pos) = cursor.position_in(bounds)
+            && self.primary.len() >= 2
+        {
+            let max_idx = self.primary.len() - 1;
+            let idx = ((pos.x / w.max(1.0)) * max_idx as f32)
+                .round()
+                .clamp(0.0, max_idx as f32) as usize;
+            let x = (idx as f32 / max_idx as f32) * w;
+
+            frame.stroke(
+                &Path::line(Point::new(x, 6.0), Point::new(x, h - 6.0)),
+                Stroke::default()
+                    .with_width(1.0)
+                    .with_color(Color { a: 0.45, ..self.p.accent }),
+            );
+
+            let pad_y = 16.0;
+            let usable_h = (h - pad_y * 2.0).max(1.0);
+            let p_val = self.primary[idx];
+            let p_max = self.primary.iter().copied().fold(1.0_f64, f64::max);
+            let p_y = h - pad_y - (p_val / p_max).clamp(0.0, 1.0) as f32 * usable_h;
+            frame.fill(&Path::circle(Point::new(x, p_y), 4.5), self.p.accent_hover);
+            frame.stroke(
+                &Path::circle(Point::new(x, p_y), 6.5),
+                Stroke::default()
+                    .with_width(1.2)
+                    .with_color(Color { a: 0.55, ..self.p.text_primary }),
+            );
+
+            let s_val = self.secondary.get(idx).copied();
+            let tooltip_text = match s_val {
+                Some(sv) => format!("{p_val:.1}  |  {sv:.1}"),
+                None => format!("{p_val:.1}"),
+            };
+            let pill_w = (tooltip_text.len() as f32 * 6.8 + 18.0).max(68.0);
+            let pill_h = 24.0;
+            let pill_x = if x + 10.0 + pill_w > w - 6.0 {
+                (x - pill_w - 10.0).max(6.0)
+            } else {
+                x + 10.0
+            };
+            let pill_y = (p_y - pill_h * 0.5).clamp(6.0, (h - pill_h - 6.0).max(6.0));
+
+            let pill_rect = Path::rounded_rectangle(
+                Point::new(pill_x, pill_y),
+                iced::Size::new(pill_w, pill_h),
+                7.0.into(),
+            );
+            frame.fill(&pill_rect, Color { a: 0.92, ..self.p.bg_card });
+            frame.stroke(
+                &pill_rect,
+                Stroke::default().with_width(1.0).with_color(self.p.border_strong),
+            );
+            frame.fill_text(canvas::Text {
+                content: tooltip_text,
+                position: Point::new(pill_x + 9.0, pill_y + 5.5),
+                color: self.p.text_primary,
+                size: 11.0.into(),
+                font: SANS_SEMIBOLD,
+                ..canvas::Text::default()
+            });
+        }
 
         vec![frame.into_geometry()]
     }
