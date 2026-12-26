@@ -21,6 +21,7 @@ fn main() -> ExitCode {
         "check" => cmd_check(),
         "bump" => cmd_bump(&args[1..]),
         "dist" => cmd_dist(&args[1..]),
+        "sign" => cmd_sign(&args[1..]),
         "deps" => cmd_deps(),
         "doctor" => cmd_doctor(),
         "changelog" => cmd_changelog(args.get(1).map(String::as_str)),
@@ -53,7 +54,8 @@ fn print_help() {
          Commands:\n\
            check                     Full local CI run (fmt + clippy + test + deny)\n\
            bump <X.Y.Z> [--tag]      Bump version in Cargo.toml, print changelog, and optionally tag\n\
-           dist [--dist-profile]     Build release binary into dist/ + settings.json + SHA256SUMS.txt\n\
+           dist [--dist-profile]     Build release binary into dist/ + settings.json + SHA256SUMS.txt (auto-signs if configured)\n\
+           sign [--file <path>]      Sign Windows binary with Authenticode via signtool.exe (PFX or cert store thumbprint)\n\
            deps                      Dependency audit (cargo tree duplicates + cargo deny)\n\
            doctor                    Developer environment diagnostics\n\
            changelog [from_ref]      Generate Markdown changelog from git log\n\
@@ -267,6 +269,14 @@ fn cmd_dist(args: &[String]) -> Result<(), String> {
     fs::copy(&built_bin, &dst_bin)
         .map_err(|e| format!("Failed to copy binary into dist/: {e}"))?;
 
+    if has_signing_config() {
+        sign_windows_binary(&dst_bin, &root)?;
+    } else {
+        println!(
+            "\n[info] Code signing skipped (set COREVIA_SIGN_PFX or COREVIA_SIGN_THUMBPRINT to enable Authenticode signing)"
+        );
+    }
+
     let mut copied_libs = Vec::new();
     for lib_name in &lib_names {
         let built_lib = root.join("target").join(profile_dir).join(lib_name);
@@ -306,6 +316,139 @@ fn cmd_dist(args: &[String]) -> Result<(), String> {
     println!("  - settings.json");
     println!("  - SHA256SUMS.txt");
     Ok(())
+}
+
+/// Returns true when Windows Authenticode signing environment variables are configured.
+fn has_signing_config() -> bool {
+    env::var("COREVIA_SIGN_PFX")
+        .ok()
+        .is_some_and(|v| !v.trim().is_empty())
+        || env::var("COREVIA_SIGN_THUMBPRINT")
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty())
+}
+
+/// Locates `signtool.exe` in `PATH` or the standard Windows 10/11 SDK installation tree.
+fn find_signtool() -> Result<PathBuf, String> {
+    if let Ok(path_var) = env::var("PATH") {
+        for dir in env::split_paths(&path_var) {
+            let candidate = dir.join("signtool.exe");
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+        }
+    }
+
+    let kits_bin = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
+    if kits_bin.is_dir()
+        && let Ok(entries) = fs::read_dir(kits_bin)
+    {
+        let mut versions: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        versions.sort();
+        for ver_dir in versions.into_iter().rev() {
+            let candidate = ver_dir.join("x64").join("signtool.exe");
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+        }
+    }
+
+    Err(
+        "signtool.exe not found. Install the Windows 10/11 SDK or add signtool.exe to PATH."
+            .to_string(),
+    )
+}
+
+/// Signs a Windows PE executable (`corevia.exe`) using SHA-256 Authenticode and an RFC 3161
+/// timestamp, then verifies the signature.
+fn sign_windows_binary(target: &Path, root: &Path) -> Result<(), String> {
+    if !target.is_file() {
+        return Err(format!("Target binary not found: {}", target.display()));
+    }
+
+    let signtool = find_signtool()?;
+    let signtool_str = signtool.to_string_lossy().to_string();
+    let target_str = target.to_string_lossy().to_string();
+    let timestamp_url = env::var("COREVIA_SIGN_TIMESTAMP_URL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| "http://timestamp.digicert.com".to_string());
+
+    let mut args: Vec<String> = vec![
+        "sign".to_string(),
+        "/fd".to_string(),
+        "SHA256".to_string(),
+        "/tr".to_string(),
+        timestamp_url,
+        "/td".to_string(),
+        "SHA256".to_string(),
+        "/d".to_string(),
+        "Corevia Client".to_string(),
+    ];
+
+    if let Ok(pfx) = env::var("COREVIA_SIGN_PFX")
+        && !pfx.trim().is_empty()
+    {
+        args.push("/f".to_string());
+        args.push(pfx.trim().to_string());
+        if let Ok(pass) = env::var("COREVIA_SIGN_PFX_PASS")
+            && !pass.is_empty()
+        {
+            args.push("/p".to_string());
+            args.push(pass);
+        }
+    } else if let Ok(thumb) = env::var("COREVIA_SIGN_THUMBPRINT")
+        && !thumb.trim().is_empty()
+    {
+        args.push("/sha1".to_string());
+        args.push(thumb.trim().to_string());
+    } else {
+        return Err(
+            "No signing certificate configured. Set COREVIA_SIGN_PFX (+ optional COREVIA_SIGN_PFX_PASS) or COREVIA_SIGN_THUMBPRINT."
+                .to_string(),
+        );
+    }
+
+    args.push(target_str.clone());
+
+    println!("\n==> Signing Windows binary with Authenticode");
+    let status = Command::new(&signtool_str)
+        .args(&args)
+        .current_dir(root)
+        .status()
+        .map_err(|e| format!("Failed to invoke signtool.exe: {e}"))?;
+    if !status.success() {
+        return Err(format!(
+            "signtool sign failed with exit code {:?}",
+            status.code()
+        ));
+    }
+
+    run_step(
+        "Verifying Authenticode signature",
+        &signtool_str,
+        &["verify", "/pa", "/v", &target_str],
+        root,
+    )?;
+    Ok(())
+}
+
+/// Signs `dist/corevia.exe` (or a custom `--file <path>`) via Windows `signtool.exe`.
+fn cmd_sign(args: &[String]) -> Result<(), String> {
+    let root = workspace_root()?;
+    let target = if let Some(idx) = args.iter().position(|a| a == "--file") {
+        let raw = args
+            .get(idx + 1)
+            .ok_or_else(|| "Missing path after --file".to_string())?;
+        PathBuf::from(raw)
+    } else {
+        root.join("dist").join("corevia.exe")
+    };
+    sign_windows_binary(&target, &root)
 }
 
 /// Audits workspace dependencies for duplicates (`cargo tree -d`), license/advisory compliance
