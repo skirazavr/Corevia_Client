@@ -47,6 +47,11 @@ impl DashboardWidget {
             _ => None,
         }
     }
+
+    /// Returns a zero-based array index (`0..6`) for fixed-size animation buffers.
+    pub const fn index(self) -> usize {
+        (self as u8 - 1) as usize
+    }
 }
 
 /// Binary header magic (`CRVL` = Corevia Layout v1).

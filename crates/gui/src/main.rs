@@ -167,9 +167,11 @@ pub enum Message {
     PageScrolled(Page, scrollable::Viewport),
     PageScrollTop,
     DashboardRefresh,
-    DashboardWidgetDragStart(corevia_core::dashboard_layout::DashboardWidget),
-    DashboardWidgetHover(corevia_core::dashboard_layout::DashboardWidget),
-    DashboardWidgetDragEnd,
+    DashboardWidgetReorder(
+        corevia_core::dashboard_layout::DashboardWidget,
+        corevia_core::dashboard_layout::DashboardWidget,
+    ),
+    DashboardWidgetCommit,
     DashboardResetLayout,
     LogoutRequested,
     LoggedOut(Result<(), String>),
@@ -2842,27 +2844,17 @@ impl App {
             Message::PageScrollTop => {
                 self.shell.start_scroll_top(now);
             }
-            Message::DashboardWidgetDragStart(widget) => {
-                self.shell.dragging_widget = Some(widget);
+            Message::DashboardWidgetReorder(dragged, target) => {
+                corevia_core::dashboard_layout::reorder_widgets(
+                    &mut self.shell.dashboard_order,
+                    dragged,
+                    target,
+                );
             }
-            Message::DashboardWidgetHover(target) => {
-                if let Some(dragged) = self.shell.dragging_widget {
-                    corevia_core::dashboard_layout::reorder_widgets(
-                        &mut self.shell.dashboard_order,
-                        dragged,
-                        target,
-                    );
-                }
-            }
-            Message::DashboardWidgetDragEnd => {
-                if self.shell.dragging_widget.take().is_some() {
-                    corevia_core::dashboard_layout::save_dashboard_layout(
-                        &self.shell.dashboard_order,
-                    );
-                }
+            Message::DashboardWidgetCommit => {
+                corevia_core::dashboard_layout::save_dashboard_layout(&self.shell.dashboard_order);
             }
             Message::DashboardResetLayout => {
-                self.shell.dragging_widget = None;
                 self.shell.dashboard_order =
                     corevia_core::dashboard_layout::DashboardWidget::DEFAULT_ORDER.to_vec();
                 corevia_core::dashboard_layout::save_dashboard_layout(&self.shell.dashboard_order);
@@ -7761,11 +7753,6 @@ impl App {
                 self.shell.tasks.dragging_task_id = None;
                 self.shell.tasks.drag_over_status = None;
                 self.shell.leads.dragging_lead_id = None;
-                if self.shell.dragging_widget.take().is_some() {
-                    corevia_core::dashboard_layout::save_dashboard_layout(
-                        &self.shell.dashboard_order,
-                    );
-                }
                 self.shell.leads.drag_over_stage = None;
                 if !self.authenticated {
                     return operation::is_focused(login::PASSWORD_ID)

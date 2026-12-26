@@ -395,8 +395,6 @@ pub struct Shell {
     pub enabled_features: std::collections::HashMap<String, bool>,
     /// User-ordered dashboard widgets persisted in native OS storage.
     pub dashboard_order: Vec<corevia_core::dashboard_layout::DashboardWidget>,
-    /// Dashboard widget currently being dragged for reordering.
-    pub dragging_widget: Option<corevia_core::dashboard_layout::DashboardWidget>,
     page_opened_at: Instant,
 }
 
@@ -460,7 +458,6 @@ impl Shell {
             sidebar_collapse_anim: crate::components::animation::anim_in_out(sidebar_collapsed, 280),
             enabled_features: std::collections::HashMap::new(),
             dashboard_order: corevia_core::dashboard_layout::load_dashboard_layout(),
-            dragging_widget: None,
             page_opened_at: Instant::now(),
         }
     }
@@ -2251,43 +2248,8 @@ fn brief_kpi_card<'a>(
         .into()
 }
 
-/// Six-dot vector drag handle for reorderable dashboard widgets.
-struct DragGripCanvas {
-    color: Color,
-}
-
-impl canvas::Program<Message> for DragGripCanvas {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let cx = bounds.width * 0.5;
-        let cy = bounds.height * 0.5;
-        let dx = 2.6;
-        let dy = 3.8;
-        for &ox in &[-dx, dx] {
-            for &oy in &[-dy, 0.0, dy] {
-                frame.fill(
-                    &canvas::Path::circle(Point::new(cx + ox, cy + oy), 1.15),
-                    self.color,
-                );
-            }
-        }
-        vec![frame.into_geometry()]
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn brief_section_card<'a>(
-    widget: corevia_core::dashboard_layout::DashboardWidget,
-    dragging: Option<corevia_core::dashboard_layout::DashboardWidget>,
     title: &'a str,
     subtitle: &'a str,
     count: Option<usize>,
@@ -2296,9 +2258,6 @@ fn brief_section_card<'a>(
     content: Element<'a, Message>,
     alpha: f32,
 ) -> Element<'a, Message> {
-    let is_dragging = dragging == Some(widget);
-    let any_dragging = dragging.is_some();
-
     let mut title_row: Vec<Element<'a, Message>> = vec![text(title)
         .font(FONT_BOLD)
         .size(14.0)
@@ -2309,53 +2268,16 @@ fn brief_section_card<'a>(
         title_row.push(chip(n.to_string(), rgb(0x898d91), alpha));
     }
 
-    let grip = Canvas::new(DragGripCanvas {
-        color: faded(
-            if is_dragging {
-                rgb(0xd97757)
-            } else {
-                rgba(0xffffff42)
-            },
-            alpha,
-        ),
-    })
-    .width(12.0)
-    .height(18.0);
-
-    let drag_header = mouse_area(
-        row![
-            container(grip)
-                .height(Length::Shrink)
-                .padding(Padding {
-                    top: 2.0,
-                    bottom: 0.0,
-                    left: 0.0,
-                    right: 2.0,
-                })
-                .align_y(Vertical::Center),
-            column![
-                row(title_row).spacing(8.0).align_y(Vertical::Center),
-                text(subtitle)
-                    .font(FONT_LIGHT)
-                    .size(9.5)
-                    .color(faded(rgb(0x898d91), alpha)),
-            ]
-            .spacing(3.0)
-            .width(Length::Fill),
-        ]
-        .spacing(8.0)
-        .align_y(Vertical::Center)
-        .width(Length::Fill),
-    )
-    .on_press(Message::DashboardWidgetDragStart(widget))
-    .interaction(if any_dragging {
-        mouse::Interaction::Grabbing
-    } else {
-        mouse::Interaction::Grab
-    });
-
     let header = row![
-        drag_header,
+        column![
+            row(title_row).spacing(8.0).align_y(Vertical::Center),
+            text(subtitle)
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha)),
+        ]
+        .spacing(3.0)
+        .width(Length::Fill),
         button(
             text(action_label)
                 .font(FONT_MEDIUM)
@@ -2394,54 +2316,24 @@ fn brief_section_card<'a>(
     .align_y(Vertical::Center)
     .width(Length::Fill);
 
-    let card_alpha = if is_dragging { alpha * 0.92 } else { alpha };
-    let card = container(
-        column![header, divider(rgba(0xffffff14), card_alpha), content]
+    container(
+        column![header, divider(rgba(0xffffff14), alpha), content]
             .spacing(13.0)
             .width(Length::Fill),
     )
     .padding(20.0)
     .width(Length::Fill)
     .style(move |_| container::Style {
-        background: Some(Background::Color(faded(
-            if is_dragging {
-                rgb(0x202328)
-            } else {
-                rgb(0x1b1d20)
-            },
-            card_alpha,
-        ))),
+        background: Some(Background::Color(faded(rgb(0x1b1d20), alpha))),
         border: Border {
-            color: faded(
-                if is_dragging {
-                    rgba(0xd9775788)
-                } else {
-                    rgba(0xffffff1a)
-                },
-                alpha,
-            ),
-            width: if is_dragging { 1.5 } else { 1.0 },
+            color: faded(rgba(0xffffff1a), alpha),
+            width: 1.0,
             radius: 14.0.into(),
         },
-        shadow: if is_dragging {
-            Shadow {
-                color: faded(rgba(0x00000090), alpha),
-                offset: Vector::new(0.0, 14.0),
-                blur_radius: 30.0,
-            }
-        } else {
-            card_shadow(alpha)
-        },
+        shadow: card_shadow(alpha),
         ..container::Style::default()
-    });
-
-    let mut area = mouse_area(card)
-        .on_enter(Message::DashboardWidgetHover(widget))
-        .on_release(Message::DashboardWidgetDragEnd);
-    if any_dragging {
-        area = area.interaction(mouse::Interaction::Grabbing);
-    }
-    area.into()
+    })
+    .into()
 }
 
 fn brief_row_item<'a>(
@@ -3052,8 +2944,6 @@ fn dashboard_layer<'a>(
     let total_urgent_tasks = overdue_tasks + active_tasks;
     let tasks_card = stagger_wrap(
         brief_section_card(
-            corevia_core::dashboard_layout::DashboardWidget::Tasks,
-            s.dragging_widget,
             "shell.needs_attention",
             "shell.overdue_and_high_priority_active_tasks",
             (total_urgent_tasks > 0).then_some(total_urgent_tasks),
@@ -3104,8 +2994,6 @@ fn dashboard_layer<'a>(
 
     let deals_card = stagger_wrap(
         brief_section_card(
-            corevia_core::dashboard_layout::DashboardWidget::Deals,
-            s.dragging_widget,
             "shell.active_deals",
             "shell.latest_open_deals_in_progress",
             (!open_orders.is_empty()).then_some(open_orders.len()),
@@ -3169,8 +3057,6 @@ fn dashboard_layer<'a>(
 
     let notifications_card = stagger_wrap(
         brief_section_card(
-            corevia_core::dashboard_layout::DashboardWidget::Notifications,
-            s.dragging_widget,
             "shell.recent_notifications",
             "shell.latest_events_and_system_alerts",
             (s.notifications.unread_count > 0).then_some(s.notifications.unread_count),
@@ -3240,11 +3126,6 @@ fn dashboard_layer<'a>(
 
     let two_col = content_w >= 960.0;
     let col_gap = 14.0;
-    let half_w = if two_col {
-        ((content_w - col_gap) * 0.5).max(320.0)
-    } else {
-        content_w
-    };
 
     // Visual Pipeline Overview card
     let pipeline_total = s.leads.pipeline.total_leads.max(1);
@@ -3318,8 +3199,6 @@ fn dashboard_layer<'a>(
 
     let pipeline_card = stagger_wrap(
         brief_section_card(
-            corevia_core::dashboard_layout::DashboardWidget::Pipeline,
-            s.dragging_widget,
             "dashboard.pipeline_overview",
             "dashboard.pipeline_sub",
             (s.leads.pipeline.total_leads > 0).then_some(s.leads.pipeline.total_leads as usize),
@@ -3382,8 +3261,6 @@ fn dashboard_layer<'a>(
 
     let health_card = stagger_wrap(
         brief_section_card(
-            corevia_core::dashboard_layout::DashboardWidget::Health,
-            s.dragging_widget,
             "dashboard.workload_health",
             "dashboard.workload_sub",
             None,
@@ -3509,8 +3386,6 @@ fn dashboard_layer<'a>(
 
         Some(stagger_wrap(
             brief_section_card(
-                corevia_core::dashboard_layout::DashboardWidget::Payments,
-                s.dragging_widget,
                 "shell.payment_control",
                 "shell.invoices_awaiting_payment",
                 (!unpaid_debtors.is_empty()).then_some(unpaid_debtors.len()),
@@ -3544,40 +3419,28 @@ fn dashboard_layer<'a>(
         widget_slots.push((corevia_core::dashboard_layout::DashboardWidget::Payments, p_card));
     }
 
-    let mut ordered_cards: Vec<Element<'a, Message>> = Vec::with_capacity(widget_slots.len());
+    let mut ordered_items: Vec<(
+        corevia_core::dashboard_layout::DashboardWidget,
+        Element<'a, Message>,
+    )> = Vec::with_capacity(widget_slots.len());
     for &id in &s.dashboard_order {
         if let Some(pos) = widget_slots.iter().position(|(k, _)| *k == id) {
-            ordered_cards.push(widget_slots.remove(pos).1);
+            ordered_items.push(widget_slots.remove(pos));
         }
     }
-    for (_, rem) in widget_slots {
-        ordered_cards.push(rem);
-    }
+    ordered_items.extend(widget_slots);
 
-    if two_col {
-        let mut left_col: Vec<Element<'a, Message>> = Vec::new();
-        let mut right_col: Vec<Element<'a, Message>> = Vec::new();
-        for (idx, card) in ordered_cards.into_iter().enumerate() {
-            if idx % 2 == 0 {
-                left_col.push(card);
-            } else {
-                right_col.push(card);
-            }
-        }
-        scroll_items.push(
-            row![
-                column(left_col).spacing(14.0).width(half_w),
-                column(right_col).spacing(14.0).width(half_w),
-            ]
-            .spacing(col_gap)
-            .width(content_w)
-            .into(),
-        );
-    } else {
-        for card in ordered_cards {
-            scroll_items.push(card);
-        }
-    }
+    scroll_items.push(
+        crate::components::masonry_drag::MasonryGrid::new(
+            ordered_items,
+            two_col,
+            col_gap,
+            14.0,
+            Message::DashboardWidgetReorder,
+            || Message::DashboardWidgetCommit,
+        )
+        .into(),
+    );
 
     let scroll_extra = 11.0_f32.min(page_padding);
     let scroll_body = page_scroll(

@@ -21,6 +21,8 @@ pub mod crud_state;
 pub mod garland_bloom;
 /// Native GPU Dual Kawase Blur backdrop widget for modal dialogs and frosted popovers.
 pub mod kawase_blur;
+/// Animated two-column masonry grid with direct drag-and-drop reordering.
+pub mod masonry_drag;
 /// Cursor-following GPU WGSL spotlight border sheen for interactive cards.
 pub mod spotlight;
 /// Pagination, filter pills, responsive card grids, and search/sort toolbars.
