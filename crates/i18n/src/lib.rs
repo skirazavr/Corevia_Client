@@ -1706,6 +1706,7 @@ define_i18n!(
         "mail.send" => ("Sending email", "Отправка письма", "Адпраўка ліста"),
         "common.retry" => ("Retrying", "Повторная отправка", "Паўторная адпраўка"),
         "common.restore" => ("Restoring", "Восстановление", "Аднаўленне"),
+        "login.or" => ("or", "или", "або"),
         "ai.prompt_order_followup" => (
             "Draft a concise, polite client follow-up email for deal #{0} (client: {1}, amount: {2} EUR, status: {3}).",
             "Напиши краткое вежливое письмо клиенту по сделке #{0} (клиент: {1}, сумма: {2} EUR, статус: {3}).",

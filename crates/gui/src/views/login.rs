@@ -821,12 +821,28 @@ fn login_card<'a>(
 
     card_rows.push(submit.into());
 
-    if s.biometric_available
+    let show_biometric = s.biometric_available
         && s.remember_me
         && !s.username.trim().is_empty()
         && !s.password.is_empty()
-        && !s.mfa_required
-    {
+        && !s.mfa_required;
+
+    if show_biometric || s.passkey_available || !s.oidc_providers.is_empty() {
+        let or_divider = row![
+            crate::components::controls::divider(rgba(0xffffff18), k),
+            text("login.or")
+                .font(FONT_LIGHT)
+                .size(10.5)
+                .color(f(rgb(0x898d91))),
+            crate::components::controls::divider(rgba(0xffffff18), k),
+        ]
+        .spacing(12.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill);
+        card_rows.push(or_divider.into());
+    }
+
+    if show_biometric {
         let bio_disabled = disabled || s.biometric_busy;
         let bio_btn = button(
             container(
