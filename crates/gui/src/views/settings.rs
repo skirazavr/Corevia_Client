@@ -1644,8 +1644,15 @@ impl canvas::Program<Message> for ThemePreviewCanvas {
                 let rh = h - inset;
                 let cr = (r - inset).max(2.0);
                 let k = cr * 0.552_284_8;
+                let x_top = w * 0.60;
+                let x_bot = w * 0.36;
+                let diag_x = |y: f32| -> f32 {
+                    let t = ((y - inset) / (rh - inset).max(1.0)).clamp(0.0, 1.0);
+                    x_top + (x_bot - x_top) * t
+                };
+
                 let split = Path::new(|b| {
-                    b.move_to(Point::new(w * 0.60, inset));
+                    b.move_to(Point::new(x_top, inset));
                     b.line_to(Point::new(rw - cr, inset));
                     b.bezier_curve_to(
                         Point::new(rw - cr + k, inset),
@@ -1658,40 +1665,62 @@ impl canvas::Program<Message> for ThemePreviewCanvas {
                         Point::new(rw - cr + k, rh),
                         Point::new(rw - cr, rh),
                     );
-                    b.line_to(Point::new(w * 0.36, rh));
+                    b.line_to(Point::new(x_bot, rh));
                     b.close();
                 });
                 frame.fill(&split, faded(bg, self.alpha));
 
-                // Mini light cards aligned cleanly with the dark half's cards
+                // Helper drawing the exact right-of-diagonal continuation of any rounded rect
+                // so the light side flows seamlessly from the dark side's cards and lines.
+                let fill_right_of_diag =
+                    |frame: &mut Frame, rx: f32, ry: f32, r_w: f32, r_h: f32, rr: f32, col: Color| {
+                        let x1 = rx + r_w;
+                        let y1 = ry + r_h;
+                        let lx0 = diag_x(ry).max(rx);
+                        let lx1 = diag_x(y1).max(rx);
+                        if lx0 >= x1 && lx1 >= x1 {
+                            return;
+                        }
+                        let rad = rr.min(r_h * 0.5).min((x1 - lx0.min(lx1)).max(0.0) * 0.5);
+                        let rk = rad * 0.552_284_8;
+                        let lx0c = lx0.min(x1 - rad);
+                        let lx1c = lx1.min(x1 - rad);
+                        let poly = Path::new(|b| {
+                            b.move_to(Point::new(lx0c, ry));
+                            b.line_to(Point::new(x1 - rad, ry));
+                            if rad > 0.2 {
+                                b.bezier_curve_to(
+                                    Point::new(x1 - rad + rk, ry),
+                                    Point::new(x1, ry + rad - rk),
+                                    Point::new(x1, ry + rad),
+                                );
+                            }
+                            b.line_to(Point::new(x1, y1 - rad));
+                            if rad > 0.2 {
+                                b.bezier_curve_to(
+                                    Point::new(x1, y1 - rad + rk),
+                                    Point::new(x1 - rad + rk, y1),
+                                    Point::new(x1 - rad, y1),
+                                );
+                            }
+                            b.line_to(Point::new(lx1c, y1));
+                            b.close();
+                        });
+                        frame.fill(&poly, faded(col, self.alpha));
+                    };
+
+                // Exact same card & line coordinates as the dark side, seamlessly continued
+                let sb_w = (w * 0.26).max(24.0);
+                let cx = sb_w + 11.0;
+                let cw = (w - cx - 8.0).max(16.0);
                 let top_h = (h * 0.30).max(14.0);
                 let bot_y = 18.0 + top_h + 6.0;
                 let bot_h = (h - bot_y - 7.0).max(12.0);
-                let c1 = Path::rounded_rectangle(
-                    Point::new(w * 0.56, 18.0),
-                    Size::new((w * 0.44 - 8.0).max(12.0), top_h),
-                    4.5.into(),
-                );
-                frame.fill(&c1, faded(card, self.alpha));
-                let l1 = Path::rounded_rectangle(
-                    Point::new(w * 0.56 + 6.0, 24.0),
-                    Size::new((w * 0.24).max(10.0), 4.0),
-                    2.0.into(),
-                );
-                frame.fill(&l1, faded(line, self.alpha));
 
-                let c2 = Path::rounded_rectangle(
-                    Point::new(w * 0.48, bot_y),
-                    Size::new((w * 0.52 - 8.0).max(12.0), bot_h),
-                    4.5.into(),
-                );
-                frame.fill(&c2, faded(card, self.alpha));
-                let l2 = Path::rounded_rectangle(
-                    Point::new(w * 0.48 + 6.0, bot_y + 6.0),
-                    Size::new((w * 0.30).max(12.0), 4.0),
-                    2.0.into(),
-                );
-                frame.fill(&l2, faded(line, self.alpha));
+                fill_right_of_diag(frame, cx, 18.0, cw, top_h, 4.5, card);
+                fill_right_of_diag(frame, cx + 6.0, 24.0, cw * 0.52, 4.0, 2.0, line);
+                fill_right_of_diag(frame, cx, bot_y, cw, bot_h, 4.5, card);
+                fill_right_of_diag(frame, cx + 6.0, bot_y + 6.0, cw * 0.68, 4.0, 2.0, line);
                 return;
             }
 
