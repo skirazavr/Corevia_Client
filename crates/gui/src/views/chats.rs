@@ -29,7 +29,7 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::text::LineHeight;
 use crate::i18n::text;
 use iced::widget::{button, column, container, mouse_area, row, space, text_input};
-use iced::{Animation, Background, Border, Element, Length, Padding, Size};
+use iced::{Animation, Background, Border, Color, Element, Length, Padding, Size};
 use std::time::Instant;
 
 /// Quoted message metadata attached to the composer when replying to a message.
@@ -548,7 +548,217 @@ fn peer_identity(peer: &ChatPeer, alpha: f32) -> Element<'_, Message> {
     .into()
 }
 
-/// Renders an action pill button inside the inline message context menu bar.
+#[derive(Debug, Clone, Copy)]
+enum ContextIconKind {
+    Reply,
+    Edit,
+    Pin,
+    Task,
+    Forward,
+    Copy,
+    Delete,
+}
+
+/// Crisp `14×14` monochrome vector icon for message context menu rows.
+struct ContextMenuIconCanvas {
+    kind: ContextIconKind,
+    color: Color,
+}
+
+impl iced::widget::canvas::Program<Message> for ContextMenuIconCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, LineCap, LineJoin, Path, Stroke};
+        use iced::Point;
+
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let h = bounds.height;
+        let stroke = Stroke::default()
+            .with_color(self.color)
+            .with_width(1.45)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        match self.kind {
+            ContextIconKind::Reply => {
+                let p = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.42, h * 0.25));
+                    b.line_to(Point::new(w * 0.16, h * 0.48));
+                    b.line_to(Point::new(w * 0.42, h * 0.71));
+                    b.move_to(Point::new(w * 0.18, h * 0.48));
+                    b.line_to(Point::new(w * 0.64, h * 0.48));
+                    b.quadratic_curve_to(
+                        Point::new(w * 0.86, h * 0.48),
+                        Point::new(w * 0.86, h * 0.76),
+                    );
+                });
+                frame.stroke(&p, stroke);
+            }
+            ContextIconKind::Edit => {
+                let p = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.22, h * 0.78));
+                    b.line_to(Point::new(w * 0.30, h * 0.56));
+                    b.line_to(Point::new(w * 0.68, h * 0.18));
+                    b.line_to(Point::new(w * 0.82, h * 0.32));
+                    b.line_to(Point::new(w * 0.44, h * 0.70));
+                    b.close();
+                });
+                frame.stroke(&p, stroke);
+            }
+            ContextIconKind::Pin => {
+                let p = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.34, h * 0.20));
+                    b.line_to(Point::new(w * 0.66, h * 0.20));
+                    b.line_to(Point::new(w * 0.60, h * 0.48));
+                    b.line_to(Point::new(w * 0.74, h * 0.60));
+                    b.line_to(Point::new(w * 0.26, h * 0.60));
+                    b.line_to(Point::new(w * 0.40, h * 0.48));
+                    b.close();
+                    b.move_to(Point::new(w * 0.50, h * 0.60));
+                    b.line_to(Point::new(w * 0.50, h * 0.86));
+                });
+                frame.stroke(&p, stroke);
+            }
+            ContextIconKind::Task => {
+                let p = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.22, h * 0.22));
+                    b.line_to(Point::new(w * 0.78, h * 0.22));
+                    b.line_to(Point::new(w * 0.78, h * 0.78));
+                    b.line_to(Point::new(w * 0.22, h * 0.78));
+                    b.close();
+                    b.move_to(Point::new(w * 0.35, h * 0.51));
+                    b.line_to(Point::new(w * 0.46, h * 0.62));
+                    b.line_to(Point::new(w * 0.66, h * 0.39));
+                });
+                frame.stroke(&p, stroke);
+            }
+            ContextIconKind::Forward => {
+                let p = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.58, h * 0.25));
+                    b.line_to(Point::new(w * 0.84, h * 0.48));
+                    b.line_to(Point::new(w * 0.58, h * 0.71));
+                    b.move_to(Point::new(w * 0.82, h * 0.48));
+                    b.line_to(Point::new(w * 0.36, h * 0.48));
+                    b.quadratic_curve_to(
+                        Point::new(w * 0.14, h * 0.48),
+                        Point::new(w * 0.14, h * 0.76),
+                    );
+                });
+                frame.stroke(&p, stroke);
+            }
+            ContextIconKind::Copy => {
+                let p = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.38, h * 0.34));
+                    b.line_to(Point::new(w * 0.80, h * 0.34));
+                    b.line_to(Point::new(w * 0.80, h * 0.82));
+                    b.line_to(Point::new(w * 0.38, h * 0.82));
+                    b.close();
+                    b.move_to(Point::new(w * 0.62, h * 0.34));
+                    b.line_to(Point::new(w * 0.62, h * 0.18));
+                    b.line_to(Point::new(w * 0.20, h * 0.18));
+                    b.line_to(Point::new(w * 0.20, h * 0.66));
+                    b.line_to(Point::new(w * 0.38, h * 0.66));
+                });
+                frame.stroke(&p, stroke);
+            }
+            ContextIconKind::Delete => {
+                let p = Path::new(|b| {
+                    b.move_to(Point::new(w * 0.18, h * 0.28));
+                    b.line_to(Point::new(w * 0.82, h * 0.28));
+                    b.move_to(Point::new(w * 0.38, h * 0.28));
+                    b.line_to(Point::new(w * 0.42, h * 0.16));
+                    b.line_to(Point::new(w * 0.58, h * 0.16));
+                    b.line_to(Point::new(w * 0.62, h * 0.28));
+                    b.move_to(Point::new(w * 0.28, h * 0.28));
+                    b.line_to(Point::new(w * 0.33, h * 0.82));
+                    b.line_to(Point::new(w * 0.67, h * 0.82));
+                    b.line_to(Point::new(w * 0.72, h * 0.28));
+                });
+                frame.stroke(&p, stroke);
+            }
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Renders a full-width row inside the floating vertical message context menu.
+fn context_menu_row(
+    icon: ContextIconKind,
+    label_text: &str,
+    danger: bool,
+    msg: Message,
+    accent: Color,
+    alpha: f32,
+) -> Element<'_, Message> {
+    let fg = faded(
+        if danger { rgb(0xe18b79) } else { rgb(0xede9e4) },
+        alpha,
+    );
+    let icon_fg = faded(
+        if danger { rgb(0xe18b79) } else { rgb(0xb8b4af) },
+        alpha,
+    );
+    button(
+        row![
+            iced::widget::canvas::Canvas::new(ContextMenuIconCanvas {
+                kind: icon,
+                color: icon_fg,
+            })
+            .width(14.0)
+            .height(14.0),
+            text(label_text)
+                .font(FONT_MEDIUM)
+                .size(11.5)
+                .color(fg),
+        ]
+        .spacing(10.0)
+        .align_y(Vertical::Center)
+        .width(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(32.0)
+    .padding(Padding {
+        top: 0.0,
+        bottom: 0.0,
+        left: 10.0,
+        right: 10.0,
+    })
+    .on_press(msg)
+    .style(move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let bg = if hovered {
+            if danger {
+                faded(rgba(0xe18b7924), alpha)
+            } else {
+                faded(accent, 0.16 * alpha)
+            }
+        } else {
+            Color::TRANSPARENT
+        };
+        button::Style {
+            background: Some(Background::Color(bg)),
+            border: Border {
+                color: Color::TRANSPARENT,
+                width: 0.0,
+                radius: 8.0.into(),
+            },
+            ..button::Style::default()
+        }
+    })
+    .into()
+}
+
+/// Renders a compact pill button inside the inline composer banners (reply/edit cancel).
 fn context_action_btn(
     label_text: &str,
     danger: bool,
@@ -930,90 +1140,167 @@ fn chat_message_bubble<'a>(
     if menu_open && !msg.deleted && menu_progress > 0.01 {
         let m_alpha = alpha * menu_progress;
         let m_slide = (1.0 - menu_progress) * 8.0;
-        let quick_reacts: Vec<Element<'a, Message>> = ["👍", "✅", "🔥", "👀"]
+        let accent = crate::theme::seasonal_accent_color();
+        let align_side = if msg.own {
+            Horizontal::Right
+        } else {
+            Horizontal::Left
+        };
+
+        let quick_reacts: Vec<Element<'a, Message>> = ["👍", "❤️", "🔥", "🎉", "✅", "👀"]
             .into_iter()
             .map(|em| {
                 button(
-                    text(em)
-                        .font(FONT)
-                        .size(12.0)
-                        .color(faded(rgb(0xf0ece8), m_alpha)),
+                    container(
+                        text(em)
+                            .font(FONT)
+                            .size(14.0)
+                            .color(faded(rgb(0xf0ece8), m_alpha)),
+                    )
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(Horizontal::Center)
+                    .align_y(Vertical::Center),
                 )
-                .padding([3.0, 6.0])
+                .width(30.0)
+                .height(30.0)
+                .padding(0.0)
                 .on_press(Message::ChatToggleReaction(
                     msg.chat_id.clone(),
                     msg.id.clone(),
                     em.to_string(),
                 ))
-                .style(row_item_button_style(false, m_alpha))
+                .style(move |_, status| {
+                    let hovered =
+                        matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    button::Style {
+                        background: Some(Background::Color(if hovered {
+                            faded(accent, 0.22 * m_alpha)
+                        } else {
+                            Color::TRANSPARENT
+                        })),
+                        border: Border {
+                            color: Color::TRANSPARENT,
+                            width: 0.0,
+                            radius: 999.0.into(),
+                        },
+                        ..button::Style::default()
+                    }
+                })
                 .into()
             })
             .collect();
 
-        let mut action_btns: Vec<Element<'a, Message>> = vec![
-            context_action_btn(
-                "chats.reply",
-                false,
-                Message::ChatStartReply(msg.id.clone()),
-                m_alpha,
-            ),
-        ];
+        let react_pill = container(
+            row(quick_reacts)
+                .spacing(2.0)
+                .align_y(Vertical::Center),
+        )
+        .padding([4.0, 7.0])
+        .style(move |_| container::Style {
+            background: Some(Background::Color(faded(rgb(0x1b1e23), 0.96 * m_alpha))),
+            border: Border {
+                color: faded(rgba(0xffffff1e), m_alpha),
+                width: 1.0,
+                radius: 999.0.into(),
+            },
+            shadow: crate::theme::card_shadow(m_alpha),
+            ..container::Style::default()
+        });
+
+        let mut menu_rows: Vec<Element<'a, Message>> = vec![context_menu_row(
+            ContextIconKind::Reply,
+            "chats.reply",
+            false,
+            Message::ChatStartReply(msg.id.clone()),
+            accent,
+            m_alpha,
+        )];
         if msg.own && !msg.content.is_empty() {
-            action_btns.push(context_action_btn(
+            menu_rows.push(context_menu_row(
+                ContextIconKind::Edit,
                 "chats.edit",
                 false,
                 Message::ChatStartEdit(msg.id.clone()),
+                accent,
                 m_alpha,
             ));
         }
-        action_btns.push(context_action_btn(
+        menu_rows.push(context_menu_row(
+            ContextIconKind::Pin,
             "chats.pin",
             false,
             Message::ChatPinMessage(msg.chat_id.clone(), msg.id.clone()),
+            accent,
             m_alpha,
         ));
-        if !msg.content.is_empty() {
-            action_btns.push(context_action_btn(
-                "chats.to_task",
-                false,
-                Message::ChatCreateTaskFromMessage(msg.content.clone()),
-                m_alpha,
-            ));
-        }
-        action_btns.push(context_action_btn(
+        menu_rows.push(context_menu_row(
+            ContextIconKind::Forward,
             "chats.forward",
             false,
             Message::ChatOpenForward(msg.id.clone()),
-            m_alpha,
-        ));
-        action_btns.push(context_action_btn(
-            "chats.copy",
-            false,
-            Message::ChatCopyMessage(msg.content.clone()),
-            m_alpha,
-        ));
-        action_btns.push(context_action_btn(
-            "common.delete",
-            true,
-            Message::ChatOpenDeleteConfirm(msg.id.clone()),
+            accent,
             m_alpha,
         ));
 
-        let menu_bar = container(
-            container(
-                column![
-                    row(quick_reacts).spacing(4.0).align_y(Vertical::Center),
-                    row(action_btns).spacing(5.0).align_y(Vertical::Center).wrap(),
-                ]
-                .spacing(4.0),
-            )
-            .padding(6.0)
-            .style(bordered_surface_style(
-                rgb(0x181b1f),
-                rgba(0xffffff24),
-                10.0,
+        menu_rows.push(
+            container(divider(rgba(0xffffff12), m_alpha))
+                .padding([3.0, 6.0])
+                .into(),
+        );
+
+        if !msg.content.is_empty() {
+            menu_rows.push(context_menu_row(
+                ContextIconKind::Task,
+                "chats.to_task",
+                false,
+                Message::ChatCreateTaskFromMessage(msg.content.clone()),
+                accent,
                 m_alpha,
-            )),
+            ));
+        }
+        menu_rows.push(context_menu_row(
+            ContextIconKind::Copy,
+            "chats.copy",
+            false,
+            Message::ChatCopyMessage(msg.content.clone()),
+            accent,
+            m_alpha,
+        ));
+
+        menu_rows.push(
+            container(divider(rgba(0xffffff12), m_alpha))
+                .padding([3.0, 6.0])
+                .into(),
+        );
+
+        menu_rows.push(context_menu_row(
+            ContextIconKind::Delete,
+            "common.delete",
+            true,
+            Message::ChatOpenDeleteConfirm(msg.id.clone()),
+            accent,
+            m_alpha,
+        ));
+
+        let actions_card = container(column(menu_rows).spacing(2.0).width(Length::Fill))
+            .width(214.0)
+            .padding(6.0)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(faded(rgb(0x1b1e23), 0.96 * m_alpha))),
+                border: Border {
+                    color: faded(rgba(0xffffff1e), m_alpha),
+                    width: 1.0,
+                    radius: 12.0.into(),
+                },
+                shadow: crate::theme::card_shadow(m_alpha),
+                ..container::Style::default()
+            });
+
+        let menu_bar = container(
+            column![react_pill, actions_card]
+                .spacing(6.0)
+                .align_x(align_side),
         )
         .padding(Padding {
             top: m_slide,
