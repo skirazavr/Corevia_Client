@@ -31,6 +31,10 @@ pub enum LoadProfile {
     Spike,
     /// Full load combined with Chaos Monkey fault injection.
     Chaos,
+    /// Simulates a mid-run total network blackout (35%-60%) followed by a thundering-herd reconnect.
+    NetworkDrop,
+    /// Blasts auth/GraphQL/API endpoints to validate 429 rate limits and DoS protection.
+    RateLimit,
 }
 
 impl LoadProfile {
@@ -40,6 +44,8 @@ impl LoadProfile {
             Self::RampUp => "Ramp-Up",
             Self::Spike => "Spike",
             Self::Chaos => "Chaos",
+            Self::NetworkDrop => "Network Drop",
+            Self::RateLimit => "Rate Limit",
         }
     }
 }
@@ -307,7 +313,11 @@ async fn execute_inner(
         )
         .await?;
 
-    let chaos_enabled = cfg.chaos_mode || cfg.load_profile == LoadProfile::Chaos;
+    let chaos_enabled = cfg.chaos_mode
+        || matches!(
+            cfg.load_profile,
+            LoadProfile::Chaos | LoadProfile::NetworkDrop | LoadProfile::RateLimit
+        );
     let mock_webhook_url =
         spawn_mock_webhook_server(metrics.clone(), chaos_enabled, shutdown.clone()).await?;
     let webhook_sub = metrics
@@ -1013,6 +1023,52 @@ async fn run_e2e_smoke_suite(
         .is_ok();
     record("Security: Bad API Key Rejected (401)", bad_key_ok, "");
 
+    // 16. Network Drop & Reconnect Recovery (dead socket -> live backend)
+    let network_drop_ok = metrics
+        .measure("resilience.network_drop_recovery", async {
+            let dead_listener = TcpListener::bind("127.0.0.1:0").await?;
+            let dead_addr = dead_listener.local_addr()?;
+            drop(dead_listener);
+            let dead_client = ApiClient::new(format!("http://{dead_addr}"))?;
+            let mut rx = dead_client.subscribe_session();
+            let dropped = dead_client.get_currency_settings().await.is_err();
+            if !dropped {
+                return Err(anyhow!("Expected error on dead socket"));
+            }
+            let ev = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+                .await
+                .ok()
+                .flatten();
+            if ev != Some(corevia_api::SessionEvent::Unreachable) {
+                return Err(anyhow!("Expected SessionEvent::Unreachable, got {ev:?}"));
+            }
+            // Verify live backend still responds cleanly after blackout simulation
+            let _ = admin
+                .get_currency_settings()
+                .await
+                .map_err(|e| anyhow!("{e}"))?;
+            Ok(())
+        })
+        .await
+        .is_ok();
+    record("Resilience: Network Drop & Reconnect", network_drop_ok, "");
+
+    // 17. Security: GraphQL Introspection Blocked
+    let introspection_ok = metrics
+        .measure("security.graphql_introspection_blocked", async {
+            let res = admin
+                .graphql("{ __schema { types { name } } }", json!({}))
+                .await;
+            if res.is_err() {
+                Ok(())
+            } else {
+                Err(anyhow!("GraphQL introspection is enabled (expected blocked)"))
+            }
+        })
+        .await
+        .is_ok();
+    record("Security: GraphQL Introspection Off", introspection_ok, "");
+
     (passed, failed)
 }
 
@@ -1075,8 +1131,62 @@ async fn run_worker_loop(
     };
 
     let baseline_cutoff = (total_workers * 3).div_ceil(10).max(1);
+    let total_load_secs = deadline
+        .saturating_duration_since(load_start)
+        .as_secs_f32()
+        .max(1.0);
+    let mut blackhole_reconnected = false;
     let mut seq = 0usize;
     while Instant::now() < deadline && !stop_flag.load(Ordering::Relaxed) {
+        let elapsed_frac = (load_start.elapsed().as_secs_f32() / total_load_secs).clamp(0.0, 1.0);
+
+        // NetworkDrop profile: 35%..60% simulates total network blackout, then 60% triggers
+        // a synchronized thundering-herd reconnect and full recovery wave.
+        if load_profile == LoadProfile::NetworkDrop {
+            if (0.35..0.60).contains(&elapsed_frac) {
+                let dead = ApiClient::new("http://127.0.0.1:9");
+                if let Ok(dead_api) = dead {
+                    let _ = metrics
+                        .measure("network.blackout_drop", async {
+                            match dead_api.get_currency_settings().await {
+                                Err(_) => Ok(()),
+                                Ok(_) => Err(anyhow!("Unexpected response during blackout")),
+                            }
+                        })
+                        .await;
+                }
+                metrics.inc_chaos_aborted_client();
+                tokio::time::sleep(Duration::from_millis(120)).await;
+                continue;
+            } else if elapsed_frac >= 0.60 && !blackhole_reconnected {
+                blackhole_reconnected = true;
+                let _ = metrics
+                    .measure(
+                        "network.herd_reconnect",
+                        api.login(&username, &ctx.worker_password),
+                    )
+                    .await;
+                metrics.inc_chaos_ws_reconnect();
+            }
+        }
+
+        // RateLimit profile: burst-probes auth/GraphQL endpoints to validate 429 & DoS guards.
+        if load_profile == LoadProfile::RateLimit && seq.is_multiple_of(3) {
+            let _ = metrics
+                .measure("security.rate_limit_probe", async {
+                    let resp = http
+                        .get(format!("{}/api/auth/csrf", ctx.base_url))
+                        .send()
+                        .await?;
+                    if matches!(resp.status().as_u16(), 200 | 429) {
+                        Ok(())
+                    } else {
+                        Err(anyhow!("Unexpected status {}", resp.status().as_u16()))
+                    }
+                })
+                .await;
+        }
+
         // Spike profile: baseline 30% run continuously; 70% burst workers pulse 8s ON / 6s OFF.
         if load_profile == LoadProfile::Spike && worker_id > baseline_cutoff {
             let phase_sec = load_start.elapsed().as_secs() % 14;

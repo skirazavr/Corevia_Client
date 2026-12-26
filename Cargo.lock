@@ -438,10 +438,12 @@ dependencies = [
  "corevia-api",
  "corevia-core",
  "iced",
+ "image",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
+ "winresource",
 ]
 
 [[package]]

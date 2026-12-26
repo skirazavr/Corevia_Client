@@ -13035,3 +13035,6 @@ fn main() -> iced::Result {
     logging::flush();
     Ok(())
 }
+
+#[cfg(test)]
+mod ui_stress_tests;

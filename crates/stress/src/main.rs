@@ -14,11 +14,12 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::font::Weight;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
 use iced::widget::{
-    button, checkbox, column, container, progress_bar, row, scrollable, space, text, text_input,
+    button, checkbox, column, container, image as iced_image, progress_bar, row, scrollable, space,
+    text, text_input,
 };
 use iced::{
-    Background, Border, Color, Element, Font, Length, Point, Rectangle, Renderer, Shadow, Size,
-    Subscription, Task, Theme, Vector,
+    window, Background, Border, Color, Element, Font, Length, Point, Rectangle, Renderer, Shadow,
+    Size, Subscription, Task, Theme, Vector,
 };
 use metrics::{MetricsCollector, OperationReport, StressReport};
 use runner::{execute_stress_run, LoadProfile, StressConfig, StressEvent};
@@ -27,8 +28,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-// ── Typography (Crisp Modern UI Sans + Monospace for Telemetry) ─────────────
-const UI_FONT_NAME: &str = "Segoe UI";
+const APP_LOGO_PNG: &[u8] = include_bytes!("../../gui/assets/icons/app_dark.png");
+
+// ── Corevia Typography (Merriweather UI + Consolas Telemetry) ───────────────
+const UI_FONT_NAME: &str = "Merriweather";
 const MONO_FONT_NAME: &str = "Consolas";
 
 const SANS: Font = Font::with_name(UI_FONT_NAME);
@@ -93,13 +96,28 @@ const MINT: Color = hex_rgb(0x8faf9a);
 const AMBER: Color = hex_rgb(0xfbbf24);
 const ROSE: Color = hex_rgb(0xfb7185);
 
+fn app_window_icon() -> Option<window::Icon> {
+    let img = image::load_from_memory(APP_LOGO_PNG).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    window::icon::from_rgba(img.into_raw(), w, h).ok()
+}
+
 fn main() -> iced::Result {
     iced::application(StressApp::new, StressApp::update, StressApp::view)
         .title("Corevia Stress Lab")
         .theme(|_: &StressApp| Theme::Dark)
+        .font(corevia_core::assets::get("font_light_ttf"))
+        .font(corevia_core::assets::get("font_regular_ttf"))
+        .font(corevia_core::assets::get("font_medium_ttf"))
+        .font(corevia_core::assets::get("font_semibold_ttf"))
+        .font(corevia_core::assets::get("font_bold_ttf"))
         .default_font(SANS)
         .subscription(StressApp::subscription)
-        .window_size(Size::new(1340.0, 860.0))
+        .window(window::Settings {
+            size: Size::new(1360.0, 880.0),
+            icon: app_window_icon(),
+            ..window::Settings::default()
+        })
         .run()
 }
 
@@ -116,6 +134,8 @@ enum Preset {
     Normal,
     Heavy,
     Extreme,
+    Blackout,
+    Security,
 }
 
 #[derive(Debug, Clone)]
@@ -301,7 +321,10 @@ impl StressApp {
             Message::ToggleChaos(v) => self.chaos_mode = v,
             Message::SelectProfile(p) => {
                 self.load_profile = p;
-                if p == LoadProfile::Chaos {
+                if matches!(
+                    p,
+                    LoadProfile::Chaos | LoadProfile::NetworkDrop | LoadProfile::RateLimit
+                ) {
                     self.chaos_mode = true;
                 }
             }
@@ -313,6 +336,18 @@ impl StressApp {
                     Preset::Normal => ("25", "15", "12", "30"),
                     Preset::Heavy => ("60", "25", "25", "60"),
                     Preset::Extreme => ("120", "40", "50", "120"),
+                    Preset::Blackout => {
+                        self.load_profile = LoadProfile::NetworkDrop;
+                        self.chaos_mode = true;
+                        self.enable_ws = true;
+                        ("25", "15", "16", "40")
+                    }
+                    Preset::Security => {
+                        self.load_profile = LoadProfile::RateLimit;
+                        self.chaos_mode = true;
+                        self.enable_ws = true;
+                        ("15", "10", "20", "35")
+                    }
                 };
                 self.clients_input = c.to_string();
                 self.products_input = p.to_string();
@@ -531,8 +566,24 @@ impl StressApp {
     }
 
     fn view_sidebar(&self) -> Element<'_, Message> {
+        let logo_badge = container(
+            iced_image(iced_image::Handle::from_bytes(APP_LOGO_PNG))
+                .width(28)
+                .height(28),
+        )
+        .padding(4)
+        .style(|_| container::Style {
+            background: Some(Background::Color(Color { a: 0.14, ..TEAL })),
+            border: Border {
+                color: Color { a: 0.35, ..TEAL },
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..container::Style::default()
+        });
+
         let brand = row![
-            Canvas::new(BrandMark).width(34).height(34),
+            logo_badge,
             column![
                 text("COREVIA").font(SANS_BOLD).size(15).color(TEXT_PRIMARY),
                 text("STRESS LAB").font(MONO_BOLD).size(10).color(TEAL),
@@ -543,7 +594,7 @@ impl StressApp {
         .align_y(Vertical::Center);
 
         let presets = column![
-            section_label("LOAD PRESETS"),
+            section_label("SCENARIO PRESETS"),
             row![
                 preset_btn("Smoke", Preset::Smoke, self.active_preset),
                 preset_btn("Normal", Preset::Normal, self.active_preset),
@@ -552,6 +603,11 @@ impl StressApp {
             row![
                 preset_btn("Heavy", Preset::Heavy, self.active_preset),
                 preset_btn("Extreme", Preset::Extreme, self.active_preset),
+            ]
+            .spacing(6),
+            row![
+                preset_btn("Blackout", Preset::Blackout, self.active_preset),
+                preset_btn("Security", Preset::Security, self.active_preset),
             ]
             .spacing(6),
         ]
@@ -593,6 +649,11 @@ impl StressApp {
             row![
                 profile_btn(LoadProfile::Spike, self.load_profile),
                 profile_btn(LoadProfile::Chaos, self.load_profile),
+            ]
+            .spacing(6),
+            row![
+                profile_btn(LoadProfile::NetworkDrop, self.load_profile),
+                profile_btn(LoadProfile::RateLimit, self.load_profile),
             ]
             .spacing(6),
         ]
@@ -1353,45 +1414,6 @@ fn styled_checkbox(
             }
         })
         .into()
-}
-
-/// Minimal geometric emerald-teal brand mark for the sidebar header.
-struct BrandMark;
-
-impl canvas::Program<Message> for BrandMark {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: iced::mouse::Cursor,
-    ) -> Vec<Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        frame.fill(
-            &Path::rounded_rectangle(Point::ORIGIN, bounds.size(), 9.0.into()),
-            Color { a: 0.16, ..TEAL },
-        );
-        frame.stroke(
-            &Path::rounded_rectangle(Point::new(0.5, 0.5), Size::new(bounds.width - 1.0, bounds.height - 1.0), 9.0.into()),
-            Stroke::default().with_width(1.0).with_color(Color { a: 0.5, ..TEAL }),
-        );
-        // Lightning / pulse wave glyph
-        let pulse = Path::new(|b| {
-            let w = bounds.width;
-            let h = bounds.height;
-            b.move_to(Point::new(w * 0.18, h * 0.54));
-            b.line_to(Point::new(w * 0.36, h * 0.54));
-            b.line_to(Point::new(w * 0.46, h * 0.25));
-            b.line_to(Point::new(w * 0.57, h * 0.75));
-            b.line_to(Point::new(w * 0.67, h * 0.46));
-            b.line_to(Point::new(w * 0.82, h * 0.46));
-        });
-        frame.stroke(&pulse, Stroke::default().with_width(2.2).with_color(TEAL_BRIGHT));
-        vec![frame.into_geometry()]
-    }
 }
 
 struct TelemetryChart<'a> {
