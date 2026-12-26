@@ -20,6 +20,7 @@ path = "src/main.rs"
 [dependencies]
 corevia-api = { path = "../api" }
 corevia-core = { path = "../core", default-features = false }
+corevia-ui = { path = "../ui" }
 cryoglyph = "0.1.0"
 iced = { version = "0.14", default-features = false, features = ["wgpu", "crisp", "web-colors", "tokio", "image-without-codecs", "canvas", "advanced", "qr_code"] }
 image.workspace = true

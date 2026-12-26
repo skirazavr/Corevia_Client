@@ -12,6 +12,7 @@
 pub mod chrome;
 pub mod icon;
 pub mod motion;
+pub mod shaders;
 pub mod theme;
 pub mod tokens;
 pub mod widgets;

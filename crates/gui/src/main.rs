@@ -12438,12 +12438,34 @@ impl App {
             let p = now.saturating_duration_since(since).as_secs_f32() / 1.3;
             if p < 1.0 {
                 root_layers.push(
+                    container(corevia_ui::shaders::shockwave_overlay(
+                        p,
+                        theme::seasonal_accent_color(),
+                        1.0,
+                    ))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into(),
+                );
+                root_layers.push(
                     container(crate::components::season_overlay::celebration_view(p))
                         .width(Length::Fill)
                         .height(Length::Fill)
                         .into(),
                 );
             }
+        }
+
+        if self.authenticated
+            && self.shell.sidebar_collapsed
+            && !self.settings.reduced_motion
+        {
+            root_layers.push(
+                container(corevia_ui::shaders::focus_vignette(0.38))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into(),
+            );
         }
 
         if !self.settings.reduced_motion
@@ -12777,9 +12799,13 @@ impl App {
         let waiting_main = self.main_window.is_some() && !self.main_revealed;
         let login_mascot_live =
             !self.authenticated && self.main_revealed && self.main_focused && !self.setup.active(now);
+        let ai_orb_live = self.authenticated
+            && self.shell.current_page == Page::Assistant
+            && !self.settings.reduced_motion;
         let seasonal_live = self.main_revealed
             && self.main_focused
-            && corevia_core::season::active_season() != corevia_core::season::Season::None;
+            && (ai_orb_live
+                || corevia_core::season::active_season() != corevia_core::season::Season::None);
 
         if !self.main_minimized
             && (splash_active

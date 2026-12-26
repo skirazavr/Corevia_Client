@@ -1698,7 +1698,16 @@ pub fn view<'a>(
     ]
     .width(Length::Fill);
 
+    let orb = corevia_ui::shaders::ai_plasma_orb(
+        crate::theme::frame_time_s(),
+        crate::theme::seasonal_accent_color(),
+        a.busy,
+        alpha,
+        42.0,
+    );
+
     let header_bar = row![
+        orb,
         heading_text,
         row(header_actions)
             .spacing(8.0)

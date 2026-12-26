@@ -711,3 +711,95 @@ fn draw_series(frame: &mut Frame, w: f32, h: f32, data: &[f64], color: Color, pu
     frame.fill(&Path::circle(last_pt, halo_r), Color { a: halo_a, ..color });
     frame.fill(&Path::circle(last_pt, 3.0), color);
 }
+
+/// Heatmap intensity cell (`intensity` in `0.0..=1.0`) for calendars and sales activity grids.
+pub fn heatmap_tile<'a, M: 'a>(
+    p: Palette,
+    label: impl Into<String>,
+    intensity: f32,
+) -> Element<'a, M> {
+    let t = intensity.clamp(0.0, 1.0);
+    let bg = Color {
+        r: p.bg_elevated.r + (p.accent.r - p.bg_elevated.r) * (t * 0.55),
+        g: p.bg_elevated.g + (p.accent.g - p.bg_elevated.g) * (t * 0.55),
+        b: p.bg_elevated.b + (p.accent.b - p.bg_elevated.b) * (t * 0.55),
+        a: 0.78 + t * 0.22,
+    };
+    let border = Color {
+        a: 0.14 + t * 0.45,
+        ..p.accent
+    };
+    container(
+        text(label.into())
+            .font(if t > 0.55 { SANS_SEMIBOLD } else { SANS_MEDIUM })
+            .size(11.0)
+            .color(p.text_primary),
+    )
+    .padding([6, 10])
+    .style(move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border {
+            color: border,
+            width: 1.0,
+            radius: 8.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// Holographic foil pill badge with subtle phase-driven pearlescent sheen for VIP / featured items.
+pub fn holographic_badge<'a, M: 'a>(
+    p: Palette,
+    label: impl Into<String>,
+    phase: f32,
+) -> Element<'a, M> {
+    let w = (phase * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+    let border = Color {
+        r: (p.accent.r * (0.7 + 0.3 * w) + 0.18 * (1.0 - w)).min(1.0),
+        g: (p.accent.g * (0.75 + 0.25 * (1.0 - w)) + 0.14 * w).min(1.0),
+        b: (p.accent.b * 0.8 + 0.22 * w).min(1.0),
+        a: 0.65,
+    };
+    let bg = Color {
+        a: 0.16 + 0.08 * w,
+        ..border
+    };
+    container(
+        text(label.into())
+            .font(SANS_SEMIBOLD)
+            .size(10.5)
+            .color(p.text_primary),
+    )
+    .padding([4, 10])
+    .style(move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border {
+            color: border,
+            width: 1.1,
+            radius: 999.0.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+/// Breathing radial presence halo wrapping an online colleague avatar or card badge.
+pub fn presence_halo<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    color: Color,
+    pulse: f32,
+) -> Element<'a, M> {
+    let glow_a = 0.28 + 0.42 * (pulse.sin() * 0.5 + 0.5);
+    container(content)
+        .padding(2)
+        .style(move |_| container::Style {
+            border: Border {
+                color: Color { a: glow_a, ..color },
+                width: 1.6,
+                radius: 999.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
