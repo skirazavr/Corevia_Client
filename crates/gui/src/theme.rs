@@ -560,6 +560,14 @@ pub fn rgb(hex: u32) -> Color {
             }
             0x49403c => mix(base, accent, 0.16),
             0x6b5d56 => mix(base, accent, 0.42),
+            0x76503f | 0x8c5c47 | 0x5e4135 => {
+                let surface = if light {
+                    raw_rgb(0xe8e4df)
+                } else {
+                    raw_rgb(0x212428)
+                };
+                mix(surface, accent, 0.56)
+            }
             0x30231f | 0x2b201d | 0x382824 | 0x28211f => {
                 let surface = if light {
                     raw_rgb(0xf4f2ee)
