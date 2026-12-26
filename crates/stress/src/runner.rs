@@ -1170,12 +1170,12 @@ async fn run_worker_loop(
             }
         }
 
-        // RateLimit profile: burst-probes auth/GraphQL endpoints to validate 429 & DoS guards.
+        // RateLimit profile: burst-probes auth/OIDC endpoints to validate 429 & DoS guards.
         if load_profile == LoadProfile::RateLimit && seq.is_multiple_of(3) {
             let _ = metrics
                 .measure("security.rate_limit_probe", async {
                     let resp = http
-                        .get(format!("{}/api/auth/csrf", ctx.base_url))
+                        .get(format!("{}/api/auth/oidc/providers", ctx.base_url))
                         .send()
                         .await?;
                     if matches!(resp.status().as_u16(), 200 | 429) {
