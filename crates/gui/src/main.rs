@@ -12801,6 +12801,7 @@ impl App {
             !self.authenticated && self.main_revealed && self.main_focused && !self.setup.active(now);
         let ai_orb_live = self.authenticated
             && self.shell.current_page == Page::Assistant
+            && self.shell.ai.busy
             && !self.settings.reduced_motion;
         let seasonal_live = self.main_revealed
             && self.main_focused

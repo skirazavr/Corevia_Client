@@ -52,13 +52,14 @@ fn fs_orb(in: VsOut) -> @location(0) vec4<f32> {
     let swirl2 = cos(n.x * 6.0 - n.y * 4.8 + t * 1.5);
     let plasma = clamp(0.5 + 0.35 * swirl1 + 0.2 * swirl2, 0.0, 1.0);
 
-    // Fresnel rim lighting + soft inner core
+    // Fresnel rim lighting + soft inner core strictly in the active theme's accent palette
     let fresnel = pow(1.0 - z, 2.2);
     let core = smoothstep(0.95, 0.05, r);
-    let secondary = vec3<f32>(u.accent.b * 0.8 + 0.2, u.accent.r * 0.6 + 0.35, u.accent.g * 0.9 + 0.1);
-    var col = mix(u.accent.rgb * 0.45, secondary, plasma);
-    col += u.accent.rgb * (fresnel * 1.15 + core * 0.35);
-    col += vec3<f32>(1.0, 0.98, 0.95) * pow(max(0.0, dot(n, normalize(vec3<f32>(-0.4, -0.5, 0.8)))), 8.0) * 0.45;
+    let deep = u.accent.rgb * 0.28;
+    let bright = mix(u.accent.rgb, vec3<f32>(1.0, 0.96, 0.96), 0.42);
+    var col = mix(deep, bright, plasma);
+    col += u.accent.rgb * (fresnel * 1.10 + core * 0.32);
+    col += vec3<f32>(1.0, 0.98, 0.97) * pow(max(0.0, dot(n, normalize(vec3<f32>(-0.4, -0.5, 0.8)))), 8.0) * 0.45;
 
     let edge_aa = smoothstep(1.0, 0.88, r);
     return vec4<f32>(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0)), edge_aa * u.accent.a);

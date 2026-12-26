@@ -1698,16 +1698,7 @@ pub fn view<'a>(
     ]
     .width(Length::Fill);
 
-    let orb = corevia_ui::shaders::ai_plasma_orb(
-        crate::theme::frame_time_s(),
-        crate::theme::seasonal_accent_color(),
-        a.busy,
-        alpha,
-        42.0,
-    );
-
     let header_bar = row![
-        orb,
         heading_text,
         row(header_actions)
             .spacing(8.0)
@@ -1873,16 +1864,18 @@ pub fn view<'a>(
             ));
         }
         if a.busy && !a.streaming {
-            let spinner = crate::components::controls::loading_spinner(
-                18.0,
-                faded(rgb(0xd97757), body_alpha),
-                now,
+            let orb = corevia_ui::shaders::ai_plasma_orb(
+                crate::theme::frame_time_s(),
+                crate::theme::seasonal_accent_color(),
+                true,
+                body_alpha,
+                24.0,
             );
 
             feed_items.push(
                 container(
                     row![
-                        spinner,
+                        orb,
                         text("ai_chat.assistant_is_querying_corevia_crm_and_drafting_a")
                             .font(FONT_LIGHT)
                             .size(11.5)
