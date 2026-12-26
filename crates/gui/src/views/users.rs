@@ -63,8 +63,8 @@ pub struct Users {
     pub categories_input: String,
     /// Available custom RBAC roles loaded from the server.
     pub custom_roles: Vec<corevia_core::flexibility::CustomRoleEntry>,
-    /// Custom RBAC role IDs selected in the Create User modal.
-    pub selected_custom_role_ids: Vec<i64>,
+    /// Selected custom RBAC role ID in the Create User role dropdown (`None` for built-in roles).
+    pub selected_custom_role_id: Option<i64>,
 }
 
 impl Users {
@@ -99,7 +99,7 @@ impl Users {
             last_name_input: String::new(),
             categories_input: String::new(),
             custom_roles: Vec::new(),
-            selected_custom_role_ids: Vec::new(),
+            selected_custom_role_id: None,
         }
     }
 
@@ -118,6 +118,7 @@ impl Users {
         self.success_message.clear();
         self.modal_open = false;
         self.role_expanded = false;
+        self.selected_custom_role_id = None;
         self.modal_anim = Animation::new(false)
             .easing(Easing::EaseOutQuart)
             .duration(Duration::from_millis(240));
@@ -163,7 +164,7 @@ impl Users {
         self.first_name_input.clear();
         self.last_name_input.clear();
         self.categories_input.clear();
-        self.selected_custom_role_ids.clear();
+        self.selected_custom_role_id = None;
         self.modal_open = true;
         self.modal_anim.go_mut(true, now);
     }
@@ -206,6 +207,7 @@ impl Users {
     pub fn close_modal(&mut self, now: Instant) {
         self.modal_open = false;
         self.role_expanded = false;
+        self.selected_custom_role_id = None;
         self.modal_anim.go_mut(false, now);
     }
 
@@ -652,47 +654,25 @@ pub fn view<'a>(
     at(wx, wy, ww, ph, body)
 }
 
-fn custom_roles_picker(u: &Users, alpha: f32) -> Element<'_, Message> {
-    let custom: Vec<&corevia_core::flexibility::CustomRoleEntry> = u
-        .custom_roles
-        .iter()
-        .filter(|r| !r.system_role)
-        .collect();
-    if custom.is_empty() {
-        return space().height(0.0).into();
-    }
-    let mut pills = row![].spacing(6.0).align_y(Vertical::Center);
-    for role in custom {
-        let selected = u.selected_custom_role_ids.contains(&role.id);
-        pills = pills.push(crate::components::controls::pill_toggle(
-            &role.name,
-            selected,
-            Message::UsersToggleCustomRole(role.id),
-            alpha,
-        ));
-    }
-    column![
-        row![
-            text("users.custom_roles")
-                .size(10.5)
-                .font(FONT_MEDIUM)
-                .color(faded(rgb(0xa8a39e), alpha)),
-            crate::components::controls::help_icon("help.card.roles", alpha),
-        ]
-        .spacing(6.0)
-        .align_y(Vertical::Center),
-        pills,
-    ]
-    .spacing(6.0)
-    .width(Length::Fill)
-    .into()
-}
+/// Renders the unified role dropdown selector (built-in + custom RBAC roles)
+/// used when creating a new user account.
+fn role_field(u: &Users, alpha: f32) -> Element<'_, Message> {
+    let selected_label: &str = u
+        .selected_custom_role_id
+        .and_then(|cid| u.custom_roles.iter().find(|r| r.id == cid))
+        .map(|r| {
+            if r.name.trim().is_empty() {
+                r.code.as_str()
+            } else {
+                r.name.as_str()
+            }
+        })
+        .unwrap_or_else(|| role_title(&u.role_input));
 
-/// Renders the role dropdown selector used when creating a new user account.
-fn role_field(selected: &str, expanded: bool, alpha: f32) -> Element<'_, Message> {
+    let expanded = u.role_expanded;
     let trigger = button(
         row![
-            label(role_title(selected), 12.0, faded(rgb(0xf3f0ec), alpha)).font(FONT_SEMIBOLD),
+            label(selected_label, 12.0, faded(rgb(0xf3f0ec), alpha)).font(FONT_SEMIBOLD),
             container(chevron_icon(
                 expanded,
                 faded(if expanded { rgb(0xd97757) } else { rgb(0xa5a19d) }, alpha),
@@ -721,19 +701,54 @@ fn role_field(selected: &str, expanded: bool, alpha: f32) -> Element<'_, Message
         trigger,
         expanded,
         || {
-            ["USER", "MANAGER", "ADMIN"]
+            let mut opts: Vec<Element<'_, Message>> = ["USER", "MANAGER", "ADMIN"]
                 .into_iter()
                 .map(|role| {
                     dropdown_option(
                         role_title(role),
-                        selected == role,
+                        u.selected_custom_role_id.is_none() && u.role_input == role,
                         Message::UsersRoleSelected(role.to_string()),
                         alpha,
                     )
                 })
-                .collect()
+                .collect();
+
+            let custom: Vec<&corevia_core::flexibility::CustomRoleEntry> = u
+                .custom_roles
+                .iter()
+                .filter(|r| !r.system_role)
+                .collect();
+
+            if !custom.is_empty() {
+                opts.push(
+                    container(divider(rgba(0xffffff18), alpha))
+                        .padding(Padding {
+                            top: 4.0,
+                            bottom: 4.0,
+                            left: 8.0,
+                            right: 8.0,
+                        })
+                        .width(Length::Fill)
+                        .into(),
+                );
+                for role in custom {
+                    let caption = if role.name.trim().is_empty() {
+                        role.code.as_str()
+                    } else {
+                        role.name.as_str()
+                    };
+                    opts.push(dropdown_option(
+                        caption,
+                        u.selected_custom_role_id == Some(role.id),
+                        Message::UsersCustomRoleSelected(role.id),
+                        alpha,
+                    ));
+                }
+            }
+
+            opts
         },
-        200.0,
+        260.0,
         alpha,
         Message::UsersToggleRoleDropdown,
     );
@@ -808,8 +823,7 @@ pub fn modal_view<'a>(
                 Message::UsersPasswordInput,
                 alpha,
             ),
-            role_field(&u.role_input, u.role_expanded, alpha),
-            custom_roles_picker(u, alpha),
+            role_field(u, alpha),
         ]
         .spacing(12.0)
         .width(Length::Fill)

@@ -956,7 +956,7 @@ pub enum Message {
     OfflineQueueSynced(usize),
     TrayEvent(native_tray::TrayEvent),
     UsersCustomRolesLoaded(Result<Vec<corevia_core::flexibility::CustomRoleEntry>, String>),
-    UsersToggleCustomRole(i64),
+    UsersCustomRoleSelected(i64),
     CustomAutoNameChanged(String),
     CustomAutoTriggerChanged(String),
     CustomAutoConditionChanged(String),
@@ -3968,6 +3968,7 @@ impl App {
             }
             Message::UsersRoleSelected(role) => {
                 self.shell.users.role_input = role;
+                self.shell.users.selected_custom_role_id = None;
                 self.shell.users.role_expanded = false;
             }
             Message::UsersFirstNameInput(v) => self.shell.users.first_name_input = v,
@@ -3986,7 +3987,8 @@ impl App {
                         let username = self.shell.users.username_input.clone();
                         let password = self.shell.users.password_input.clone();
                         let role = self.shell.users.role_input.clone();
-                        let custom_role_ids = self.shell.users.selected_custom_role_ids.clone();
+                        let custom_role_ids: Vec<i64> =
+                            self.shell.users.selected_custom_role_id.into_iter().collect();
 
                         return Task::perform(
                             async move {
@@ -11148,18 +11150,10 @@ impl App {
                     self.shell.users.custom_roles = roles;
                 }
             }
-            Message::UsersToggleCustomRole(role_id) => {
-                if let Some(pos) = self
-                    .shell
-                    .users
-                    .selected_custom_role_ids
-                    .iter()
-                    .position(|id| *id == role_id)
-                {
-                    self.shell.users.selected_custom_role_ids.remove(pos);
-                } else {
-                    self.shell.users.selected_custom_role_ids.push(role_id);
-                }
+            Message::UsersCustomRoleSelected(role_id) => {
+                self.shell.users.role_input = "USER".to_string();
+                self.shell.users.selected_custom_role_id = Some(role_id);
+                self.shell.users.role_expanded = false;
             }
             Message::CustomAutoNameChanged(v) => self.shell.customization.new_auto_name = v,
             Message::CustomAutoTriggerChanged(v) => self.shell.customization.new_auto_trigger = v,
