@@ -182,6 +182,7 @@ pub struct Customization {
     pub new_field_options: String,
     content_anim: Animation<bool>,
     subtab_anim: Animation<bool>,
+    pub tab_opened_at: Instant,
     pub manual_currency_anim: Animation<bool>,
 }
 
@@ -249,6 +250,7 @@ impl Customization {
             new_field_options: String::new(),
             content_anim: content_anim(),
             subtab_anim: subtab_anim(),
+            tab_opened_at: Instant::now(),
             manual_currency_anim: Animation::new(false)
                 .easing(iced::animation::Easing::EaseOutQuart)
                 .duration(std::time::Duration::from_millis(260)),
@@ -263,25 +265,29 @@ impl Customization {
     /// Restarts the page content fade-in animation over 260 ms.
     pub fn restart_anim(&mut self, now: Instant) {
         restart_content_anim(&mut self.content_anim, 260, now);
+        self.tab_opened_at = now;
     }
 
-    /// Switches the active customization tab and triggers the horizontal micro-glide animation.
+    /// Switches the active customization tab and triggers the staggered section entrance animation.
     pub fn select_tab(&mut self, tab: CustomizationTab, now: Instant) {
         if self.tab != tab {
             self.tab = tab;
+            self.tab_opened_at = now;
             trigger_subtab_anim(&mut self.subtab_anim, now);
         }
     }
 
-    /// Returns `true` while the page content fade-in or tab micro-glide animation is running.
+    /// Returns `true` while the page content fade-in or tab entrance animation is running.
     pub fn is_animating(&self, now: Instant) -> bool {
         self.content_anim.is_animating(now)
             || self.subtab_anim.is_animating(now)
             || self.manual_currency_anim.is_animating(now)
+            || now.saturating_duration_since(self.tab_opened_at)
+                < std::time::Duration::from_millis(620)
     }
 }
 
-/// Renders the Customization & Recycle Bin workspace page in the same full-height macOS
+/// Renders the Customization & Recycle Bin workspace page in the same full-height
 /// split-sidebar layout as application Settings.
 pub fn view(
     c: &Customization,
@@ -337,45 +343,61 @@ pub fn view(
         .map(|&(k, _)| k)
         .unwrap_or("custom.title");
 
-    let header = row![
-        container(crate::components::controls::page_title_with_help(
-            active_tab_key,
-            "help.page.customization",
-            title_size,
-            alpha,
-        ))
+    let tab_elapsed_ms = now
+        .saturating_duration_since(c.tab_opened_at)
+        .as_secs_f32()
+        * 1000.0;
+    crate::components::animation::set_page_elapsed_ms(tab_elapsed_ms);
+
+    let (hdr_a, hdr_y) = crate::components::animation::stagger_slot(0, alpha);
+    let (body_a, body_y) = crate::components::animation::stagger_slot(1, body_alpha);
+
+    let header = crate::components::animation::stagger_slide(
+        row![
+            container(crate::components::controls::page_title_with_help(
+                active_tab_key,
+                "help.page.customization",
+                title_size,
+                hdr_a,
+            ))
+            .width(Length::Fill),
+            container(crate::components::controls::refresh_button(
+                34.0,
+                c.loading,
+                Message::CustomRefresh,
+                hdr_a,
+                now,
+            ))
+            .width(140.0),
+        ]
+        .spacing(12.0)
+        .align_y(Vertical::Center)
         .width(Length::Fill),
-        container(crate::components::controls::refresh_button(
-            34.0,
-            c.loading,
-            Message::CustomRefresh,
-            alpha,
-            now,
-        ))
-        .width(140.0),
-    ]
-    .spacing(12.0)
-    .align_y(Vertical::Center)
-    .width(Length::Fill);
+        hdr_y,
+        Length::Fill,
+    );
 
     let mut tab_body = column![].spacing(16.0).width(Length::Fill);
 
     match c.tab {
-        CustomizationTab::Tags => tab_body = tab_body.push(tags_section(c, body_alpha)),
-        CustomizationTab::Fields => tab_body = tab_body.push(fields_section(c, body_alpha)),
-        CustomizationTab::Trash => tab_body = tab_body.push(trash_section(c, body_alpha)),
-        CustomizationTab::Modules => tab_body = tab_body.push(modules_section(c, body_alpha)),
-        CustomizationTab::Roles => tab_body = tab_body.push(roles_section(c, body_alpha)),
-        CustomizationTab::Templates => tab_body = tab_body.push(templates_section(c, body_alpha)),
-        CustomizationTab::Automation => tab_body = tab_body.push(automation_section(c, body_alpha)),
-        CustomizationTab::Security => tab_body = tab_body.push(security_section(c, body_alpha)),
-        CustomizationTab::Inventory => tab_body = tab_body.push(inventory_section(c, body_alpha)),
-        CustomizationTab::Currency => tab_body = tab_body.push(currency_section(c, body_alpha, now)),
-        CustomizationTab::Deadlines => tab_body = tab_body.push(deadlines_section(c, body_alpha)),
+        CustomizationTab::Tags => tab_body = tab_body.push(tags_section(c, body_a)),
+        CustomizationTab::Fields => tab_body = tab_body.push(fields_section(c, body_a)),
+        CustomizationTab::Trash => tab_body = tab_body.push(trash_section(c, body_a)),
+        CustomizationTab::Modules => tab_body = tab_body.push(modules_section(c, body_a)),
+        CustomizationTab::Roles => tab_body = tab_body.push(roles_section(c, body_a)),
+        CustomizationTab::Templates => tab_body = tab_body.push(templates_section(c, body_a)),
+        CustomizationTab::Automation => tab_body = tab_body.push(automation_section(c, body_a)),
+        CustomizationTab::Security => tab_body = tab_body.push(security_section(c, body_a)),
+        CustomizationTab::Inventory => tab_body = tab_body.push(inventory_section(c, body_a)),
+        CustomizationTab::Currency => tab_body = tab_body.push(currency_section(c, body_a, now)),
+        CustomizationTab::Deadlines => tab_body = tab_body.push(deadlines_section(c, body_a)),
     }
 
+    let animated_body =
+        crate::components::animation::stagger_slide(tab_body, body_y, Length::Fill);
+
     let right_body = container(
-        column![header, tab_body]
+        column![header, animated_body]
             .spacing(18.0)
             .width(Length::Fill),
     )

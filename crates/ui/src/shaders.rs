@@ -95,11 +95,14 @@ fn fs_shockwave(in: VsOut) -> @location(0) vec4<f32> {
 // Mode 2: Soft Theatrical Focus Vignette
 @fragment
 fn fs_vignette(in: VsOut) -> @location(0) vec4<f32> {
+    if (u.params.y <= 0.001) {
+        discard;
+    }
     let uv = local_uv(in.pos.xy);
-    let p = (uv - vec2<f32>(0.5, 0.5)) * vec2<f32>(1.15, 1.15);
+    let p = (uv - vec2<f32>(0.5, 0.5)) * vec2<f32>(1.12, 1.12);
     let d = length(p);
-    let vig = smoothstep(0.42, 0.96, d) * u.params.y * u.accent.a;
-    return vec4<f32>(0.02, 0.024, 0.03, clamp(vig, 0.0, 0.52));
+    let vig = smoothstep(0.45, 0.98, d) * u.params.y * u.accent.a;
+    return vec4<f32>(u.accent.rgb, clamp(vig, 0.0, 0.42));
 }
 
 // Mode 3: Raymarched 3D Rotating Shader Globe
@@ -376,7 +379,7 @@ pub fn focus_vignette<'a, M: 'a>(strength: f32) -> Element<'a, M> {
     iced::widget::shader(VignetteProgram {
         time_s: 0.0,
         param: strength.clamp(0.0, 1.0),
-        accent: [0.0, 0.0, 0.0, 1.0],
+        accent: [0.02, 0.024, 0.03, 1.0],
     })
     .width(Length::Fill)
     .height(Length::Fill)

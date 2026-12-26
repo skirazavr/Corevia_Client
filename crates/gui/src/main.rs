@@ -1280,7 +1280,10 @@ impl App {
         if preview_updates {
             settings.preview_updates = true;
             settings.active_tab = settings::SettingsTab::Updates;
-            settings.update_state = settings::UpdateState::Available(settings::mock_update_info());
+            settings.set_update_state(
+                settings::UpdateState::Available(settings::mock_update_info()),
+                Instant::now(),
+            );
             settings.update_state_since = init_now;
             settings.toggle_panel(init_now);
         }
@@ -3600,8 +3603,7 @@ impl App {
                 return self.update(Message::SettingsSelectTab(settings::SettingsTab::Updates));
             }
             Message::SettingsPreviewUpdateState(kind) => {
-                self.settings.update_state_since = now;
-                self.settings.update_state = match kind {
+                let next = match kind {
                     settings::UpdatePreviewKind::Available => {
                         settings::UpdateState::Available(settings::mock_update_info())
                     }
@@ -3617,12 +3619,14 @@ impl App {
                         "Preview error: GitHub API rate limit exceeded (403)".to_string(),
                     ),
                 };
+                self.settings.set_update_state(next, now);
             }
             Message::SettingsCheckUpdates => {
                 if self.settings.preview_updates {
-                    self.settings.update_state_since = now;
-                    self.settings.update_state =
-                        settings::UpdateState::Available(settings::mock_update_info());
+                    self.settings.set_update_state(
+                        settings::UpdateState::Available(settings::mock_update_info()),
+                        now,
+                    );
                     return Task::none();
                 }
                 if matches!(
@@ -3633,8 +3637,8 @@ impl App {
                 ) {
                     return Task::none();
                 }
-                self.settings.update_state = settings::UpdateState::Checking;
-                self.settings.update_state_since = now;
+                self.settings
+                    .set_update_state(settings::UpdateState::Checking, now);
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -3649,8 +3653,8 @@ impl App {
                 Ok(Some(info)) => {
                     let info = *info;
                     let ver = info.version.clone();
-                    self.settings.update_state = settings::UpdateState::Available(info);
-                    self.settings.update_state_since = now;
+                    self.settings
+                        .set_update_state(settings::UpdateState::Available(info), now);
                     if silent {
                         let msg = i18n::tf("settings.updates_toast_available", &[&ver]);
                         self.shell.show_notice(
@@ -3662,21 +3666,21 @@ impl App {
                     }
                 }
                 Ok(None) => {
-                    self.settings.update_state = settings::UpdateState::UpToDate;
-                    self.settings.update_state_since = now;
+                    self.settings
+                        .set_update_state(settings::UpdateState::UpToDate, now);
                 }
                 Err(err) => {
                     if !silent {
-                        self.settings.update_state = settings::UpdateState::Failed(err);
-                        self.settings.update_state_since = now;
+                        self.settings
+                            .set_update_state(settings::UpdateState::Failed(err), now);
                     }
                 }
             },
             Message::SettingsInstallUpdate => {
                 if self.settings.preview_updates {
                     if let settings::UpdateState::Available(info) = self.settings.update_state.clone() {
-                        self.settings.update_state_since = now;
-                        self.settings.update_state = settings::UpdateState::Downloading(info);
+                        self.settings
+                            .set_update_state(settings::UpdateState::Downloading(info), now);
                     }
                     return Task::none();
                 }
@@ -3685,7 +3689,8 @@ impl App {
                     _ => return Task::none(),
                 };
                 let ver = info.version.clone();
-                self.settings.update_state = settings::UpdateState::Downloading(info.clone());
+                self.settings
+                    .set_update_state(settings::UpdateState::Downloading(info.clone()), now);
                 self.shell.notifications.start_live_toast(
                     "update",
                     i18n::t("settings.updates_title"),
@@ -3704,7 +3709,8 @@ impl App {
                         settings::UpdateState::Downloading(info) => info.version.clone(),
                         _ => String::new(),
                     };
-                    self.settings.update_state = settings::UpdateState::Installing(ver.clone());
+                    self.settings
+                        .set_update_state(settings::UpdateState::Installing(ver.clone()), now);
                     match corevia_api::launch_self_update_installer(&archive_path) {
                         Ok(()) => {
                             self.shell.notifications.finish_live_toast(
@@ -3727,7 +3733,8 @@ impl App {
                                 Duration::from_secs(7),
                                 now,
                             );
-                            self.settings.update_state = settings::UpdateState::Failed(err);
+                            self.settings
+                                .set_update_state(settings::UpdateState::Failed(err), now);
                         }
                     }
                 }
@@ -3740,7 +3747,8 @@ impl App {
                         Duration::from_secs(7),
                         now,
                     );
-                    self.settings.update_state = settings::UpdateState::Failed(err);
+                    self.settings
+                        .set_update_state(settings::UpdateState::Failed(err), now);
                 }
             },
             Message::SettingsOpenReleaseUrl => {
@@ -11814,20 +11822,27 @@ impl App {
                         return Task::done(Message::ExportExcel("clients".to_string()));
                     }
                     "OPEN_TEMPLATES" => {
-                        self.shell.customization.tab =
-                            views::customization::CustomizationTab::Templates;
+                        self.shell
+                            .customization
+                            .select_tab(views::customization::CustomizationTab::Templates, now);
                         return Task::done(Message::Navigate(Page::Customization));
                     }
                     "OPEN_INVENTORY" => {
-                        self.shell.customization.tab = views::customization::CustomizationTab::Inventory;
+                        self.shell
+                            .customization
+                            .select_tab(views::customization::CustomizationTab::Inventory, now);
                         return Task::done(Message::Navigate(Page::Customization));
                     }
                     "OPEN_CURRENCY" => {
-                        self.shell.customization.tab = views::customization::CustomizationTab::Currency;
+                        self.shell
+                            .customization
+                            .select_tab(views::customization::CustomizationTab::Currency, now);
                         return Task::done(Message::Navigate(Page::Customization));
                     }
                     "OPEN_DEADLINES" => {
-                        self.shell.customization.tab = views::customization::CustomizationTab::Deadlines;
+                        self.shell
+                            .customization
+                            .select_tab(views::customization::CustomizationTab::Deadlines, now);
                         return Task::done(Message::Navigate(Page::Customization));
                     }
                     "CREATE_BACKUP" => {
@@ -12708,6 +12723,23 @@ impl App {
             );
         }
 
+        let vignette_t = if self.authenticated && !self.settings.reduced_motion {
+            let raw = self.shell.sidebar_collapse_anim.interpolate(0.0, 1.0, now);
+            let smooth = raw * raw * (3.0 - 2.0 * raw);
+            let max_strength = if theme::is_light() { 0.08 } else { 0.24 };
+            max_strength * smooth
+        } else {
+            0.0
+        };
+        // Keep the vignette layer permanently mounted behind UI content so toggling
+        // the sidebar never shifts stack indices or darkens cards/navigation.
+        root_layers.push(
+            container(corevia_ui::shaders::focus_vignette(vignette_t))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
+        );
+
         root_layers.push(content);
 
         if !self.settings.reduced_motion
@@ -12732,20 +12764,6 @@ impl App {
                         .into(),
                 );
             }
-        }
-
-        let vignette_t = if self.authenticated && !self.settings.reduced_motion {
-            self.shell.sidebar_collapse_anim.interpolate(0.0, 1.0, now)
-        } else {
-            0.0
-        };
-        if vignette_t > 0.005 {
-            root_layers.push(
-                container(corevia_ui::shaders::focus_vignette(0.38 * vignette_t))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .into(),
-            );
         }
 
         if auth > 0.001 && shell_alpha > 0.001 && self.shell.has_modal(now) {

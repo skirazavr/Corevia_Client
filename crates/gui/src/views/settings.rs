@@ -203,6 +203,7 @@ pub struct Settings {
     pub server_version: ServerVersionState,
     panel_anim: Animation<bool>,
     subview_anim: Animation<bool>,
+    update_action_anim: Animation<bool>,
 }
 
 impl Settings {
@@ -279,7 +280,21 @@ impl Settings {
             subview_anim: Animation::new(false)
                 .easing(Easing::EaseInOutCubic)
                 .duration(Duration::from_millis(280)),
+            update_action_anim: Animation::new(true)
+                .easing(Easing::EaseInOutCubic)
+                .duration(Duration::from_millis(240)),
         }
+    }
+
+    /// Updates the current software update state and smoothly toggles action button visibility.
+    pub fn set_update_state(&mut self, state: UpdateState, now: Instant) {
+        let show_action = !matches!(
+            state,
+            UpdateState::Checking | UpdateState::Downloading(_) | UpdateState::Installing(_)
+        );
+        self.update_state = state;
+        self.update_state_since = now;
+        self.update_action_anim.go_mut(show_action, now);
     }
 
     /// Toggles the top-bar settings/account popover, resetting `in_settings_subview`
@@ -415,8 +430,10 @@ impl Settings {
     pub fn animating(&self, now: Instant) -> bool {
         self.panel_anim.is_animating(now)
             || self.subview_anim.is_animating(now)
+            || self.update_action_anim.is_animating(now)
             || now.saturating_duration_since(self.tab_opened_at) < Duration::from_millis(620)
             || now.saturating_duration_since(self.update_state_since) < Duration::from_millis(900)
+            || self.active_tab == SettingsTab::Updates
             || matches!(self.server_version, ServerVersionState::Loading)
             || matches!(
                 self.update_state,
@@ -3036,20 +3053,83 @@ fn notifications_page_body<'a>(s: &'a Settings, alpha: f32) -> Element<'a, Messa
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UpdateVisualMode {
     Idle,
-    Busy,
+    Checking,
+    Available,
+    Downloading,
+    Installing,
     UpToDate,
     Failed,
 }
 
-/// Animated iOS / macOS Software Update hero emblem (`84×84`):
-/// - `Busy`: smooth rotating orbital ring around the emblem
-/// - `UpToDate`: progressive emerald checkmark draw-in + soft breathing halo
-/// - `Failed`: crimson alert circle with exclamation mark
+/// Animated vector hero emblem (`92×92`) for every software update state:
+/// - `Idle`: breathing dual sync arrows
+/// - `Checking`: counter-rotating orbital arcs + smooth scanning radar sweep
+/// - `Available`: luminous theme halo + gently floating release arrow with twinkling sparkles
+/// - `Downloading`: orbital progress arc + animated downward download arrow into tray
+/// - `Installing`: two interlocking rotating precision vector gears
+/// - `UpToDate`: progressive ring & emerald checkmark draw-in + soft completion ripple
+/// - `Failed`: crimson alert ring with damped entry shake + crisp exclamation vector
 struct UpdateHeroEmblemCanvas {
     mode: UpdateVisualMode,
     progress: f32,
     accent: Color,
     alpha: f32,
+}
+
+/// Draws a clean vector gear centered at `center` with `teeth` rounded cogs.
+fn draw_vector_gear(
+    frame: &mut Frame,
+    center: Point,
+    outer_r: f32,
+    inner_r: f32,
+    teeth: usize,
+    angle: f32,
+    stroke: Stroke<'_>,
+) {
+    let steps = teeth * 4;
+    let gear = Path::new(|b| {
+        for i in 0..=steps {
+            let a = angle + std::f32::consts::TAU * (i as f32 / steps as f32);
+            let phase = i % 4;
+            let r = if phase == 1 || phase == 2 {
+                outer_r
+            } else {
+                inner_r
+            };
+            let pt = Point::new(center.x + a.cos() * r, center.y + a.sin() * r);
+            if i == 0 {
+                b.move_to(pt);
+            } else {
+                b.line_to(pt);
+            }
+        }
+        b.close();
+    });
+    frame.stroke(&gear, stroke);
+    frame.stroke(
+        &Path::circle(center, (inner_r * 0.42).max(2.2)),
+        stroke,
+    );
+}
+
+/// Draws a crisp 4-point vector star sparkle centered at `(sx, sy)` with radius `r`.
+fn draw_vector_sparkle(frame: &mut Frame, sx: f32, sy: f32, r: f32, col: Color) {
+    if r <= 0.35 || col.a <= 0.01 {
+        return;
+    }
+    let inner = r * 0.28;
+    let star = Path::new(|b| {
+        b.move_to(Point::new(sx, sy - r));
+        b.line_to(Point::new(sx + inner, sy - inner));
+        b.line_to(Point::new(sx + r, sy));
+        b.line_to(Point::new(sx + inner, sy + inner));
+        b.line_to(Point::new(sx, sy + r));
+        b.line_to(Point::new(sx - inner, sy + inner));
+        b.line_to(Point::new(sx - r, sy));
+        b.line_to(Point::new(sx - inner, sy - inner));
+        b.close();
+    });
+    frame.fill(&star, col);
 }
 
 impl canvas::Program<Message> for UpdateHeroEmblemCanvas {
@@ -3064,66 +3144,86 @@ impl canvas::Program<Message> for UpdateHeroEmblemCanvas {
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let cx = bounds.width * 0.5;
+        let t = crate::theme::frame_time_s();
+        let shake_x = if self.mode == UpdateVisualMode::Failed && self.progress < 0.75 {
+            let decay = 1.0 - (self.progress / 0.75);
+            (self.progress * 34.0).sin() * 3.5 * decay * decay
+        } else {
+            0.0
+        };
+        let cx = bounds.width * 0.5 + shake_x;
         let cy = bounds.height * 0.5;
         let center = Point::new(cx, cy);
-        let ring_r = (bounds.width.min(bounds.height) * 0.5 - 10.0).max(24.0);
+        let half = bounds.width.min(bounds.height) * 0.5;
+        let ring_r = (half - 13.0).max(24.0);
 
         let col = match self.mode {
             UpdateVisualMode::UpToDate => rgb(0x8faf9a),
             UpdateVisualMode::Failed => rgb(0xe18b79),
-            UpdateVisualMode::Busy | UpdateVisualMode::Idle => self.accent,
+            UpdateVisualMode::Idle
+            | UpdateVisualMode::Checking
+            | UpdateVisualMode::Available
+            | UpdateVisualMode::Downloading
+            | UpdateVisualMode::Installing => self.accent,
         };
 
-        // Soft 10-layer quadratic glow
-        let max_glow = (bounds.width.min(bounds.height) * 0.5 - 1.0).max(ring_r);
-        let glow_k = if self.mode == UpdateVisualMode::UpToDate {
-            0.095 * self.progress
-        } else {
-            0.08
+        // Smooth 24-layer quadratic glow strictly inside canvas bounds (zero banding)
+        let max_glow = (half - 1.5).max(ring_r + 2.0);
+        let breath = 0.88 + 0.12 * (t * 2.2).sin();
+        let glow_peak = match self.mode {
+            UpdateVisualMode::UpToDate => 0.026 * self.progress * breath,
+            UpdateVisualMode::Available => 0.030 * breath,
+            _ => 0.022 * breath,
         };
-        for i in (1..=10).rev() {
-            let f = i as f32 / 10.0;
-            let r = ring_r * 0.55 + (max_glow - ring_r * 0.55) * f;
+        for i in (1..=24).rev() {
+            let f = i as f32 / 24.0;
+            let r = ring_r * 0.35 + (max_glow - ring_r * 0.35) * f;
             let falloff = (1.0 - f) * (1.0 - f);
             frame.fill(
                 &Path::circle(center, r),
                 Color {
-                    a: glow_k * falloff * self.alpha,
+                    a: glow_peak * falloff * self.alpha,
                     ..col
                 },
             );
         }
 
-        // Inner circular plate
+        // Clean inner circular plate
         frame.fill(
             &Path::circle(center, ring_r),
             Color {
-                a: 0.14 * self.alpha,
+                a: 0.11 * self.alpha,
                 ..col
             },
         );
 
         let track_col = Color {
-            a: 0.24 * self.alpha,
+            a: 0.22 * self.alpha,
             ..col
         };
         frame.stroke(
             &Path::circle(center, ring_r),
-            Stroke::default().with_color(track_col).with_width(2.0),
+            Stroke::default().with_color(track_col).with_width(1.8),
         );
 
         let stroke = Stroke::default()
             .with_color(faded(col, self.alpha))
-            .with_width(2.6)
+            .with_width(2.4)
+            .with_line_cap(LineCap::Round)
+            .with_line_join(LineJoin::Round);
+
+        let fine_stroke = Stroke::default()
+            .with_color(faded(col, 0.86 * self.alpha))
+            .with_width(1.9)
             .with_line_cap(LineCap::Round)
             .with_line_join(LineJoin::Round);
 
         match self.mode {
-            UpdateVisualMode::Busy => {
-                let start = crate::theme::frame_time_s() * 4.4;
-                let sweep = std::f32::consts::TAU * 0.70;
-                let segs = 32;
+            UpdateVisualMode::Checking => {
+                // Smooth outer rotating orbital arc
+                let start = t * 3.6;
+                let sweep = std::f32::consts::TAU * 0.64;
+                let segs = 36;
                 let arc = Path::new(|b| {
                     for i in 0..=segs {
                         let a = start + sweep * (i as f32 / segs as f32);
@@ -3136,16 +3236,202 @@ impl canvas::Program<Message> for UpdateHeroEmblemCanvas {
                     }
                 });
                 frame.stroke(&arc, stroke);
-                let pulse = 0.65 + 0.35 * (crate::theme::frame_time_s() * 3.0).sin().abs();
-                frame.fill(
-                    &Path::circle(center, 4.5 * pulse),
-                    Color {
-                        a: 0.85 * self.alpha,
-                        ..col
-                    },
+
+                // Subtle counter-rotating inner radar sweep arc
+                let inner_r = ring_r * 0.56;
+                let inner_start = -t * 2.4;
+                let inner_sweep = std::f32::consts::TAU * 0.36;
+                let inner_arc = Path::new(|b| {
+                    for i in 0..=20 {
+                        let a = inner_start + inner_sweep * (i as f32 / 20.0);
+                        let pt = Point::new(cx + a.cos() * inner_r, cy + a.sin() * inner_r);
+                        if i == 0 {
+                            b.move_to(pt);
+                        } else {
+                            b.line_to(pt);
+                        }
+                    }
+                });
+                frame.stroke(
+                    &inner_arc,
+                    Stroke::default()
+                        .with_color(faded(col, 0.45 * self.alpha))
+                        .with_width(1.6)
+                        .with_line_cap(LineCap::Round),
+                );
+
+                // Clean animated vector magnifying glass orbiting gently around center
+                let drift_x = (t * 2.1).cos() * 2.2;
+                let drift_y = (t * 2.1).sin() * 2.2;
+                let lens_c = Point::new(cx - 2.2 + drift_x, cy - 2.2 + drift_y);
+                let lens_r = 8.4;
+                frame.stroke(&Path::circle(lens_c, lens_r), stroke);
+                let h0 = Point::new(lens_c.x + lens_r * 0.72, lens_c.y + lens_r * 0.72);
+                let h1 = Point::new(h0.x + 5.6, h0.y + 5.6);
+                frame.stroke(&Path::line(h0, h1), stroke);
+            }
+            UpdateVisualMode::Available => {
+                // Full luminous accent ring draw-in
+                let ring_t = (self.progress / 0.55).clamp(0.0, 1.0);
+                if ring_t > 0.01 {
+                    let start = -std::f32::consts::FRAC_PI_2;
+                    let sweep = std::f32::consts::TAU * ring_t;
+                    let segs = ((ring_t * 48.0).ceil() as usize).max(8);
+                    let arc = Path::new(|b| {
+                        for i in 0..=segs {
+                            let a = start + sweep * (i as f32 / segs as f32);
+                            let pt = Point::new(cx + a.cos() * ring_r, cy + a.sin() * ring_r);
+                            if i == 0 {
+                                b.move_to(pt);
+                            } else {
+                                b.line_to(pt);
+                            }
+                        }
+                    });
+                    frame.stroke(&arc, stroke);
+                }
+
+                // Gently floating upward upgrade arrow + base bar
+                let bob = (t * 2.8).sin() * 2.4;
+                let arrow = Path::new(|b| {
+                    b.move_to(Point::new(cx, cy + 5.5 + bob));
+                    b.line_to(Point::new(cx, cy - 9.5 + bob));
+                    b.move_to(Point::new(cx - 7.0, cy - 2.8 + bob));
+                    b.line_to(Point::new(cx, cy - 9.8 + bob));
+                    b.line_to(Point::new(cx + 7.0, cy - 2.8 + bob));
+                });
+                frame.stroke(&arrow, stroke);
+
+                // Clean base shelf
+                let shelf = Path::new(|b| {
+                    b.move_to(Point::new(cx - 9.0, cy + 10.5));
+                    b.line_to(Point::new(cx + 9.0, cy + 10.5));
+                });
+                frame.stroke(&shelf, fine_stroke);
+
+                // Subtle twinkling 4-point vector sparkles around the upgrade arrow
+                let s1 = 0.5 + 0.5 * (t * 3.1).sin();
+                let s2 = 0.5 + 0.5 * (t * 3.1 + 2.1).sin();
+                draw_vector_sparkle(
+                    &mut frame,
+                    cx + 12.5,
+                    cy - 9.0,
+                    2.0 + 2.2 * s1,
+                    faded(col, (0.45 + 0.45 * s1) * self.alpha),
+                );
+                draw_vector_sparkle(
+                    &mut frame,
+                    cx - 12.5,
+                    cy - 5.5,
+                    1.6 + 1.8 * s2,
+                    faded(col, (0.35 + 0.45 * s2) * self.alpha),
+                );
+            }
+            UpdateVisualMode::Downloading => {
+                // Smooth rotating download progress arc
+                let start = -std::f32::consts::FRAC_PI_2 + t * 2.8;
+                let sweep = std::f32::consts::TAU * (0.48 + 0.22 * (t * 1.9).sin());
+                let segs = 36;
+                let arc = Path::new(|b| {
+                    for i in 0..=segs {
+                        let a = start + sweep * (i as f32 / segs as f32);
+                        let pt = Point::new(cx + a.cos() * ring_r, cy + a.sin() * ring_r);
+                        if i == 0 {
+                            b.move_to(pt);
+                        } else {
+                            b.line_to(pt);
+                        }
+                    }
+                });
+                frame.stroke(&arc, stroke);
+
+                // Animated downward arrow gliding smoothly into tray
+                let cycle = (t * 1.15).fract();
+                let ease = 1.0 - (1.0 - cycle).powi(3);
+                let dy = -6.0 + ease * 8.0;
+                let arrow_a = if cycle < 0.15 {
+                    cycle / 0.15
+                } else if cycle > 0.80 {
+                    (1.0 - cycle) / 0.20
+                } else {
+                    1.0
+                };
+                let arrow_stroke = Stroke::default()
+                    .with_color(faded(col, arrow_a * self.alpha))
+                    .with_width(2.4)
+                    .with_line_cap(LineCap::Round)
+                    .with_line_join(LineJoin::Round);
+                let arrow = Path::new(|b| {
+                    b.move_to(Point::new(cx, cy - 8.5 + dy));
+                    b.line_to(Point::new(cx, cy + 4.5 + dy));
+                    b.move_to(Point::new(cx - 6.5, cy - 1.5 + dy));
+                    b.line_to(Point::new(cx, cy + 4.8 + dy));
+                    b.line_to(Point::new(cx + 6.5, cy - 1.5 + dy));
+                });
+                frame.stroke(&arrow, arrow_stroke);
+
+                // Clean rounded tray bracket at bottom
+                let tray = Path::new(|b| {
+                    b.move_to(Point::new(cx - 10.5, cy + 7.5));
+                    b.line_to(Point::new(cx - 10.5, cy + 11.2));
+                    b.line_to(Point::new(cx + 10.5, cy + 11.2));
+                    b.line_to(Point::new(cx + 10.5, cy + 7.5));
+                });
+                frame.stroke(&tray, fine_stroke);
+            }
+            UpdateVisualMode::Installing => {
+                // Smooth outer orbital progress arc
+                let start = t * 2.2;
+                let sweep = std::f32::consts::TAU * 0.72;
+                let segs = 36;
+                let arc = Path::new(|b| {
+                    for i in 0..=segs {
+                        let a = start + sweep * (i as f32 / segs as f32);
+                        let pt = Point::new(cx + a.cos() * ring_r, cy + a.sin() * ring_r);
+                        if i == 0 {
+                            b.move_to(pt);
+                        } else {
+                            b.line_to(pt);
+                        }
+                    }
+                });
+                frame.stroke(&arc, stroke);
+
+                // Two interlocking animated vector precision gears (zero center dot)
+                let a1 = t * 1.45;
+                let a2 = -a1 * (8.0 / 6.0) + 0.32;
+                draw_vector_gear(
+                    &mut frame,
+                    Point::new(cx - 5.2, cy + 3.8),
+                    9.8,
+                    7.4,
+                    8,
+                    a1,
+                    fine_stroke,
+                );
+                draw_vector_gear(
+                    &mut frame,
+                    Point::new(cx + 7.8, cy - 5.6),
+                    7.2,
+                    5.2,
+                    6,
+                    a2,
+                    fine_stroke,
                 );
             }
             UpdateVisualMode::UpToDate => {
+                // Soft expanding completion ripple on entrance
+                if self.progress < 0.98 {
+                    let ripple_r = ring_r + self.progress * 11.0;
+                    let ripple_a = (1.0 - self.progress) * 0.42 * self.alpha;
+                    frame.stroke(
+                        &Path::circle(center, ripple_r),
+                        Stroke::default()
+                            .with_color(Color { a: ripple_a, ..col })
+                            .with_width(1.6),
+                    );
+                }
+
                 let ring_t = (self.progress / 0.55).clamp(0.0, 1.0);
                 if ring_t > 0.01 {
                     let start = -std::f32::consts::FRAC_PI_2;
@@ -3166,11 +3452,11 @@ impl canvas::Program<Message> for UpdateHeroEmblemCanvas {
                 }
                 let chk_t = ((self.progress - 0.30) / 0.70).clamp(0.0, 1.0);
                 if chk_t > 0.01 {
-                    let p0 = Point::new(cx - 10.5, cy + 0.5);
-                    let p1 = Point::new(cx - 2.8, cy + 8.2);
-                    let p2 = Point::new(cx + 11.2, cy - 7.6);
-                    let leg1 = 10.9;
-                    let leg2 = 21.1;
+                    let p0 = Point::new(cx - 11.0, cy + 0.5);
+                    let p1 = Point::new(cx - 3.0, cy + 8.5);
+                    let p2 = Point::new(cx + 11.5, cy - 7.8);
+                    let leg1 = 11.3;
+                    let leg2 = 21.8;
                     let drawn = chk_t * (leg1 + leg2);
                     let p = Path::new(|b| {
                         b.move_to(p0);
@@ -3194,32 +3480,62 @@ impl canvas::Program<Message> for UpdateHeroEmblemCanvas {
             }
             UpdateVisualMode::Failed => {
                 frame.stroke(&Path::circle(center, ring_r), stroke);
+                // Crisp vector warning triangle with exclamation mark
+                let tri = Path::new(|b| {
+                    b.move_to(Point::new(cx, cy - 12.5));
+                    b.line_to(Point::new(cx + 12.5, cy + 9.5));
+                    b.line_to(Point::new(cx - 12.5, cy + 9.5));
+                    b.close();
+                });
+                frame.stroke(&tri, fine_stroke);
+                let ex_t = (self.progress / 0.6).clamp(0.0, 1.0);
                 frame.stroke(
-                    &Path::line(Point::new(cx, cy - 9.0), Point::new(cx, cy + 2.5)),
+                    &Path::line(
+                        Point::new(cx, cy - 5.2),
+                        Point::new(cx, cy - 5.2 + 7.4 * ex_t),
+                    ),
                     stroke,
                 );
-                frame.fill(
-                    &Path::circle(Point::new(cx, cy + 8.2), 2.0),
-                    faded(col, self.alpha),
-                );
+                if ex_t > 0.7 {
+                    frame.fill(
+                        &Path::circle(Point::new(cx, cy + 5.8), 1.6),
+                        faded(col, self.alpha),
+                    );
+                }
             }
             UpdateVisualMode::Idle => {
-                let start = -std::f32::consts::FRAC_PI_4;
-                let sweep = std::f32::consts::TAU * 0.78;
-                let segs = 28;
-                let r = 10.5;
-                let arc = Path::new(|b| {
-                    for i in 0..=segs {
-                        let a = start + sweep * (i as f32 / segs as f32);
-                        let pt = Point::new(cx + a.cos() * r, cy + a.sin() * r);
-                        if i == 0 {
-                            b.move_to(pt);
-                        } else {
-                            b.line_to(pt);
+                // Two clean opposing sync arrows gently breathing in rotation
+                let rot = (t * 0.9).sin() * 0.16;
+                let r = 11.5;
+                for &base in &[-2.45_f32, 0.69_f32] {
+                    let start = base + rot;
+                    let sweep = 2.05_f32;
+                    let segs = 20;
+                    let arc = Path::new(|b| {
+                        for i in 0..=segs {
+                            let a = start + sweep * (i as f32 / segs as f32);
+                            let pt = Point::new(cx + a.cos() * r, cy + a.sin() * r);
+                            if i == 0 {
+                                b.move_to(pt);
+                            } else {
+                                b.line_to(pt);
+                            }
                         }
-                    }
-                });
-                frame.stroke(&arc, stroke);
+                    });
+                    frame.stroke(&arc, fine_stroke);
+                    let end_a = start + sweep;
+                    let tip = Point::new(cx + end_a.cos() * r, cy + end_a.sin() * r);
+                    let tx = -end_a.sin();
+                    let ty = end_a.cos();
+                    let nx = end_a.cos();
+                    let ny = end_a.sin();
+                    let head = Path::new(|b| {
+                        b.move_to(Point::new(tip.x - tx * 4.2 + nx * 2.4, tip.y - ty * 4.2 + ny * 2.4));
+                        b.line_to(tip);
+                        b.line_to(Point::new(tip.x - tx * 4.2 - nx * 2.4, tip.y - ty * 4.2 - ny * 2.4));
+                    });
+                    frame.stroke(&head, fine_stroke);
+                }
             }
         }
 
@@ -3227,8 +3543,8 @@ impl canvas::Program<Message> for UpdateHeroEmblemCanvas {
     }
 }
 
-/// Parses Markdown release notes into structured iOS / Android Software Update changelog blocks.
-fn render_ios_changelog<'a>(notes: &str, accent: Color, alpha: f32) -> Element<'a, Message> {
+/// Parses Markdown release notes into structured changelog blocks.
+fn render_release_changelog<'a>(notes: &str, accent: Color, alpha: f32) -> Element<'a, Message> {
     let mut blocks: Vec<Element<'a, Message>> = Vec::new();
     for raw_line in notes.lines().take(90) {
         let line = raw_line.trim();
@@ -3382,7 +3698,7 @@ fn updates_page_body_inner<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Ele
         1.0 - inv * inv * inv
     };
     let caption_t = {
-        let raw = ((state_elapsed - 0.14) / 0.42).clamp(0.0, 1.0);
+        let raw = ((state_elapsed - 0.10) / 0.40).clamp(0.0, 1.0);
         let inv = 1.0 - raw;
         1.0 - inv * inv * inv
     };
@@ -3391,161 +3707,35 @@ fn updates_page_body_inner<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Ele
         s.update_state,
         UpdateState::Checking | UpdateState::Downloading(_) | UpdateState::Installing(_)
     );
-
-    if let UpdateState::Available(info) | UpdateState::Downloading(info) = &s.update_state {
-        let can_install =
-            matches!(s.update_state, UpdateState::Available(_)) && info.asset_url.is_some();
-        let is_downloading = matches!(s.update_state, UpdateState::Downloading(_));
-        let ver = info.version.clone();
-        let has_url = !info.html_url.is_empty();
-        let notes = (!info.notes.trim().is_empty()).then_some(info.notes.as_str());
-
-        let primary_btn: Element<'a, Message> = if can_install {
-            container(action_button(
-                "settings.updates_install_btn",
-                ButtonKind::Primary,
-                38.0,
-                false,
-                Message::SettingsInstallUpdate,
-                a1,
-            ))
-            .width(184.0)
-            .into()
-        } else if is_downloading {
-            container(action_button(
-                "common.loading",
-                ButtonKind::Primary,
-                38.0,
-                true,
-                Message::Noop,
-                a1,
-            ))
-            .width(184.0)
-            .into()
-        } else if has_url {
-            container(action_button(
-                "settings.updates_open_github",
-                ButtonKind::Primary,
-                38.0,
-                false,
-                Message::SettingsOpenReleaseUrl,
-                a1,
-            ))
-            .width(164.0)
-            .into()
-        } else {
-            space().width(0.0).into()
-        };
-
-        let mut header_actions: Vec<Element<'a, Message>> = vec![primary_btn];
-        if has_url && (can_install || is_downloading) {
-            header_actions.push(
-                container(action_button(
-                    "settings.updates_open_github",
-                    ButtonKind::Default,
-                    38.0,
-                    is_downloading,
-                    Message::SettingsOpenReleaseUrl,
-                    a1,
-                ))
-                .width(112.0)
-                .into(),
-            );
-        }
-
-        let update_hero = container(
-            row![
-                iced::widget::image(crate::components::title_bar::current_logo().clone())
-                    .width(54)
-                    .height(54)
-                    .content_fit(iced::ContentFit::Contain)
-                    .opacity(a1),
-                column![
-                    text(format!("Corevia {ver}"))
-                        .font(FONT_BOLD)
-                        .size(17.5)
-                        .color(faded(rgb(0xf5f2ee), a1)),
-                    text(if is_downloading {
-                        i18n::tf("settings.updates_downloading", &[&ver])
-                    } else {
-                        i18n::tf("settings.updates_available", &[&ver])
-                    })
-                    .font(FONT_LIGHT)
-                    .size(11.0)
-                    .color(faded(accent, a1)),
-                ]
-                .spacing(3.0)
-                .width(Length::Fill),
-                row(header_actions).spacing(8.0).align_y(Vertical::Center),
-            ]
-            .spacing(14.0)
-            .align_y(Vertical::Center)
-            .width(Length::Fill),
-        )
-        .padding(20.0)
-        .width(Length::Fill)
-        .style(bordered_surface_style(
-            faded(rgb(0x1f2226), 0.86),
-            faded(accent, 0.36),
-            10.0,
-            a1,
-        ));
-
-        let mut items: Vec<Element<'a, Message>> = vec![
-            crate::components::animation::stagger_slide(
-                crate::components::styles::with_spotlight(update_hero, a1),
-                y1,
-                Length::Fill,
-            ),
-        ];
-
-        if let Some(release_notes) = notes {
-            let changelog_card = container(
-                column![
-                    row![
-                        text(i18n::t("settings.updates_release_notes"))
-                            .font(FONT_SEMIBOLD)
-                            .size(13.0)
-                            .color(faded(rgb(0xf5f2ee), a2)),
-                        space().width(Length::Fill),
-                        text(format!("{current_ver}  →  {ver}"))
-                            .font(FONT_MEDIUM)
-                            .size(10.0)
-                            .color(faded(rgb(0x898d91), a2)),
-                    ]
-                    .align_y(Vertical::Center)
-                    .width(Length::Fill),
-                    divider(rgba(0xffffff12), a2),
-                    render_ios_changelog(release_notes, accent, a2),
-                ]
-                .spacing(12.0)
-                .width(Length::Fill),
-            )
-            .padding(20.0)
-            .width(Length::Fill)
-            .style(crate::components::styles::surface_card_style(a2));
-            items.push(crate::components::animation::stagger_slide(
-                crate::components::styles::with_spotlight(changelog_card, a2),
-                y2,
-                Length::Fill,
-            ));
-        }
-
-        return column(items).spacing(14.0).width(Length::Fill).into();
-    }
+    let action_t = s
+        .update_action_anim
+        .interpolate(0.0_f32, 1.0_f32, now)
+        .clamp(0.0, 1.0);
 
     let (visual_mode, headline, sub_caption, sub_color) = match &s.update_state {
+        UpdateState::Available(info) => (
+            UpdateVisualMode::Available,
+            format!("Corevia {}", info.version),
+            i18n::tf("settings.updates_available", &[&info.version]),
+            accent,
+        ),
+        UpdateState::Downloading(info) => (
+            UpdateVisualMode::Downloading,
+            i18n::tf("settings.updates_downloading", &[&info.version]),
+            format!("Corevia {}", info.version),
+            accent,
+        ),
         UpdateState::Checking => (
-            UpdateVisualMode::Busy,
+            UpdateVisualMode::Checking,
             i18n::t("settings.updates_checking").to_string(),
             format!("Corevia {current_ver}"),
             rgb(0xa5a19d),
         ),
         UpdateState::Installing(ver) => (
-            UpdateVisualMode::Busy,
+            UpdateVisualMode::Installing,
             i18n::tf("settings.updates_installing", &[ver]),
             format!("Corevia {ver}"),
-            rgb(0x8faf9a),
+            rgb(0xa5a19d),
         ),
         UpdateState::UpToDate => (
             UpdateVisualMode::UpToDate,
@@ -3559,7 +3749,7 @@ fn updates_page_body_inner<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Ele
             err.clone(),
             rgb(0xe18b79),
         ),
-        _ => (
+        UpdateState::Idle => (
             UpdateVisualMode::Idle,
             format!("Corevia {current_ver}"),
             i18n::t("settings.check_for_new_application_releases").to_string(),
@@ -3573,50 +3763,137 @@ fn updates_page_body_inner<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Ele
         accent,
         alpha: a1,
     })
-    .width(84.0)
-    .height(84.0);
+    .width(92.0)
+    .height(92.0);
 
-    let caption_slide = (1.0 - caption_t) * 10.0;
+    let caption_slide = (1.0 - caption_t) * 8.0;
     let caption_alpha = a1 * caption_t;
 
-    let status_hero = container(
-        column![
-            emblem,
-            space().height(8.0),
-            text(headline)
-                .font(FONT_BOLD)
-                .size(16.0)
-                .color(faded(rgb(0xf5f2ee), a1)),
-            container(
-                text(sub_caption)
-                    .font(if visual_mode == UpdateVisualMode::UpToDate {
-                        FONT_MEDIUM
-                    } else {
-                        FONT_LIGHT
-                    })
-                    .size(11.5)
-                    .color(faded(sub_color, caption_alpha)),
-            )
-            .padding(Padding {
-                top: caption_slide,
-                bottom: 0.0,
-                left: 0.0,
-                right: 0.0,
-            }),
-            space().height(12.0),
-            container(crate::components::controls::refresh_button_labeled(
+    let mut hero_col: Vec<Element<'a, Message>> = vec![
+        emblem.into(),
+        space().height(6.0).into(),
+        text(headline)
+            .font(FONT_BOLD)
+            .size(16.5)
+            .color(faded(rgb(0xf5f2ee), a1))
+            .into(),
+        container(
+            text(sub_caption)
+                .font(if matches!(
+                    visual_mode,
+                    UpdateVisualMode::UpToDate | UpdateVisualMode::Available
+                ) {
+                    FONT_MEDIUM
+                } else {
+                    FONT_LIGHT
+                })
+                .size(11.5)
+                .color(faded(sub_color, caption_alpha)),
+        )
+        .padding(Padding {
+            top: caption_slide,
+            bottom: 0.0,
+            left: 0.0,
+            right: 0.0,
+        })
+        .into(),
+    ];
+
+    // Smoothly fade and collapse the action button bar when entering Checking/Downloading/Installing
+    if action_t > 0.01 {
+        let btn_alpha = a1 * action_t;
+        let btn_slide = (1.0 - action_t) * 8.0;
+        let action_row: Element<'a, Message> = match &s.update_state {
+            UpdateState::Available(info) => {
+                let can_install = info.asset_url.is_some();
+                let has_url = !info.html_url.is_empty();
+                let mut btns: Vec<Element<'a, Message>> = Vec::new();
+                if can_install {
+                    btns.push(
+                        container(action_button(
+                            "settings.updates_install_btn",
+                            ButtonKind::Primary,
+                            38.0,
+                            false,
+                            Message::SettingsInstallUpdate,
+                            btn_alpha,
+                        ))
+                        .width(188.0)
+                        .into(),
+                    );
+                }
+                if has_url {
+                    btns.push(
+                        container(action_button(
+                            "settings.updates_open_github",
+                            if can_install {
+                                ButtonKind::Default
+                            } else {
+                                ButtonKind::Primary
+                            },
+                            38.0,
+                            false,
+                            Message::SettingsOpenReleaseUrl,
+                            btn_alpha,
+                        ))
+                        .width(if can_install { 132.0 } else { 172.0 })
+                        .into(),
+                    );
+                }
+                row(btns).spacing(10.0).align_y(Vertical::Center).into()
+            }
+            _ => container(crate::components::controls::refresh_button_labeled(
                 "settings.updates_check_btn",
                 36.0,
                 busy,
-                Message::SettingsCheckUpdates,
-                a1,
+                if busy {
+                    Message::Noop
+                } else {
+                    Message::SettingsCheckUpdates
+                },
+                btn_alpha,
                 now,
             ))
-            .width(176.0),
-        ]
-        .spacing(4.0)
-        .align_x(Horizontal::Center)
-        .width(Length::Fill),
+            .width(176.0)
+            .into(),
+        };
+
+        hero_col.push(
+            container(action_row)
+                .padding(Padding {
+                    top: 14.0 * action_t + btn_slide,
+                    bottom: 0.0,
+                    left: 0.0,
+                    right: 0.0,
+                })
+                .height(Length::Fixed((54.0 * action_t).max(1.0)))
+                .clip(true)
+                .into(),
+        );
+    }
+
+    let highlight_hero = matches!(
+        s.update_state,
+        UpdateState::Available(_) | UpdateState::Downloading(_)
+    );
+    let hero_style = move |theme: &Theme| {
+        if highlight_hero {
+            bordered_surface_style(
+                faded(rgb(0x1f2226), 0.86),
+                faded(accent, 0.34),
+                10.0,
+                a1,
+            )(theme)
+        } else {
+            crate::components::styles::surface_card_style(a1)(theme)
+        }
+    };
+
+    let status_hero = container(
+        column(hero_col)
+            .spacing(4.0)
+            .align_x(Horizontal::Center)
+            .width(Length::Fill),
     )
     .padding(Padding {
         top: 32.0,
@@ -3626,55 +3903,96 @@ fn updates_page_body_inner<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Ele
     })
     .width(Length::Fill)
     .align_x(Horizontal::Center)
-    .style(crate::components::styles::surface_card_style(a1));
+    .style(hero_style);
 
-    let details_card = container(
-        column![
-            info_row(
-                i18n::t("settings.updates_current_version"),
-                current_ver,
-                rgb(0xf0ece8),
-                a2,
-            ),
-            divider(rgba(0xffffff10), a2),
-            info_row(
-                i18n::t("settings.updates_latest_version"),
-                match &s.update_state {
-                    UpdateState::UpToDate => format!("v{}", env!("CARGO_PKG_VERSION")),
-                    UpdateState::Checking => i18n::t("common.loading").to_string(),
-                    UpdateState::Failed(_) => i18n::t("settings.unavailable").to_string(),
-                    _ => "—".to_string(),
-                },
-                match &s.update_state {
-                    UpdateState::UpToDate => rgb(0x8faf9a),
-                    UpdateState::Failed(_) => rgb(0xe18b79),
-                    _ => rgb(0x898d91),
-                },
-                a2,
-            ),
-        ]
-        .spacing(12.0)
-        .width(Length::Fill),
-    )
-    .padding(18.0)
-    .width(Length::Fill)
-    .style(crate::components::styles::surface_card_style(a2));
-
-    column![
+    let mut items: Vec<Element<'a, Message>> = vec![
         crate::components::animation::stagger_slide(
             crate::components::styles::with_spotlight(status_hero, a1),
             y1,
             Length::Fill,
         ),
-        crate::components::animation::stagger_slide(
+    ];
+
+    if let UpdateState::Available(info) | UpdateState::Downloading(info) = &s.update_state
+        && !info.notes.trim().is_empty()
+    {
+        let changelog_card = container(
+            column![
+                row![
+                    text(i18n::t("settings.updates_release_notes"))
+                        .font(FONT_SEMIBOLD)
+                        .size(13.0)
+                        .color(faded(rgb(0xf5f2ee), a2)),
+                    space().width(Length::Fill),
+                    text(format!("{current_ver}  →  {}", info.version))
+                        .font(FONT_MEDIUM)
+                        .size(10.0)
+                        .color(faded(rgb(0x898d91), a2)),
+                ]
+                .align_y(Vertical::Center)
+                .width(Length::Fill),
+                divider(rgba(0xffffff12), a2),
+                render_release_changelog(&info.notes, accent, a2),
+            ]
+            .spacing(12.0)
+            .width(Length::Fill),
+        )
+        .padding(20.0)
+        .width(Length::Fill)
+        .style(crate::components::styles::surface_card_style(a2));
+        items.push(crate::components::animation::stagger_slide(
+            crate::components::styles::with_spotlight(changelog_card, a2),
+            y2,
+            Length::Fill,
+        ));
+    } else {
+        let details_card = container(
+            column![
+                info_row(
+                    i18n::t("settings.updates_current_version"),
+                    current_ver,
+                    rgb(0xf0ece8),
+                    a2,
+                ),
+                divider(rgba(0xffffff10), a2),
+                info_row(
+                    i18n::t("settings.updates_latest_version"),
+                    match &s.update_state {
+                        UpdateState::UpToDate => format!("v{}", env!("CARGO_PKG_VERSION")),
+                        UpdateState::Available(info) | UpdateState::Downloading(info) => {
+                            info.version.clone()
+                        }
+                        UpdateState::Installing(ver) => ver.clone(),
+                        UpdateState::Checking => i18n::t("common.loading").to_string(),
+                        UpdateState::Failed(_) => i18n::t("settings.unavailable").to_string(),
+                        UpdateState::Idle => "—".to_string(),
+                    },
+                    match &s.update_state {
+                        UpdateState::UpToDate => rgb(0x8faf9a),
+                        UpdateState::Available(_)
+                        | UpdateState::Downloading(_)
+                        | UpdateState::Installing(_) => accent,
+                        UpdateState::Failed(_) => rgb(0xe18b79),
+                        _ => rgb(0x898d91),
+                    },
+                    a2,
+                ),
+            ]
+            .spacing(12.0)
+            .width(Length::Fill),
+        )
+        .padding(18.0)
+        .width(Length::Fill)
+        .style(crate::components::styles::surface_card_style(a2));
+
+        items.push(crate::components::animation::stagger_slide(
             crate::components::styles::with_spotlight(details_card, a2),
             y2,
             Length::Fill,
-        ),
-    ]
-    .spacing(14.0)
-    .width(Length::Fill)
-    .into()
+        ));
+    }
+
+    column(items).spacing(14.0).width(Length::Fill).into()
 }
 
 #[inline(never)]
