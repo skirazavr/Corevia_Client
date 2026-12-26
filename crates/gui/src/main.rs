@@ -925,6 +925,9 @@ pub enum Message {
     CustomCurrencyManualBaseChanged(String),
     CustomCurrencyManualTargetChanged(String),
     CustomCurrencyManualRateChanged(String),
+    CustomCurrencyManualPreset(&'static str, &'static str),
+    CustomCurrencySwapManualPair,
+    CustomCurrencyPickRate(String, String, String),
     CustomCurrencySaveManualRate,
     CustomCurrencyDeleteRate(i64),
     CustomAutoExecutionsLoaded(Result<Vec<corevia_core::flexibility::AutomationExecutionEntry>, String>),
@@ -10714,8 +10717,13 @@ impl App {
             }
             Message::CustomCurrencyLoaded(res) => {
                 if let Ok((settings, rates)) = res {
+                    let is_manual = settings.rate_source == "MANUAL";
                     self.shell.customization.currency_settings = settings;
                     self.shell.customization.exchange_rates = rates;
+                    self.shell
+                        .customization
+                        .manual_currency_anim
+                        .go_mut(is_manual, now);
                 }
             }
             Message::CustomCurrencyBaseChanged(code) => {
@@ -10723,10 +10731,15 @@ impl App {
                 self.shell.customization.manual_rate_base = code;
             }
             Message::CustomCurrencySourceChanged(src) => {
-                if src == "MANUAL" {
+                let is_manual = src == "MANUAL";
+                if is_manual {
                     self.shell.customization.currency_settings.auto_sync_enabled = false;
                 }
                 self.shell.customization.currency_settings.rate_source = src;
+                self.shell
+                    .customization
+                    .manual_currency_anim
+                    .go_mut(is_manual, now);
             }
             Message::CustomCurrencyToggleAutoSync => {
                 self.shell.customization.currency_settings.auto_sync_enabled =
@@ -10737,6 +10750,7 @@ impl App {
                 let source = self.shell.customization.currency_settings.rate_source.clone();
                 let auto = self.shell.customization.currency_settings.auto_sync_enabled;
                 self.shell.customization.busy = true;
+                self.start_live("custom", "common.save", source.clone(), now);
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -10752,6 +10766,7 @@ impl App {
                 let source = self.shell.customization.currency_settings.rate_source.clone();
                 let auto = self.shell.customization.currency_settings.auto_sync_enabled;
                 self.shell.customization.busy = true;
+                self.start_live("custom", "custom.currency_sync_now", source.clone(), now);
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -10764,18 +10779,80 @@ impl App {
                 );
             }
             Message::CustomCurrencyManualBaseChanged(v) => {
-                self.shell.customization.manual_rate_base = v;
+                self.shell.customization.manual_rate_base = v
+                    .chars()
+                    .filter(char::is_ascii_alphabetic)
+                    .take(3)
+                    .collect::<String>()
+                    .to_uppercase();
             }
             Message::CustomCurrencyManualTargetChanged(v) => {
-                self.shell.customization.manual_rate_target = v;
+                self.shell.customization.manual_rate_target = v
+                    .chars()
+                    .filter(char::is_ascii_alphabetic)
+                    .take(3)
+                    .collect::<String>()
+                    .to_uppercase();
             }
             Message::CustomCurrencyManualRateChanged(v) => {
-                self.shell.customization.manual_rate_value = v;
+                self.shell.customization.manual_rate_value = v
+                    .replace(',', ".")
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || *c == '.')
+                    .take(16)
+                    .collect();
+            }
+            Message::CustomCurrencyManualPreset(base, target) => {
+                self.shell.customization.manual_rate_base = base.to_string();
+                self.shell.customization.manual_rate_target = target.to_string();
+                if let Some(existing) = self.shell.customization.exchange_rates.iter().find(|r| {
+                    r.base_currency.eq_ignore_ascii_case(base)
+                        && r.target_currency.eq_ignore_ascii_case(target)
+                }) {
+                    self.shell.customization.manual_rate_value = format!("{:.4}", existing.rate);
+                }
+            }
+            Message::CustomCurrencySwapManualPair => {
+                std::mem::swap(
+                    &mut self.shell.customization.manual_rate_base,
+                    &mut self.shell.customization.manual_rate_target,
+                );
+                if let Ok(v) = self
+                    .shell
+                    .customization
+                    .manual_rate_value
+                    .trim()
+                    .replace(',', ".")
+                    .parse::<f64>()
+                    && v > 0.0
+                {
+                    self.shell.customization.manual_rate_value = format!("{:.4}", 1.0 / v);
+                }
+            }
+            Message::CustomCurrencyPickRate(base, target, rate) => {
+                self.shell.customization.manual_rate_base = base;
+                self.shell.customization.manual_rate_target = target;
+                self.shell.customization.manual_rate_value = rate;
+                if self.shell.customization.currency_settings.rate_source != "MANUAL" {
+                    self.shell.customization.currency_settings.rate_source = "MANUAL".to_string();
+                    self.shell.customization.currency_settings.auto_sync_enabled = false;
+                    self.shell
+                        .customization
+                        .manual_currency_anim
+                        .go_mut(true, now);
+                }
             }
             Message::CustomCurrencySaveManualRate => {
                 let base = self.shell.customization.manual_rate_base.trim().to_uppercase();
                 let target = self.shell.customization.manual_rate_target.trim().to_uppercase();
-                let rate: f64 = match self.shell.customization.manual_rate_value.trim().parse() {
+                let rate: f64 = match self
+                    .shell
+                    .customization
+                    .manual_rate_value
+                    .trim()
+                    .replace(',', ".")
+                    .parse()
+                {
                     Ok(v) if v > 0.0 => v,
                     _ => {
                         return self.show_notice(
@@ -10786,7 +10863,21 @@ impl App {
                         );
                     }
                 };
+                if base.len() != 3 || target.len() != 3 || base == target {
+                    return self.show_notice(
+                        i18n::t("custom.currency_same_pair_err").to_string(),
+                        NoticeKind::Error,
+                        Some(Duration::from_secs(4)),
+                        now,
+                    );
+                }
                 self.shell.customization.busy = true;
+                self.start_live(
+                    "custom",
+                    "custom.currency_save_rate",
+                    format!("{base} → {target}"),
+                    now,
+                );
                 let api = self.api.clone();
                 return Task::perform(
                     async move {
@@ -10799,6 +10890,7 @@ impl App {
             }
             Message::CustomCurrencyDeleteRate(rate_id) => {
                 self.shell.customization.busy = true;
+                self.start_live("custom", "common.delete", "", now);
                 let api = self.api.clone();
                 return Task::perform(
                     async move {

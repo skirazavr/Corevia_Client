@@ -1708,6 +1708,13 @@ define_i18n!(
         "common.restore" => ("Restoring", "Восстановление", "Аднаўленне"),
         "login.or" => ("or", "или", "або"),
         "dashboard.reset_layout" => ("Reset layout", "Сбросить раскладку", "Скінуць раскладку"),
+        "custom.rate_source_belarusbank" => ("Belarusbank (BY)", "Беларусбанк", "Беларусбанк"),
+        "custom.rate_source_alfabank_by" => ("Alfa-Bank (BY)", "Альфа-Банк BY", "Альфа-Банк BY"),
+        "custom.currency_indicative" => ("Indicative rates", "Ориентировочно", "Арыенціровачна"),
+        "custom.currency_same_pair_err" => ("Base and target currencies must differ", "Базовая и целевая валюты должны отличаться", "Базавая і мэтавая валюты павінны адрознівацца"),
+        "custom.currency_deviation_warn" => ("Rate differs by more than 25% from the current value — double-check for typos", "Курс отличается от текущего более чем на 25% — проверьте на опечатку", "Курс адрозніваецца ад бягучага больш чым на 25% — праверце на памылку"),
+        "users.chars_remaining" => ("{0} more chars", "ещё {0} симв.", "яшчэ {0} сімв."),
+        "users.field_valid" => ("Looks good", "Подходит", "Падыходзіць"),
         "ai.prompt_order_followup" => (
             "Draft a concise, polite client follow-up email for deal #{0} (client: {1}, amount: {2} EUR, status: {3}).",
             "Напиши краткое вежливое письмо клиенту по сделке #{0} (клиент: {1}, сумма: {2} EUR, статус: {3}).",

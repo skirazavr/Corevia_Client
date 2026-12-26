@@ -101,12 +101,12 @@ pub fn filter_users(raw: &[User], search_text: &str, field: UserSearchField) -> 
                     role_ru,
                 ]
                 .iter()
-                .any(|v| v.to_lowercase().contains(&query)),
-                UserSearchField::Username => user.username.to_lowercase().contains(&query),
-                UserSearchField::Name => full_name.to_lowercase().contains(&query),
+                .any(|v| crate::search::contains_fuzzy(v, &query)),
+                UserSearchField::Username => crate::search::contains_fuzzy(&user.username, &query),
+                UserSearchField::Name => crate::search::contains_fuzzy(&full_name, &query),
                 UserSearchField::Role => {
-                    user.role.to_lowercase().contains(&query)
-                        || role_ru.to_lowercase().contains(&query)
+                    crate::search::contains_fuzzy(&user.role, &query)
+                        || crate::search::contains_fuzzy(role_ru, &query)
                 }
             }
         })

@@ -779,24 +779,72 @@ pub fn modal_view<'a>(
         u.selected_username.clone()
     };
 
+    let user_len = u.username_input.trim().chars().count();
+    let pass_len = u.password_input.chars().count();
+    let create_invalid = is_create && (!(3..=100).contains(&user_len) || !(8..=255).contains(&pass_len));
+
     let body: Element<'a, Message> = if is_create {
+        let user_hint: Element<'a, Message> = if user_len == 0 {
+            space().height(0.0).into()
+        } else if (3..=100).contains(&user_len) {
+            text(format!("✓ {}", crate::i18n::t("users.field_valid")))
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x8faf9a), alpha))
+                .into()
+        } else {
+            let rem = 3usize.saturating_sub(user_len).to_string();
+            text(crate::i18n::tf("users.chars_remaining", &[&rem]))
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0xd9a857), alpha))
+                .into()
+        };
+
+        let pass_hint: Element<'a, Message> = if pass_len == 0 {
+            space().height(0.0).into()
+        } else if (8..=255).contains(&pass_len) {
+            text(format!("✓ {}", crate::i18n::t("users.field_valid")))
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0x8faf9a), alpha))
+                .into()
+        } else {
+            let rem = 8usize.saturating_sub(pass_len).to_string();
+            text(crate::i18n::tf("users.chars_remaining", &[&rem]))
+                .font(FONT_LIGHT)
+                .size(9.5)
+                .color(faded(rgb(0xd9a857), alpha))
+                .into()
+        };
+
         column![
-            form_field(
-                "users.username",
-                "users.enter_username",
-                &u.username_input,
-                false,
-                Message::UsersUsernameInput,
-                alpha,
-            ),
-            form_field(
-                "common.password",
-                "common.enter_your_password",
-                &u.password_input,
-                true,
-                Message::UsersPasswordInput,
-                alpha,
-            ),
+            column![
+                form_field(
+                    "users.username",
+                    "users.enter_username",
+                    &u.username_input,
+                    false,
+                    Message::UsersUsernameInput,
+                    alpha,
+                ),
+                user_hint,
+            ]
+            .spacing(4.0)
+            .width(Length::Fill),
+            column![
+                form_field(
+                    "common.password",
+                    "common.enter_your_password",
+                    &u.password_input,
+                    true,
+                    Message::UsersPasswordInput,
+                    alpha,
+                ),
+                pass_hint,
+            ]
+            .spacing(4.0)
+            .width(Length::Fill),
             role_field(u, alpha),
         ]
         .spacing(12.0)
@@ -848,7 +896,7 @@ pub fn modal_view<'a>(
             if is_create { "common.create" } else { "common.save" },
             ButtonKind::Primary,
             44.0,
-            false,
+            create_invalid,
             Message::UsersSubmitModal,
             alpha,
         ))

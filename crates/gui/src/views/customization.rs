@@ -182,6 +182,7 @@ pub struct Customization {
     pub new_field_options: String,
     content_anim: Animation<bool>,
     subtab_anim: Animation<bool>,
+    pub manual_currency_anim: Animation<bool>,
 }
 
 impl Customization {
@@ -248,6 +249,9 @@ impl Customization {
             new_field_options: String::new(),
             content_anim: content_anim(),
             subtab_anim: subtab_anim(),
+            manual_currency_anim: Animation::new(false)
+                .easing(iced::animation::Easing::EaseOutQuart)
+                .duration(std::time::Duration::from_millis(260)),
         }
     }
 
@@ -271,7 +275,9 @@ impl Customization {
 
     /// Returns `true` while the page content fade-in or tab micro-glide animation is running.
     pub fn is_animating(&self, now: Instant) -> bool {
-        self.content_anim.is_animating(now) || self.subtab_anim.is_animating(now)
+        self.content_anim.is_animating(now)
+            || self.subtab_anim.is_animating(now)
+            || self.manual_currency_anim.is_animating(now)
     }
 }
 
@@ -364,7 +370,7 @@ pub fn view(
         CustomizationTab::Automation => tab_body = tab_body.push(automation_section(c, body_alpha)),
         CustomizationTab::Security => tab_body = tab_body.push(security_section(c, body_alpha)),
         CustomizationTab::Inventory => tab_body = tab_body.push(inventory_section(c, body_alpha)),
-        CustomizationTab::Currency => tab_body = tab_body.push(currency_section(c, body_alpha)),
+        CustomizationTab::Currency => tab_body = tab_body.push(currency_section(c, body_alpha, now)),
         CustomizationTab::Deadlines => tab_body = tab_body.push(deadlines_section(c, body_alpha)),
     }
 
@@ -2224,9 +2230,17 @@ fn security_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
 const CURRENCY_CODES: &[&str] = &["EUR", "USD", "BYN", "RUB", "PLN", "GBP"];
 const RATE_SOURCES: &[(&str, &str)] = &[
     ("NBRB", "custom.rate_source_nbrb"),
+    ("BELARUSBANK", "custom.rate_source_belarusbank"),
+    ("ALFABANK_BY", "custom.rate_source_alfabank_by"),
     ("CBR", "custom.rate_source_cbr"),
     ("ECB", "custom.rate_source_ecb"),
     ("MANUAL", "custom.rate_source_manual"),
+];
+const MANUAL_PAIR_PRESETS: &[(&str, &str, &str)] = &[
+    ("EUR", "BYN", "EUR → BYN"),
+    ("USD", "BYN", "USD → BYN"),
+    ("EUR", "USD", "EUR → USD"),
+    ("RUB", "BYN", "RUB → BYN"),
 ];
 
 fn inventory_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
@@ -2357,7 +2371,7 @@ fn inventory_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         .into()
 }
 
-fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
+fn currency_section(c: &Customization, alpha: f32, now: Instant) -> Element<'_, Message> {
     let mut base_row = row![
         text("custom.currency_base")
             .size(11.0)
@@ -2375,7 +2389,7 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         ));
     }
 
-    let mut source_row = row![
+    let mut source_pills = row![
         text("custom.currency_source")
             .size(11.0)
             .font(FONT_MEDIUM)
@@ -2384,13 +2398,14 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
     .spacing(6.0)
     .align_y(Vertical::Center);
     for &(code, label) in RATE_SOURCES {
-        source_row = source_row.push(crate::components::controls::pill_toggle(
+        source_pills = source_pills.push(crate::components::controls::pill_toggle(
             crate::i18n::t(label),
             c.currency_settings.rate_source == code,
             Message::CustomCurrencySourceChanged(code.to_string()),
             alpha,
         ));
     }
+    let source_row = source_pills.wrap();
 
     let is_manual = c.currency_settings.rate_source == "MANUAL";
     let auto_sync = c.currency_settings.auto_sync_enabled;
@@ -2446,6 +2461,7 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
                 .size(13.5)
                 .font(FONT_BOLD)
                 .color(faded(rgb(0xf0ece8), alpha)),
+            chip("custom.currency_indicative", rgb(0x8faf9a), alpha),
             help_icon("help.card.currency", alpha),
         ]
         .spacing(8.0)
@@ -2481,63 +2497,151 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         );
     }
 
-    let manual_card = container(
-        column![
+    let manual_progress = c.manual_currency_anim.interpolate(0.0, 1.0, now);
+    let manual_card_opt: Option<Element<'_, Message>> = if manual_progress > 0.01 {
+        let ma = alpha * manual_progress;
+        let base_up = c.manual_rate_base.trim().to_uppercase();
+        let target_up = c.manual_rate_target.trim().to_uppercase();
+        let same_pair = !base_up.is_empty() && base_up == target_up;
+        let parsed_rate = c
+            .manual_rate_value
+            .trim()
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|v| *v > 0.0);
+        let save_disabled = c.busy
+            || same_pair
+            || base_up.len() != 3
+            || target_up.len() != 3
+            || parsed_rate.is_none();
+
+        let mut presets_row = row![].spacing(6.0).align_y(Vertical::Center);
+        for &(pb, pt, pair_label) in MANUAL_PAIR_PRESETS {
+            let active = base_up == pb && target_up == pt;
+            presets_row = presets_row.push(crate::components::controls::pill_toggle(
+                pair_label,
+                active,
+                Message::CustomCurrencyManualPreset(pb, pt),
+                ma,
+            ));
+        }
+
+        let mut manual_col = column![
             row![
                 text("custom.currency_manual_title")
                     .size(12.5)
                     .font(FONT_BOLD)
-                    .color(faded(rgb(0xf0ece8), alpha)),
-                help_icon("help.card.currency_manual", alpha),
+                    .color(faded(rgb(0xf0ece8), ma)),
+                help_icon("help.card.currency_manual", ma),
             ]
             .spacing(8.0)
             .align_y(Vertical::Center),
+            presets_row.wrap(),
             row![
                 text_input("EUR", &c.manual_rate_base)
                     .font(FONT)
                     .size(11.0)
                     .padding([8, 12])
                     .on_input(Message::CustomCurrencyManualBaseChanged)
-                    .width(90.0)
-                    .style(form_input_style(alpha)),
-                text("→").size(12.0).color(faded(rgb(0xa8a39e), alpha)),
-                text_input("USD", &c.manual_rate_target)
+                    .width(84.0)
+                    .style(form_input_style(ma)),
+                container(action_button(
+                    "⇄",
+                    ButtonKind::Default,
+                    34.0,
+                    c.busy,
+                    Message::CustomCurrencySwapManualPair,
+                    ma,
+                ))
+                .width(40.0),
+                text_input("BYN", &c.manual_rate_target)
                     .font(FONT)
                     .size(11.0)
                     .padding([8, 12])
                     .on_input(Message::CustomCurrencyManualTargetChanged)
-                    .width(90.0)
-                    .style(form_input_style(alpha)),
-                text_input("1.08", &c.manual_rate_value)
+                    .width(84.0)
+                    .style(form_input_style(ma)),
+                text_input("3.45", &c.manual_rate_value)
                     .font(FONT)
                     .size(11.0)
                     .padding([8, 12])
                     .on_input(Message::CustomCurrencyManualRateChanged)
                     .width(120.0)
-                    .style(form_input_style(alpha)),
+                    .style(form_input_style(ma)),
                 container(action_button(
                     "custom.currency_save_rate",
                     ButtonKind::Primary,
                     34.0,
-                    c.busy,
+                    save_disabled,
                     Message::CustomCurrencySaveManualRate,
-                    alpha,
+                    ma,
                 ))
                 .width(136.0),
             ]
             .spacing(8.0)
             .align_y(Vertical::Center),
         ]
-        .spacing(8.0)
-        .width(Length::Fill),
-    )
-    .padding([16, 18])
-    .width(Length::Fill)
-    .style(if is_manual {
-        bordered_surface_style(rgb(0x1f1d1c), rgb(0xd97757), 12.0, alpha)
+        .spacing(10.0)
+        .width(Length::Fill);
+
+        if same_pair {
+            manual_col = manual_col.push(
+                text("custom.currency_same_pair_err")
+                    .size(10.0)
+                    .font(FONT_MEDIUM)
+                    .color(faded(rgb(0xe18b79), ma)),
+            );
+        } else if let Some(rate) = parsed_rate
+            && base_up.len() == 3
+            && target_up.len() == 3
+        {
+            let inv = 1.0 / rate;
+            manual_col = manual_col.push(
+                text(format!(
+                    "1 {base_up} = {rate:.4} {target_up}  ·  1 {target_up} = {inv:.4} {base_up}"
+                ))
+                .size(10.0)
+                .font(FONT_LIGHT)
+                .color(faded(rgb(0x8faf9a), ma)),
+            );
+
+            if let Some(existing) = c.exchange_rates.iter().find(|r| {
+                r.base_currency.eq_ignore_ascii_case(&base_up)
+                    && r.target_currency.eq_ignore_ascii_case(&target_up)
+                    && r.rate > 0.0
+            }) {
+                let ratio = (rate - existing.rate).abs() / existing.rate;
+                if ratio > 0.25 {
+                    manual_col = manual_col.push(
+                        text("custom.currency_deviation_warn")
+                            .size(10.0)
+                            .font(FONT_MEDIUM)
+                            .color(faded(rgb(0xd9a857), ma)),
+                    );
+                }
+            }
+        }
+
+        Some(
+            container(
+                container(manual_col)
+                    .padding([16, 18])
+                    .width(Length::Fill)
+                    .style(bordered_surface_style(rgb(0x1f1d1c), rgb(0xd97757), 12.0, ma)),
+            )
+            .padding(iced::Padding {
+                top: ((1.0 - manual_progress) * 10.0).max(0.0),
+                bottom: 0.0,
+                left: 0.0,
+                right: 0.0,
+            })
+            .width(Length::Fill)
+            .into(),
+        )
     } else {
-        bordered_surface_style(rgb(0x1b1d20), rgba(0xffffff20), 12.0, alpha)
-    });
+        None
+    };
 
     let mut rates_col = column![
         text("custom.currency_rates_title")
@@ -2560,18 +2664,32 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         for r in &c.exchange_rates {
             let line = format!("1 {} = {:.4} {}", r.base_currency, r.rate, r.target_currency);
             let meta = format!("{} · {}", r.source, r.effective_date);
+            let pick_msg = Message::CustomCurrencyPickRate(
+                r.base_currency.clone(),
+                r.target_currency.clone(),
+                format!("{:.4}", r.rate),
+            );
             rates_col = rates_col.push(
                 container(
                     row![
-                        text(line)
-                            .size(11.5)
-                            .font(FONT_SEMIBOLD)
-                            .color(faded(rgb(0xf0ece8), alpha))
+                        iced::widget::mouse_area(
+                            row![
+                                text(line)
+                                    .size(11.5)
+                                    .font(FONT_SEMIBOLD)
+                                    .color(faded(rgb(0xf0ece8), alpha))
+                                    .width(Length::Fill),
+                                text(meta)
+                                    .size(10.0)
+                                    .font(FONT_LIGHT)
+                                    .color(faded(rgb(0x898d91), alpha)),
+                            ]
+                            .spacing(8.0)
+                            .align_y(Vertical::Center)
                             .width(Length::Fill),
-                        text(meta)
-                            .size(10.0)
-                            .font(FONT_LIGHT)
-                            .color(faded(rgb(0x898d91), alpha)),
+                        )
+                        .on_press(pick_msg)
+                        .interaction(iced::mouse::Interaction::Pointer),
                         container(action_button(
                             "common.delete",
                             ButtonKind::Danger,
@@ -2592,20 +2710,27 @@ fn currency_section(c: &Customization, alpha: f32) -> Element<'_, Message> {
         }
     }
 
-    column![
+    let mut page_col = column![
         container(cfg_col)
-            .padding([16, 18])
-            .width(Length::Fill)
-            .style(surface_card_style(alpha)),
-        manual_card,
-        container(rates_col)
             .padding([16, 18])
             .width(Length::Fill)
             .style(surface_card_style(alpha)),
     ]
     .spacing(14.0)
-    .width(Length::Fill)
-    .into()
+    .width(Length::Fill);
+
+    if let Some(mc) = manual_card_opt {
+        page_col = page_col.push(mc);
+    }
+
+    page_col = page_col.push(
+        container(rates_col)
+            .padding([16, 18])
+            .width(Length::Fill)
+            .style(surface_card_style(alpha)),
+    );
+
+    page_col.into()
 }
 
 fn deadlines_section(c: &Customization, alpha: f32) -> Element<'_, Message> {

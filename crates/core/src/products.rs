@@ -174,7 +174,7 @@ pub fn unique_categories(products: &[ProductEntry]) -> Vec<String> {
 
 /// Performs a case-insensitive substring check, returning `false` if `value` is empty.
 fn contains_lower(value: &str, query_lower: &str) -> bool {
-    !value.is_empty() && value.to_lowercase().contains(query_lower)
+    !value.is_empty() && crate::search::contains_fuzzy(value, query_lower)
 }
 
 /// Returns `true` if `product` matches the lowercase `query_lower` within `field`.

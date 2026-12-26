@@ -413,7 +413,7 @@ pub fn items_count_label(count: usize) -> String {
 
 /// Performs a case-insensitive substring check, returning `false` when `value` is empty.
 fn contains_lower(value: &str, query_lower: &str) -> bool {
-    !value.is_empty() && value.to_lowercase().contains(query_lower)
+    !value.is_empty() && crate::search::contains_fuzzy(value, query_lower)
 }
 
 /// Returns `true` if `order` satisfies both `status_filter` and the lowercase `query_lower` in `field`.

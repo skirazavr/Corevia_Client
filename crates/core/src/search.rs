@@ -55,3 +55,52 @@ pub fn split_highlight<'a>(text: &'a str, query_lower: &str) -> (&'a str, &'a st
 
     (text, "", "")
 }
+
+/// Converts characters between English QWERTY and Russian ЙЦУКЕН keyboard layouts
+/// so searches succeed even when the user forgot to switch input language.
+pub fn swap_keyboard_layout(input: &str) -> String {
+    const EN: &str = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+    const RU: &str = "йцукенгшщзхъфывапролджэячсмитьбюё";
+    let en_chars: Vec<char> = EN.chars().collect();
+    let ru_chars: Vec<char> = RU.chars().collect();
+
+    input
+        .to_lowercase()
+        .chars()
+        .map(|ch| {
+            if let Some(pos) = en_chars.iter().position(|&c| c == ch) {
+                ru_chars[pos]
+            } else if let Some(pos) = ru_chars.iter().position(|&c| c == ch) {
+                en_chars[pos]
+            } else {
+                ch
+            }
+        })
+        .collect()
+}
+
+/// Returns `true` if `haystack` contains `query_lower` case-insensitively,
+/// or contains `query_lower` mapped to the alternate EN/RU keyboard layout.
+pub fn contains_fuzzy(haystack: &str, query_lower: &str) -> bool {
+    if query_lower.is_empty() {
+        return true;
+    }
+    let hay_lower = haystack.to_lowercase();
+    if hay_lower.contains(query_lower) {
+        return true;
+    }
+    let alt = swap_keyboard_layout(query_lower);
+    alt != query_lower && hay_lower.contains(&alt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_across_en_ru_keyboard_layouts() {
+        assert!(contains_fuzzy("Привет, клиент", "ghbdtn"));
+        assert!(contains_fuzzy("Corevia CRM", "сщкумшф"));
+        assert!(!contains_fuzzy("Invoice #104", "zzzzz"));
+    }
+}

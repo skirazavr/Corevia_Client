@@ -237,7 +237,7 @@ pub struct AgreementFormInput {
 
 /// Returns `true` if `value` is non-empty and contains `query_lower` case-insensitively.
 fn contains_lower(value: &str, query_lower: &str) -> bool {
-    !value.is_empty() && value.to_lowercase().contains(query_lower)
+    !value.is_empty() && crate::search::contains_fuzzy(value, query_lower)
 }
 
 /// Returns `true` if `client` matches `query_lower` within the selected `field`.
