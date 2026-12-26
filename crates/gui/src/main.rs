@@ -220,6 +220,7 @@ pub enum Message {
     SettingsSetReducedMotion(bool),
     SettingsTestSound,
     SettingsOpenUpdates,
+    SettingsPreviewUpdateState(settings::UpdatePreviewKind),
     SettingsCheckUpdates,
     SettingsUpdatesChecked(Result<Option<Box<corevia_api::UpdateInfo>>, String>, bool),
     SettingsInstallUpdate,
@@ -1268,10 +1269,20 @@ impl App {
         let mut setup = Setup::new();
         let preview_setup = std::env::args().any(|a| a == "--preview-setup")
             || std::env::var("COREVIA_PREVIEW_SETUP").as_deref() == Ok("1");
+        let preview_updates = std::env::args().any(|a| a == "--preview-updates")
+            || std::env::var("COREVIA_PREVIEW_UPDATES").as_deref() == Ok("1");
         let init_now = Instant::now();
         setup.server_url_input = app_settings.resolved_server_url();
         if preview_setup {
             setup.open_preview(app_settings.resolved_server_url(), init_now);
+        }
+        let mut settings = Settings::new(theme_mode);
+        if preview_updates {
+            settings.preview_updates = true;
+            settings.active_tab = settings::SettingsTab::Updates;
+            settings.update_state = settings::UpdateState::Available(settings::mock_update_info());
+            settings.update_state_since = init_now;
+            settings.toggle_panel(init_now);
         }
 
         let app = Self {
@@ -1291,7 +1302,7 @@ impl App {
             maximized: true,
             login: Login::new(),
             setup,
-            settings: Settings::new(theme_mode),
+            settings,
             authenticated: false,
             ws_session_epoch: 0,
             ws_had_disconnect: false,
@@ -3588,7 +3599,32 @@ impl App {
                 }
                 return self.update(Message::SettingsSelectTab(settings::SettingsTab::Updates));
             }
+            Message::SettingsPreviewUpdateState(kind) => {
+                self.settings.update_state_since = now;
+                self.settings.update_state = match kind {
+                    settings::UpdatePreviewKind::Available => {
+                        settings::UpdateState::Available(settings::mock_update_info())
+                    }
+                    settings::UpdatePreviewKind::Checking => settings::UpdateState::Checking,
+                    settings::UpdatePreviewKind::Downloading => {
+                        settings::UpdateState::Downloading(settings::mock_update_info())
+                    }
+                    settings::UpdatePreviewKind::Installing => {
+                        settings::UpdateState::Installing(settings::mock_update_info().version)
+                    }
+                    settings::UpdatePreviewKind::UpToDate => settings::UpdateState::UpToDate,
+                    settings::UpdatePreviewKind::Failed => settings::UpdateState::Failed(
+                        "Preview error: GitHub API rate limit exceeded (403)".to_string(),
+                    ),
+                };
+            }
             Message::SettingsCheckUpdates => {
+                if self.settings.preview_updates {
+                    self.settings.update_state_since = now;
+                    self.settings.update_state =
+                        settings::UpdateState::Available(settings::mock_update_info());
+                    return Task::none();
+                }
                 if matches!(
                     self.settings.update_state,
                     settings::UpdateState::Checking
@@ -3637,6 +3673,13 @@ impl App {
                 }
             },
             Message::SettingsInstallUpdate => {
+                if self.settings.preview_updates {
+                    if let settings::UpdateState::Available(info) = self.settings.update_state.clone() {
+                        self.settings.update_state_since = now;
+                        self.settings.update_state = settings::UpdateState::Downloading(info);
+                    }
+                    return Task::none();
+                }
                 let info = match &self.settings.update_state {
                     settings::UpdateState::Available(info) => info.clone(),
                     _ => return Task::none(),

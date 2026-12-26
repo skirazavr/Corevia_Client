@@ -109,9 +109,50 @@ pub enum UpdateState {
     Failed(String),
 }
 
+/// Preview state selector for `--preview-updates` interactive inspection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdatePreviewKind {
+    Available,
+    Checking,
+    Downloading,
+    Installing,
+    UpToDate,
+    Failed,
+}
+
+/// Generates a realistic mock `UpdateInfo` with a pseudo-random higher version for `--preview-updates`.
+pub fn mock_update_info() -> corevia_api::UpdateInfo {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(42);
+    let minor = 2 + (nanos % 8);
+    let patch = (nanos / 7) % 10;
+    let version = format!("v2.{minor}.{patch}");
+    corevia_api::UpdateInfo {
+        version: version.clone(),
+        notes: format!(
+            "## What's New in {version}\n\
+             - Redesigned team Chats with message editing, reactions, pins, and AI summary\n\
+             - GPU WGSL AI Plasma Orb, Success Shockwave, and smooth Focus Vignette\n\
+             - 30/60/90-day Cashflow Forecast and real-time deal margin tracking\n\
+             - Hardened encrypted local cache and server-side password policy"
+        ),
+        html_url: "https://github.com/skirazavr/Corevia_Client/releases".to_string(),
+        asset_name: Some(format!("corevia-{version}-windows-x86_64.zip")),
+        asset_url: Some(format!(
+            "https://github.com/skirazavr/Corevia_Client/releases/download/{version}/corevia-windows-x86_64.zip"
+        )),
+        checksums_url: Some(format!(
+            "https://github.com/skirazavr/Corevia_Client/releases/download/{version}/SHA256SUMS.txt"
+        )),
+    }
+}
+
 /// State container for the Settings workspace and Account popover.
 pub struct Settings {
     pub panel_open: bool,
+    pub preview_updates: bool,
     pub in_settings_subview: bool,
     pub active_tab: SettingsTab,
     pub tab_opened_at: Instant,
@@ -170,6 +211,7 @@ impl Settings {
     pub fn new(theme_mode: ThemeMode) -> Self {
         Self {
             panel_open: false,
+            preview_updates: false,
             in_settings_subview: false,
             active_tab: SettingsTab::Appearance,
             tab_opened_at: Instant::now(),
@@ -3267,6 +3309,65 @@ fn render_ios_changelog<'a>(notes: &str, accent: Color, alpha: f32) -> Element<'
 
 #[inline(never)]
 fn updates_page_body<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'a, Message> {
+    let main_body = updates_page_body_inner(s, alpha, now);
+    if !s.preview_updates {
+        return main_body;
+    }
+
+    let preview_bar = container(
+        row![
+            crate::components::controls::filter_pill(
+                "Available",
+                matches!(s.update_state, UpdateState::Available(_)),
+                Message::SettingsPreviewUpdateState(UpdatePreviewKind::Available),
+                alpha,
+            ),
+            crate::components::controls::filter_pill(
+                "Checking",
+                matches!(s.update_state, UpdateState::Checking),
+                Message::SettingsPreviewUpdateState(UpdatePreviewKind::Checking),
+                alpha,
+            ),
+            crate::components::controls::filter_pill(
+                "Downloading",
+                matches!(s.update_state, UpdateState::Downloading(_)),
+                Message::SettingsPreviewUpdateState(UpdatePreviewKind::Downloading),
+                alpha,
+            ),
+            crate::components::controls::filter_pill(
+                "Installing",
+                matches!(s.update_state, UpdateState::Installing(_)),
+                Message::SettingsPreviewUpdateState(UpdatePreviewKind::Installing),
+                alpha,
+            ),
+            crate::components::controls::filter_pill(
+                "Up to date",
+                matches!(s.update_state, UpdateState::UpToDate),
+                Message::SettingsPreviewUpdateState(UpdatePreviewKind::UpToDate),
+                alpha,
+            ),
+            crate::components::controls::filter_pill(
+                "Error",
+                matches!(s.update_state, UpdateState::Failed(_)),
+                Message::SettingsPreviewUpdateState(UpdatePreviewKind::Failed),
+                alpha,
+            ),
+        ]
+        .spacing(6.0)
+        .wrap(),
+    )
+    .padding([10.0, 14.0])
+    .width(Length::Fill)
+    .style(crate::components::styles::surface_card_style(alpha));
+
+    column![preview_bar, main_body]
+        .spacing(12.0)
+        .width(Length::Fill)
+        .into()
+}
+
+#[inline(never)]
+fn updates_page_body_inner<'a>(s: &'a Settings, alpha: f32, now: Instant) -> Element<'a, Message> {
     let (a1, y1) = crate::components::animation::stagger_slot(1, alpha);
     let (a2, y2) = crate::components::animation::stagger_slot(2, alpha);
     let current_ver = format!("v{}", env!("CARGO_PKG_VERSION"));
