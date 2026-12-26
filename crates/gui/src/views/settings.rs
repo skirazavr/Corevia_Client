@@ -2109,33 +2109,42 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
         SeasonMode::Fixed(season) => i18n::t(season.i18n_key()).to_string(),
     };
 
-    let season_mode_tray = compact_segment_tray(
-        vec![
-            compact_segment_btn(
-                i18n::t("season.auto"),
-                s.season_mode == SeasonMode::Auto,
-                Message::SettingsSetSeasonMode(SeasonMode::Auto),
-                c2_a,
-            ),
-            compact_segment_btn(
-                i18n::t("season.off"),
-                s.season_mode == SeasonMode::Off,
-                Message::SettingsSetSeasonMode(SeasonMode::Off),
-                c2_a,
-            ),
-        ],
-        c2_a,
-    );
+    let is_auto = s.season_mode == SeasonMode::Auto;
+    let is_manual = matches!(s.season_mode, SeasonMode::Fixed(_));
+    let is_off = s.season_mode == SeasonMode::Off;
 
+    let season_mode_buttons = row![
+        crate::components::controls::filter_pill(
+            "season.auto",
+            is_auto,
+            Message::SettingsSetSeasonMode(SeasonMode::Auto),
+            c2_a,
+        ),
+        crate::components::controls::filter_pill(
+            "setup.season_manual",
+            is_manual,
+            Message::SettingsSetSeasonMode(SeasonMode::Fixed(current_calendar_season())),
+            c2_a,
+        ),
+        crate::components::controls::filter_pill(
+            "season.off",
+            is_off,
+            Message::SettingsSetSeasonMode(SeasonMode::Off),
+            c2_a,
+        ),
+    ]
+    .spacing(8.0)
+    .align_y(Vertical::Center);
+
+    let tile_alpha = if is_auto { c2_a * 0.34 } else { c2_a };
     let season_tile = |season: Season| -> Element<'a, Message> {
-        let selected = s.season_mode == SeasonMode::Fixed(season)
-            || (s.season_mode == SeasonMode::Auto && current_calendar_season() == season);
+        let selected = is_manual && s.season_mode == SeasonMode::Fixed(season);
         let tile_h = 62.0_f32;
         let swatch_bg: Element<'a, Message> = Canvas::new(SeasonSwatchCanvas {
             season,
             selected,
             accent,
-            alpha: c2_a,
+            alpha: tile_alpha,
         })
         .width(Length::Fill)
         .height(tile_h)
@@ -2151,13 +2160,13 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
                 true,
                 11.5,
                 Color::from_rgb8(0xfc, 0xfa, 0xf7),
-                c2_a,
+                tile_alpha,
             )
         } else {
             text(season_name)
                 .font(if selected { FONT_BOLD } else { FONT_SEMIBOLD })
                 .size(11.5)
-                .color(faded(Color::from_rgb8(0xfc, 0xfa, 0xf7), c2_a))
+                .color(faded(Color::from_rgb8(0xfc, 0xfa, 0xf7), tile_alpha))
                 .into()
         };
 
@@ -2175,33 +2184,38 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
         let selection_overlay: Element<'a, Message> = Canvas::new(SeasonSelectionOverlay {
             selected,
             accent,
-            alpha: c2_a,
+            alpha: tile_alpha,
         })
         .width(Length::Fill)
         .height(tile_h)
         .into();
 
-        button(stack![swatch_bg, label_layer, selection_overlay])
-            .padding(0.0)
-            .width(Length::Fill)
-            .on_press(Message::SettingsSetSeasonMode(SeasonMode::Fixed(season)))
-            .style(move |_, status| {
-                let hovered =
-                    matches!(status, button::Status::Hovered | button::Status::Pressed);
-                button::Style {
-                    background: if hovered && !selected {
-                        Some(Background::Color(faded(rgba(0xffffff14), c2_a)))
-                    } else {
-                        None
-                    },
-                    border: Border {
-                        radius: 10.0.into(),
-                        ..Border::default()
-                    },
-                    ..button::Style::default()
-                }
-            })
-            .into()
+        let card = stack![swatch_bg, label_layer, selection_overlay];
+        if is_auto {
+            container(card).width(Length::Fill).into()
+        } else {
+            button(card)
+                .padding(0.0)
+                .width(Length::Fill)
+                .on_press(Message::SettingsSetSeasonMode(SeasonMode::Fixed(season)))
+                .style(move |_, status| {
+                    let hovered =
+                        matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    button::Style {
+                        background: if hovered && !selected {
+                            Some(Background::Color(faded(rgba(0xffffff14), c2_a)))
+                        } else {
+                            None
+                        },
+                        border: Border {
+                            radius: 10.0.into(),
+                            ..Border::default()
+                        },
+                        ..button::Style::default()
+                    }
+                })
+                .into()
+        }
     };
 
     let seasons_grid: Element<'a, Message> = if content_w >= 580.0 {
@@ -2260,35 +2274,38 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
         .into()
     };
 
-    let season_card = container(
-        column![
-            row![
-                column![
-                    crate::components::controls::highlighted_text(
-                        i18n::t("season.title"),
-                        &query_lower,
-                        !query_lower.is_empty(),
-                        13.0,
-                        rgb(0xf5f2ee),
-                        c2_a,
-                    ),
-                    text(season_subtitle)
-                        .font(FONT_LIGHT)
-                        .size(10.0)
-                        .color(faded(rgb(0x898d91), c2_a)),
-                ]
-                .spacing(2.0)
-                .width(Length::Fill),
-                season_mode_tray,
+    let mut season_col = column![
+        row![
+            column![
+                crate::components::controls::highlighted_text(
+                    i18n::t("season.title"),
+                    &query_lower,
+                    !query_lower.is_empty(),
+                    13.0,
+                    rgb(0xf5f2ee),
+                    c2_a,
+                ),
+                text(season_subtitle)
+                    .font(FONT_LIGHT)
+                    .size(10.0)
+                    .color(faded(rgb(0x898d91), c2_a)),
             ]
-            .spacing(12.0)
-            .align_y(Vertical::Center)
+            .spacing(2.0)
             .width(Length::Fill),
-            seasons_grid,
+            season_mode_buttons,
         ]
-        .spacing(14.0)
+        .spacing(12.0)
+        .align_y(Vertical::Center)
         .width(Length::Fill),
-    )
+    ]
+    .spacing(14.0)
+    .width(Length::Fill);
+
+    if !is_off {
+        season_col = season_col.push(seasons_grid);
+    }
+
+    let season_card = container(season_col)
     .padding(18.0)
     .width(Length::Fill)
     .style(crate::components::styles::surface_card_style(c2_a));

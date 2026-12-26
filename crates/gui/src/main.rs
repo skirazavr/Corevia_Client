@@ -2776,9 +2776,10 @@ impl App {
                     let switching_page = page != self.shell.current_page;
                     let scroll_reset = if switching_page && self.settings.reset_page_on_switch {
                         self.shell.reset_page_state(page);
-                        iced::widget::operation::scroll_to(
+                        self.shell.arm_search_scroll_check();
+                        iced::widget::operation::snap_to(
                             page.scroll_id(),
-                            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
+                            iced::widget::scrollable::RelativeOffset { x: 0.0, y: 0.0 },
                         )
                     } else {
                         Task::none()
@@ -12426,48 +12427,12 @@ impl App {
 
         let shell_alpha = ((auth - 0.3) / 0.7).clamp(0.0, 1.0);
 
+        let time_s = now.saturating_duration_since(self.started_at).as_secs_f32();
         let mut root_layers: Vec<Element<'_, Message>> = vec![
             backdrop::view(),
-            content,
         ];
 
-        let time_s = now.saturating_duration_since(self.started_at).as_secs_f32();
-        if !self.settings.reduced_motion
-            && let Some(since) = self.celebrate_since
-        {
-            let p = now.saturating_duration_since(since).as_secs_f32() / 1.3;
-            if p < 1.0 {
-                root_layers.push(
-                    container(corevia_ui::shaders::shockwave_overlay(
-                        p,
-                        theme::seasonal_accent_color(),
-                        1.0,
-                    ))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .into(),
-                );
-                root_layers.push(
-                    container(crate::components::season_overlay::celebration_view(p))
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .into(),
-                );
-            }
-        }
-
-        if self.authenticated
-            && self.shell.sidebar_collapsed
-            && !self.settings.reduced_motion
-        {
-            root_layers.push(
-                container(corevia_ui::shaders::focus_vignette(0.38))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .into(),
-            );
-        }
-
+        // Render ambient seasonal particles behind all UI cards and dialogs.
         if !self.settings.reduced_motion
             && self.season_prev != active_season_now
             && self.season_prev != corevia_core::season::Season::None
@@ -12505,6 +12470,44 @@ impl App {
                     ..Padding::ZERO
                 })
                 .into(),
+            );
+        }
+
+        root_layers.push(content);
+
+        if !self.settings.reduced_motion
+            && let Some(since) = self.celebrate_since
+        {
+            let p = now.saturating_duration_since(since).as_secs_f32() / 1.3;
+            if p < 1.0 {
+                root_layers.push(
+                    container(corevia_ui::shaders::shockwave_overlay(
+                        p,
+                        theme::seasonal_accent_color(),
+                        1.0,
+                    ))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into(),
+                );
+                root_layers.push(
+                    container(crate::components::season_overlay::celebration_view(p))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .into(),
+                );
+            }
+        }
+
+        if self.authenticated
+            && self.shell.sidebar_collapsed
+            && !self.settings.reduced_motion
+        {
+            root_layers.push(
+                container(corevia_ui::shaders::focus_vignette(0.38))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into(),
             );
         }
 

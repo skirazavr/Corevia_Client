@@ -821,6 +821,14 @@ impl Shell {
 
     /// Resets pagination to page 1 (`0`) and scroll tracking to top for `page`.
     pub fn reset_page_state(&mut self, page: Page) {
+        self.wheel_glide = None;
+        self.scroll_glide = None;
+        self.bottom_glide = None;
+        let idx = page.index();
+        if idx < self.page_scroll_rel_y.len() {
+            self.page_scroll_rel_y[idx] = 0.0;
+        }
+        crate::components::controls::set_page_scroll_y(idx, 0.0);
         match page {
             Page::Audit => self.audit.page = 0,
             Page::Clients => self.clients.page = 0,

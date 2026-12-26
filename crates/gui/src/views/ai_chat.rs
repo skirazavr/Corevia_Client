@@ -22,7 +22,7 @@ use crate::theme::{
 use crate::views::shell::Page;
 use crate::Message;
 use corevia_core::ai::{
-    localize_action_code, localize_ai_error, localize_risk_flag, localize_risk_level,
+    localize_ai_error, localize_risk_flag, localize_risk_level,
     localize_role, localize_tool_name, AiAdminSessionDetail, AiAdminSessionSummary, AiChatReply,
     AiChatRole, AiChatSessionDetail, AiChatSessionSummary, AiMessage, AiStatus, AiToolExecution,
 };
@@ -1043,46 +1043,6 @@ fn message_bubble<'a>(
     }
 }
 
-/// Renders a suggested starter prompt chip shown on the empty-chat welcome card.
-fn quick_prompt_btn<'a>(title: &'a str, prompt: &'a str, alpha: f32) -> Element<'a, Message> {
-    button(
-        text(title)
-            .font(FONT_SEMIBOLD)
-            .size(10.5)
-            .color(faded(rgb(0xe8e4df), alpha)),
-    )
-    .padding(Padding {
-        top: 8.0,
-        bottom: 8.0,
-        left: 14.0,
-        right: 14.0,
-    })
-    .on_press(Message::AiQuickPrompt(crate::i18n::t_str(prompt).into_owned()))
-    .style(move |_, status| {
-        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        button::Style {
-            background: Some(Background::Color(faded(
-                if hovered { rgb(0x2d2420) } else { rgb(0x1f2226) },
-                alpha,
-            ))),
-            border: Border {
-                color: faded(
-                    if hovered {
-                        rgb(0xd97757)
-                    } else {
-                        rgba(0xffffff20)
-                    },
-                    alpha,
-                ),
-                width: 1.0,
-                radius: 9.0.into(),
-            },
-            ..button::Style::default()
-        }
-    })
-    .into()
-}
-
 /// Renders a saved session row inside the chat history modal with selection and delete actions.
 fn history_modal_item<'a>(
     session: &'a AiChatSessionSummary,
@@ -1616,13 +1576,6 @@ pub fn view<'a>(
             header_actions.push(chip("common.not_configured", rgb(0xe18b79), alpha));
         }
     }
-    if !a.status.user_role.is_empty() {
-        header_actions.push(chip(
-            format!("{}: {}", crate::i18n::t("common.role"), localize_role(&a.status.user_role)),
-            rgb(0xd97757),
-            alpha,
-        ));
-    }
     if a.status.configured {
         header_actions.push(
             container(crate::components::controls::refresh_button_labeled(
@@ -1790,59 +1743,118 @@ pub fn view<'a>(
             .into(),
         );
     } else if a.messages.is_empty() {
-        let mut welcome_parts: Vec<Element<'a, Message>> = vec![
-            text(spaced("ai_chat.corevia_ai_strict_crm_mode", 0.6, 9.5))
-                .font(FONT_SEMIBOLD)
-                .size(9.5)
-                .color(faded(rgb(0xd97757), body_alpha))
-                .into(),
-            text("ai_chat.how_can_i_help_with_your_crm")
-                .font(FONT_BOLD)
-                .size(17.0)
-                .color(faded(rgb(0xf5f2ee), body_alpha))
-                .into(),
-            text("ai_chat.the_assistant_only_answers_based_on_corevia_crm")
-                .font(FONT_LIGHT)
-                .size(11.5)
-                .line_height(LineHeight::Relative(1.45))
-                .color(faded(rgb(0xa5a19d), body_alpha))
-                .into(),
+        let hero_orb = corevia_ui::shaders::ai_plasma_orb(
+            crate::theme::frame_time_s(),
+            crate::theme::seasonal_accent_color(),
+            false,
+            body_alpha,
+            56.0,
+        );
+
+        let prompt_card = |title_key: &'static str, prompt_key: &'static str| -> Element<'a, Message> {
+            let accent = crate::theme::seasonal_accent_color();
+            button(
+                column![
+                    text(title_key)
+                        .font(FONT_SEMIBOLD)
+                        .size(12.5)
+                        .color(faded(rgb(0xf5f2ee), body_alpha)),
+                    text(prompt_key)
+                        .font(FONT_LIGHT)
+                        .size(10.5)
+                        .line_height(LineHeight::Relative(1.35))
+                        .color(faded(rgb(0x898d91), body_alpha)),
+                ]
+                .spacing(4.0)
+                .width(Length::Fill),
+            )
+            .padding([14.0, 16.0])
+            .width(Length::Fill)
+            .on_press(Message::AiQuickPrompt(crate::i18n::t(prompt_key).to_string()))
+            .style(move |_, status| {
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(Background::Color(faded(
+                        if hovered { rgba(0xffffff0f) } else { rgba(0xffffff07) },
+                        body_alpha,
+                    ))),
+                    border: Border {
+                        color: faded(
+                            if hovered {
+                                Color { a: 0.55, ..accent }
+                            } else {
+                                rgba(0xffffff16)
+                            },
+                            body_alpha,
+                        ),
+                        width: 1.0,
+                        radius: 14.0.into(),
+                    },
+                    ..button::Style::default()
+                }
+            })
+            .into()
+        };
+
+        let mut hero_items: Vec<Element<'a, Message>> = vec![
+            container(hero_orb).center_x(Length::Fill).into(),
+            container(crate::theme::seasonal_gradient_text(
+                crate::i18n::t("ai_chat.how_can_i_help_with_your_crm"),
+                FONT_BOLD,
+                24.0,
+                body_alpha,
+            ))
+            .center_x(Length::Fill)
+            .into(),
+            container(
+                text("ai_chat.the_assistant_only_answers_based_on_corevia_crm")
+                    .font(FONT_LIGHT)
+                    .size(11.5)
+                    .line_height(LineHeight::Relative(1.45))
+                    .color(faded(rgb(0x898d91), body_alpha))
+                    .align_x(Horizontal::Center),
+            )
+            .max_width(640.0)
+            .center_x(Length::Fill)
+            .into(),
         ];
 
-        if !a.status.allowed_action_codes.is_empty() {
-            welcome_parts.push(divider(rgba(0xffffff14), body_alpha));
-            let perms_text = a
-                .status
-                .allowed_action_codes
-                .iter()
-                .map(|code| format!("• {}", localize_action_code(code)))
-                .collect::<Vec<_>>()
-                .join("\n");
-            welcome_parts.push(
-                text(perms_text)
-                    .font(FONT_LIGHT)
-                    .size(10.5)
-                    .line_height(LineHeight::Relative(1.5))
-                    .color(faded(rgb(0xc8c4bf), body_alpha))
-                    .into(),
-            );
-        }
-
-        if a.status.configured {
-            let prompts: Vec<Element<'a, Message>> = QUICK_PROMPTS
-                .iter()
-                .map(|(title, prompt)| quick_prompt_btn(title, prompt, body_alpha))
-                .collect();
-            welcome_parts.push(space().height(4.0).into());
-            welcome_parts.push(row(prompts).spacing(8.0).into());
+        if a.status.configured && QUICK_PROMPTS.len() >= 4 {
+            let prompt_grid = column![
+                row![
+                    prompt_card(QUICK_PROMPTS[0].0, QUICK_PROMPTS[0].1),
+                    prompt_card(QUICK_PROMPTS[1].0, QUICK_PROMPTS[1].1),
+                ]
+                .spacing(10.0)
+                .width(Length::Fill),
+                row![
+                    prompt_card(QUICK_PROMPTS[2].0, QUICK_PROMPTS[2].1),
+                    prompt_card(QUICK_PROMPTS[3].0, QUICK_PROMPTS[3].1),
+                ]
+                .spacing(10.0)
+                .width(Length::Fill),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill);
+            hero_items.push(space().height(8.0).into());
+            hero_items.push(prompt_grid.into());
         }
 
         feed_items.push(
-            container(column(welcome_parts).spacing(10.0).width(Length::Fill))
-                .padding(22.0)
-                .width(Length::Fill)
-                .style(surface_card_style(body_alpha))
-                .into(),
+            container(
+                column(hero_items)
+                    .spacing(10.0)
+                    .align_x(Horizontal::Center)
+                    .width(Length::Fill),
+            )
+            .padding(Padding {
+                top: 28.0,
+                bottom: 12.0,
+                left: 0.0,
+                right: 0.0,
+            })
+            .width(Length::Fill)
+            .into(),
         );
     } else {
         let last_idx = a.messages.len().saturating_sub(1);
@@ -1892,11 +1904,20 @@ pub fn view<'a>(
     }
 
     let scroll_extra = 11.0_f32.min(page_padding);
+    let chat_col_w = (ww - page_padding * 2.0).clamp(320.0, 860.0);
+
     let chat_scroll = page_scroll(
         Page::Assistant,
-        column(crate::components::animation::stagger_items(feed_items, 1))
-            .spacing(12.0)
-            .width(Length::Fill),
+        container(
+            container(
+                column(crate::components::animation::stagger_items(feed_items, 1))
+                    .spacing(12.0)
+                    .width(Length::Fill),
+            )
+            .width(chat_col_w),
+        )
+        .width(Length::Fill)
+        .center_x(Length::Fill),
         4.0,
         scroll_extra,
         8.0,
@@ -1982,21 +2003,11 @@ pub fn view<'a>(
             .font(FONT_LIGHT)
             .size(9.5)
             .line_height(LineHeight::Relative(1.35))
-            .color(faded(rgb(0x898d91), alpha)),
+            .color(faded(rgb(0x74787d), alpha))
+            .align_x(Horizontal::Center),
     )
-    .padding(Padding {
-        top: 6.0,
-        bottom: 6.0,
-        left: 11.0,
-        right: 11.0,
-    })
     .width(Length::Fill)
-    .style(bordered_surface_style(
-        rgba(0xffffff05),
-        rgba(0xffffff10),
-        8.0,
-        alpha,
-    ));
+    .center_x(Length::Fill);
 
     let mut bottom_items: Vec<Element<'a, Message>> = Vec::new();
 
@@ -2148,7 +2159,15 @@ pub fn view<'a>(
     }
 
     bottom_items.push(composer.into());
-    bottom_items.push(disclaimer.into());
+
+    let composer_capsule = container(
+        column(bottom_items)
+            .spacing(10.0)
+            .width(Length::Fill),
+    )
+    .padding([12.0, 14.0])
+    .width(chat_col_w)
+    .style(surface_card_style(alpha));
 
     let layout = column![
         container(crate::components::animation::stagger_block(header_bar, 0))
@@ -2168,11 +2187,19 @@ pub fn view<'a>(
             })
             .width(Length::Fill)
             .height(Length::Fill),
-        container(column(bottom_items).spacing(8.0).width(Length::Fill))
-            .padding(Padding {
-                top: 10.0,
-                bottom: 16.0,
-                left: page_padding,
+        container(
+            column![
+                container(composer_capsule).width(Length::Fill).center_x(Length::Fill),
+                container(disclaimer).width(chat_col_w).center_x(Length::Fill),
+            ]
+            .spacing(8.0)
+            .align_x(Horizontal::Center)
+            .width(Length::Fill),
+        )
+        .padding(Padding {
+            top: 8.0,
+            bottom: 16.0,
+            left: page_padding,
                 right: page_padding,
             })
             .width(Length::Fill),
