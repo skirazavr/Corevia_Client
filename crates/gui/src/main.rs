@@ -7507,6 +7507,18 @@ impl App {
                 self.shell.ai.toggle_section(key);
             }
             Message::AiLinkClicked(target) => {
+                if let Some(code) = target.strip_prefix("copy:") {
+                    self.shell.notifications.push_toast(
+                        None,
+                        i18n::t("common.copied").to_string(),
+                        views::notifications::ToastTone::Success,
+                        Some(Duration::from_secs(2)),
+                        None,
+                        String::new(),
+                        now,
+                    );
+                    return iced::clipboard::write(code.to_string());
+                }
                 if let Some(order_num) = target.strip_prefix("order:") {
                     let needle = order_num.trim().trim_start_matches('#').to_string();
                     self.shell.navigate(Page::Deals, now);

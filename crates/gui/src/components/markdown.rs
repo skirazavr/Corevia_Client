@@ -625,6 +625,7 @@ pub fn render_markdown<'a, M: Clone + 'a>(
         }
 
         if trimmed.starts_with("```") {
+            let lang_tag = trimmed.trim_start_matches('`').trim().to_string();
             i += 1;
             let mut code_lines: Vec<&str> = Vec::new();
             while i < lines.len() && !lines[i].trim().starts_with("```") {
@@ -635,13 +636,58 @@ pub fn render_markdown<'a, M: Clone + 'a>(
                 i += 1;
             }
             let code_text = code_lines.join("\n");
+            let copy_payload = format!("copy:{code_text}");
+            let header_row = row![
+                text(if lang_tag.is_empty() {
+                    "code".to_string()
+                } else {
+                    lang_tag
+                })
+                .font(FONT_MEDIUM)
+                .size(9.5)
+                .color(faded(rgb(0x898d91), alpha))
+                .width(Length::Fill),
+                button(
+                    text(crate::i18n::t("common.copy"))
+                        .font(FONT_MEDIUM)
+                        .size(9.5)
+                        .color(faded(rgb(0xd8d4cf), alpha)),
+                )
+                .padding([2.0, 8.0])
+                .on_press(on_link(copy_payload))
+                .style(move |_, status| {
+                    let hovered =
+                        matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    button::Style {
+                        background: Some(Background::Color(faded(
+                            if hovered { rgba(0xffffff1a) } else { rgba(0xffffff0c) },
+                            alpha,
+                        ))),
+                        border: Border {
+                            color: faded(rgba(0xffffff18), alpha),
+                            width: 1.0,
+                            radius: 6.0.into(),
+                        },
+                        ..button::Style::default()
+                    }
+                }),
+            ]
+            .align_y(Vertical::Center)
+            .width(Length::Fill);
+
             blocks.push(
                 container(
-                    text(code_text)
-                        .font(Font::MONOSPACE)
-                        .size(10.5)
-                        .line_height(LineHeight::Relative(1.45))
-                        .color(faded(rgb(0xe8e4df), alpha)),
+                    column![
+                        header_row,
+                        divider(rgba(0xffffff12), alpha),
+                        text(code_text)
+                            .font(Font::MONOSPACE)
+                            .size(10.5)
+                            .line_height(LineHeight::Relative(1.45))
+                            .color(faded(rgb(0xe8e4df), alpha)),
+                    ]
+                    .spacing(6.0)
+                    .width(Length::Fill),
                 )
                 .padding(10.0)
                 .width(Length::Fill)

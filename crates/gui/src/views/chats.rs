@@ -1459,7 +1459,37 @@ pub fn view<'a>(
                 .into(),
             );
         } else {
+            let mut last_day: Option<&str> = None;
             for msg in &c.messages {
+                if let Some(day) = msg.created_at.get(..10)
+                    && last_day != Some(day)
+                {
+                    last_day = Some(day);
+                    msg_items.push(
+                        container(
+                            container(
+                                text(day)
+                                    .font(FONT_MEDIUM)
+                                    .size(9.5)
+                                    .color(faded(rgb(0xa8a39e), body_alpha)),
+                            )
+                            .padding([3.0, 10.0])
+                            .style(move |_| container::Style {
+                                background: Some(Background::Color(faded(rgba(0xffffff0a), body_alpha))),
+                                border: Border {
+                                    color: faded(rgba(0xffffff14), body_alpha),
+                                    width: 1.0,
+                                    radius: 999.0.into(),
+                                },
+                                ..container::Style::default()
+                            }),
+                        )
+                        .width(Length::Fill)
+                        .align_x(Horizontal::Center)
+                        .padding([4.0, 0.0])
+                        .into(),
+                    );
+                }
                 let menu_open = c.context_menu_msg_id.as_deref() == Some(msg.id.as_str());
                 msg_items.push(chat_message_bubble(
                     msg,
@@ -1467,6 +1497,39 @@ pub fn view<'a>(
                     menu_open,
                     body_alpha,
                 ));
+            }
+            if is_typing {
+                let dots_phase = crate::theme::frame_time_s();
+                msg_items.push(
+                    container(
+                        row![
+                            iced::widget::canvas::Canvas::new(TypingDotsCanvas {
+                                time_s: dots_phase,
+                                color: crate::theme::seasonal_accent_color(),
+                                alpha: body_alpha,
+                            })
+                            .width(34.0)
+                            .height(14.0),
+                            text("chats.typing")
+                                .font(FONT_LIGHT)
+                                .size(10.0)
+                                .color(faded(rgb(0xa8a39e), body_alpha)),
+                        ]
+                        .spacing(6.0)
+                        .align_y(Vertical::Center),
+                    )
+                    .padding([6.0, 12.0])
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(faded(rgba(0xffffff08), body_alpha))),
+                        border: Border {
+                            color: faded(rgba(0xffffff14), body_alpha),
+                            width: 1.0,
+                            radius: 12.0.into(),
+                        },
+                        ..container::Style::default()
+                    })
+                    .into(),
+                );
             }
         }
 
@@ -1639,4 +1702,38 @@ pub fn view<'a>(
     .height(ph);
 
     at(wx, wy, ww, ph, layout)
+}
+
+struct TypingDotsCanvas {
+    time_s: f32,
+    color: iced::Color,
+    alpha: f32,
+}
+
+impl iced::widget::canvas::Program<Message> for TypingDotsCanvas {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        let mut frame = iced::widget::canvas::Frame::new(renderer, bounds.size());
+        let cy = bounds.height * 0.5;
+        for i in 0..3 {
+            let phase = self.time_s * 5.2 - (i as f32) * 0.85;
+            let bounce = phase.sin().max(0.0);
+            let x = 6.0 + (i as f32) * 11.0;
+            let y = cy - bounce * 3.2;
+            let a = (0.45 + bounce * 0.55) * self.alpha;
+            frame.fill(
+                &iced::widget::canvas::Path::circle(iced::Point::new(x, y), 2.6),
+                faded(self.color, a),
+            );
+        }
+        vec![frame.into_geometry()]
+    }
 }
