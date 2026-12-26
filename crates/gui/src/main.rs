@@ -7376,7 +7376,7 @@ impl App {
             }
             Message::SetupStatusLoaded(result) => {
                 self.setup.checking = false;
-                if self.authenticated {
+                if self.authenticated || self.setup.preview_mode {
                     return Task::none();
                 }
                 match result {
