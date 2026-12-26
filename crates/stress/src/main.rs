@@ -17,6 +17,7 @@ mod metrics;
 mod runner;
 
 use iced::alignment::Vertical;
+use iced::animation::Easing;
 use iced::font::Weight;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
 use iced::widget::{
@@ -24,8 +25,8 @@ use iced::widget::{
     scrollable, space, stack, text, text_input,
 };
 use iced::{
-    mouse, window, Background, Border, Color, Element, Font, Length, Padding, Point, Rectangle,
-    Renderer, Shadow, Size, Subscription, Task, Theme, Vector,
+    mouse, window, Animation, Background, Border, Color, Element, Font, Length, Padding, Point,
+    Rectangle, Renderer, Shadow, Size, Subscription, Task, Theme, Vector,
 };
 use metrics::{MetricsCollector, OperationReport, StressReport};
 use runner::{execute_stress_run, LoadProfile, StressConfig, StressEvent};
@@ -47,9 +48,8 @@ static APP_LOGO_HANDLE: LazyLock<iced_image::Handle> = LazyLock::new(|| match &*
     None => iced_image::Handle::from_bytes(APP_LOGO_PNG),
 });
 
-// ── Corevia Typography (Merriweather UI + Consolas Telemetry) ───────────────
+// ── Corevia Typography (Unified Merriweather across all UI & telemetry) ─────
 const UI_FONT_NAME: &str = "Merriweather";
-const MONO_FONT_NAME: &str = "Consolas";
 
 const SANS: Font = Font::with_name(UI_FONT_NAME);
 const SANS_MEDIUM: Font = Font {
@@ -64,11 +64,8 @@ const SANS_BOLD: Font = Font {
     weight: Weight::Bold,
     ..Font::with_name(UI_FONT_NAME)
 };
-const MONO: Font = Font::with_name(MONO_FONT_NAME);
-const MONO_BOLD: Font = Font {
-    weight: Weight::Bold,
-    ..Font::with_name(MONO_FONT_NAME)
-};
+const MONO: Font = SANS;
+const MONO_BOLD: Font = SANS_SEMIBOLD;
 
 // ── Dynamic Corevia Dark / Light Palette ────────────────────────────────────
 #[derive(Clone, Copy)]
@@ -172,6 +169,47 @@ fn palette(light: bool) -> Palette {
     }
 }
 
+fn mix_color(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0.0, 1.0);
+    Color {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+        a: a.a + (b.a - a.a) * t,
+    }
+}
+
+fn palette_blended(light_blend: f32) -> Palette {
+    let d = palette(false);
+    let l = palette(true);
+    let t = light_blend.clamp(0.0, 1.0);
+    Palette {
+        light: t > 0.5,
+        bg_base: mix_color(d.bg_base, l.bg_base, t),
+        bg_sidebar: mix_color(d.bg_sidebar, l.bg_sidebar, t),
+        bg_card: mix_color(d.bg_card, l.bg_card, t),
+        bg_elevated: mix_color(d.bg_elevated, l.bg_elevated, t),
+        bg_input: mix_color(d.bg_input, l.bg_input, t),
+        bg_input_focus: mix_color(d.bg_input_focus, l.bg_input_focus, t),
+        border_subtle: mix_color(d.border_subtle, l.border_subtle, t),
+        border_strong: mix_color(d.border_strong, l.border_strong, t),
+        border_divider: mix_color(d.border_divider, l.border_divider, t),
+        text_primary: mix_color(d.text_primary, l.text_primary, t),
+        text_secondary: mix_color(d.text_secondary, l.text_secondary, t),
+        text_muted: mix_color(d.text_muted, l.text_muted, t),
+        text_dim: mix_color(d.text_dim, l.text_dim, t),
+        accent: mix_color(d.accent, l.accent, t),
+        accent_hover: mix_color(d.accent_hover, l.accent_hover, t),
+        accent_dark: mix_color(d.accent_dark, l.accent_dark, t),
+        accent_text: mix_color(d.accent_text, l.accent_text, t),
+        mint: mix_color(d.mint, l.mint, t),
+        amber: mix_color(d.amber, l.amber, t),
+        rose: mix_color(d.rose, l.rose, t),
+        rose_hover: mix_color(d.rose_hover, l.rose_hover, t),
+        sky: mix_color(d.sky, l.sky, t),
+    }
+}
+
 fn app_window_icon() -> Option<window::Icon> {
     let (w, h, rgba) = APP_LOGO_RGBA.as_ref()?;
     window::icon::from_rgba(rgba.clone(), *w, *h).ok()
@@ -243,6 +281,7 @@ enum Message {
     StartRun,
     StopRun,
     SaveReport,
+    FrameTick(Instant),
     Tick,
 }
 
@@ -275,6 +314,12 @@ struct StressApp {
     sidebar_collapsed: bool,
     page: NavPage,
     search_query: String,
+
+    now: Instant,
+    app_started_at: Instant,
+    theme_anim: Animation<bool>,
+    sidebar_anim: Animation<bool>,
+    display_progress: f32,
 
     url: String,
     admin_user: String,
@@ -326,6 +371,7 @@ struct StressApp {
 impl StressApp {
     fn new() -> (Self, Task<Message>) {
         let default_pass = std::env::var("COREVIA_STRESS_PASSWORD").unwrap_or_default();
+        let now = Instant::now();
         (
             Self {
                 light: false,
@@ -333,6 +379,16 @@ impl StressApp {
                 sidebar_collapsed: false,
                 page: NavPage::Overview,
                 search_query: String::new(),
+
+                now,
+                app_started_at: now,
+                theme_anim: Animation::new(false)
+                    .easing(Easing::EaseInOutCubic)
+                    .duration(Duration::from_millis(280)),
+                sidebar_anim: Animation::new(false)
+                    .easing(Easing::EaseInOutCubic)
+                    .duration(Duration::from_millis(240)),
+                display_progress: 0.0,
 
                 url: "http://localhost:8080".to_string(),
                 admin_user: "admin".to_string(),
@@ -388,12 +444,22 @@ impl StressApp {
         )
     }
 
+    fn is_animating(&self) -> bool {
+        self.running
+            || self.theme_anim.is_animating(self.now)
+            || self.sidebar_anim.is_animating(self.now)
+            || (self.progress - self.display_progress).abs() > 0.002
+    }
+
     fn subscription(&self) -> Subscription<Message> {
+        let mut subs = Vec::new();
         if self.running {
-            iced::time::every(Duration::from_millis(500)).map(|_| Message::Tick)
-        } else {
-            Subscription::none()
+            subs.push(iced::time::every(Duration::from_millis(500)).map(|_| Message::Tick));
         }
+        if self.is_animating() {
+            subs.push(window::frames().map(Message::FrameTick));
+        }
+        Subscription::batch(subs)
     }
 
     fn update(&mut self, msg: Message) -> Task<Message> {
@@ -407,8 +473,28 @@ impl StressApp {
                 return window::oldest().and_then(window::toggle_maximize);
             }
             Message::CloseWindow => return iced::exit(),
-            Message::ToggleTheme => self.light = !self.light,
-            Message::ToggleSidebar => self.sidebar_collapsed = !self.sidebar_collapsed,
+            Message::ToggleTheme => {
+                self.now = Instant::now();
+                self.light = !self.light;
+                self.theme_anim.go_mut(self.light, self.now);
+            }
+            Message::ToggleSidebar => {
+                self.now = Instant::now();
+                self.sidebar_collapsed = !self.sidebar_collapsed;
+                self.sidebar_anim.go_mut(self.sidebar_collapsed, self.now);
+            }
+            Message::FrameTick(frame_now) => {
+                let dt = frame_now
+                    .saturating_duration_since(self.now)
+                    .as_secs_f32()
+                    .clamp(0.001, 0.1);
+                self.now = frame_now;
+                let alpha = (1.0 - (-dt * 10.0).exp()).clamp(0.05, 1.0);
+                self.display_progress += (self.progress - self.display_progress) * alpha;
+                if (self.progress - self.display_progress).abs() < 0.001 {
+                    self.display_progress = self.progress;
+                }
+            }
             Message::SelectPage(p) => self.page = p,
             Message::SearchChanged(v) => self.search_query = v,
 
@@ -525,6 +611,7 @@ impl StressApp {
                 self.verdict = RunVerdict::Running;
                 self.phase_title = "Инициализация стресс-теста...".to_string();
                 self.progress = 0.02;
+                self.display_progress = 0.0;
                 self.status_banner.clear();
                 self.started_at = Some(Instant::now());
                 self.elapsed_secs = 0;
@@ -703,14 +790,19 @@ impl StressApp {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let p = palette(self.light);
-        let backdrop = Canvas::new(AmbientBackdrop { light: self.light })
-            .width(Length::Fill)
-            .height(Length::Fill);
+        let light_blend = self.theme_anim.interpolate(0.0_f32, 1.0_f32, self.now);
+        let p = palette_blended(light_blend);
+        let time_s = self.now.saturating_duration_since(self.app_started_at).as_secs_f32();
+        let backdrop = Canvas::new(AmbientBackdrop {
+            light_blend,
+            time_s,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill);
 
         let shell = column![
             self.view_title_bar(p),
-            row![self.view_sidebar(p), self.view_main_content(p)]
+            row![self.view_sidebar(p), self.view_main_content(p, time_s)]
                 .width(Length::Fill)
                 .height(Length::Fill),
         ]
@@ -831,13 +923,15 @@ impl StressApp {
     }
 
     fn view_sidebar(&self, p: Palette) -> Element<'_, Message> {
-        let width = if self.sidebar_collapsed { 62.0 } else { 228.0 };
+        let collapse_t = self.sidebar_anim.interpolate(0.0_f32, 1.0_f32, self.now);
+        let width = 228.0 + (62.0 - 228.0) * collapse_t;
+        let show_compact = collapse_t > 0.55;
 
         let nav_items = column![
-            nav_btn(p, "Обзор и запуск", NavPage::Overview, self.page, self.sidebar_collapsed),
-            nav_btn(p, "Настройка", NavPage::Config, self.page, self.sidebar_collapsed),
-            nav_btn(p, "Проверки и метрики", NavPage::Operations, self.page, self.sidebar_collapsed),
-            nav_btn(p, "Консоль", NavPage::Console, self.page, self.sidebar_collapsed),
+            nav_btn(p, "Обзор и запуск", NavPage::Overview, self.page, show_compact),
+            nav_btn(p, "Настройка", NavPage::Config, self.page, show_compact),
+            nav_btn(p, "Проверки и метрики", NavPage::Operations, self.page, show_compact),
+            nav_btn(p, "Консоль", NavPage::Console, self.page, show_compact),
         ]
         .spacing(4);
 
@@ -849,7 +943,7 @@ impl StressApp {
             RunVerdict::Error => (p.rose, "Сбой"),
         };
 
-        let footer: Element<'_, Message> = if self.sidebar_collapsed {
+        let footer: Element<'_, Message> = if show_compact {
             container(status_dot(dot_color))
                 .width(Length::Fill)
                 .center_x(Length::Fill)
@@ -920,9 +1014,9 @@ impl StressApp {
         .into()
     }
 
-    fn view_main_content(&self, p: Palette) -> Element<'_, Message> {
+    fn view_main_content(&self, p: Palette, time_s: f32) -> Element<'_, Message> {
         let body: Element<'_, Message> = match self.page {
-            NavPage::Overview => self.view_overview_page(p),
+            NavPage::Overview => self.view_overview_page(p, time_s),
             NavPage::Config => self.view_config_page(p),
             NavPage::Operations => self.view_operations_page(p),
             NavPage::Console => self.view_console_page(p),
@@ -938,7 +1032,7 @@ impl StressApp {
         .into()
     }
 
-    fn view_overview_page(&self, p: Palette) -> Element<'_, Message> {
+    fn view_overview_page(&self, p: Palette, time_s: f32) -> Element<'_, Message> {
         let primary_cta = if self.running {
             action_btn(p, "Остановить тест", BtnKind::Danger, Some(Message::StopRun))
         } else {
@@ -1035,13 +1129,13 @@ impl StressApp {
                         .size(14)
                         .color(p.text_primary),
                     space().width(Length::Fill),
-                    text(format!("{:.0}%", self.progress * 100.0))
+                    text(format!("{:.0}%", self.display_progress * 100.0))
                         .font(MONO_BOLD)
                         .size(13)
                         .color(p.accent),
                 ]
                 .align_y(Vertical::Center),
-                progress_bar(0.0..=1.0, self.progress)
+                progress_bar(0.0..=1.0, self.display_progress)
                     .girth(6.0)
                     .style(move |_| progress_bar::Style {
                         background: Background::Color(p.bg_input),
@@ -1140,6 +1234,11 @@ impl StressApp {
                     rps: &self.rps_history,
                     p95: &self.p95_history,
                     p,
+                    pulse: if self.running {
+                        0.5 + 0.5 * (time_s * 4.5).sin()
+                    } else {
+                        0.0
+                    },
                 })
                 .width(Length::Fill)
                 .height(Length::Fixed(220.0)),
@@ -2187,7 +2286,8 @@ impl canvas::Program<Message> for SidebarGlyph {
 }
 
 struct AmbientBackdrop {
-    light: bool,
+    light_blend: f32,
+    time_s: f32,
 }
 
 impl canvas::Program<Message> for AmbientBackdrop {
@@ -2202,32 +2302,28 @@ impl canvas::Program<Message> for AmbientBackdrop {
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let p = palette(self.light);
+        let p = palette_blended(self.light_blend);
         frame.fill_rectangle(Point::ORIGIN, bounds.size(), p.bg_base);
 
-        // Soft multi-layer ambient corner glows matching Corevia's atmospheric backdrop
-        let glow_left = if self.light {
-            rgb(0xe8a88a)
-        } else {
-            rgb(0x4a2538)
-        };
-        let glow_right = if self.light {
-            rgb(0xa8d5ba)
-        } else {
-            rgb(0x1b3d32)
-        };
-        for i in 0..18 {
-            let t = i as f32 / 18.0;
-            let r = (bounds.width.max(bounds.height) * 0.42) * (1.0 - t * 0.82);
-            let alpha = (1.0 - t) * if self.light { 0.014 } else { 0.022 };
-            frame.fill(
-                &Path::circle(Point::new(bounds.width * 0.16, bounds.height * 0.12), r),
-                Color { a: alpha, ..glow_left },
-            );
-            frame.fill(
-                &Path::circle(Point::new(bounds.width * 0.86, bounds.height * 0.18), r),
-                Color { a: alpha, ..glow_right },
-            );
+        // Soft drifting multi-layer ambient corner glows matching Corevia's aurora backdrop
+        let glow_left = mix_color(rgb(0x4a2538), rgb(0xe8a88a), self.light_blend);
+        let glow_right = mix_color(rgb(0x1b3d32), rgb(0xa8d5ba), self.light_blend);
+        let t = self.time_s * 0.25;
+        let left_center = Point::new(
+            bounds.width * (0.16 + (t * 0.8).sin() * 0.04),
+            bounds.height * (0.12 + (t * 0.6).cos() * 0.03),
+        );
+        let right_center = Point::new(
+            bounds.width * (0.86 + (t * 0.7 + 1.2).cos() * 0.04),
+            bounds.height * (0.18 + (t * 0.55 + 0.7).sin() * 0.03),
+        );
+        let max_alpha = 0.022 + (0.014 - 0.022) * self.light_blend;
+        for i in 0..20 {
+            let f = i as f32 / 20.0;
+            let r = (bounds.width.max(bounds.height) * 0.42) * (1.0 - f * 0.82);
+            let alpha = (1.0 - f) * max_alpha;
+            frame.fill(&Path::circle(left_center, r), Color { a: alpha, ..glow_left });
+            frame.fill(&Path::circle(right_center, r), Color { a: alpha, ..glow_right });
         }
 
         vec![frame.into_geometry()]
@@ -2238,6 +2334,7 @@ struct TelemetryChart<'a> {
     rps: &'a [f64],
     p95: &'a [f64],
     p: Palette,
+    pulse: f32,
 }
 
 impl canvas::Program<Message> for TelemetryChart<'_> {
@@ -2269,14 +2366,14 @@ impl canvas::Program<Message> for TelemetryChart<'_> {
             );
         }
 
-        draw_series(&mut frame, w, h, self.rps, self.p.accent_hover);
-        draw_series(&mut frame, w, h, self.p95, self.p.amber);
+        draw_series(&mut frame, w, h, self.rps, self.p.accent_hover, self.pulse);
+        draw_series(&mut frame, w, h, self.p95, self.p.amber, self.pulse);
 
         vec![frame.into_geometry()]
     }
 }
 
-fn draw_series(frame: &mut Frame, w: f32, h: f32, data: &[f64], color: Color) {
+fn draw_series(frame: &mut Frame, w: f32, h: f32, data: &[f64], color: Color, pulse: f32) {
     if data.len() < 2 {
         return;
     }
@@ -2314,6 +2411,8 @@ fn draw_series(frame: &mut Frame, w: f32, h: f32, data: &[f64], color: Color) {
     });
     frame.stroke(&line, Stroke::default().with_width(2.2).with_color(color));
 
-    frame.fill(&Path::circle(last_pt, 6.0), Color { a: 0.24, ..color });
+    let halo_r = 6.0 + pulse * 4.5;
+    let halo_a = 0.24 - pulse * 0.10;
+    frame.fill(&Path::circle(last_pt, halo_r), Color { a: halo_a, ..color });
     frame.fill(&Path::circle(last_pt, 3.0), color);
 }
