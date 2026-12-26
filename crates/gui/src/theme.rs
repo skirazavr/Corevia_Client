@@ -47,6 +47,10 @@ fn season_from_u8(v: u8) -> corevia_core::season::Season {
         6 => Season::Summer,
         7 => Season::Autumn,
         8 => Season::Halloween,
+        9 => Season::Easter,
+        10 => Season::Aurora,
+        11 => Season::Sakura,
+        12 => Season::Starlight,
         _ => Season::None,
     }
 }
@@ -90,6 +94,10 @@ fn seasonal_heading_for(season: corevia_core::season::Season, light: bool) -> Co
         Season::Summer => raw_rgb(if light { 0x92400e } else { 0xfef9c3 }),
         Season::Autumn => raw_rgb(if light { 0x7c2d12 } else { 0xffedd5 }),
         Season::Halloween => raw_rgb(if light { 0x4c1d95 } else { 0xf3e8ff }),
+        Season::Easter => raw_rgb(if light { 0x5b21b6 } else { 0xf5f3ff }),
+        Season::Aurora => raw_rgb(if light { 0x115e59 } else { 0xccfbf1 }),
+        Season::Sakura => raw_rgb(if light { 0x9d174d } else { 0xfce7f3 }),
+        Season::Starlight => raw_rgb(if light { 0x1e3a8a } else { 0xe0f2fe }),
     }
 }
 
@@ -105,6 +113,10 @@ fn seasonal_accent_for(season: corevia_core::season::Season, light: bool) -> Col
         Season::Summer => raw_rgb(if light { 0xd97706 } else { 0xf2ad36 }),
         Season::Autumn => raw_rgb(if light { 0xc2410c } else { 0xe07b39 }),
         Season::Halloween => raw_rgb(if light { 0x7c3aed } else { 0xb374f7 }),
+        Season::Easter => raw_rgb(if light { 0x7c3aed } else { 0xb794f4 }),
+        Season::Aurora => raw_rgb(if light { 0x0d9488 } else { 0x2dd4bf }),
+        Season::Sakura => raw_rgb(if light { 0xdb2777 } else { 0xf472b6 }),
+        Season::Starlight => raw_rgb(if light { 0x2563eb } else { 0x60a5fa }),
     }
 }
 
@@ -222,6 +234,18 @@ fn seasonal_gradient_stops_for(
         }
         Season::Halloween => {
             if light { (0x4c1d95, 0x7c3aed, 0xea580c) } else { (0xf3e8ff, 0xc084fc, 0xfb923c) }
+        }
+        Season::Easter => {
+            if light { (0x5b21b6, 0x059669, 0xd97706) } else { (0xf5f3ff, 0xc4b5fd, 0xfde68a) }
+        }
+        Season::Aurora => {
+            if light { (0x0f766e, 0x2563eb, 0x6d28d9) } else { (0xccfbf1, 0x5eead4, 0xa5b4fc) }
+        }
+        Season::Sakura => {
+            if light { (0x9d174d, 0xdb2777, 0x6d28d9) } else { (0xfdf2f8, 0xf9a8d4, 0xc4b5fd) }
+        }
+        Season::Starlight => {
+            if light { (0x1e3a8a, 0x2563eb, 0x0284c7) } else { (0xf0f9ff, 0x93c5fd, 0xc4b5fd) }
         }
     }
 }

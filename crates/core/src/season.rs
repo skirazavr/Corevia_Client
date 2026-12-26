@@ -21,19 +21,27 @@ pub enum Season {
     Summer = 6,
     Autumn = 7,
     Halloween = 8,
+    Easter = 9,
+    Aurora = 10,
+    Sakura = 11,
+    Starlight = 12,
 }
 
 impl Season {
-    /// All 8 active seasonal subthemes in calendar-friendly display order.
-    pub const ALL: [Season; 8] = [
+    /// All 12 active seasonal and atmospheric subthemes in display order.
+    pub const ALL: [Season; 12] = [
         Season::Christmas,
         Season::NewYear,
         Season::Winter,
         Season::Valentine,
         Season::Spring,
+        Season::Easter,
         Season::Summer,
         Season::Autumn,
         Season::Halloween,
+        Season::Aurora,
+        Season::Sakura,
+        Season::Starlight,
     ];
 
     /// Stable lowercase identifier used in `settings.json`.
@@ -48,6 +56,10 @@ impl Season {
             Season::Summer => "summer",
             Season::Autumn => "autumn",
             Season::Halloween => "halloween",
+            Season::Easter => "easter",
+            Season::Aurora => "aurora",
+            Season::Sakura => "sakura",
+            Season::Starlight => "starlight",
         }
     }
 
@@ -63,6 +75,10 @@ impl Season {
             Season::Summer => "season.summer",
             Season::Autumn => "season.autumn",
             Season::Halloween => "season.halloween",
+            Season::Easter => "season.easter",
+            Season::Aurora => "season.aurora",
+            Season::Sakura => "season.sakura",
+            Season::Starlight => "season.starlight",
         }
     }
 
@@ -78,6 +94,10 @@ impl Season {
             Season::Summer => 0xf59e0b,
             Season::Autumn => 0xea580c,
             Season::Halloween => 0xa855f7,
+            Season::Easter => 0xa78bfa,
+            Season::Aurora => 0x2dd4bf,
+            Season::Sakura => 0xf472b6,
+            Season::Starlight => 0x60a5fa,
         }
     }
 
@@ -93,6 +113,10 @@ impl Season {
             Season::Summer => Some(0xfde047),
             Season::Autumn => Some(0xfdba74),
             Season::Halloween => Some(0xc084fc),
+            Season::Easter => Some(0xddd6fe),
+            Season::Aurora => Some(0x99f6e4),
+            Season::Sakura => Some(0xf9a8d4),
+            Season::Starlight => Some(0xbfdbfe),
         }
     }
 
@@ -108,6 +132,10 @@ impl Season {
             Season::Summer => Some((0xf59e0b, 0x14b8a6)),
             Season::Autumn => Some((0xd97706, 0xb91c1c)),
             Season::Halloween => Some((0x7c3aed, 0xf97316)),
+            Season::Easter => Some((0xa78bfa, 0x34d399)),
+            Season::Aurora => Some((0x14b8a6, 0x6366f1)),
+            Season::Sakura => Some((0xec4899, 0x6366f1)),
+            Season::Starlight => Some((0x3b82f6, 0x8b5cf6)),
         }
     }
 
@@ -123,6 +151,10 @@ impl Season {
             "summer" => Some(Season::Summer),
             "autumn" | "fall" => Some(Season::Autumn),
             "halloween" => Some(Season::Halloween),
+            "easter" => Some(Season::Easter),
+            "aurora" => Some(Season::Aurora),
+            "sakura" => Some(Season::Sakura),
+            "starlight" => Some(Season::Starlight),
             _ => None,
         }
     }
@@ -137,6 +169,10 @@ impl Season {
             6 => Season::Summer,
             7 => Season::Autumn,
             8 => Season::Halloween,
+            9 => Season::Easter,
+            10 => Season::Aurora,
+            11 => Season::Sakura,
+            12 => Season::Starlight,
             _ => Season::None,
         }
     }

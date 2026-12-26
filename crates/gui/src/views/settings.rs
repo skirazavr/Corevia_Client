@@ -1130,8 +1130,10 @@ fn seasonal_selector_card<'a>(
         column![
             pair_row(Season::Christmas, Season::NewYear),
             pair_row(Season::Winter, Season::Valentine),
-            pair_row(Season::Spring, Season::Summer),
-            pair_row(Season::Autumn, Season::Halloween),
+            pair_row(Season::Spring, Season::Easter),
+            pair_row(Season::Summer, Season::Autumn),
+            pair_row(Season::Halloween, Season::Aurora),
+            pair_row(Season::Sakura, Season::Starlight),
         ]
         .spacing(4.0)
         .width(Length::Fill),
@@ -1933,6 +1935,34 @@ impl canvas::Program<Message> for SeasonSwatchCanvas {
                 Color::from_rgba8(0xff, 0x9b, 0x3d, 0.28),
                 Color::from_rgba8(0xff, 0xba, 0x66, 0.92),
             ),
+            Season::Easter => (
+                Color::from_rgb8(0x25, 0x1e, 0x3e),
+                Color::from_rgb8(0x3f, 0x33, 0x66),
+                Color::from_rgb8(0x2f, 0x6b, 0x56),
+                Color::from_rgba8(0xfd, 0xe6, 0x8a, 0.28),
+                Color::from_rgba8(0xf5, 0xe1, 0xff, 0.92),
+            ),
+            Season::Aurora => (
+                Color::from_rgb8(0x0c, 0x1a, 0x28),
+                Color::from_rgb8(0x11, 0x3c, 0x46),
+                Color::from_rgb8(0x2d, 0x25, 0x63),
+                Color::from_rgba8(0x2d, 0xd4, 0xbf, 0.30),
+                Color::from_rgba8(0x99, 0xf6, 0xe4, 0.92),
+            ),
+            Season::Sakura => (
+                Color::from_rgb8(0x1b, 0x16, 0x30),
+                Color::from_rgb8(0x38, 0x1e, 0x42),
+                Color::from_rgb8(0x8c, 0x34, 0x5c),
+                Color::from_rgba8(0xf4, 0x72, 0xb6, 0.30),
+                Color::from_rgba8(0xfc, 0xd5, 0xe6, 0.92),
+            ),
+            Season::Starlight => (
+                Color::from_rgb8(0x0b, 0x13, 0x2b),
+                Color::from_rgb8(0x16, 0x26, 0x4d),
+                Color::from_rgb8(0x2b, 0x3a, 0x78),
+                Color::from_rgba8(0x60, 0xa5, 0xfa, 0.28),
+                Color::from_rgba8(0xe0, 0xf2, 0xfe, 0.94),
+            ),
             Season::None => (
                 Color::from_rgb8(0x20, 0x24, 0x2a),
                 Color::from_rgb8(0x27, 0x2b, 0x32),
@@ -2250,6 +2280,138 @@ impl canvas::Program<Message> for SeasonSwatchCanvas {
                 };
                 draw_bat(&mut frame, mx - 18.0, my - 8.0, 0.95);
                 draw_bat(&mut frame, mx - 8.0, my + 7.0, 0.72);
+            }
+            Season::Easter => {
+                // Ornate painted Easter egg with chevron ribbon & willow buds
+                let egg = Path::new(|b| {
+                    b.move_to(Point::new(mx, my - 14.0));
+                    b.bezier_curve_to(
+                        Point::new(mx + 10.5, my - 11.0),
+                        Point::new(mx + 12.0, my + 12.0),
+                        Point::new(mx, my + 13.5),
+                    );
+                    b.bezier_curve_to(
+                        Point::new(mx - 12.0, my + 12.0),
+                        Point::new(mx - 10.5, my - 11.0),
+                        Point::new(mx, my - 14.0),
+                    );
+                    b.close();
+                });
+                frame.fill(&egg, faded(motif_col, 0.28 * self.alpha));
+                frame.stroke(&egg, stroke);
+                let zig = Path::new(|b| {
+                    b.move_to(Point::new(mx - 8.5, my - 1.0));
+                    b.line_to(Point::new(mx - 4.0, my - 5.0));
+                    b.line_to(Point::new(mx, my - 1.0));
+                    b.line_to(Point::new(mx + 4.0, my - 5.0));
+                    b.line_to(Point::new(mx + 8.5, my - 1.0));
+                });
+                frame.stroke(&zig, stroke);
+                let gold_dot = Color::from_rgba8(0xfd, 0xe6, 0x8a, 0.92 * self.alpha);
+                frame.fill(&Path::circle(Point::new(mx - 4.5, my + 5.0), 1.8), gold_dot);
+                frame.fill(&Path::circle(Point::new(mx, my + 5.0), 1.8), gold_dot);
+                frame.fill(&Path::circle(Point::new(mx + 4.5, my + 5.0), 1.8), gold_dot);
+                // Companion willow sprig
+                let sprig = Path::new(|b| {
+                    b.move_to(Point::new(mx - 22.0, my + 12.0));
+                    b.bezier_curve_to(
+                        Point::new(mx - 18.0, my + 2.0),
+                        Point::new(mx - 16.0, my - 6.0),
+                        Point::new(mx - 13.0, my - 12.0),
+                    );
+                });
+                frame.stroke(&sprig, thin_stroke);
+                frame.fill(&Path::circle(Point::new(mx - 17.0, my - 3.0), 2.3), faded(motif_col, 0.78 * self.alpha));
+                frame.fill(&Path::circle(Point::new(mx - 14.0, my - 10.0), 2.0), faded(motif_col, 0.78 * self.alpha));
+            }
+            Season::Aurora => {
+                // Dual undulating aurora borealis ribbons + arctic stars
+                let band1 = Path::new(|b| {
+                    b.move_to(Point::new(mx - 34.0, my + 10.0));
+                    b.bezier_curve_to(
+                        Point::new(mx - 20.0, my - 16.0),
+                        Point::new(mx - 2.0, my + 12.0),
+                        Point::new(w + 4.0, my - 12.0),
+                    );
+                });
+                let band2 = Path::new(|b| {
+                    b.move_to(Point::new(mx - 30.0, my + 15.0));
+                    b.bezier_curve_to(
+                        Point::new(mx - 14.0, my - 6.0),
+                        Point::new(mx + 2.0, my + 16.0),
+                        Point::new(w + 4.0, my - 4.0),
+                    );
+                });
+                frame.stroke(
+                    &band1,
+                    Stroke::default()
+                        .with_width(3.4)
+                        .with_color(Color::from_rgba8(0x2d, 0xd4, 0xbf, 0.65 * self.alpha))
+                        .with_line_cap(LineCap::Round),
+                );
+                frame.stroke(
+                    &band2,
+                    Stroke::default()
+                        .with_width(2.2)
+                        .with_color(Color::from_rgba8(0xa5, 0xb4, 0xfc, 0.62 * self.alpha))
+                        .with_line_cap(LineCap::Round),
+                );
+                draw_4pt_star(&mut frame, mx - 6.0, my - 11.0, 4.5, faded(motif_col, self.alpha));
+                draw_4pt_star(&mut frame, mx - 24.0, my - 7.0, 3.0, faded(motif_col, 0.75 * self.alpha));
+                frame.fill(&Path::circle(Point::new(mx + 6.0, my + 9.0), 1.6), faded(motif_col, 0.8 * self.alpha));
+            }
+            Season::Sakura => {
+                // Moonlit full moon + arched branch + 5-petal pink blossoms
+                frame.fill(
+                    &Path::circle(Point::new(mx - 2.0, my - 3.0), 13.5),
+                    Color::from_rgba8(0xfd, 0xf2, 0xf8, 0.22 * self.alpha),
+                );
+                frame.stroke(&Path::circle(Point::new(mx - 2.0, my - 3.0), 13.5), thin_stroke);
+                let bough = Path::new(|b| {
+                    b.move_to(Point::new(w + 2.0, my + 6.0));
+                    b.bezier_curve_to(
+                        Point::new(mx + 4.0, my + 2.0),
+                        Point::new(mx - 10.0, my - 2.0),
+                        Point::new(mx - 26.0, my + 8.0),
+                    );
+                });
+                frame.stroke(&bough, stroke);
+                for (cx, cy, rad) in [(mx + 4.0, my + 1.0, 5.2), (mx - 12.0, my + 2.0, 4.2)] {
+                    for i in 0..5 {
+                        let a = (i as f32) * (2.0 * PI / 5.0);
+                        let (sa, ca) = a.sin_cos();
+                        frame.fill(
+                            &Path::circle(Point::new(cx + ca * rad, cy + sa * rad), rad * 0.58),
+                            faded(motif_col, 0.88 * self.alpha),
+                        );
+                    }
+                    frame.fill(
+                        &Path::circle(Point::new(cx, cy), rad * 0.36),
+                        Color::from_rgba8(0xfd, 0xe6, 0x8a, 0.9 * self.alpha),
+                    );
+                }
+            }
+            Season::Starlight => {
+                // Constellation lines connecting glowing stars + shooting star trail
+                let pts = [
+                    Point::new(mx - 24.0, my + 8.0),
+                    Point::new(mx - 12.0, my - 6.0),
+                    Point::new(mx + 1.0, my + 2.0),
+                    Point::new(mx + 11.0, my - 10.0),
+                ];
+                for pair in pts.windows(2) {
+                    frame.stroke(&Path::line(pair[0], pair[1]), thin_stroke);
+                }
+                for (idx, pt) in pts.iter().enumerate() {
+                    let r = if idx % 2 == 1 { 4.4 } else { 3.0 };
+                    draw_4pt_star(&mut frame, pt.x, pt.y, r, faded(motif_col, self.alpha));
+                }
+                // Shooting star arc
+                let trail = Path::new(|b| {
+                    b.move_to(Point::new(mx - 28.0, my - 12.0));
+                    b.line_to(Point::new(mx - 15.0, my - 16.0));
+                });
+                frame.stroke(&trail, thin_stroke);
             }
             Season::None => {}
         }
@@ -2639,6 +2801,10 @@ pub fn settings_tab_matches(tab: SettingsTab, query: &str) -> bool {
             "season.summer",
             "season.autumn",
             "season.halloween",
+            "season.easter",
+            "season.aurora",
+            "season.sakura",
+            "season.starlight",
             "settings.additional_options",
             "settings.interface_language",
             "settings.density",
@@ -2890,9 +3056,17 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
             .width(Length::Fill),
             row![
                 season_tile(Season::Spring),
+                season_tile(Season::Easter),
                 season_tile(Season::Summer),
                 season_tile(Season::Autumn),
+            ]
+            .spacing(10.0)
+            .width(Length::Fill),
+            row![
                 season_tile(Season::Halloween),
+                season_tile(Season::Aurora),
+                season_tile(Season::Sakura),
+                season_tile(Season::Starlight),
             ]
             .spacing(10.0)
             .width(Length::Fill),
@@ -2908,10 +3082,16 @@ fn appearance_tab_body<'a>(s: &'a Settings, content_w: f32, alpha: f32) -> Eleme
             row![season_tile(Season::Winter), season_tile(Season::Valentine)]
                 .spacing(8.0)
                 .width(Length::Fill),
-            row![season_tile(Season::Spring), season_tile(Season::Summer)]
+            row![season_tile(Season::Spring), season_tile(Season::Easter)]
                 .spacing(8.0)
                 .width(Length::Fill),
-            row![season_tile(Season::Autumn), season_tile(Season::Halloween)]
+            row![season_tile(Season::Summer), season_tile(Season::Autumn)]
+                .spacing(8.0)
+                .width(Length::Fill),
+            row![season_tile(Season::Halloween), season_tile(Season::Aurora)]
+                .spacing(8.0)
+                .width(Length::Fill),
+            row![season_tile(Season::Sakura), season_tile(Season::Starlight)]
                 .spacing(8.0)
                 .width(Length::Fill),
         ]
