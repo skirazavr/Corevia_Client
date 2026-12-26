@@ -12793,7 +12793,7 @@ impl App {
             container(title_bar::view(
                 self.maximized,
                 self.authenticated,
-                !setup_active,
+                !setup_active && !self.settings.panel_open,
                 self.shell.sidebar_collapsed,
                 self.shell.notifications.unread_count,
                 self.shell.notifications.panel_open,
