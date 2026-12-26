@@ -220,7 +220,6 @@ pub enum Message {
     SettingsSetReducedMotion(bool),
     SettingsTestSound,
     SettingsOpenUpdates,
-    SettingsCloseUpdates,
     SettingsCheckUpdates,
     SettingsUpdatesChecked(Result<Option<Box<corevia_api::UpdateInfo>>, String>, bool),
     SettingsInstallUpdate,
@@ -228,9 +227,7 @@ pub enum Message {
     SettingsOpenReleaseUrl,
     SettingsBackToAccount,
     SettingsOpenAppearance,
-    SettingsBackFromAppearance,
     SettingsOpenAbout,
-    SettingsCloseAbout,
     SettingsRefreshServerVersion,
     SettingsServerVersionLoaded(Result<String, String>),
     NotificationOpen {
@@ -693,7 +690,6 @@ pub enum Message {
     ChatMessageDeleted(Result<(), String>),
 
     SettingsOpenAi,
-    SettingsCloseAi,
     SettingsAiProviderSelected(corevia_core::ai::AiProvider),
     SettingsAiFieldChanged(settings::AiSettingsField, String),
     SettingsAiLoaded(Result<corevia_core::ai::AiAdminSettings, String>),
@@ -703,7 +699,6 @@ pub enum Message {
     SettingsAiChecked(Result<corevia_core::ai::AiConnectionCheck, String>),
 
     SettingsOpenMail,
-    SettingsCloseMail,
     SettingsMailFieldChanged(settings::MailSettingsField, String),
     SettingsMailToggle(settings::MailSettingsToggle),
     SettingsMailLoaded(
@@ -3241,7 +3236,6 @@ impl App {
             Message::NotificationsTogglePanel => {
                 if self.authenticated {
                     self.settings.close_panel(now);
-                    self.settings.close_about(now);
                     self.shell.notifications.toggle_panel(now);
                 }
             }
@@ -3253,7 +3247,6 @@ impl App {
                     return Task::none();
                 }
                 self.shell.notifications.close_panel(now);
-                self.settings.close_about(now);
                 if !self.authenticated && !self.settings.panel_open {
                     self.settings.tab_opened_at = now;
                     if matches!(
@@ -3557,18 +3550,8 @@ impl App {
                     self.settings.close_panel(now);
                     self.settings.tab_opened_at = now;
                     self.shell.navigate(Page::Appearance, now);
-                    return self.update(Message::SettingsSelectTab(settings::SettingsTab::Updates));
                 }
-                self.settings.open_updates(now);
-                if matches!(
-                    self.settings.update_state,
-                    settings::UpdateState::Idle | settings::UpdateState::Failed(_)
-                ) {
-                    return self.update(Message::SettingsCheckUpdates);
-                }
-            }
-            Message::SettingsCloseUpdates => {
-                self.settings.close_updates(now);
+                return self.update(Message::SettingsSelectTab(settings::SettingsTab::Updates));
             }
             Message::SettingsCheckUpdates => {
                 if matches!(
@@ -3712,25 +3695,15 @@ impl App {
                     self.settings.active_tab = settings::SettingsTab::Appearance;
                     self.settings.tab_opened_at = now;
                     self.shell.navigate(Page::Appearance, now);
-                } else {
-                    self.settings.open_appearance_subview(now);
                 }
             }
-            Message::SettingsBackFromAppearance => {
-                self.settings.close_appearance_subview(now);
-            }
             Message::SettingsOpenAbout => {
-                self.settings.open_about(now);
-                self.settings.server_version = ServerVersionState::Loading;
-
-                let api = self.api.clone();
-                return Task::perform(
-                    async move { api.server_version().await.map_err(|e| e.to_string()) },
-                    Message::SettingsServerVersionLoaded,
-                );
-            }
-            Message::SettingsCloseAbout => {
-                self.settings.close_about(now);
+                if self.authenticated {
+                    self.settings.close_panel(now);
+                    self.settings.tab_opened_at = now;
+                    self.shell.navigate(Page::Appearance, now);
+                }
+                return self.update(Message::SettingsSelectTab(settings::SettingsTab::About));
             }
             Message::SettingsRefreshServerVersion => {
                 if matches!(self.settings.server_version, ServerVersionState::Loading) {
@@ -8641,16 +8614,11 @@ impl App {
             }
             Message::SettingsOpenAi => {
                 if self.authenticated && self.shell.session.can_manage_ai() {
-                    self.settings.open_ai_modal(now);
-                    let api = self.api.clone();
-                    return Task::perform(
-                        async move { api.ai_get_settings().await.map_err(|e| e.to_string()) },
-                        Message::SettingsAiLoaded,
-                    );
+                    self.settings.close_panel(now);
+                    self.settings.tab_opened_at = now;
+                    self.shell.navigate(Page::Appearance, now);
+                    return self.update(Message::SettingsSelectTab(settings::SettingsTab::Ai));
                 }
-            }
-            Message::SettingsCloseAi => {
-                self.settings.close_ai_modal(now);
             }
             Message::SettingsAiProviderSelected(provider) => {
                 self.settings.select_ai_provider(provider);
@@ -8760,20 +8728,11 @@ impl App {
             },
             Message::SettingsOpenMail => {
                 if self.authenticated && self.shell.session.can_administer {
-                    self.settings.open_mail_modal(now);
-                    let api = self.api.clone();
-                    return Task::perform(
-                        async move {
-                            let cfg = api.mail_get_settings().await.map_err(|e| e.to_string())?;
-                            let logs = api.mail_list_logs(15).await.unwrap_or_default();
-                            Ok((cfg, logs))
-                        },
-                        Message::SettingsMailLoaded,
-                    );
+                    self.settings.close_panel(now);
+                    self.settings.tab_opened_at = now;
+                    self.shell.navigate(Page::Appearance, now);
+                    return self.update(Message::SettingsSelectTab(settings::SettingsTab::Mail));
                 }
-            }
-            Message::SettingsCloseMail => {
-                self.settings.close_mail_modal(now);
             }
             Message::SettingsMailFieldChanged(field, value) => match field {
                 settings::MailSettingsField::Host => self.settings.mail_host = value,
@@ -12589,48 +12548,6 @@ impl App {
                     .into(),
                 );
             }
-        }
-
-        if self.settings.appearance_modal_visible(now) {
-            root_layers.push(
-                responsive(move |size: Size| {
-                    settings::appearance_modal_view(&self.settings, size, now)
-                })
-                .into(),
-            );
-        }
-
-        if self.settings.updates_visible(now) {
-            root_layers.push(
-                responsive(move |size: Size| {
-                    settings::updates_modal_view(&self.settings, size, now)
-                })
-                .into(),
-            );
-        }
-
-        if self.settings.about_visible(now) {
-            let base_url = self.api.base_url();
-            root_layers.push(
-                responsive(move |size: Size| {
-                    settings::about_modal_view(&self.settings, base_url, size, now)
-                })
-                .into(),
-            );
-        }
-
-        if self.authenticated && self.settings.ai_modal_visible(now) {
-            root_layers.push(
-                responsive(move |size: Size| settings::ai_modal_view(&self.settings, size, now))
-                    .into(),
-            );
-        }
-
-        if self.authenticated && self.settings.mail_modal_visible(now) {
-            root_layers.push(
-                responsive(move |size: Size| settings::mail_modal_view(&self.settings, size, now))
-                    .into(),
-            );
         }
 
         if self.authenticated && self.shortcuts_open && !self.screen_locked {

@@ -99,14 +99,12 @@ pub fn save_json<T: Serialize>(key: &str, value: &T) {
     let Ok(bytes) = serde_json::to_vec(&envelope) else {
         return;
     };
-    let payload = if let Some(cipher) = crate::credentials::protect_bytes(&bytes) {
-        let mut out = Vec::with_capacity(ENCRYPTED_CACHE_MAGIC.len() + cipher.len());
-        out.extend_from_slice(ENCRYPTED_CACHE_MAGIC);
-        out.extend_from_slice(&cipher);
-        out
-    } else {
-        bytes
+    let Some(cipher) = crate::credentials::protect_bytes(&bytes) else {
+        return;
     };
+    let mut payload = Vec::with_capacity(ENCRYPTED_CACHE_MAGIC.len() + cipher.len());
+    payload.extend_from_slice(ENCRYPTED_CACHE_MAGIC);
+    payload.extend_from_slice(&cipher);
     let tmp = path.with_extension("json.tmp");
     if std::fs::write(&tmp, payload).is_ok() {
         let _ = std::fs::rename(&tmp, &path);
@@ -116,25 +114,23 @@ pub fn save_json<T: Serialize>(key: &str, value: &T) {
     }
 }
 
-/// Loads a previously persisted snapshot if present, valid, and within `MAX_CACHE_TTL_SECS`.
-/// Transparently decrypts OS-protected `CRVC` snapshots and falls back to legacy plaintext JSON.
+/// Loads a previously persisted encrypted `CRVC` snapshot if present, valid, and within `MAX_CACHE_TTL_SECS`.
+/// Rejects and removes any legacy unencrypted plaintext cache files.
 pub fn load_json<T: DeserializeOwned>(key: &str) -> Option<T> {
     let path = cache_path(key)?;
     let raw = std::fs::read(&path).ok()?;
-    let bytes = if raw.starts_with(ENCRYPTED_CACHE_MAGIC) {
-        crate::credentials::unprotect_bytes(&raw[ENCRYPTED_CACHE_MAGIC.len()..])?
-    } else {
-        raw
-    };
-    if let Ok(env) = serde_json::from_slice::<CacheEnvelope<T>>(&bytes) {
-        let now = unix_now_secs();
-        if now.saturating_sub(env.saved_at_secs) > MAX_CACHE_TTL_SECS {
-            let _ = std::fs::remove_file(&path);
-            return None;
-        }
-        return Some(env.data);
+    if !raw.starts_with(ENCRYPTED_CACHE_MAGIC) {
+        let _ = std::fs::remove_file(&path);
+        return None;
     }
-    serde_json::from_slice(&bytes).ok()
+    let bytes = crate::credentials::unprotect_bytes(&raw[ENCRYPTED_CACHE_MAGIC.len()..])?;
+    let env = serde_json::from_slice::<CacheEnvelope<T>>(&bytes).ok()?;
+    let now = unix_now_secs();
+    if now.saturating_sub(env.saved_at_secs) > MAX_CACHE_TTL_SECS {
+        let _ = std::fs::remove_file(&path);
+        return None;
+    }
+    Some(env.data)
 }
 
 /// Bounded in-memory LRU cache with optional per-entry TTL expiration.

@@ -225,60 +225,6 @@ pub fn percentile(sorted: &[f64], p: f64) -> f64 {
     sorted[idx]
 }
 
-/// Prints a formatted ASCII summary table of `report` to stdout.
-#[allow(dead_code)]
-pub fn print_report(report: &StressReport) {
-    println!("\n==========================================================================================");
-    println!("  COREVIA STRESS TEST REPORT  [{}]", report.run_tag);
-    println!("==========================================================================================");
-    println!("  Target URL        : {}", report.target_url);
-    println!("  Concurrent Workers: {}", report.workers);
-    println!("  Load Duration     : {:.2} s", report.duration_secs);
-    println!(
-        "  Total Requests    : {}  ({:.1} req/s)",
-        report.total_requests, report.requests_per_sec
-    );
-    println!(
-        "  Errors            : {}  ({:.2}%)",
-        report.total_errors, report.error_rate_pct
-    );
-    println!(
-        "  E2E Smoke Checks  : {} passed, {} failed",
-        report.smoke_checks_passed, report.smoke_checks_failed
-    );
-    println!("  WebSocket Events  : {}", report.ws_events_received);
-    println!("  Webhook Callbacks : {}", report.webhook_callbacks_received);
-    println!(
-        "  RabbitMQ Post-Run : outbox_pending={}, outbox_failed={}, dlq_messages={}",
-        report.outbox_pending_after_run,
-        report.outbox_failed_after_run,
-        report.dlq_messages_after_run
-    );
-    println!("------------------------------------------------------------------------------------------");
-    println!(
-        "  {:<32} {:>6} {:>6} {:>7} {:>8} {:>8} {:>8} {:>8}",
-        "OPERATION", "TOTAL", "ERR", "ERR%", "p50 ms", "p95 ms", "p99 ms", "MAX ms"
-    );
-    println!("------------------------------------------------------------------------------------------");
-    for op in &report.operations {
-        println!(
-            "  {:<32} {:>6} {:>6} {:>6.1}% {:>8.1} {:>8.1} {:>8.1} {:>8.1}",
-            op.operation,
-            op.total,
-            op.errors,
-            op.error_rate_pct,
-            op.p50_ms,
-            op.p95_ms,
-            op.p99_ms,
-            op.max_ms
-        );
-        if let Some(err) = &op.sample_error {
-            println!("      └─ sample error: {err}");
-        }
-    }
-    println!("==========================================================================================\n");
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

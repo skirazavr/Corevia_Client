@@ -24,14 +24,6 @@ pub const FONT_LIGHT: Font = Font {
     ..COREVIA_FONT
 };
 
-/// Light italic body font (`Merriweather`, Light Italic).
-#[allow(dead_code)]
-pub const FONT_LIGHT_ITALIC: Font = Font {
-    weight: Weight::Light,
-    style: Style::Italic,
-    ..COREVIA_FONT
-};
-
 static SEASON_PREV_U8: AtomicU8 = AtomicU8::new(0);
 static SEASON_CURR_U8: AtomicU8 = AtomicU8::new(0);
 static SEASON_BLEND_BITS: AtomicU32 = AtomicU32::new(0x3f80_0000); // 1.0f32
@@ -325,14 +317,6 @@ pub const FONT_MEDIUM: Font = Font {
     ..COREVIA_FONT
 };
 
-/// Medium italic body font (`Merriweather`, Medium Italic).
-#[allow(dead_code)]
-pub const FONT_MEDIUM_ITALIC: Font = Font {
-    weight: Weight::Medium,
-    style: Style::Italic,
-    ..COREVIA_FONT
-};
-
 /// Semibold body font (`Merriweather`, Semibold).
 pub const FONT_SEMIBOLD: Font = Font {
     weight: Weight::Semibold,
@@ -349,21 +333,6 @@ pub const FONT_SEMIBOLD_ITALIC: Font = Font {
 /// Bold body font (`Merriweather`, Bold).
 pub const FONT_BOLD: Font = Font {
     weight: Weight::Bold,
-    ..COREVIA_FONT
-};
-
-/// Bold italic body font (`Merriweather`, Bold Italic).
-#[allow(dead_code)]
-pub const FONT_BOLD_ITALIC: Font = Font {
-    weight: Weight::Bold,
-    style: Style::Italic,
-    ..COREVIA_FONT
-};
-
-/// Light-weight display font (`Merriweather`, Light).
-#[allow(dead_code)]
-pub const FONT_DISPLAY_LIGHT: Font = Font {
-    weight: Weight::Light,
     ..COREVIA_FONT
 };
 

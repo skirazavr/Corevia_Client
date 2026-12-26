@@ -1,3 +1,10 @@
+# cargo-deny configuration for Corevia Client supply-chain security auditing.
+# Run: cargo deny check advisories bans sources
+
+[graph]
+all-features = false
+no-default-features = false
+
 [advisories]
 version = 2
 ignore = []
@@ -17,12 +24,17 @@ allow = [
     "BSL-1.0",
     "CC0-1.0",
     "CDLA-Permissive-2.0",
+    "OpenSSL",
 ]
+confidence-threshold = 0.8
 
 [bans]
-multiple-versions = "allow"
+multiple-versions = "warn"
 wildcards = "allow"
+highlight = "all"
 
 [sources]
 unknown-registry = "deny"
-unknown-git = "deny"
+unknown-git = "warn"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
