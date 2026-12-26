@@ -677,17 +677,51 @@ impl canvas::Program<Message> for MenuGlyph {
 
         match self.kind {
             MenuGlyphKind::Gear => {
+                // Fluent / Windows 11 style continuous 6-tooth rounded gear outline.
                 let cx = 12.0_f32;
                 let cy = 12.0_f32;
-                frame.stroke(&Path::circle(p(cx, cy), 3.1 * s), stroke);
-                frame.stroke(&Path::circle(p(cx, cy), 6.4 * s), stroke);
-                for i in 0..8 {
-                    let angle = (i as f32) * (PI / 4.0);
-                    let (sin_a, cos_a) = angle.sin_cos();
-                    let inner = p(cx + cos_a * 6.9, cy + sin_a * 6.9);
-                    let outer = p(cx + cos_a * 9.3, cy + sin_a * 9.3);
-                    frame.stroke(&Path::line(inner, outer), stroke);
-                }
+                let r_in = 6.9_f32;
+                let r_out = 9.5_f32;
+                let polar = |deg: f32, r: f32| {
+                    let rad = deg.to_radians();
+                    let (sin_a, cos_a) = rad.sin_cos();
+                    p(cx + cos_a * r, cy + sin_a * r)
+                };
+
+                let contour = Path::new(|b| {
+                    let start = polar(-90.0 - 16.5, r_in);
+                    b.move_to(start);
+                    for k in 0..6 {
+                        let base = (k as f32) * 60.0 - 90.0;
+                        // Smoothly rise into the rounded tooth crown
+                        b.quadratic_curve_to(
+                            polar(base - 13.0, r_in + 0.5),
+                            polar(base - 9.5, r_out - 0.6),
+                        );
+                        b.quadratic_curve_to(
+                            polar(base - 7.5, r_out + 0.25),
+                            polar(base, r_out + 0.15),
+                        );
+                        b.quadratic_curve_to(
+                            polar(base + 7.5, r_out + 0.25),
+                            polar(base + 9.5, r_out - 0.6),
+                        );
+                        // Smoothly descend into the valley
+                        b.quadratic_curve_to(
+                            polar(base + 13.0, r_in + 0.5),
+                            polar(base + 16.5, r_in),
+                        );
+                        // Smooth concave valley arc to the next tooth
+                        b.quadratic_curve_to(
+                            polar(base + 30.0, r_in - 0.25),
+                            polar(base + 60.0 - 16.5, r_in),
+                        );
+                    }
+                    b.close();
+                });
+
+                frame.stroke(&contour, stroke);
+                frame.stroke(&Path::circle(p(cx, cy), 3.15 * s), stroke);
             }
             MenuGlyphKind::Profile => {
                 frame.stroke(&Path::circle(p(12.0, 8.2), 3.6 * s), stroke);
