@@ -1399,49 +1399,38 @@ fn nav_button(
             .on_exit(Message::NavHover(page, false))
             .interaction(mouse::Interaction::Pointer);
 
-        let mut tip_row: Vec<Element<'_, Message>> = vec![text(page.label())
-            .font(FONT_MEDIUM)
-            .size(11.0)
-            .color(faded(rgb(0xf0ece8), alpha))
-            .into()];
-        if badge_count > 0 {
-            tip_row.push(if page == Page::Chats {
-                unread_badge(badge_count, alpha)
+        let badge = (badge_count > 0).then(|| {
+            let label = if badge_count > 99 {
+                "99+".to_string()
             } else {
-                muted_count_badge(badge_count, alpha)
-            });
-        }
+                badge_count.to_string()
+            };
+            if page == Page::Chats {
+                (label, rgb(0xd97757), rgb(0x211815))
+            } else {
+                (label, rgb(0x2d3036), rgb(0xb8b3ae))
+            }
+        });
 
-        let tip_pill = container(row(tip_row).spacing(7.0).align_y(Vertical::Center))
-            .padding(Padding {
-                top: 5.0,
-                bottom: 5.0,
-                left: 10.0,
-                right: 10.0,
-            })
-            .style(move |_| container::Style {
-                background: Some(Background::Color(faded(rgb(0x1a1d21), 0.94 * alpha))),
-                border: Border {
-                    color: faded(rgba(0xffffff28), alpha),
-                    width: 1.0,
-                    radius: 8.0.into(),
-                },
-                shadow: Shadow {
-                    color: faded(rgba(0x00000090), alpha),
-                    offset: Vector::new(0.0, 4.0),
-                    blur_radius: 14.0,
-                },
-                ..container::Style::default()
-            });
-
-        return iced::widget::tooltip(
+        return crate::components::controls::animated_tooltip(
             compact_trigger,
-            tip_pill,
-            iced::widget::tooltip::Position::Right,
-        )
-        .gap(8.0)
-        .delay(Duration::from_millis(100))
-        .into();
+            crate::components::controls::AnimatedTipSpec {
+                text: crate::i18n::t(page.label()).to_string(),
+                badge,
+                max_width: 240.0,
+                font: FONT_MEDIUM,
+                font_size: 11.0,
+                border_color: rgba(0xffffff28),
+                bg_color: faded(rgb(0x1a1d21), 0.94),
+                pad_x: 10.0,
+                pad_y: 5.0,
+                radius: 8.0,
+                gap: 8.0,
+                delay: Duration::from_millis(90),
+                position: crate::components::controls::AnimatedTipPosition::Right,
+                alpha,
+            },
+        );
     }
 
     let mut nav_row: Vec<Element<'_, Message>> = vec![

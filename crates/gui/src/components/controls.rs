@@ -20,7 +20,8 @@ use crate::Message;
 use corevia_core::search::split_highlight;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::overlay;
-use iced::advanced::renderer;
+use iced::advanced::renderer::{self, Renderer as _};
+use iced::advanced::text::{Paragraph as _, Renderer as _};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{Clipboard, Shell, Widget};
 use iced::alignment::{Horizontal, Vertical};
@@ -30,7 +31,7 @@ use iced::widget::canvas::{self, Canvas, Frame, Geometry, LineCap, Path, Stroke}
 use iced::widget::text::LineHeight;
 use iced::widget::{
     button, column, container, image, mouse_area, pin, row, scrollable, space, stack, text,
-    text_input, tooltip,
+    text_input,
 };
 use iced::{
     Animation, Background, Border, Color, ContentFit, Element, Event, Length, Padding, Point,
@@ -99,7 +100,427 @@ impl<M> canvas::Program<M> for HelpQuestionGlyph {
     }
 }
 
-/// Renders a compact circular `?` badge with a detailed hover tooltip explaining a page or card.
+/// Placement direction for `animated_tooltip` popups relative to their trigger widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnimatedTipPosition {
+    Bottom,
+    Right,
+}
+
+/// Visual content and styling specification for a smoothly animated tooltip popup.
+#[derive(Debug, Clone)]
+pub struct AnimatedTipSpec {
+    pub text: String,
+    pub badge: Option<(String, Color, Color)>,
+    pub max_width: f32,
+    pub font: iced::Font,
+    pub font_size: f32,
+    pub border_color: Color,
+    pub bg_color: Color,
+    pub pad_x: f32,
+    pub pad_y: f32,
+    pub radius: f32,
+    pub gap: f32,
+    pub delay: Duration,
+    pub position: AnimatedTipPosition,
+    pub alpha: f32,
+}
+
+#[derive(Debug, Clone)]
+struct AnimatedTipState {
+    hovered: bool,
+    hover_since: Option<Instant>,
+    progress: f32,
+    last_tick: Instant,
+}
+
+impl Default for AnimatedTipState {
+    fn default() -> Self {
+        Self {
+            hovered: false,
+            hover_since: None,
+            progress: 0.0,
+            last_tick: Instant::now(),
+        }
+    }
+}
+
+struct AnimatedTooltip<'a, M> {
+    content: Element<'a, M>,
+    spec: AnimatedTipSpec,
+}
+
+/// Wraps `content` with a smoothly fading and gliding tooltip overlay.
+pub fn animated_tooltip<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    spec: AnimatedTipSpec,
+) -> Element<'a, M> {
+    Element::new(AnimatedTooltip {
+        content: content.into(),
+        spec,
+    })
+}
+
+impl<'a, M: 'a> Widget<M, Theme, Renderer> for AnimatedTooltip<'a, M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<AnimatedTipState>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(AnimatedTipState::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+
+        let st = tree.state.downcast_mut::<AnimatedTipState>();
+        let now = Instant::now();
+        let is_over = cursor.is_over(layout.bounds());
+
+        if is_over != st.hovered {
+            st.hovered = is_over;
+            st.hover_since = if is_over { Some(now) } else { None };
+            st.last_tick = now;
+            shell.request_redraw();
+        }
+
+        if let Event::Window(iced::window::Event::RedrawRequested(frame_now)) = event {
+            let dt = frame_now
+                .saturating_duration_since(st.last_tick)
+                .as_secs_f32()
+                .min(0.05);
+            st.last_tick = *frame_now;
+
+            let ready_to_show = st.hovered
+                && st
+                    .hover_since
+                    .is_some_and(|t| frame_now.saturating_duration_since(t) >= self.spec.delay);
+
+            if ready_to_show {
+                if st.progress < 1.0 {
+                    st.progress = (st.progress + dt / 0.17).min(1.0);
+                    shell.request_redraw();
+                }
+            } else if st.hovered {
+                shell.request_redraw();
+            } else if st.progress > 0.0 {
+                st.progress = (st.progress - dt / 0.12).max(0.0);
+                shell.request_redraw();
+            }
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
+        let progress = tree.state.downcast_ref::<AnimatedTipState>().progress;
+        if progress > 0.002 {
+            let bounds = layout.bounds();
+            let trigger_bounds = Rectangle {
+                x: bounds.x + translation.x,
+                y: bounds.y + translation.y,
+                width: bounds.width,
+                height: bounds.height,
+            };
+            return Some(overlay::Element::new(Box::new(AnimatedTipOverlay {
+                spec: self.spec.clone(),
+                trigger_bounds,
+                progress,
+            })));
+        }
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+struct AnimatedTipOverlay {
+    spec: AnimatedTipSpec,
+    trigger_bounds: Rectangle,
+    progress: f32,
+}
+
+impl<M> overlay::Overlay<M, Theme, Renderer> for AnimatedTipOverlay {
+    fn layout(&mut self, _renderer: &Renderer, bounds: Size) -> layout::Node {
+        let eased = 1.0 - (1.0 - self.progress.clamp(0.0, 1.0)).powi(3);
+        let pad_x = self.spec.pad_x;
+        let pad_y = self.spec.pad_y;
+        let inner_max_w = (self.spec.max_width - pad_x * 2.0).max(40.0);
+
+        let text_para = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
+            iced::advanced::text::Text {
+                content: &self.spec.text,
+                bounds: Size::new(inner_max_w, f32::INFINITY),
+                size: self.spec.font_size.into(),
+                line_height: LineHeight::Relative(1.38),
+                font: self.spec.font,
+                align_x: iced::advanced::text::Alignment::Left,
+                align_y: Vertical::Top,
+                shaping: iced::widget::text::Shaping::Advanced,
+                wrapping: iced::widget::text::Wrapping::Word,
+            },
+        );
+        let t_sz = text_para.min_bounds();
+
+        let badge_w = if let Some((ref btxt, _, _)) = self.spec.badge {
+            let bp = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
+                iced::advanced::text::Text {
+                    content: btxt,
+                    bounds: Size::new(120.0, 24.0),
+                    size: 9.5.into(),
+                    line_height: LineHeight::Relative(1.0),
+                    font: FONT_BOLD,
+                    align_x: iced::advanced::text::Alignment::Left,
+                    align_y: Vertical::Top,
+                    shaping: iced::widget::text::Shaping::Advanced,
+                    wrapping: iced::widget::text::Wrapping::None,
+                },
+            );
+            7.0 + bp.min_bounds().width + 12.0
+        } else {
+            0.0
+        };
+
+        let card_w = (t_sz.width + badge_w + pad_x * 2.0)
+            .min(self.spec.max_width)
+            .min((bounds.width - 16.0).max(60.0));
+        let card_h = (t_sz.height + pad_y * 2.0).max(24.0);
+
+        let slide = (1.0 - eased) * 6.0;
+        let (mut x, mut y) = match self.spec.position {
+            AnimatedTipPosition::Bottom => {
+                let cx = self.trigger_bounds.x + (self.trigger_bounds.width - card_w) * 0.5;
+                let below_y = self.trigger_bounds.y + self.trigger_bounds.height + self.spec.gap;
+                let py = if below_y + card_h <= bounds.height - 10.0 {
+                    below_y - slide
+                } else {
+                    (self.trigger_bounds.y - self.spec.gap - card_h) + slide
+                };
+                (cx, py)
+            }
+            AnimatedTipPosition::Right => {
+                let rx = self.trigger_bounds.x + self.trigger_bounds.width + self.spec.gap - slide;
+                let cy = self.trigger_bounds.y + (self.trigger_bounds.height - card_h) * 0.5;
+                (rx, cy)
+            }
+        };
+
+        x = x.clamp(8.0, (bounds.width - card_w - 8.0).max(8.0));
+        y = y.clamp(
+            crate::components::title_bar::HEIGHT + 4.0,
+            (bounds.height - card_h - 8.0).max(8.0),
+        );
+
+        layout::Node::new(Size::new(card_w, card_h)).move_to(Point::new(x, y))
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+    ) {
+        let eased = 1.0 - (1.0 - self.progress.clamp(0.0, 1.0)).powi(3);
+        let a = (self.spec.alpha * eased).clamp(0.0, 1.0);
+        if a <= 0.002 {
+            return;
+        }
+
+        let rect = layout.bounds();
+        let clip = Rectangle {
+            x: (rect.x - 24.0).max(0.0),
+            y: (rect.y - 24.0).max(0.0),
+            width: rect.width + 48.0,
+            height: rect.height + 48.0,
+        };
+
+        renderer.with_layer(clip, |renderer| {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: rect,
+                    border: Border {
+                        color: faded(self.spec.border_color, a),
+                        width: 1.0,
+                        radius: self.spec.radius.into(),
+                    },
+                    shadow: Shadow {
+                        color: faded(rgba(0x00000090), a),
+                        offset: Vector::new(0.0, 4.0 * eased),
+                        blur_radius: 14.0 * eased,
+                    },
+                    ..renderer::Quad::default()
+                },
+                Background::Color(faded(self.spec.bg_color, a)),
+            );
+
+            let inner_w = (rect.width - self.spec.pad_x * 2.0).max(20.0);
+            let text_para = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
+                iced::advanced::text::Text {
+                    content: &self.spec.text,
+                    bounds: Size::new(inner_w, f32::INFINITY),
+                    size: self.spec.font_size.into(),
+                    line_height: LineHeight::Relative(1.38),
+                    font: self.spec.font,
+                    align_x: iced::advanced::text::Alignment::Left,
+                    align_y: Vertical::Top,
+                    shaping: iced::widget::text::Shaping::Advanced,
+                    wrapping: iced::widget::text::Wrapping::Word,
+                },
+            );
+            let t_sz = text_para.min_bounds();
+            let text_y = rect.y + (rect.height - t_sz.height) * 0.5;
+            renderer.fill_paragraph(
+                &text_para,
+                Point::new(rect.x + self.spec.pad_x, text_y),
+                faded(rgb(0xf0ece8), a),
+                clip,
+            );
+
+            if let Some((ref btxt, bg_col, fg_col)) = self.spec.badge {
+                let bp = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
+                    iced::advanced::text::Text {
+                        content: btxt,
+                        bounds: Size::new(120.0, 24.0),
+                        size: 9.5.into(),
+                        line_height: LineHeight::Relative(1.0),
+                        font: FONT_BOLD,
+                        align_x: iced::advanced::text::Alignment::Left,
+                        align_y: Vertical::Top,
+                        shaping: iced::widget::text::Shaping::Advanced,
+                        wrapping: iced::widget::text::Wrapping::None,
+                    },
+                );
+                let b_sz = bp.min_bounds();
+                let pill_w = b_sz.width + 12.0;
+                let pill_h = (b_sz.height + 6.0).max(16.0);
+                let pill_x = rect.x + self.spec.pad_x + t_sz.width + 7.0;
+                let pill_y = rect.y + (rect.height - pill_h) * 0.5;
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: Rectangle::new(Point::new(pill_x, pill_y), Size::new(pill_w, pill_h)),
+                        border: Border {
+                            radius: 999.0.into(),
+                            ..Border::default()
+                        },
+                        ..renderer::Quad::default()
+                    },
+                    Background::Color(faded(bg_col, a)),
+                );
+                renderer.fill_paragraph(
+                    &bp,
+                    Point::new(pill_x + 6.0, pill_y + (pill_h - b_sz.height) * 0.5),
+                    faded(fg_col, a),
+                    clip,
+                );
+            }
+        });
+    }
+}
+
+/// Renders a compact circular `?` badge with a smoothly animated hover tooltip explaining a page or card.
 ///
 /// Returns a zero-sized spacer when the current user has disabled help tooltips in Settings.
 pub fn help_icon<'a, M: 'a>(help_key: &'static str, alpha: f32) -> Element<'a, M> {
@@ -127,30 +548,25 @@ pub fn help_icon<'a, M: 'a>(help_key: &'static str, alpha: f32) -> Element<'a, M
         ..Default::default()
     });
 
-    let tip_body = container(
-        text(crate::i18n::t(help_key))
-            .font(FONT)
-            .size(11.0)
-            .line_height(LineHeight::Relative(1.38))
-            .color(faded(rgb(0xf0ece8), alpha)),
-    )
-    .max_width(340.0)
-    .padding([10, 12])
-    .style(move |_| container::Style {
-        background: Some(Background::Color(faded(rgb(0x1f2226), alpha))),
-        border: Border {
-            color: faded(rgb(0x76503f), alpha),
-            width: 1.0,
-            radius: 10.0.into(),
+    animated_tooltip(
+        badge,
+        AnimatedTipSpec {
+            text: crate::i18n::t(help_key).to_string(),
+            badge: None,
+            max_width: 340.0,
+            font: FONT,
+            font_size: 11.0,
+            border_color: rgb(0x76503f),
+            bg_color: rgb(0x1f2226),
+            pad_x: 12.0,
+            pad_y: 10.0,
+            radius: 10.0,
+            gap: 6.0,
+            delay: Duration::from_millis(60),
+            position: AnimatedTipPosition::Bottom,
+            alpha,
         },
-        shadow: card_shadow(alpha),
-        ..Default::default()
-    });
-
-    tooltip(badge, tip_body, tooltip::Position::Bottom)
-        .gap(6.0)
-        .padding(8.0)
-        .into()
+    )
 }
 
 /// Renders a page header title with a vertically centered `?` help badge directly beside the text.
@@ -207,14 +623,8 @@ pub enum ButtonKind {
 
 impl ButtonKind {
     /// Returns the canonical foreground text color for this variant, keeping
-    /// disabled primary/danger buttons legible against translucent dark surfaces.
-    pub fn text_color(self, disabled: bool) -> Color {
-        if disabled && !is_light() {
-            return match self {
-                ButtonKind::Primary | ButtonKind::Danger => rgb(0xe0dcd7),
-                ButtonKind::Default => rgb(0x9a9691),
-            };
-        }
+    /// the dark background ink color on primary and danger buttons.
+    pub fn text_color(self, _disabled: bool) -> Color {
         match self {
             ButtonKind::Primary => rgb(0x211815),
             ButtonKind::Danger => rgb(0x211815),
@@ -234,7 +644,13 @@ pub fn action_button<'a, M: Clone + 'a>(
     alpha: f32,
 ) -> Element<'a, M> {
     let font_size = (height * 0.29).max(11.0);
-    let text_alpha = if disabled { alpha * 0.62 } else { alpha };
+    let text_alpha = if disabled && matches!(kind, ButtonKind::Primary | ButtonKind::Danger) {
+        alpha * 0.85
+    } else if disabled {
+        alpha * 0.62
+    } else {
+        alpha
+    };
     let text_color = faded(kind.text_color(disabled), text_alpha);
     let caption = crate::i18n::t_owned(caption.into());
 
@@ -261,8 +677,8 @@ pub fn action_button<'a, M: Clone + 'a>(
         };
         let bg = if disabled {
             match kind {
-                ButtonKind::Primary => faded(rgb(0xd97757), 0.42),
-                ButtonKind::Danger => faded(rgb(0xa35b50), 0.42),
+                ButtonKind::Primary => faded(rgb(0xd97757), 0.52),
+                ButtonKind::Danger => faded(rgb(0xa35b50), 0.52),
                 ButtonKind::Default => rgb(0x292b2e),
             }
         } else {
