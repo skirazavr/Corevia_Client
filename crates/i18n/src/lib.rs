@@ -733,6 +733,7 @@ define_i18n!(
         "login.enter_your_account_credentials" => ("Enter your account credentials", "Введите данные вашей учётной записи", "Увядзіце даныя вашага ўліковага запісу"),
         "login.enter_your_username" => ("Enter your username", "Введите имя пользователя", "Увядзіце імя карыстальніка"),
         "login.great_now_enter_your_password" => ("Great, now enter your password", "Отлично, теперь введите пароль", "Выдатна, цяпер увядзіце пароль"),
+        "login.ready_to_sign_in" => ("Everything is set — ready to sign in", "Всё заполнено — можно входить", "Усё запоўнена — можна ўваходзіць"),
         "login.not_peeking_your_password_is_safe" => ("Not peeking — your password is safe", "Не подглядываю — ваш пароль в безопасности", "Не падглядваю — ваш пароль у бяспецы"),
         "login.one_workspace_for_clients_deals_and_tasks" => ("One workspace for clients, deals, and tasks", "Единое пространство для клиентов, сделок и задач", "Адзіная прастора для кліентаў, здзелак і задач"),
         "login.password" => ("Password", "Пароль", "Пароль"),

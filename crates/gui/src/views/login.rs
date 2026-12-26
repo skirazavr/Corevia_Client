@@ -475,7 +475,13 @@ fn mascot_hero(s: &Login, now: Instant, k: f32) -> Element<'_, Message> {
         MascotMood::CoveringEyes => crate::i18n::t("login.not_peeking_your_password_is_safe"),
         MascotMood::Peeking => crate::i18n::t("login.checking_password_before_signing_in"),
         MascotMood::Alert => crate::i18n::t("login.check_your_username_or_password_and_try_again"),
-        MascotMood::LookingAtUser => crate::i18n::t("login.great_now_enter_your_password"),
+        MascotMood::LookingAtUser => {
+            if !s.password.is_empty() {
+                crate::i18n::t("login.ready_to_sign_in")
+            } else {
+                crate::i18n::t("login.great_now_enter_your_password")
+            }
+        }
         MascotMood::Idle => crate::i18n::t("login.one_workspace_for_clients_deals_and_tasks"),
     };
 
